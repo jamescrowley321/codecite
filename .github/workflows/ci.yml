@@ -40,6 +40,7 @@ jobs:
           # The PR's merge commit and its base parent.
           fetch-depth: 2
       - run: scripts/tests/ci-docs-only.test.sh
+      - run: scripts/tests/release-upload.test.sh
       - id: docs
         if: github.event_name == 'pull_request'
         # The base branch's copy decides, so a PR can't edit the classifier
