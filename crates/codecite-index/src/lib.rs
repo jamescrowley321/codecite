@@ -47,7 +47,7 @@ pub use manifest::{
 };
 
 mod repo;
-pub use repo::{RepoError, work_tree_root};
+pub use repo::{CONFIG_FILE, RepoConfig, RepoError, work_tree_root};
 
 #[cfg(test)]
 mod test_repo;
