@@ -450,37 +450,28 @@ pub(super) fn register_functions(conn: &Connection) -> rusqlite::Result<()> {
     )
 }
 
-/// When no names can be boosted, rank without probing the symbol table.
-/// Multiplying by 1.0 keeps the arithmetic identical to `RANK_BOOSTED`.
-/// Parameters use the same numbering as `RANK_BOOSTED`.
-const RANK: &str = "SELECT c.id,
-       -bm25(chunk_fts, ?3, ?4, ?5) * d.role_weight * 1.0 AS score
+/// Phase 1's statements share one text: `$score` multiplies the weighted
+/// BM25 score, `$joins` adds tables, and `$cut` adds a `WHERE` clause. The
+/// full statements pass an empty `$cut`; the `_CUT` ones restrict the
+/// matches to the chunk IDs of the JSON array `?11`, the candidates of a
+/// pre-cut ([`PRECUT`]). Being one text, the two forms score, filter and
+/// order the same way, so a chunk ranks the same in both.
+macro_rules! rank_sql {
+    ($score:literal, $joins:literal, $cut:expr) => {
+        concat!(
+            "SELECT c.id,
+       -bm25(chunk_fts, ?3, ?4, ?5) * d.role_weight",
+            $score,
+            " AS score
      FROM chunk_fts
      JOIN chunk c ON c.id = chunk_fts.rowid
      JOIN document d ON d.id = c.document_id
-     JOIN source s ON s.id = d.source_id
-     WHERE chunk_fts MATCH ?1 AND s.is_current
-       AND (?6 IS NULL OR d.language = ?6)
-       AND (?7 IS NULL OR d.path GLOB ?7)
-       AND (?10 IS NULL OR (d.role = 'spec') = ?10)
-     ORDER BY score DESC, s.name, d.path, c.start_line, c.end_line
-     LIMIT ?8";
-
-/// Phase 1 with one boosted name: SQLite materializes the matching symbol
-/// IDs from the JSON array `?2`, then checks candidates against that set.
-/// All paths use the same filters, ordering and parameters.
-const RANK_BOOSTED: &str = "SELECT c.id,
-       -bm25(chunk_fts, ?3, ?4, ?5) * d.role_weight
-         * CASE WHEN c.symbol_id IN (
-                  SELECT id FROM symbol WHERE name_key IN (
-                    SELECT value FROM json_each(?2)
-                  )
-                ) THEN ?9 ELSE 1.0 END AS score
-     FROM chunk_fts
-     JOIN chunk c ON c.id = chunk_fts.rowid
-     JOIN document d ON d.id = c.document_id
-     JOIN source s ON s.id = d.source_id
-     WHERE chunk_fts MATCH ?1 AND s.is_current
+     JOIN source s ON s.id = d.source_id",
+            $joins,
+            "
+     WHERE chunk_fts MATCH ?1",
+            $cut,
+            " AND s.is_current
        AND (?6 IS NULL OR d.language = ?6)
        AND (?7 IS NULL OR d.path GLOB ?7)
        AND (?10 IS NULL OR (d.role = 'spec') = ?10)
@@ -488,24 +479,72 @@ const RANK_BOOSTED: &str = "SELECT c.id,
      -- records when the chunk was written, and a reindex keeps the
      -- IDs of unchanged files, so ID order differs from a fresh index.
      ORDER BY score DESC, s.name, d.path, c.start_line, c.end_line
-     LIMIT ?8";
+     LIMIT ?8"
+        )
+    };
+}
 
-/// Retain the original name comparison for queries with several boosted names.
-const RANK_LEGACY: &str = "SELECT c.id,
-       -bm25(chunk_fts, ?3, ?4, ?5) * d.role_weight
+/// When no names can be boosted, rank without probing the symbol table.
+/// Multiplying by 1.0 keeps the arithmetic identical to `RANK_BOOSTED`.
+/// Parameters use the same numbering as `RANK_BOOSTED`.
+macro_rules! rank_plain {
+    ($cut:expr) => {
+        rank_sql!(" * 1.0", "", $cut)
+    };
+}
+
+/// Phase 1 with one boosted name: SQLite materializes the matching symbol
+/// IDs from the JSON array `?2`, then checks candidates against that set.
+macro_rules! rank_boosted {
+    ($cut:expr) => {
+        rank_sql!(
+            "
+         * CASE WHEN c.symbol_id IN (
+                  SELECT id FROM symbol WHERE name_key IN (
+                    SELECT value FROM json_each(?2)
+                  )
+                ) THEN ?9 ELSE 1.0 END",
+            "",
+            $cut
+        )
+    };
+}
+
+/// Retain the original name comparison for queries with several boosted
+/// names: `?2` holds each name between U+001F separators.
+macro_rules! rank_legacy {
+    ($cut:expr) => {
+        rank_sql!(
+            "
          * CASE WHEN instr(?2, char(31) || sym.name_key || char(31)) > 0
-                THEN ?9 ELSE 1.0 END AS score
-     FROM chunk_fts
-     JOIN chunk c ON c.id = chunk_fts.rowid
-     JOIN document d ON d.id = c.document_id
-     JOIN source s ON s.id = d.source_id
-     LEFT JOIN symbol sym ON sym.id = c.symbol_id
-     WHERE chunk_fts MATCH ?1 AND s.is_current
-       AND (?6 IS NULL OR d.language = ?6)
-       AND (?7 IS NULL OR d.path GLOB ?7)
-       AND (?10 IS NULL OR (d.role = 'spec') = ?10)
-     ORDER BY score DESC, s.name, d.path, c.start_line, c.end_line
-     LIMIT ?8";
+                THEN ?9 ELSE 1.0 END",
+            "
+     LEFT JOIN symbol sym ON sym.id = c.symbol_id",
+            $cut
+        )
+    };
+}
+
+/// The `WHERE` clause that restricts a `_CUT` statement to the pre-cut's
+/// candidates.
+macro_rules! cut {
+    () => {
+        " AND chunk_fts.rowid IN (SELECT value FROM json_each(?11))"
+    };
+}
+
+/// Phase 1 with no boosted name: scores every match.
+const RANK: &str = rank_plain!("");
+/// Phase 1 with one boosted name.
+const RANK_BOOSTED: &str = rank_boosted!("");
+/// Phase 1 with several boosted names.
+const RANK_LEGACY: &str = rank_legacy!("");
+/// [`RANK`] over the candidates `?11` alone.
+const RANK_CUT: &str = rank_plain!(cut!());
+/// [`RANK_BOOSTED`] over the candidates `?11` alone.
+const RANK_BOOSTED_CUT: &str = rank_boosted!(cut!());
+/// [`RANK_LEGACY`] over the candidates `?11` alone.
+const RANK_LEGACY_CUT: &str = rank_legacy!(cut!());
 
 /// Phase 2 of a search: what a result shows of the chunk `?1`, its text
 /// included. A chunk of a document that stores its text stores none of its
@@ -1371,6 +1410,164 @@ mod tests {
                 run(ORIGINAL_RANK, &legacy),
                 "query {q:?}"
             );
+        }
+    }
+
+    /// Runs a phase 1 statement for `q` with the names bound as `?2` and,
+    /// for a `_CUT` statement, the candidates `cut` as `?11`: each result's
+    /// chunk ID and the bits of its score.
+    fn rank_rows(
+        store: &Store,
+        sql: &str,
+        q: &SearchQuery<'_>,
+        bound_names: &str,
+        cut: Option<&[i64]>,
+    ) -> Vec<(i64, u64)> {
+        let fts = fts_query(q.text).unwrap();
+        let mut statement = store.conn.prepare(sql).unwrap();
+        let mut bound: Vec<Box<dyn rusqlite::ToSql>> = vec![
+            Box::new(fts),
+            Box::new(bound_names.to_owned()),
+            Box::new(10.0),
+            Box::new(5.0),
+            Box::new(1.0),
+            Box::new(q.language.map(str::to_owned)),
+            Box::new(q.path.map(str::to_owned)),
+            Box::new(q.limit),
+            Box::new(NAME_BOOST),
+            Box::new(q.only.map(|s| s == Scope::Spec)),
+        ];
+        if let Some(cut) = cut {
+            bound.push(Box::new(serde_json::to_string(cut).unwrap()));
+        }
+        let rows = statement
+            .query_map(rusqlite::params_from_iter(bound.iter()), |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, f64>(1)?.to_bits()))
+            })
+            .unwrap();
+        rows.collect::<rusqlite::Result<Vec<_>>>().unwrap()
+    }
+
+    /// Every chunk ID `chunk_fts` matches for `text`.
+    fn matching_rowids(store: &Store, text: &str) -> Vec<i64> {
+        let fts = fts_query(text).unwrap();
+        let mut stmt = store
+            .conn
+            .prepare("SELECT rowid FROM chunk_fts WHERE chunk_fts MATCH ?1")
+            .unwrap();
+        stmt.query_map([fts], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    /// The names bound as `?2` for `sql`: a JSON array for the boosted
+    /// statements, the U+001F-separated list for the legacy ones.
+    fn bound_names_for(sql: &str, names: &[String]) -> String {
+        if sql == RANK_BOOSTED || sql == RANK_BOOSTED_CUT {
+            serde_json::to_string(names).unwrap()
+        } else {
+            let mut joined = String::from("\u{1f}");
+            for name in names {
+                joined.push_str(name);
+                joined.push('\u{1f}');
+            }
+            joined
+        }
+    }
+
+    #[test]
+    fn restricted_rank_matches_full_rank_on_its_candidates() {
+        let f = fixture();
+        let cases = [
+            query("validate"),
+            SearchQuery {
+                limit: 1,
+                ..query("validate token")
+            },
+            SearchQuery {
+                path: Some("web/*"),
+                ..query("validate")
+            },
+            SearchQuery {
+                only: Some(Scope::Spec),
+                ..query("jti")
+            },
+            query("nothingmatches"),
+        ];
+        for q in cases {
+            let names = f.store.boosted_names(q.text).unwrap();
+            let every = matching_rowids(&f.store, q.text);
+            for (full, cut) in [
+                (RANK, RANK_CUT),
+                (RANK_BOOSTED, RANK_BOOSTED_CUT),
+                (RANK_LEGACY, RANK_LEGACY_CUT),
+            ] {
+                let bound = bound_names_for(full, &names);
+                assert_eq!(
+                    rank_rows(&f.store, cut, &q, &bound, Some(&every)),
+                    rank_rows(&f.store, full, &q, &bound, None),
+                    "query {q:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn restricted_rank_keeps_only_its_candidates() {
+        let f = fixture();
+        let q = query("validate");
+        let every = rank_rows(&f.store, RANK, &q, "", None);
+        assert!(every.len() > 2, "{every:?}");
+        let some: Vec<i64> = every.iter().skip(1).map(|&(id, _)| id).collect();
+        let restricted = rank_rows(&f.store, RANK_CUT, &q, "", Some(&some));
+        assert_eq!(restricted, every[1..]);
+    }
+
+    #[test]
+    fn restricted_rank_looks_up_rowids() {
+        let f = fixture();
+        for sql in [RANK_CUT, RANK_BOOSTED_CUT, RANK_LEGACY_CUT] {
+            let plan: Vec<String> = f
+                .store
+                .conn
+                .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                .unwrap()
+                .query_map(
+                    params![
+                        "\"validate\"",
+                        "[\"validate\"]",
+                        10.0,
+                        5.0,
+                        1.0,
+                        None::<&str>,
+                        None::<&str>,
+                        10,
+                        3.0,
+                        None::<bool>,
+                        "[1, 2]"
+                    ],
+                    |row| row.get(3),
+                )
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap();
+            // FTS5 walks the match once and the IN test drops a match
+            // before its chunk row is read: each table behind the match is
+            // looked up by ID, never scanned.
+            assert!(
+                plan.iter().any(|step| step.contains("json_each")),
+                "{sql}: {plan:?}"
+            );
+            for table in ["c", "d", "s", "sym"] {
+                assert!(
+                    plan.iter().all(|step| {
+                        let scanned = format!("SCAN {table}");
+                        step != &scanned && !step.starts_with(&format!("{scanned} "))
+                    }),
+                    "{sql}: {plan:?}"
+                );
+            }
         }
     }
 
