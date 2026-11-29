@@ -1,0 +1,20 @@
+[package]
+name = "grep-crates-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Standalone: not a workspace member, its own lockfile.
+[workspace]
+
+[dependencies]
+grep-matcher = "0.1"
+grep-regex = "0.1.15"
+grep-searcher = "0.1.18"
+rayon = "1"
+regex = "1"
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde_json = "1"
+
+[profile.release]
+debug = "line-tables-only"

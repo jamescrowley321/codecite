@@ -1,0 +1,1 @@
+{"rustc":11835527281324007204,"features":"","declared_features":"","target":0,"profile":0,"path":0,"deps":[[2543204310390312751,"build_script_build",false,5766030029120056840]],"local":[{"RerunIfChanged":{"output":"release/build/crossbeam-epoch-ab6dbe50436f4871/output","paths":["build.rs"]}}],"rustflags":[],"config":0,"compile_kind":0}
