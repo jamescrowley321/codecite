@@ -1109,12 +1109,10 @@ fn human_matches(matches: &[GrepMatch]) -> String {
     // `write!` to a `String` can't fail.
     let _ = write!(out, "{n} match{}", if n == 1 { "" } else { "es" });
     if shared {
-        let _ = write!(
-            out,
-            " · {} · indexed {}",
-            escape_controls(&first.license_class),
-            escape_controls(&first.indexed_at)
-        );
+        out.push_str(&provenance(
+            first.license_class.as_deref(),
+            &first.indexed_at,
+        ));
     }
     out.push('\n');
     if shared {
@@ -1126,12 +1124,7 @@ fn human_matches(matches: &[GrepMatch]) -> String {
             out.push_str(" · dirty");
         }
         if !shared {
-            let _ = write!(
-                out,
-                " · {} · indexed {}",
-                escape_controls(&m.license_class),
-                escape_controls(&m.indexed_at)
-            );
+            out.push_str(&provenance(m.license_class.as_deref(), &m.indexed_at));
         }
         let _ = writeln!(
             out,
@@ -1273,12 +1266,10 @@ fn human_definitions(found: &Definitions) -> String {
         out.push_str(" · ambiguous");
     }
     if let Some(first) = shared {
-        let _ = write!(
-            out,
-            " · {} · indexed {}",
-            escape_controls(&first.license_class),
-            escape_controls(&first.indexed_at)
-        );
+        out.push_str(&provenance(
+            first.license_class.as_deref(),
+            &first.indexed_at,
+        ));
     }
     out.push('\n');
     if let Some(first) = shared {
@@ -1297,12 +1288,7 @@ fn human_definitions(found: &Definitions) -> String {
             out.push_str(" · dirty");
         }
         if shared.is_none() {
-            let _ = write!(
-                out,
-                " · {} · indexed {}",
-                escape_controls(&d.license_class),
-                escape_controls(&d.indexed_at)
-            );
+            out.push_str(&provenance(d.license_class.as_deref(), &d.indexed_at));
         }
         if let Some(line) = d.snippet.lines().map(str::trim).find(|l| !l.is_empty()) {
             let _ = write!(
@@ -1347,12 +1333,10 @@ fn human(results: &[SearchResult]) -> String {
     // `write!` to a `String` can't fail.
     let _ = write!(out, "{n} result{}", if n == 1 { "" } else { "s" });
     if shared {
-        let _ = write!(
-            out,
-            " · {} · indexed {}",
-            escape_controls(&first.license_class),
-            escape_controls(&first.indexed_at)
-        );
+        out.push_str(&provenance(
+            first.license_class.as_deref(),
+            &first.indexed_at,
+        ));
     }
     out.push('\n');
     if shared {
@@ -1376,12 +1360,7 @@ fn human(results: &[SearchResult]) -> String {
             out.push_str(" · older version pinned");
         }
         if !shared {
-            let _ = write!(
-                out,
-                " · {} · indexed {}",
-                escape_controls(&r.license_class),
-                escape_controls(&r.indexed_at)
-            );
+            out.push_str(&provenance(r.license_class.as_deref(), &r.indexed_at));
         }
         if let Some(line) = r.snippet.lines().map(str::trim).find(|l| !l.is_empty()) {
             let _ = write!(
@@ -1440,6 +1419,19 @@ fn error_text(err: &anyhow::Error) -> String {
         }
     }
     text
+}
+
+/// ` · <class> · indexed <at>` for a result from a classed source, and
+/// ` · indexed <at>` for one from a source with no class, escaped.
+fn provenance(license_class: Option<&str>, indexed_at: &str) -> String {
+    match license_class {
+        Some(class) => format!(
+            " · {} · indexed {}",
+            escape_controls(class),
+            escape_controls(indexed_at)
+        ),
+        None => format!(" · indexed {}", escape_controls(indexed_at)),
+    }
 }
 
 fn escape_controls(text: &str) -> String {
@@ -2025,7 +2017,7 @@ section · Checking\\u{1b}[2J · MUST · quote · indexed 2026-10-20T06:00:00Z
             id: format!("codecite . app . {path}/callback()."),
             kind: "method".into(),
             role,
-            license_class: "adapt".into(),
+            license_class: Some("adapt".into()),
             instruction: None,
             indexed_at: "2026-10-20T06:00:00Z".into(),
             dirty: false,
@@ -2054,7 +2046,7 @@ app@0123456789ab:tests/a.rs#L1-L5 · method callback · test · dirty · pub fn 
 "
         );
         let mut other = definition("src/b.rs", "source");
-        other.license_class = "quote".into();
+        other.license_class = Some("quote".into());
         let out = human_definitions(&Definitions {
             symbol: "callback".into(),
             ambiguous: true,
@@ -2111,7 +2103,7 @@ app@0123456789ab:src/b.rs#L1-L5 · method callback · source · quote · indexed
             title: None,
             anchor: None,
             strength: None,
-            license_class: "adapt".into(),
+            license_class: Some("adapt".into()),
             indexed_at: "2026-10-20T06:00:00Z".into(),
             dirty: Some(false),
             text: "# Title\u{1b}]52;c;ZWNobyBoaQ==\u{7}\n\tend".into(),
@@ -2145,7 +2137,7 @@ code · adapt · indexed 2026-10-20T06:00:00Z
             anchor: None,
             role: "source",
             score: 2.46,
-            license_class: "adapt".into(),
+            license_class: Some("adapt".into()),
             instruction: None,
             indexed_at: "2026-10-20T06:00:00Z".into(),
             dirty: Some(false),
@@ -2165,7 +2157,7 @@ code · adapt · indexed 2026-10-20T06:00:00Z
             anchor: None,
             role: "source",
             score: 1.0,
-            license_class: "MIT".into(),
+            license_class: Some("MIT".into()),
             instruction: None,
             indexed_at: "2026-10-29T00:00:00Z".into(),
             dirty: None,
@@ -2197,7 +2189,7 @@ code · adapt · indexed 2026-10-20T06:00:00Z
     fn mixed_provenance_stays_on_each_hits_line() {
         let a = result("x@0123456789abcdef0123456789abcdef01234567:a#L1");
         let mut b = result("y@0123456789abcdef0123456789abcdef01234567:b#L1");
-        b.license_class = "quote".into();
+        b.license_class = Some("quote".into());
         let text = human(&[a, b]);
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines, ["2 results", lines[1], lines[2]], "{text}");
@@ -2233,7 +2225,7 @@ app@0123456789ab:a.rs#L1-L5 · function · x
     #[test]
     fn the_human_form_puts_differing_fields_on_each_line() {
         let mut quote = code("b.rs", None, "  \n\t\n");
-        quote.license_class = "quote".into();
+        quote.license_class = Some("quote".into());
         let mut later = code("c.rs", None, "y");
         later.indexed_at = "2026-10-21T06:00:00Z".into();
         assert_eq!(
@@ -2281,7 +2273,7 @@ app@0123456789ab:b.rs#L1-L5 · function · quote · indexed 2026-10-20T06:00:00Z
             anchor: None,
             role: "spec",
             score: 12.34,
-            license_class: "quote".into(),
+            license_class: Some("quote".into()),
             instruction: None,
             indexed_at: "2026-10-20T06:00:00Z".into(),
             dirty: None,
@@ -2406,7 +2398,7 @@ app@0123456789ab:b.rs#L1-L5 · function · quote · indexed 2026-10-20T06:00:00Z
             citation: citation.into(),
             kind: "code".into(),
             role: "source",
-            license_class: "adapt".into(),
+            license_class: Some("adapt".into()),
             instruction: None,
             indexed_at: "2026-10-20T06:00:00Z".into(),
             dirty: Some(false),
@@ -2427,7 +2419,7 @@ app@0123456789ab:src/b.rs#L7 · dirty: let jti = x;\\u{1b}
 "
         );
         let mut spec = matched("rfc9449@sha256:0123456789ab#section-4.3/step-2", "The jti");
-        spec.license_class = "quote".into();
+        spec.license_class = Some("quote".into());
         spec.dirty = None;
         let out = human_matches(&[matched("app@0123456:a.rs#L1", "x"), spec]);
         assert_eq!(
@@ -2449,8 +2441,8 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · quote · indexed 2026-10-20T06
     fn the_human_forms_print_an_approach_only_results_instruction() {
         use codecite_core::APPROACH_ONLY_INSTRUCTION as NEVER_COPY;
         let line = format!("instruction: {NEVER_COPY}\n");
-        let approach_only = |class: &mut String, instruction: &mut Option<String>| {
-            *class = "approach_only".into();
+        let approach_only = |class: &mut Option<String>, instruction: &mut Option<String>| {
+            *class = Some("approach_only".into());
             *instruction = Some(NEVER_COPY.into());
         };
 
@@ -2504,7 +2496,7 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · quote · indexed 2026-10-20T06
             title: None,
             anchor: None,
             strength: None,
-            license_class: "approach_only".into(),
+            license_class: Some("approach_only".into()),
             indexed_at: "2026-10-20T06:00:00Z".into(),
             dirty: Some(false),
             text: "fn a() {}".into(),
@@ -2555,7 +2547,7 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · quote · indexed 2026-10-20T06
             title: Some("Headers".into()),
             strength: vec!["MUST".into()],
             scope: RuleScope::default(),
-            license_class: "approach_only".into(),
+            license_class: Some("approach_only".into()),
             indexed_at: "2026-10-20T06:00:00Z".into(),
             text: text.clone(),
             truncated: false,
@@ -2587,7 +2579,7 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · quote · indexed 2026-10-20T06
             title: None,
             anchor: None,
             strength: None,
-            license_class: "approach_only".into(),
+            license_class: Some("approach_only".into()),
             indexed_at: "2026-10-20T06:00:00Z".into(),
             dirty: None,
             text: text.clone(),
@@ -2655,7 +2647,7 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · quote · indexed 2026-10-20T06
             anchor: Some("title".into()),
             role: "docs",
             score: 1.0,
-            license_class: "adapt".into(),
+            license_class: Some("adapt".into()),
             instruction: None,
             indexed_at: "2026-10-20T06:00:00Z".into(),
             dirty: None,

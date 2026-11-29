@@ -235,8 +235,9 @@ impl fmt::Display for CiteResult {
         if let Some(strength) = self.strength.as_ref().filter(|s| !s.is_empty()) {
             write!(f, " · {}", strength.join(", "))?;
         }
-        if let (Some(class), Some(at)) = (&self.license_class, &self.indexed_at) {
-            write!(f, " · {class} · indexed {at}")?;
+        if let Some(at) = &self.indexed_at {
+            super::read::write_class(f, self.license_class.as_deref())?;
+            write!(f, " · indexed {at}")?;
         }
         writeln!(f)?;
         if let Some(by) = &self.superseded_by {
@@ -345,7 +346,7 @@ impl Store {
             kind: Some(read.kind),
             title: read.title,
             anchor: read.anchor,
-            license_class: Some(read.license_class),
+            license_class: read.license_class,
             indexed_at: Some(read.indexed_at),
             text: Some(read.text),
             truncated: Some(read.truncated),

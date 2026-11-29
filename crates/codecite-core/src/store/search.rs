@@ -115,7 +115,8 @@ pub struct SearchResult {
     /// kind come in this one order.
     pub score: f64,
     /// How agents may use the source: `adapt`, `approach_only` or `quote`.
-    pub license_class: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub license_class: Option<String>,
     /// When the chunk's source was last indexed.
     pub indexed_at: String,
     /// For code, whether the file differed from the cited commit when it
@@ -310,7 +311,7 @@ impl Store {
             let is_spec = fetched && !has_text;
             let (snippet, snippet_truncated) = snippet(&text);
             let role = stored_role(row, 17)?.as_str();
-            let license_class: String = row.get(11)?;
+            let license_class: Option<String> = row.get(11)?;
             let citation = if is_spec {
                 spec_citation(&source, &revision, &kind, number, parent_number)
             } else if fetched {
@@ -330,7 +331,7 @@ impl Store {
                 anchor: heading(16)?,
                 role,
                 score,
-                instruction: copy_instruction(&license_class),
+                instruction: copy_instruction(license_class.as_deref()),
                 license_class,
                 indexed_at: row.get(12)?,
                 dirty: (!fetched).then_some(dirty),
@@ -1024,7 +1025,7 @@ mod tests {
             .find(|r| r.symbol.as_deref() == Some("validate"))
             .unwrap();
         assert_eq!(code.kind, "function");
-        assert_eq!(code.license_class, "adapt");
+        assert_eq!(code.license_class.as_deref(), Some("adapt"));
         assert_eq!(code.dirty, Some(true));
         assert_eq!(code.snippet, VALIDATE);
         assert!(!code.snippet_truncated);
@@ -1040,7 +1041,7 @@ mod tests {
         );
         assert!(matches!(step.citation.parse(), Ok(Citation::Spec(_))));
         assert_eq!(step.kind, "step");
-        assert_eq!(step.license_class, "quote");
+        assert_eq!(step.license_class.as_deref(), Some("quote"));
         assert_eq!(step.dirty, None);
         assert_eq!(step.snippet, "The jti MUST be unique.");
         let section = &f.search("checking dpop")[0];

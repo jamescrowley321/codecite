@@ -62,7 +62,8 @@ pub struct GrepMatch {
     /// `docs` or `spec`.
     pub role: &'static str,
     /// How agents may use the source: `adapt`, `approach_only` or `quote`.
-    pub license_class: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub license_class: Option<String>,
     /// When the line's source was last indexed.
     pub indexed_at: String,
     /// For code, whether the file differed from the cited commit when it
@@ -90,7 +91,7 @@ struct DocRow {
     source: String,
     source_kind: String,
     revision: String,
-    license_class: String,
+    license_class: Option<String>,
     indexed_at: String,
     /// Whether the document is stored with its text: every file, and a
     /// fetched document that is not a spec.
@@ -117,7 +118,7 @@ impl DocRow {
             dirty: (!self.is_fetched()).then_some(self.dirty),
             text: text.to_owned(),
             truncated,
-            instruction: copy_instruction(&self.license_class),
+            instruction: copy_instruction(self.license_class.as_deref()),
         }
     }
 }
@@ -526,7 +527,7 @@ mod tests {
         let first = &matches[0];
         assert_eq!(first.kind, "code");
         assert_eq!(first.role, "source");
-        assert_eq!(first.license_class, "adapt");
+        assert_eq!(first.license_class.as_deref(), Some("adapt"));
         assert_eq!(first.dirty, Some(true));
         assert_eq!(first.text, "    jti.len() > 8");
         assert!(matches!(first.citation.parse(), Ok(Citation::Code(_))));
@@ -621,7 +622,7 @@ mod tests {
         assert_eq!(matches[0].text, "2. The jti MUST be unique.");
         assert_eq!(matches[0].kind, "step");
         assert_eq!(matches[0].role, "spec");
-        assert_eq!(matches[0].license_class, "quote");
+        assert_eq!(matches[0].license_class.as_deref(), Some("quote"));
         assert_eq!(matches[0].dirty, None);
         assert_eq!(matches[2].kind, "section");
         assert!(matches!(matches[0].citation.parse(), Ok(Citation::Spec(_))));

@@ -86,7 +86,8 @@ pub struct ReadResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub strength: Option<Vec<String>>,
     /// How agents may use the source: `adapt`, `approach_only` or `quote`.
-    pub license_class: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub license_class: Option<String>,
     /// When the source was last indexed.
     pub indexed_at: String,
     /// For code, whether the file differed from the cited commit when it
@@ -128,7 +129,8 @@ impl fmt::Display for ReadResult {
         if let Some(strength) = self.strength.as_ref().filter(|s| !s.is_empty()) {
             write!(f, " · {}", strength.join(", "))?;
         }
-        write!(f, " · {} · indexed {}", self.license_class, self.indexed_at)?;
+        write_class(f, self.license_class.as_deref())?;
+        write!(f, " · indexed {}", self.indexed_at)?;
         if self.dirty == Some(true) {
             write!(f, " · dirty")?;
         }
@@ -157,7 +159,7 @@ pub(super) struct SourceRow {
     pub(super) id: i64,
     pub(super) name: String,
     pub(super) revision: String,
-    pub(super) license_class: String,
+    pub(super) license_class: Option<String>,
     pub(super) indexed_at: String,
 }
 
@@ -370,7 +372,7 @@ impl Store {
             dirty: document.dirty,
             text,
             truncated,
-            instruction: instruction(&source.license_class, truncated),
+            instruction: instruction(source.license_class.as_deref(), truncated),
             older_versions,
         })
     }
@@ -623,7 +625,7 @@ impl Store {
             dirty: None,
             text,
             truncated,
-            instruction: instruction(&source.license_class, truncated),
+            instruction: instruction(source.license_class.as_deref(), truncated),
             older_versions: self.older_versions(&source.name, source.id)?,
         })
     }
@@ -935,13 +937,23 @@ pub(super) fn write_text(f: &mut fmt::Formatter<'_>, text: &str) -> fmt::Result 
     writeln!(f)
 }
 
+/// Writes ` · <class>` for a source that has a license class, and
+/// nothing for one that has none.
+pub(super) fn write_class(f: &mut fmt::Formatter<'_>, license_class: Option<&str>) -> fmt::Result {
+    match license_class {
+        Some(class) => write!(f, " · {class}"),
+        None => Ok(()),
+    }
+}
+
 /// The instruction a result from a source of `license_class` carries, when
 /// its text is `truncated` or whole: quote a `quote` source exactly, and
-/// never copy from an `approach_only` one. An `adapt` source has none.
-pub(super) fn instruction(license_class: &str, truncated: bool) -> Option<String> {
+/// never copy from an `approach_only` one. An `adapt` source, or one with
+/// no class, has none.
+pub(super) fn instruction(license_class: Option<&str>, truncated: bool) -> Option<String> {
     match license_class {
-        "quote" if truncated => Some(QUOTE_TRUNCATED_INSTRUCTION.into()),
-        "quote" => Some(QUOTE_INSTRUCTION.into()),
+        Some("quote") if truncated => Some(QUOTE_TRUNCATED_INSTRUCTION.into()),
+        Some("quote") => Some(QUOTE_INSTRUCTION.into()),
         _ => copy_instruction(license_class),
     }
 }
@@ -950,8 +962,8 @@ pub(super) fn instruction(license_class: &str, truncated: bool) -> Option<String
 /// carries: only an `approach_only` source's, never to copy it. Search,
 /// grep and definition results carry this one; a `quote` source's text is
 /// quoted from `read`.
-pub(super) fn copy_instruction(license_class: &str) -> Option<String> {
-    (license_class == "approach_only").then(|| APPROACH_ONLY_INSTRUCTION.into())
+pub(super) fn copy_instruction(license_class: Option<&str>) -> Option<String> {
+    (license_class == Some("approach_only")).then(|| APPROACH_ONLY_INSTRUCTION.into())
 }
 
 /// The first `max_lines` of `lines` joined, cut to [`MAX_READ_BYTES`], and
@@ -1177,7 +1189,7 @@ mod tests {
         assert_eq!(r.kind, "code");
         assert_eq!(r.text, "    check();\n}");
         assert_eq!((r.dirty, r.truncated), (Some(true), false));
-        assert_eq!(r.license_class, "adapt");
+        assert_eq!(r.license_class.as_deref(), Some("adapt"));
         assert_eq!(r.instruction, None);
         assert_eq!((r.title, r.strength), (None, None));
         let r = f.ok(&format!("app@{HEAD}:src/lib.rs#L5"));
@@ -1309,7 +1321,7 @@ mod tests {
         assert_eq!(r.title.as_deref(), Some("Checking DPoP Proofs"));
         assert!(r.text.starts_with("4.3.  Checking DPoP Proofs\n"));
         assert_eq!(r.strength, Some(vec![]));
-        assert_eq!((r.license_class.as_str(), r.dirty), ("quote", None));
+        assert_eq!((r.license_class.as_deref(), r.dirty), (Some("quote"), None));
         // A quote source's text comes with the instruction to quote it.
         assert_eq!(r.instruction.as_deref(), Some(QUOTE_INSTRUCTION));
         let r = f.ok("rfc9449@sha256:1a2b3c4d5e6f#section-4.3/step-12");
@@ -1574,6 +1586,19 @@ pub fn validate() {{
 "
             )
         );
+        // A source with no class prints none before its indexed time.
+        r.license_class = None;
+        assert_eq!(
+            r.to_string(),
+            format!(
+                "app@{HEAD}:src/lib.rs#L1-L2
+code · indexed 2026-10-20T06:00:00Z · dirty
+
+pub fn validate() {{
+… (truncated)
+"
+            )
+        );
     }
 
     #[test]
@@ -1718,7 +1743,7 @@ pub fn validate() {{
         assert_eq!(r.kind, "document");
         assert_eq!(r.text, "Intro.\n## Install\n\nRun it.");
         assert_eq!((r.title, r.anchor, r.dirty), (None, None, None));
-        assert_eq!(r.license_class, "quote");
+        assert_eq!(r.license_class.as_deref(), Some("quote"));
         assert!(r.instruction.is_some());
 
         let err = f.read("notes@sha256:9a9b00000000#L9-L11").unwrap_err();

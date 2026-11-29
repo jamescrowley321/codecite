@@ -66,7 +66,8 @@ pub struct Reference {
     /// Whether `text` was cut.
     pub truncated: bool,
     /// How agents may use the source: `adapt`, `approach_only` or `quote`.
-    pub license_class: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub license_class: Option<String>,
     /// For an `approach_only` source, the instruction not to copy its code,
     /// as search and grep results carry it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -226,7 +227,7 @@ impl Store {
                 role: role.as_str(),
                 text: String::new(),
                 truncated: false,
-                instruction: copy_instruction(&row.get::<_, String>(10)?),
+                instruction: copy_instruction(row.get::<_, Option<String>>(10)?.as_deref()),
                 license_class: row.get(10)?,
                 indexed_at: row.get(11)?,
                 dirty: row.get(7)?,
@@ -485,7 +486,7 @@ impl Store {
                     row.get::<_, String>(0)?,
                     row.get::<_, Option<String>>(1)?,
                     code_citation(&source, &revision, &path, row.get(2)?, row.get(3)?),
-                    row.get::<_, String>(7)?,
+                    row.get::<_, Option<String>>(7)?,
                     row.get::<_, String>(8)?,
                     source,
                 ))
@@ -496,7 +497,7 @@ impl Store {
                 name,
                 kind,
                 Some(citation),
-                Some(class),
+                class,
                 Some(indexed),
                 Some(source),
             ),

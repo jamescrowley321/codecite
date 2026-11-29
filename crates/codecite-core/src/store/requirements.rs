@@ -43,7 +43,8 @@ pub struct Requirements {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     /// How agents may use the document: `quote` for a spec.
-    pub license_class: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub license_class: Option<String>,
     /// When the document was last indexed.
     pub indexed_at: String,
     /// The governing sections: the one asked about, its subsections, then
@@ -101,7 +102,8 @@ impl fmt::Display for Requirements {
         if let Some(title) = &self.title {
             write!(f, " · {title}")?;
         }
-        writeln!(f, " · {} · indexed {}", self.license_class, self.indexed_at)?;
+        super::read::write_class(f, self.license_class.as_deref())?;
+        writeln!(f, " · indexed {}", self.indexed_at)?;
         if let Some(instruction) = &self.instruction {
             writeln!(f, "instruction: {instruction}")?;
         }
@@ -328,7 +330,7 @@ impl Store {
             indexed_at: source.indexed_at.clone(),
             sections: groups,
             truncated,
-            instruction: instruction(&source.license_class, truncated),
+            instruction: instruction(source.license_class.as_deref(), truncated),
         })
     }
 
@@ -817,7 +819,7 @@ mod tests {
         let r = store.requirements("Logout §2.2 step 1", &options).unwrap();
         assert_eq!(r.citation, format!("{PINNED}#section-2.2"));
         assert_eq!(r.title.as_deref(), Some("Logout Token Validation"));
-        assert_eq!(r.license_class, "quote");
+        assert_eq!(r.license_class.as_deref(), Some("quote"));
         assert_eq!(r.instruction.as_deref(), Some(crate::QUOTE_INSTRUCTION));
         assert!(!r.truncated);
         assert_eq!(

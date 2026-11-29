@@ -9,8 +9,8 @@ use codecite_core::{
 };
 
 use super::{
-    HUMAN_SNIPPET_CHARS, abbreviate_commit, cut, escape_controls, project_dirs, to_stdout,
-    write_json,
+    HUMAN_SNIPPET_CHARS, abbreviate_commit, cut, escape_controls, project_dirs, provenance,
+    to_stdout, write_json,
 };
 
 /// What `codecite refs -h` says it prints.
@@ -186,12 +186,10 @@ fn human_references(found: &References) -> String {
         let _ = write!(out, ", the first {}", found.results.len());
     }
     if let Some(first) = shared {
-        let _ = write!(
-            out,
-            " · {} · indexed {}",
-            escape_controls(&first.license_class),
-            escape_controls(&first.indexed_at)
-        );
+        out.push_str(&provenance(
+            first.license_class.as_deref(),
+            &first.indexed_at,
+        ));
     }
     out.push('\n');
     for r in &found.results {
@@ -206,12 +204,7 @@ fn human_references(found: &References) -> String {
             out.push_str(" · dirty");
         }
         if shared.is_none() {
-            let _ = write!(
-                out,
-                " · {} · indexed {}",
-                escape_controls(&r.license_class),
-                escape_controls(&r.indexed_at)
-            );
+            out.push_str(&provenance(r.license_class.as_deref(), &r.indexed_at));
         }
         let _ = write!(
             out,
