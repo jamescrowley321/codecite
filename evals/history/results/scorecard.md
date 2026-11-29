@@ -48,18 +48,18 @@
 | terraform-provider-descope | all | grep | 32 | 0.19 | 0.62 | 0.34 |
 | terraform-provider-descope | all | popular | 32 | 0.12 | 0.78 | 0.35 |
 
-- blind-peer-review: chunks: 1382 written · elapsed: 0.47s
-- codecite: chunks: 2294 written · elapsed: 0.62s
-- identity-model: chunks: 10000 written · elapsed: 1.46s
-- identity-stack: chunks: 3919 written · elapsed: 0.92s
-- terraform-provider-descope: chunks: 3835 written · elapsed: 0.70s
+- blind-peer-review: chunks: 1382 written · elapsed: 0.51s
+- codecite: chunks: 2294 written · elapsed: 0.64s
+- identity-model: chunks: 10000 written · elapsed: 1.41s
+- identity-stack: chunks: 3919 written · elapsed: 0.71s
+- terraform-provider-descope: chunks: 3835 written · elapsed: 0.58s
 
 ## Cost per query
 
 | Repository | Queries | codecite bytes | codecite ms | rg -n bytes | rg -n ms | rg -l bytes | rg -l ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| blind-peer-review | 36 | 734 | 6.5 (9.4) | 224971 | 7.9 (17.7) | 4574 | 7.2 (9.6) |
-| codecite | 44 | 709 | 9.0 (17.8) | 519336 | 14.9 (27.0) | 4843 | 8.1 (10.5) |
-| identity-model | 48 | 731 | 17.6 (23.0) | 346853 | 11.9 (41.1) | 16160 | 11.8 (19.9) |
-| identity-stack | 46 | 673 | 7.9 (14.6) | 107254 | 12.8 (17.6) | 5746 | 10.3 (14.9) |
-| terraform-provider-descope | 32 | 691 | 5.8 (9.6) | 26093 | 7.7 (25.7) | 2019 | 7.7 (17.4) |
+| blind-peer-review | 36 | 734 | 6.2 (9.3) | 224971 | 7.6 (16.5) | 4574 | 6.8 (8.3) |
+| codecite | 44 | 709 | 8.9 (16.7) | 519336 | 15.0 (27.8) | 4843 | 8.4 (10.7) |
+| identity-model | 48 | 731 | 14.9 (19.9) | 346853 | 10.4 (35.8) | 16160 | 9.9 (16.7) |
+| identity-stack | 46 | 673 | 7.1 (10.5) | 107254 | 12.3 (16.5) | 5746 | 9.1 (12.9) |
+| terraform-provider-descope | 32 | 691 | 5.5 (7.8) | 26093 | 7.3 (21.5) | 2019 | 7.0 (15.2) |
