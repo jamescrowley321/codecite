@@ -15,10 +15,13 @@ workspace = true
 
 [dependencies]
 codecite-core.workspace = true
+ego-tree.workspace = true
 regex.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+scraper.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

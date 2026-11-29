@@ -301,7 +301,6 @@ version = "0.0.1"
 dependencies = [
  "codecite-core",
  "codecite-spec",
- "ego-tree",
  "globset",
  "prost",
  "pulldown-cmark",
@@ -359,13 +358,16 @@ name = "codecite-spec"
 version = "0.0.1"
 dependencies = [
  "codecite-core",
+ "ego-tree",
  "proptest",
  "regex",
  "rusqlite",
  "schemars",
+ "scraper",
  "serde",
  "serde_json",
  "tempfile",
+ "thiserror",
 ]
 
 [[package]]

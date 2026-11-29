@@ -11,6 +11,14 @@
 //! and citing it. This crate depends on `codecite-core` alone and reads the
 //! store through its public API.
 
+pub mod html;
+
+mod parse;
+pub use parse::{
+    SpecDocument, SpecError, SpecFormat, SpecRelations, SpecSection, SpecStep, line_number,
+    split_spec,
+};
+
 mod keyword;
 pub use keyword::requirement_keywords;
 

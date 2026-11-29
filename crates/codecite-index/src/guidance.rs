@@ -6,8 +6,8 @@ use codecite_core::{RuleScope, SectionNumber, Slugs, is_invisible_format};
 use codecite_spec::requirement_keywords;
 use pulldown_cmark::{Event, LinkType, Options, Parser, Tag, TagEnd};
 
-use crate::SpecSection;
 use crate::chunk::{Heading, markdown_headings};
+use codecite_spec::SpecSection;
 
 /// The comment that opens a rule's scope: `<!-- codecite-scope`, then TOML
 /// up to `-->`.

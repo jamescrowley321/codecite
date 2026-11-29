@@ -8,8 +8,8 @@
 //! and [`Clones`] keeps a partial clone of each git source's repository.
 //! [`index_corpus`] fetches a corpus's documents and pinned commits, runs the
 //! other steps over its local sources and git sources' checkouts, splits
-//! each document into spec sections and steps, and writes the result into
-//! its store.
+//! each document into spec sections and steps through `codecite-spec`, and
+//! writes the result into its store.
 
 mod add;
 pub use add::{Added, add_sources};
@@ -57,11 +57,6 @@ mod test_server;
 
 mod scip;
 pub use scip::{MAX_SCIP_SIZE, ScipError, decode_scip, read_scip, read_scip_bytes};
-
-mod spec;
-pub use spec::{
-    SpecDocument, SpecError, SpecFormat, SpecRelations, SpecSection, SpecStep, split_spec,
-};
 
 mod walk;
 pub use walk::{

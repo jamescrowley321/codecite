@@ -18,10 +18,10 @@ use sha2::{Digest, Sha256};
 use crate::{
     CHUNKER_VERSION, Checkout, Chunker, Chunks, Clones, DocumentSource, Error, Fetcher, GitSource,
     GuidanceError, GuidanceRule, GuidanceSource, Language, LicenseClass, LocalSource, LocalTree,
-    MAX_DOCUMENT_SIZE, Manifest, Result, SkipReason, Source, SpecError, SpecSection, WalkOptions,
-    decode_scip, document::split_document, manifest::excluded, read_scip_bytes, split_guidance,
-    split_spec, walk_local,
+    MAX_DOCUMENT_SIZE, Manifest, Result, SkipReason, Source, WalkOptions, decode_scip,
+    document::split_document, manifest::excluded, read_scip_bytes, split_guidance, walk_local,
 };
+use codecite_spec::{SpecSection, split_spec};
 
 /// What an index run did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -704,8 +704,10 @@ fn index_document(
             )?
         }
         // Any other page is split at its own headings, like a file in a
-        // repository, and keeps the text its lines count in.
-        Err(SpecError::UnknownFormat) => {
+        // repository, and keeps the text its lines count in. `SpecError` is
+        // `#[non_exhaustive]` and `UnknownFormat` its only variant, so a
+        // page the spec parser refuses for any reason is generic.
+        Err(_) => {
             let generic = split_document(page, &doc.url);
             store.write_split_document(
                 source_id,
