@@ -1,0 +1,5 @@
+{
+ "exit": 0,
+ "stdout": "{\"citation\":\"house-rules@sha256:67906972707a#section-1\",\"indexed_at\":\"<indexed_at>\",\"instruction\":\"Quote this text exactly, with its citation; never paraphrase it.\",\"kind\":\"section\",\"license_class\":\"quote\",\"strength\":[\"MUST\"],\"text\":\"## 1. Use httpx for HTTP\\n\\n<!-- codecite-scope\\nlanguages = [\\\"python\\\"]\\n-->\\n\\nCode MUST use `httpx`, not `requests`, for outbound HTTP.\",\"title\":\"Use httpx for HTTP\",\"truncated\":false}\n",
+ "stderr": ""
+}
