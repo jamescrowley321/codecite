@@ -59,6 +59,8 @@ type Ranked = Vec<(i64, f64)>;
 enum Phase1 {
     /// The full statement scored every match.
     Full,
+    /// Nothing matched, so nothing was scored.
+    Empty,
     /// The pre-cut held every match.
     Complete,
     /// The pre-cut left matches out, and none of them could rank.
@@ -356,8 +358,16 @@ impl Store {
                 Ok((row.get(0)?, row.get(1)?))
             })?
             .collect::<rusqlite::Result<_>>()?;
+        // Every statement matches the same full-text query, so no match
+        // here is no result anywhere.
+        if precut.is_empty() {
+            return Ok(Some((Vec::new(), Phase1::Empty)));
+        }
+        let complete = precut.len() < n as usize;
         let mut candidates: Vec<i64> = precut.iter().map(|&(id, _)| id).collect();
-        if !keys.is_empty() {
+        // A complete pre-cut already holds every chunk a boost could lift
+        // into the results, since a result must match.
+        if !complete && !keys.is_empty() {
             let mut stmt = self.conn.prepare_cached(BOOSTED_CHUNKS)?;
             let keys = serde_json::to_string(keys).expect("strings serialize to JSON");
             for id in stmt.query_map([keys], |row| row.get(0))? {
@@ -367,7 +377,7 @@ impl Store {
         let candidates = serde_json::to_string(&candidates).expect("IDs serialize to JSON");
         let ranked = self.rank_rows(sql, fts, bound_names, query, Some(&candidates))?;
         // Fewer than `n` rows: the pre-cut held every match.
-        if precut.len() < n as usize {
+        if complete {
             return Ok(Some((ranked, Phase1::Complete)));
         }
         let Some(&(_, raw_n)) = precut.last() else {
@@ -2010,6 +2020,22 @@ mod tests {
     }
 
     #[test]
+    fn a_search_without_a_match_scores_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+        let app = store.upsert_source(&code_source("app")).unwrap();
+        let definition = chunk("function", (1, 1), "fn frobnicate() {}", Some("frobnicate"));
+        store
+            .write_document(app, &file("src/frob.rs", "rust", false, vec![definition]))
+            .unwrap();
+        store.set_indexed_at(30).unwrap();
+        let q = query("nothingmatches");
+        let how = assert_precut_ranks_as_full(&store, &q, 20);
+        assert_eq!(how, Phase1::Empty);
+        assert!(store.search(&q).unwrap().is_empty());
+    }
+
+    #[test]
     fn tied_raw_scores_at_the_cut_fall_back() {
         let dir = tempfile::tempdir().unwrap();
         let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
@@ -2138,7 +2164,7 @@ mod tests {
                     match how {
                         Phase1::Proved => proved += 1,
                         Phase1::Full => fell_back += 1,
-                        Phase1::Complete => {}
+                        Phase1::Complete | Phase1::Empty => {}
                     }
                 }
             }
