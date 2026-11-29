@@ -556,3 +556,42 @@ fn every_event_and_failure_only_adds_context() {
         );
     }
 }
+
+/// The hook keeps no timer of its own: the plugin gives each hook a
+/// `timeout`, and Claude Code kills a hook that runs past it and carries on
+/// with the call. Our side of that: a hook whose stdin is held open, killed
+/// as the timeout would kill it, has printed nothing, so no partial reply
+/// can be read as a decision, and it did not exit 2, the code Claude Code
+/// reads as a block.
+#[test]
+fn a_hook_killed_mid_read_has_printed_nothing() {
+    let env = Env::new();
+    env.index_demo();
+    let work = env.tmp.path().join("work");
+    for event in ["session-start", "post-tool-use", "pre-tool-use"] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_codecite"))
+            .current_dir(&work)
+            .env("HOME", env.tmp.path())
+            .env("XDG_DATA_HOME", env.tmp.path().join("data"))
+            .env("XDG_RUNTIME_DIR", env.tmp.path().join("run"))
+            .env_remove("CODECITE_CORPUS")
+            .args(["hook", "claude", event])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // Bound to a variable, the pipe stays open until it is dropped.
+        let mut stdin = child.stdin.take().unwrap();
+        stdin
+            .write_all(br#"{"tool_name":"Grep","tool_input":{"pattern":"hel"#)
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(child.try_wait().unwrap().is_none(), "{event} exited early");
+        child.kill().unwrap();
+        let out = child.wait_with_output().unwrap();
+        drop(stdin);
+        assert!(out.stdout.is_empty(), "{event}: {out:?}");
+        assert_ne!(out.status.code(), Some(2), "{event}: {out:?}");
+    }
+}
