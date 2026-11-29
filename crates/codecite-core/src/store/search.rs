@@ -674,10 +674,14 @@ macro_rules! rank_legacy {
 }
 
 /// The `WHERE` clause that restricts a `_CUT` statement to the pre-cut's
-/// candidates.
+/// candidates. The unary `+` keeps the test out of FTS5's hands: given a
+/// rowid constraint, FTS5 looks every candidate up in the match's doclists,
+/// rereading a common word's doclist once per candidate (Linux
+/// `task_struct`: 570,000 page reads at a pre-cut of 200). Without it FTS5
+/// walks the match once and SQLite drops the rows the test fails.
 macro_rules! cut {
     () => {
-        " AND chunk_fts.rowid IN (SELECT value FROM json_each(?11))"
+        " AND +chunk_fts.rowid IN (SELECT value FROM json_each(?11))"
     };
 }
 
@@ -1738,6 +1742,17 @@ mod tests {
             // looked up by ID, never scanned.
             assert!(
                 plan.iter().any(|step| step.contains("json_each")),
+                "{sql}: {plan:?}"
+            );
+            // FTS5's index string starts `=` when it takes a rowid
+            // constraint: it then looks each candidate up in the match's
+            // doclists, rereading them once per candidate.
+            let fts: Vec<&String> = plan
+                .iter()
+                .filter(|step| step.starts_with("SCAN chunk_fts"))
+                .collect();
+            assert!(
+                !fts.is_empty() && fts.iter().all(|step| !step.contains(":=")),
                 "{sql}: {plan:?}"
             );
             for table in ["c", "d", "s", "sym"] {
