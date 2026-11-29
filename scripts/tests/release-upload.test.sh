@@ -3,6 +3,9 @@
 # serves a release from a fixture directory instead of GitHub: `view` lists
 # its files, `download` copies one, and `create` and `upload` log their
 # arguments.
+# Each case's checks are a single-quoted string that `expect` evals after the
+# run, so they expand late (SC2016) and call the helpers indirectly (SC2329).
+# shellcheck disable=SC2016,SC2329
 set -euo pipefail
 
 script="$(cd "$(dirname "$0")/.." && pwd)/release-upload.sh"
