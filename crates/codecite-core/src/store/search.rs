@@ -42,6 +42,29 @@ const COLUMN_WEIGHTS: (f64, f64, f64) = (10.0, 5.0, 1.0);
 /// BM25 score its length dilutes, outranks short chunks that only use it.
 const NAME_BOOST: f64 = 3.0;
 
+/// The largest factor a document's role puts on a score: the largest
+/// [`Role::weight`]. A manifest's role globs pick a role, never a weight,
+/// so no stored `role_weight` is larger. The pre-cut's proof rests on it.
+const MAX_ROLE_WEIGHT: f64 = 1.0;
+
+/// How many matches, per result asked for, phase 1's pre-cut keeps by
+/// their BM25 score alone before reading their chunk rows.
+const PRECUT_FACTOR: u32 = 20;
+
+/// Phase 1's answer: chunk IDs and their scores, best first.
+type Ranked = Vec<(i64, f64)>;
+
+/// How phase 1 found its answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase1 {
+    /// The full statement scored every match.
+    Full,
+    /// The pre-cut held every match.
+    Complete,
+    /// The pre-cut left matches out, and none of them could rank.
+    Proved,
+}
+
 /// The most definitions a name can have and still be boosted. A name that
 /// picks out a few definitions is one the query means; a common word that
 /// many helpers are named after (`app`, `user`, `get`) is not.
@@ -231,24 +254,71 @@ impl Store {
     /// The best `query.limit` chunks that `chunk_fts` matches for `fts`,
     /// best first, within `query.only`.
     ///
-    /// Ranking runs in two phases: [`RANK`], [`RANK_BOOSTED`] or
-    /// [`RANK_LEGACY`] scores every match and keeps the best `query.limit`
-    /// chunk IDs. [`FETCH`] then reads text and snippets for those IDs alone.
+    /// Ranking runs in two phases: phase 1 scores the matches and keeps the
+    /// best `query.limit` chunk IDs ([`Store::rank`]); [`FETCH`] then reads
+    /// text and snippets for those IDs alone.
     fn ranked(
         &self,
         fts: &str,
         names: &[String],
         query: &SearchQuery<'_>,
     ) -> Result<Vec<SearchResult>> {
-        let (w_symbol, w_path, w_text) = COLUMN_WEIGHTS;
+        let precut = PRECUT_FACTOR.saturating_mul(query.limit);
+        self.ranked_with(fts, names, query, Some(precut))
+    }
+
+    /// [`Store::ranked`] with the pre-cut's size given: `None` scores every
+    /// match. Tests compare the two.
+    fn ranked_with(
+        &self,
+        fts: &str,
+        names: &[String],
+        query: &SearchQuery<'_>,
+        precut: Option<u32>,
+    ) -> Result<Vec<SearchResult>> {
+        // One read transaction holds both phases, so an index run that
+        // commits between them can't take away a chunk phase 1 chose.
+        let snapshot = self.conn.unchecked_transaction()?;
+        let (ranked, _) = self.rank(fts, names, query, precut)?;
+        let results = ranked
+            .into_iter()
+            .map(|(id, score)| self.ranked_result(id, score))
+            .collect();
+        snapshot.finish()?;
+        results
+    }
+
+    /// Phase 1: the best `query.limit` chunk IDs and their scores, and how
+    /// they were found.
+    ///
+    /// [`RANK`], [`RANK_BOOSTED`] or [`RANK_LEGACY`] scores every match.
+    /// With a `precut` of `n`, [`PRECUT`] first takes the `n` best matches
+    /// by their BM25 score alone, reading only the full-text index, adds
+    /// every chunk a name boost could lift ([`BOOSTED_CHUNKS`]), and the
+    /// same statement's `_CUT` form scores those candidates alone. That
+    /// answer stands when it is provably the full statement's: the pre-cut
+    /// held every match, or the last of `query.limit` results scores
+    /// strictly more than any match left out could. A match left out is
+    /// not boosted and its BM25 score is at most the pre-cut's last,
+    /// `raw_n`, so it scores at most `raw_n` × [`MAX_ROLE_WEIGHT`].
+    /// Otherwise the full statement runs.
+    fn rank(
+        &self,
+        fts: &str,
+        names: &[String],
+        query: &SearchQuery<'_>,
+        precut: Option<u32>,
+    ) -> Result<(Ranked, Phase1)> {
         // The old delimiter lookup can match a stored name containing the
         // delimiter across two eligible names. Retain it for multi-name
         // searches so even those unusual stored symbols rank identically.
-        let (sql, bound_names) = match names {
-            [] => (RANK, String::new()),
+        let (full, cut, bound_names, keys) = match names {
+            [] => (RANK, RANK_CUT, String::new(), Vec::new()),
             [_] => (
                 RANK_BOOSTED,
+                RANK_BOOSTED_CUT,
                 serde_json::to_string(names).expect("strings serialize to JSON"),
+                names.to_vec(),
             ),
             _ => {
                 let mut joined = String::from("\u{1f}");
@@ -256,15 +326,83 @@ impl Store {
                     joined.push_str(name);
                     joined.push('\u{1f}');
                 }
-                (RANK_LEGACY, joined)
+                (RANK_LEGACY, RANK_LEGACY_CUT, joined, boost_keys(names))
             }
         };
-        // One read transaction holds both phases, so an index run that
-        // commits between them can't take away a chunk phase 1 chose.
-        let snapshot = self.conn.unchecked_transaction()?;
+        if let Some(n) = precut
+            && let Some(ranked) = self.rank_cut(cut, fts, &bound_names, &keys, query, n)?
+        {
+            return Ok(ranked);
+        }
+        let ranked = self.rank_rows(full, fts, &bound_names, query, None)?;
+        Ok((ranked, Phase1::Full))
+    }
+
+    /// The `_CUT` statement `sql` over the pre-cut of `n` and the chunks the
+    /// boost `keys` name, or `None` when its answer can't be shown to be the
+    /// full statement's.
+    fn rank_cut(
+        &self,
+        sql: &str,
+        fts: &str,
+        bound_names: &str,
+        keys: &[String],
+        query: &SearchQuery<'_>,
+        n: u32,
+    ) -> Result<Option<(Ranked, Phase1)>> {
+        let (w_symbol, w_path, w_text) = COLUMN_WEIGHTS;
+        let mut stmt = self.conn.prepare_cached(PRECUT)?;
+        let precut: Vec<(i64, f64)> = stmt
+            .query_map(params![fts, w_symbol, w_path, w_text, n], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut candidates: Vec<i64> = precut.iter().map(|&(id, _)| id).collect();
+        if !keys.is_empty() {
+            let mut stmt = self.conn.prepare_cached(BOOSTED_CHUNKS)?;
+            let keys = serde_json::to_string(keys).expect("strings serialize to JSON");
+            for id in stmt.query_map([keys], |row| row.get(0))? {
+                candidates.push(id?);
+            }
+        }
+        let candidates = serde_json::to_string(&candidates).expect("IDs serialize to JSON");
+        let ranked = self.rank_rows(sql, fts, bound_names, query, Some(&candidates))?;
+        // Fewer than `n` rows: the pre-cut held every match.
+        if precut.len() < n as usize {
+            return Ok(Some((ranked, Phase1::Complete)));
+        }
+        let Some(&(_, raw_n)) = precut.last() else {
+            return Ok(None);
+        };
+        // Fewer than `query.limit` rows: the filters dropped candidates,
+        // and a match left out might take their place.
+        if ranked.len() != query.limit as usize {
+            return Ok(None);
+        }
+        let Some(&(_, last)) = ranked.last() else {
+            return Ok(None);
+        };
+        // Strictly greater: a match left out can neither pass the last
+        // result nor tie with it and win the tie-break.
+        Ok((last > raw_n * MAX_ROLE_WEIGHT).then_some((ranked, Phase1::Proved)))
+    }
+
+    /// Runs the phase 1 statement `sql` for `query`, over the candidates
+    /// `cut` (a JSON array of chunk IDs) for a `_CUT` statement.
+    fn rank_rows(
+        &self,
+        sql: &str,
+        fts: &str,
+        bound_names: &str,
+        query: &SearchQuery<'_>,
+        cut: Option<&str>,
+    ) -> Result<Ranked> {
+        let (w_symbol, w_path, w_text) = COLUMN_WEIGHTS;
         let mut stmt = self.conn.prepare_cached(sql)?;
-        let ranked: Vec<(i64, f64)> = stmt
-            .query_map(
+        let only = query.only.map(|scope| scope == Scope::Spec);
+        let row = |row: &rusqlite::Row<'_>| Ok((row.get(0)?, row.get(1)?));
+        let rows = match cut {
+            None => stmt.query_map(
                 params![
                     fts,
                     bound_names,
@@ -275,18 +413,28 @@ impl Store {
                     query.path,
                     query.limit,
                     NAME_BOOST,
-                    query.only.map(|scope| scope == Scope::Spec),
+                    only,
                 ],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )?
-            .collect::<rusqlite::Result<_>>()?;
-        let results = ranked
-            .into_iter()
-            .map(|(id, score)| self.ranked_result(id, score))
-            .collect();
-        drop(stmt);
-        snapshot.finish()?;
-        results
+                row,
+            )?,
+            Some(cut) => stmt.query_map(
+                params![
+                    fts,
+                    bound_names,
+                    w_symbol,
+                    w_path,
+                    w_text,
+                    query.language,
+                    query.path,
+                    query.limit,
+                    NAME_BOOST,
+                    only,
+                    cut,
+                ],
+                row,
+            )?,
+        };
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The search result for the chunk `id`, which ranked with `score`. A
@@ -1677,6 +1825,274 @@ mod tests {
             assert!(haystack.contains(&format!("\u{1f}{key}\u{1f}")), "{key:?}");
         }
         assert!(boost_keys(&[]).is_empty());
+    }
+
+    /// Phase 1 for `q` with a pre-cut of `precut`, checked against the full
+    /// statement: the same IDs and score bits in the same order. Returns how
+    /// the pre-cut answered.
+    fn assert_precut_ranks_as_full(store: &Store, q: &SearchQuery<'_>, precut: u32) -> Phase1 {
+        assert_precuts_rank_as_full(store, q, &[precut])[0]
+    }
+
+    /// [`assert_precut_ranks_as_full`] for each of `precuts`, scoring every
+    /// match once.
+    fn assert_precuts_rank_as_full(
+        store: &Store,
+        q: &SearchQuery<'_>,
+        precuts: &[u32],
+    ) -> Vec<Phase1> {
+        let fts = fts_query(q.text).unwrap();
+        let names = store.boosted_names(q.text).unwrap();
+        let bits = |rows: Vec<(i64, f64)>| -> Vec<(i64, u64)> {
+            rows.into_iter().map(|(id, s)| (id, s.to_bits())).collect()
+        };
+        let (full, how) = store.rank(&fts, &names, q, None).unwrap();
+        assert_eq!(how, Phase1::Full);
+        let full = bits(full);
+        precuts
+            .iter()
+            .map(|&precut| {
+                let (cut, how) = store.rank(&fts, &names, q, Some(precut)).unwrap();
+                assert_eq!(bits(cut), full, "query {q:?}, pre-cut {precut}");
+                how
+            })
+            .collect()
+    }
+
+    #[test]
+    fn precut_of_one_falls_back_or_proves() {
+        let f = fixture();
+        let texts = [
+            "validate",
+            "validate token",
+            "jti",
+            "token",
+            "app",
+            "unique",
+            "checks validate",
+            "nothingmatches",
+        ];
+        for text in texts {
+            for limit in [1, 2, 3, 10] {
+                let cases = [
+                    SearchQuery {
+                        limit,
+                        ..query(text)
+                    },
+                    SearchQuery {
+                        limit,
+                        language: Some("rust"),
+                        ..query(text)
+                    },
+                    SearchQuery {
+                        limit,
+                        path: Some("web/*"),
+                        ..query(text)
+                    },
+                    SearchQuery {
+                        limit,
+                        only: Some(Scope::Spec),
+                        ..query(text)
+                    },
+                    SearchQuery {
+                        limit,
+                        only: Some(Scope::Code),
+                        ..query(text)
+                    },
+                ];
+                for q in cases {
+                    for precut in 1..=6 {
+                        assert_precut_ranks_as_full(&f.store, &q, precut);
+                    }
+                }
+            }
+        }
+        // The search itself answers as the full statement does.
+        let q = query("validate token");
+        let fts = fts_query(q.text).unwrap();
+        let names = f.store.boosted_names(q.text).unwrap();
+        assert_eq!(
+            f.store.search(&q).unwrap(),
+            f.store.ranked_with(&fts, &names, &q, None).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_boosted_chunk_outside_the_cut_still_wins() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+        let app = store.upsert_source(&code_source("app")).unwrap();
+        let long = format!("fn frobnicate() {{ {} }}", "let x = y + z; ".repeat(40));
+        let paths: Vec<String> = (0..6).map(|i| format!("src/use{i}.rs")).collect();
+        for path in &paths {
+            let used = chunk("function", (1, 1), "frobnicate frobnicate", None);
+            store
+                .write_document(app, &file(path, "rust", false, vec![used]))
+                .unwrap();
+        }
+        let definition = chunk("function", (1, 3), &long, Some("frobnicate"));
+        store
+            .write_document(app, &file("src/frob.rs", "rust", false, vec![definition]))
+            .unwrap();
+        store.set_indexed_at(30).unwrap();
+        // The definition's BM25 score alone is the lowest of the matches.
+        let fts = fts_query("frobnicate").unwrap();
+        let mut stmt = store.conn.prepare(PRECUT).unwrap();
+        let precut: Vec<i64> = stmt
+            .query_map(params![fts, 10.0, 5.0, 1.0, 100], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        drop(stmt);
+        let q = SearchQuery {
+            limit: 1,
+            ..query("frobnicate")
+        };
+        let names = store.boosted_names(q.text).unwrap();
+        let (full, _) = store.rank(&fts, &names, &q, None).unwrap();
+        assert_eq!(precut.last(), Some(&full[0].0), "{precut:?} {full:?}");
+        let how = assert_precut_ranks_as_full(&store, &q, 1);
+        assert_eq!(how, Phase1::Proved);
+        let results = store.search(&q).unwrap();
+        assert_eq!(results[0].symbol.as_deref(), Some("frobnicate"));
+    }
+
+    #[test]
+    fn tied_raw_scores_at_the_cut_fall_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+        let app = store.upsert_source(&code_source("app")).unwrap();
+        let paths: Vec<String> = (0..5).map(|i| format!("src/same{i}.rs")).collect();
+        for path in paths.iter().rev() {
+            let same = chunk("function", (1, 1), "quux appears here", None);
+            store
+                .write_document(app, &file(path, "rust", false, vec![same]))
+                .unwrap();
+        }
+        store.set_indexed_at(30).unwrap();
+        for limit in 1..=4 {
+            let q = SearchQuery {
+                limit,
+                ..query("quux")
+            };
+            for precut in limit..5 {
+                let how = assert_precut_ranks_as_full(&store, &q, precut);
+                assert_eq!(how, Phase1::Full, "limit {limit}, pre-cut {precut}");
+            }
+            assert_eq!(assert_precut_ranks_as_full(&store, &q, 6), Phase1::Complete);
+        }
+    }
+
+    #[test]
+    fn old_versions_in_the_cut_fall_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+        let shas: Vec<String> = (0..4).map(|i| format!("{i}").repeat(64)).collect();
+        for sha in &shas {
+            let old = store.upsert_source(&spec_source(sha, false)).unwrap();
+            store
+                .write_document(old, &spec("jti jti jti MUST"))
+                .unwrap();
+        }
+        let current = store.upsert_source(&spec_source(SHA256, true)).unwrap();
+        store
+            .write_document(current, &spec("The jti MUST be unique among all proofs."))
+            .unwrap();
+        store.set_indexed_at(30).unwrap();
+        let q = SearchQuery {
+            limit: 1,
+            ..query("jti")
+        };
+        for precut in 1..=4 {
+            let how = assert_precut_ranks_as_full(&store, &q, precut);
+            assert_eq!(how, Phase1::Full, "pre-cut {precut}");
+        }
+        assert_eq!(assert_precut_ranks_as_full(&store, &q, 6), Phase1::Complete);
+    }
+
+    /// A small linear congruential generator: deterministic, so a failing
+    /// corpus is the same on every run.
+    struct Lcg(u64);
+
+    impl Lcg {
+        fn below(&mut self, n: usize) -> usize {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((self.0 >> 33) % n as u64) as usize
+        }
+    }
+
+    #[test]
+    fn random_corpora_rank_as_the_full_query() {
+        const WORDS: [&str; 40] = [
+            "alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa",
+            "lambda", "mu", "nu", "xi", "omicron", "pi", "rho", "sigma", "tau", "upsilon", "phi",
+            "chi", "psi", "omega", "parse", "token", "render", "cache", "index", "query", "fetch",
+            "store", "frame", "event", "queue", "batch", "field", "value", "scope", "graph",
+        ];
+        const DIRS: [&str; 5] = ["src", "tests", "examples", "docs", "lib"];
+        let mut rng = Lcg(342);
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+        let sources = [
+            store.upsert_source(&code_source("app")).unwrap(),
+            store.upsert_source(&code_source("lib")).unwrap(),
+        ];
+        let mut docs = Vec::new();
+        for i in 0..300 {
+            let len = 1 + rng.below(30);
+            let text: Vec<&str> = (0..len).map(|_| WORDS[rng.below(WORDS.len())]).collect();
+            let symbol = match rng.below(3) {
+                0 => None,
+                1 => Some(WORDS[rng.below(WORDS.len())].to_owned()),
+                _ => Some(format!(
+                    "{}_{}",
+                    WORDS[rng.below(WORDS.len())],
+                    WORDS[rng.below(WORDS.len())]
+                )),
+            };
+            let path = format!("{}/f{i}.rs", DIRS[rng.below(DIRS.len())]);
+            docs.push((rng.below(2), path, text.join(" "), symbol));
+        }
+        for (i, (source, path, text, symbol)) in docs.iter().enumerate() {
+            let mut c = chunk("function", (1, 2), text, None);
+            c.symbol = symbol.as_deref().map(|name| SymbolRecord {
+                id: format!("codecite . app . f{i}/{name}()."),
+                display_name: name,
+                kind: "function",
+            });
+            store
+                .write_document(sources[*source], &file(path, "rust", false, vec![c]))
+                .unwrap();
+        }
+        store.set_indexed_at(30).unwrap();
+        let mut proved = 0;
+        let mut fell_back = 0;
+        for _ in 0..100 {
+            let words: Vec<&str> = (0..1 + rng.below(3))
+                .map(|_| WORDS[rng.below(WORDS.len())])
+                .collect();
+            let text = words.join(" ");
+            let path = [None, Some("src/*"), Some("tests/*")][rng.below(3)];
+            for limit in [1, 5, 10] {
+                let q = SearchQuery {
+                    limit,
+                    path,
+                    ..query(&text)
+                };
+                for how in assert_precuts_rank_as_full(&store, &q, &[1, 2, 3, 5, 8, 13, 21, 40]) {
+                    match how {
+                        Phase1::Proved => proved += 1,
+                        Phase1::Full => fell_back += 1,
+                        Phase1::Complete => {}
+                    }
+                }
+            }
+        }
+        // Both answers are exercised.
+        assert!(proved > 50 && fell_back > 50, "{proved} {fell_back}");
     }
 
     #[test]
