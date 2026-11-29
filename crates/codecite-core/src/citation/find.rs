@@ -17,13 +17,17 @@ pub struct WrittenCitation<'a> {
     pub text: &'a str,
 }
 
-/// A canonical citation: a name (a repo may hold `/`), `@`, a commit or
-/// `sha256:` and a 12-digit hash, an optional `:path`, and a `#` fragment
-/// (`L10-L42`, `section-4.3/step-2` or a heading's anchor, which may hold
-/// any letter or digit, `-`, `_`, `.` and `:`). A path runs to the `#`, so
-/// it may hold brackets and commas (`app/(auth)/[id]/page.tsx`), but stops at
-/// whitespace, backticks, quotes, `<`, `>` and `|`.
-const CANONICAL: &str = r#"[A-Za-z0-9][A-Za-z0-9._/-]*@(?:sha256:[0-9a-f]{12}|[0-9a-f]{7,64})(?::[^\s#`'"<>|]+)?#[\p{Alphabetic}\p{N}_][\p{Alphabetic}\p{N}._:/-]*"#;
+/// A canonical citation: a name (a repo may hold `/`), `@`, a commit with a
+/// `:path` or `sha256:` and a 12-digit hash with an optional `:path`, and a
+/// `#` fragment (`L10-L42`, `section-4.3/step-2` or a heading's anchor,
+/// which may hold any letter or digit, `-`, `_`, `.` and `:`). Only a
+/// `sha256:` pin may leave out the path, so a pip VCS pin such as
+/// `git+https://github.com/o/r@0123abc#egg=pkg` is not taken for one. A path
+/// runs to the `#`, so it may hold brackets and commas
+/// (`app/(auth)/[id]/page.tsx`), but stops at whitespace, backticks, quotes,
+/// `<`, `>` and `|`; `find_citations` also rejects one that runs into a
+/// Markdown link's `](`.
+const CANONICAL: &str = r#"[A-Za-z0-9][A-Za-z0-9._/-]*@(?:sha256:[0-9a-f]{12}(?::[^\s#`'"<>|]+)?|[0-9a-f]{7,64}:[^\s#`'"<>|]+)#[\p{Alphabetic}\p{N}_][\p{Alphabetic}\p{N}._:/-]*"#;
 
 /// A Markdown link whose text cites a section with `§` and whose target is
 /// a web URL with an anchor, as `cite` takes it.
@@ -40,8 +44,10 @@ fn pattern() -> &'static Regex {
 /// (`repo@sha:path#L10-L42`, `doc@sha256:<12 hex>#L3-L9`, an anchor such
 /// as `repo@sha:README.md#install`, `doc@sha256:<12 hex>#section-4.3`), and
 /// each Markdown link whose text holds `§` and whose target is a URL with an
-/// anchor. Trailing dots and colons, which end a sentence rather than a
-/// citation, are left out. A leading byte-order mark is not counted in a
+/// anchor. A commit pin is found only with its `:path`, and a match whose
+/// path runs into a Markdown link's `](` is dropped, the search going on
+/// from the link's target. Trailing dots and colons, which end a sentence
+/// rather than a citation, are left out. A leading byte-order mark is not counted in a
 /// column. Written spec forms in running text, such as `RFC 9449 §4.3`,
 /// are not found.
 pub fn find_citations(text: &str) -> Vec<WrittenCitation<'_>> {
@@ -49,13 +55,27 @@ pub fn find_citations(text: &str) -> Vec<WrittenCitation<'_>> {
     // A byte-order mark is no character of the first line.
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     for (index, line) in text.lines().enumerate() {
-        for m in pattern().find_iter(line) {
+        let mut at = 0;
+        while let Some(m) = pattern().find_at(line, at) {
+            // A spec link starts with `[`; a canonical citation never does.
+            // In a canonical one the name, pin and path end at the first
+            // `#`. A path that runs into a link's `](` was a link's text,
+            // not a citation: look again from the link's target, which may
+            // hold one.
+            if !m.as_str().starts_with('[') {
+                let before_fragment = &m.as_str()[..m.as_str().find('#').unwrap_or(m.len())];
+                if let Some(link) = before_fragment.find("](") {
+                    at = m.start() + link + 2;
+                    continue;
+                }
+            }
             let written = m.as_str().trim_end_matches(['.', ':']);
             found.push(WrittenCitation {
                 line: index + 1,
                 column: line[..m.start()].chars().count() + 1,
                 text: written,
             });
+            at = m.end();
         }
     }
     found
@@ -178,8 +198,37 @@ mod tests {
             "rfc9449@sha256:2d86#section-4",
             "RFC 9449 §4.3",
             "@0123456:a.rs#L1",
+            "pkg @ git+https://github.com/o/r@0123abc#egg=pkg",
+            "github.com/o/r@0123abc#egg",
+            "app@0123456#install",
+            "[app@0123456:README.md](https://github.com/o/r/blob/main/README.md#install)",
         ] {
             assert_eq!(texts(text), Vec::<&str>::new(), "{text}");
         }
+    }
+
+    #[test]
+    fn a_sha256_pin_may_leave_out_the_path() {
+        assert_eq!(
+            texts("notes@sha256:1a2b3c4d5e6f#L3-L9"),
+            ["notes@sha256:1a2b3c4d5e6f#L3-L9"]
+        );
+        assert_eq!(texts("app@0123456#L1"), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn a_citation_in_a_link_target_is_found() {
+        assert_eq!(
+            find_citations("[app@0123456:README.md](b@abcdef0:b.rs#L2)"),
+            [WrittenCitation {
+                line: 1,
+                column: 25,
+                text: "b@abcdef0:b.rs#L2",
+            }]
+        );
+        assert_eq!(
+            texts("[app@0123456:a.rs#L1](https://x.org/a#top)"),
+            ["app@0123456:a.rs#L1"]
+        );
     }
 }
