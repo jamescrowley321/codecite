@@ -742,19 +742,11 @@ fn add(corpus: &str, urls: &[String], manifest: Option<PathBuf>) -> anyhow::Resu
                 manifest_path.display()
             );
         } else {
-            let license = source
-                .license
-                .spdx
-                .as_deref()
-                .unwrap_or("no license detected");
-            println!(
-                "added {} @ {commit} · {license} · {}",
-                source.url,
-                source.license.class.as_str()
-            );
+            let license = source.license.as_deref().unwrap_or("no license detected");
+            println!("added {} @ {commit} · {license}", source.url);
         }
     }
-    println!("check each license and use, then run: codecite index {corpus}");
+    println!("check each license, then run: codecite index {corpus}");
     Ok(())
 }
 
@@ -2433,6 +2425,64 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · quote · indexed 2026-10-20T06
         assert_eq!(out, b"{\"matches\":[]}\n");
         let err = write_matches(&mut ClosedPipe, Vec::new(), false).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::BrokenPipe);
+    }
+
+    #[test]
+    fn results_without_a_class_print_no_class() {
+        let mut a = code("a.rs", None, "x");
+        a.license_class = None;
+        let mut b = code("b.rs", None, "y");
+        b.license_class = None;
+        assert_eq!(
+            human(&[a.clone(), b]),
+            "2 results · indexed 2026-10-20T06:00:00Z
+app@0123456789ab:a.rs#L1-L5 · function · x
+app@0123456789ab:b.rs#L1-L5 · function · y
+"
+        );
+        // Mixed with a classed result, each line says its own.
+        assert_eq!(
+            human(&[a, code("c.rs", None, "z")]),
+            "2 results
+app@0123456789ab:a.rs#L1-L5 · function · indexed 2026-10-20T06:00:00Z · x
+app@0123456789ab:c.rs#L1-L5 · function · adapt · indexed 2026-10-20T06:00:00Z · z
+"
+        );
+
+        let mut m = matched("app@0123456:a.rs#L1", "x");
+        m.license_class = None;
+        assert_eq!(
+            human_matches(std::slice::from_ref(&m)),
+            "1 match · indexed 2026-10-20T06:00:00Z\napp@0123456:a.rs#L1: x\n"
+        );
+        assert_eq!(
+            human_matches(&[m, matched("app@0123456:b.rs#L2", "y")]),
+            "2 matches
+app@0123456:a.rs#L1 · indexed 2026-10-20T06:00:00Z: x
+app@0123456:b.rs#L2 · adapt · indexed 2026-10-20T06:00:00Z: y
+"
+        );
+
+        let mut d = definition("src/a.rs", "source");
+        d.license_class = None;
+        assert_eq!(
+            human_definitions(&Definitions {
+                symbol: "callback".into(),
+                ambiguous: false,
+                total: 1,
+                results: vec![d],
+            }),
+            "1 definition of callback · indexed 2026-10-20T06:00:00Z
+app@0123456789ab:src/a.rs#L1-L5 · method callback · source · pub fn callback(&self) {
+"
+        );
+
+        // The JSON leaves the key out rather than writing null.
+        let mut hit = code("a.rs", None, "x");
+        hit.license_class = None;
+        let json = serde_json::to_value(&hit).unwrap();
+        assert!(json.get("license_class").is_none(), "{json}");
+        assert!(json.get("instruction").is_none(), "{json}");
     }
 
     #[test]

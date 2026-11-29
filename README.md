@@ -65,9 +65,9 @@ sequenceDiagram
   sections and steps, cited the way people write them (`RFC 9449 §4.3`), with
   `requirements` for a section's MUSTs and `diff` for what changed between
   versions.
-- **License-aware.** Each source carries a license class (`adapt`,
-  `approach_only`, `quote`), and results tell the agent what it may do with
-  the text.
+- **License-aware.** A source can carry a license class (`adapt`,
+  `approach_only`, `quote`), and its results tell the agent what it may do
+  with the text.
 - **Built for agents.** An MCP server whose tools return the same JSON as
   the CLI, byte for byte; a Claude Code plugin; and hooks that put codecite's
   answers next to an agent's own grep.
@@ -92,13 +92,13 @@ Index a repository (codecite itself works well for a first try), then search
 it. Run these from any directory: `add` writes the manifest to
 `corpora/<corpus>.toml` under the current one.
 
-**1. Add a repository.** `add` pins it at its current commit and proposes a
-license class from its license file:
+**1. Add a repository.** `add` pins it at its current commit and records the
+license its license file names:
 
 ```console
 $ codecite add demo https://github.com/jamescrowley321/codecite
-added https://github.com/jamescrowley321/codecite @ 7728a43d1da7 · Apache-2.0 · adapt
-check each license and use, then run: codecite index demo
+added https://github.com/jamescrowley321/codecite @ 7728a43d1da7 · Apache-2.0
+check each license, then run: codecite index demo
 ```
 
 **2. Index it.** The corpus lands in `~/.local/share/codecite/demo.db`:
@@ -117,7 +117,7 @@ its citation, what it is, and its first line:
 
 ```console
 $ codecite search demo "detect a repository license" --limit 3
-3 results · adapt · indexed 2026-11-26T16:03:24Z
+3 results · indexed 2026-11-26T16:03:24Z
 codecite@7728a43d1da7:crates/codecite-index/src/manifest.rs#L219-L227 · function license · /// The license as the manifest writes it, when it gives one.
 codecite@7728a43d1da7:crates/codecite-index/src/license.rs#L126-L159 · function detect_license · /// Matches the license files at `dir`'s top level. Only regular files
 codecite@7728a43d1da7:crates/codecite-index/src/license.rs#L274-L282 · function detect · fn detect(files: &[(&str, &str)]) -> DetectedLicense {
@@ -128,7 +128,7 @@ codecite@7728a43d1da7:crates/codecite-index/src/license.rs#L274-L282 · function
 ```console
 $ codecite read demo 'codecite@7728a43d1da7:crates/codecite-index/src/license.rs#L126-L159' --max-lines 3
 codecite@7728a43d1da72e286998d6b34a7e6ebcb1f7b465:crates/codecite-index/src/license.rs#L126-L159
-code · adapt · indexed 2026-11-26T16:03:24Z
+code · indexed 2026-11-26T16:03:24Z
 
 /// Matches the license files at `dir`'s top level. Only regular files
 /// count: a link is never followed, so nothing outside `dir` is read.
