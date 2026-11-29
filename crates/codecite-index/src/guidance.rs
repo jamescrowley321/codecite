@@ -2,11 +2,11 @@
 //! numbered sections as a spec is, each with the scope its own comment
 //! gives it.
 
-use codecite_core::{RuleScope, SectionNumber, is_invisible_format, requirement_keywords};
+use codecite_core::{RuleScope, SectionNumber, Slugs, is_invisible_format, requirement_keywords};
 use pulldown_cmark::{Event, LinkType, Options, Parser, Tag, TagEnd};
 
 use crate::SpecSection;
-use crate::chunk::{Heading, Slugs, markdown_headings};
+use crate::chunk::{Heading, markdown_headings};
 
 /// The comment that opens a rule's scope: `<!-- codecite-scope`, then TOML
 /// up to `-->`.

@@ -1,10 +1,11 @@
 //! Line bookkeeping, 60-line windows, Markdown and HTML heading sections
 //! and their anchors.
 
-use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use scraper::{Html, Selector};
+
+use codecite_core::Slugs;
 
 use super::{Chunk, ChunkKind, WINDOW_LINES};
 
@@ -277,35 +278,6 @@ fn html_heading(
         end_line: n,
     };
     (heading, id)
-}
-
-/// GitHub-style heading anchors, with `-1`, `-2`, … on a repeated one.
-#[derive(Default)]
-pub(crate) struct Slugs {
-    seen: HashSet<String>,
-}
-
-impl Slugs {
-    /// The anchor for a heading with `title`: lowercase, letters, digits,
-    /// `-` and `_` kept, spaces as `-`, anything else dropped.
-    pub(crate) fn slug(&mut self, title: &str) -> String {
-        let base: String = title
-            .chars()
-            .filter_map(|c| match c {
-                ' ' => Some('-'),
-                c if c.is_alphanumeric() || c == '-' || c == '_' => Some(c),
-                _ => None,
-            })
-            .flat_map(char::to_lowercase)
-            .collect();
-        let mut slug = base.clone();
-        let mut n = 0;
-        while !self.seen.insert(slug.clone()) {
-            n += 1;
-            slug = format!("{base}-{n}");
-        }
-        slug
-    }
 }
 
 /// One ATX heading of a Markdown file.

@@ -7,7 +7,7 @@ use ego_tree::iter::Edge;
 use scraper::{CaseSensitivity, ElementRef, Html, Node, Selector};
 
 use super::SpecFormat;
-use crate::chunk::Slugs;
+use codecite_core::Slugs;
 
 /// The page as lines, and every heading and numbered list item in it in
 /// document order.

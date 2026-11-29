@@ -1,6 +1,7 @@
 //! Schema and query engine for codecite: owns the per-corpus SQLite store
 //! and answers searches and greps against it. It also parses and formats the
-//! canonical code, document and spec citations, and references to a heading by its anchor, and parses the spec citation forms
+//! canonical code, document and spec citations, and references to a heading by its anchor (with the
+//! GitHub-style slugger that makes those anchors), and parses the spec citation forms
 //! people write into unresolved references. It also splits identifiers
 //! into the search terms the index stores, and finds the BCP 14
 //! requirement keywords in spec text. Depends on no other codecite crate.
@@ -37,6 +38,9 @@ pub use normative::{
 
 mod role;
 pub use role::{Role, RoleGlobs, RoleRules};
+
+mod slugs;
+pub use slugs::Slugs;
 
 mod store;
 pub use store::{
