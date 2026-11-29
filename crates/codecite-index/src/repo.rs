@@ -4,11 +4,12 @@
 
 use std::path::{Path, PathBuf};
 
-use codecite_core::RoleGlobs;
+use codecite_core::{DEFAULT_MAX_AGE_DAYS, RoleGlobs, is_corpus_name};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
 use crate::walk::git;
-use crate::{MAX_MANIFEST_SIZE, WalkError};
+use crate::{LocalSource, MAX_MANIFEST_SIZE, Manifest, Source, WalkError};
 
 /// The optional settings file at a work tree's root.
 pub const CONFIG_FILE: &str = ".codecite.toml";
@@ -89,6 +90,28 @@ pub enum RepoError {
         message: String,
     },
 
+    /// The work tree's directory name can't name a corpus.
+    #[error(
+        "{root}: the directory name `{name}` can't name a corpus (use only ASCII letters, digits, `-`, `_` and `.`, not starting with `.`): set `name` in {CONFIG_FILE}"
+    )]
+    DirName {
+        /// The work tree's root.
+        root: PathBuf,
+        /// Its directory name.
+        name: String,
+    },
+
+    /// `name` in `.codecite.toml` can't name a corpus.
+    #[error(
+        "{path}: `name = \"{name}\"` can't name a corpus: use only ASCII letters, digits, `-`, `_` and `.`, not starting with `.`"
+    )]
+    ConfigName {
+        /// The settings file.
+        path: PathBuf,
+        /// The name it sets.
+        name: String,
+    },
+
     /// Running git failed for another reason.
     #[error(transparent)]
     Walk(#[from] WalkError),
@@ -119,6 +142,71 @@ pub fn work_tree_root(dir: &Path) -> Result<PathBuf, RepoError> {
     let top = git::run(&dir, &["rev-parse", "--show-toplevel"])?;
     let top = PathBuf::from(String::from_utf8_lossy(&top).trim_end());
     Ok(git::canonical(&top)?)
+}
+
+/// A corpus defined by a git work tree rather than a manifest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepoCorpus {
+    /// The work tree's canonical root.
+    pub root: PathBuf,
+    /// The `.codecite.toml` read, if there was one.
+    pub config_path: Option<PathBuf>,
+    /// The one-source manifest [`index_corpus`](crate::index_corpus) indexes.
+    pub manifest: Manifest,
+}
+
+impl RepoCorpus {
+    /// Finds the work tree holding `dir`, reads its `.codecite.toml`, and
+    /// builds a manifest with one local source: the whole tree, named after
+    /// the corpus, with no license, no class and no SCIP index.
+    ///
+    /// The corpus is named by `name` in `.codecite.toml`, or else by the
+    /// root directory's name; either must be a valid corpus name.
+    pub fn discover(dir: &Path) -> Result<Self, RepoError> {
+        let root = work_tree_root(dir)?;
+        let (config, text) = RepoConfig::load(&root)?;
+        let config_path = text.is_some().then(|| root.join(CONFIG_FILE));
+        let name = match config.name {
+            Some(name) if is_corpus_name(&name) => name,
+            Some(name) => {
+                return Err(RepoError::ConfigName {
+                    path: root.join(CONFIG_FILE),
+                    name,
+                });
+            }
+            None => {
+                let name = root
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                if !is_corpus_name(&name) {
+                    return Err(RepoError::DirName { root, name });
+                }
+                name
+            }
+        };
+        let manifest = Manifest {
+            name: name.clone(),
+            max_age_days: DEFAULT_MAX_AGE_DAYS,
+            sources: vec![Source::Local(LocalSource {
+                name: Some(name),
+                path: root.clone(),
+                license: None,
+                license_class: None,
+                include: config.include,
+                exclude: config.exclude,
+                scip: None,
+                scip_sha256: None,
+                roles: config.roles,
+            })],
+            sha256: crate::fetch::hex(&Sha256::digest(text.unwrap_or_default())),
+        };
+        Ok(RepoCorpus {
+            root,
+            config_path,
+            manifest,
+        })
+    }
 }
 
 /// The settings `.codecite.toml` may hold; every field is optional.
@@ -365,6 +453,125 @@ mod tests {
         fs::create_dir(dir.path().join(CONFIG_FILE)).unwrap();
         let err = RepoConfig::load(dir.path()).unwrap_err();
         assert!(matches!(err, RepoError::ConfigNotFile { .. }), "{err}");
+    }
+
+    fn named(prefix: &str) -> Repo {
+        let repo = Repo::named(prefix);
+        repo.write("src/lib.rs", "pub fn one() {}\n");
+        repo.commit_all(&["."]);
+        repo
+    }
+
+    fn dir_name(path: &Path) -> String {
+        canon(path)
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    #[test]
+    fn discover_names_the_corpus_after_the_root() {
+        let repo = named("mine");
+        let corpus = RepoCorpus::discover(&repo.path().join("src")).unwrap();
+        let name = dir_name(repo.path());
+        assert!(name.starts_with("mine"), "{name}");
+        assert_eq!(corpus.root, canon(repo.path()));
+        assert_eq!(corpus.config_path, None);
+        assert_eq!(corpus.manifest.name, name);
+        assert_eq!(corpus.manifest.max_age_days, DEFAULT_MAX_AGE_DAYS);
+        assert_eq!(
+            corpus.manifest.sha256,
+            crate::fetch::hex(&Sha256::digest(""))
+        );
+        assert_eq!(
+            corpus.manifest.sources,
+            [Source::Local(LocalSource {
+                name: Some(name),
+                path: canon(repo.path()),
+                license: None,
+                license_class: None,
+                include: Vec::new(),
+                exclude: Vec::new(),
+                scip: None,
+                scip_sha256: None,
+                roles: RoleGlobs::default(),
+            })]
+        );
+    }
+
+    #[test]
+    fn discover_takes_the_config() {
+        let repo = named("mine");
+        let text = "name = \"other\"\ninclude = [\"src/**\"]\nexclude = [\"vendor/**\"]\n\n[roles]\ndocs = [\"notes/**\"]\n";
+        repo.write(CONFIG_FILE, text);
+        let corpus = RepoCorpus::discover(repo.path()).unwrap();
+        assert_eq!(corpus.manifest.name, "other");
+        assert_eq!(
+            corpus.config_path,
+            Some(canon(repo.path()).join(CONFIG_FILE))
+        );
+        assert_eq!(
+            corpus.manifest.sha256,
+            crate::fetch::hex(&Sha256::digest(text))
+        );
+        let [Source::Local(local)] = corpus.manifest.sources.as_slice() else {
+            panic!("{:?}", corpus.manifest.sources);
+        };
+        assert_eq!(local.name.as_deref(), Some("other"));
+        assert_eq!(local.include, ["src/**"]);
+        assert_eq!(local.exclude, ["vendor/**"]);
+        assert_eq!(local.roles.docs, Some(vec!["notes/**".to_owned()]));
+    }
+
+    #[test]
+    fn an_unusable_directory_name_asks_for_a_config_name() {
+        // `Repo::new` makes a `.tmp…` directory: hidden, so not a name.
+        for repo in [named("has space"), Repo::new()] {
+            let err = RepoCorpus::discover(repo.path()).unwrap_err();
+            assert!(matches!(err, RepoError::DirName { .. }), "{err}");
+            let msg = err.to_string();
+            assert!(msg.contains(&dir_name(repo.path())), "{msg}");
+            assert!(msg.contains("set `name` in .codecite.toml"), "{msg}");
+        }
+    }
+
+    #[test]
+    fn a_config_name_must_be_a_corpus_name() {
+        let repo = named("mine");
+        repo.write(CONFIG_FILE, "name = \"../up\"\n");
+        let err = RepoCorpus::discover(repo.path()).unwrap_err();
+        assert!(matches!(err, RepoError::ConfigName { .. }), "{err}");
+        assert!(err.to_string().contains("../up"), "{err}");
+    }
+
+    #[test]
+    fn the_discovered_manifest_indexes_the_tree() {
+        let repo = named("mine");
+        let corpus = RepoCorpus::discover(repo.path()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("mine.db");
+        let mut store = codecite_core::Store::open_read_write(&db).unwrap();
+        let summary = crate::index_corpus(
+            &mut store,
+            &corpus.manifest,
+            &crate::WalkOptions::default(),
+            &crate::Fetcher::new(dir.path().join("cache")),
+            &crate::Clones::new(dir.path().join("repos")),
+        )
+        .unwrap();
+        assert_eq!(summary.written, 1, "{summary:?}");
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        let (path, class): (String, Option<String>) = conn
+            .query_row(
+                "SELECT d.path, s.license_class FROM document d JOIN source s ON s.id = d.source_id",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(path, "src/lib.rs");
+        assert_eq!(class, None);
     }
 
     #[test]

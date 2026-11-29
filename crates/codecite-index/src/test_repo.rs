@@ -20,6 +20,16 @@ impl Repo {
         repo
     }
 
+    /// `git init` in a new temporary directory whose name starts with
+    /// `prefix` (the default prefix, `.tmp`, makes a hidden directory).
+    pub(crate) fn named(prefix: &str) -> Self {
+        let repo = Repo {
+            dir: tempfile::Builder::new().prefix(prefix).tempdir().unwrap(),
+        };
+        repo.git(&["init", "-q"]);
+        repo
+    }
+
     pub(crate) fn path(&self) -> &Path {
         self.dir.path()
     }
