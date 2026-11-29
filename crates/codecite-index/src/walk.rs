@@ -230,6 +230,9 @@ pub struct LocalFile {
     pub size: u64,
     /// Whether the file differs from HEAD (modified, staged or untracked).
     pub dirty: bool,
+    /// Whether the minified check is off for it: `include_generated` is
+    /// set, or `.gitattributes` unsets a Linguist attribute on it.
+    pub exempt: bool,
 }
 
 /// A path the walk did not index.
@@ -331,21 +334,18 @@ pub fn walk_local(source: &LocalSource, options: &WalkOptions) -> Result<LocalTr
                 continue;
             }
         };
-        match check(
-            &root,
-            &path,
-            &filter,
-            options,
-            source.include_generated,
-            &mut real_dirs,
-        )? {
+        match check(&root, &path, &filter, options, &mut real_dirs)? {
             Check::Keep { size } => files.push(LocalFile {
                 path,
                 size,
                 dirty: true,
+                exempt: source.include_generated,
             }),
             Check::Skip(reason) => skipped.push(SkippedFile { path, reason }),
         }
+    }
+    if !source.include_generated {
+        skip_generated(&root, &mut files, &mut skipped)?;
     }
     mark_dirty(&root, &mut files)?;
     for path in git::ignored(&root)? {
@@ -361,6 +361,44 @@ pub fn walk_local(source: &LocalSource, options: &WalkOptions) -> Result<LocalTr
         files,
         skipped,
     })
+}
+
+/// Moves the files `.gitattributes` marks generated or vendored, and
+/// lockfiles it doesn't exempt, from `files` to `skipped`, and sets
+/// `exempt` on the files it exempts. `skipped` stays in path order.
+fn skip_generated(
+    root: &Path,
+    files: &mut Vec<LocalFile>,
+    skipped: &mut Vec<SkippedFile>,
+) -> Result<(), WalkError> {
+    let paths: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
+    let attrs = git::attributes(root, &paths)?;
+    let before = skipped.len();
+    files.retain_mut(|file| {
+        let reason = match attrs.get(&file.path) {
+            Some(git::Linguist::Generated) => SkipReason::Generated,
+            Some(git::Linguist::Vendored) => SkipReason::Vendored,
+            Some(git::Linguist::Exempt) => {
+                file.exempt = true;
+                return true;
+            }
+            None if is_lockfile(file.path.rsplit('/').next().unwrap_or(&file.path)) => {
+                SkipReason::Lockfile
+            }
+            None => return true,
+        };
+        skipped.push(SkippedFile {
+            path: std::mem::take(&mut file.path),
+            reason,
+        });
+        false
+    });
+    if skipped.len() > before {
+        // Listed paths come before ignored ones, so sorting all of them
+        // by path keeps the documented order.
+        skipped.sort_by(|a, b| a.path.cmp(&b.path));
+    }
+    Ok(())
 }
 
 /// Sets `dirty` on each kept file: false only when HEAD has the file and both
@@ -391,7 +429,6 @@ fn check(
     path: &str,
     filter: &PathFilter,
     options: &WalkOptions,
-    include_generated: bool,
     real_dirs: &mut HashSet<String>,
 ) -> Result<Check, WalkError> {
     if !filter.allows(path) {
@@ -400,9 +437,6 @@ fn check(
     let name = path.rsplit('/').next().unwrap_or(path);
     if is_deny_listed(name) {
         return Ok(Check::Skip(SkipReason::DenyListed));
-    }
-    if !include_generated && is_lockfile(name) {
-        return Ok(Check::Skip(SkipReason::Lockfile));
     }
     if let Some(reason) = check_ancestors(root, path, real_dirs)? {
         return Ok(Check::Skip(reason));
@@ -838,6 +872,64 @@ mod tests {
         source.include_generated = true;
         let tree = walk_local(&source, &WalkOptions::default()).unwrap();
         assert_eq!(tree.files.len(), 4, "{:?}", tree.files);
+        assert!(tree.skipped.is_empty(), "{:?}", tree.skipped);
+    }
+
+    #[test]
+    fn walk_skips_what_gitattributes_marks_generated_or_vendored() {
+        let repo = Repo::new();
+        repo.write(
+            ".gitattributes",
+            "dist/** linguist-generated\n\
+             third_party/**   linguist-vendored=true\n\
+             both.js linguist-generated linguist-vendored\n\
+             Cargo.lock -linguist-generated\n\
+             src/keep.min.js linguist-vendored=false\n",
+        );
+        repo.write("dist/app.js", "var a = 1;\n");
+        repo.write("dist/with space.js", "var b = 2;\n");
+        repo.write("third_party/x.c", "int x;\n");
+        repo.write("both.js", "var c;\n");
+        repo.write("Cargo.lock", "# lock\n");
+        repo.write("src/keep.min.js", "var d;\n");
+        repo.write("src/lib.rs", "pub fn lib() {}\n");
+        repo.commit_all(&["."]);
+
+        let tree = walk_local(&local(&repo), &WalkOptions::default()).unwrap();
+        let kept: Vec<(&str, bool)> = tree
+            .files
+            .iter()
+            .map(|f| (f.path.as_str(), f.exempt))
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                (".gitattributes", false),
+                ("Cargo.lock", true),
+                ("src/keep.min.js", true),
+                ("src/lib.rs", false),
+            ]
+        );
+        let skipped: Vec<(&str, SkipReason)> = tree
+            .skipped
+            .iter()
+            .map(|s| (s.path.as_str(), s.reason))
+            .collect();
+        assert_eq!(
+            skipped,
+            [
+                ("both.js", SkipReason::Generated),
+                ("dist/app.js", SkipReason::Generated),
+                ("dist/with space.js", SkipReason::Generated),
+                ("third_party/x.c", SkipReason::Vendored),
+            ]
+        );
+
+        let mut source = local(&repo);
+        source.include_generated = true;
+        let tree = walk_local(&source, &WalkOptions::default()).unwrap();
+        assert_eq!(tree.files.len(), 8, "{:?}", tree.files);
+        assert!(tree.files.iter().all(|f| f.exempt), "{:?}", tree.files);
         assert!(tree.skipped.is_empty(), "{:?}", tree.skipped);
     }
 

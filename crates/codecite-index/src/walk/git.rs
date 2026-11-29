@@ -145,6 +145,73 @@ pub(super) fn hash_files(root: &Path, paths: &[&str]) -> Result<Vec<String>, Wal
     Ok(ids)
 }
 
+/// What `.gitattributes` says about a file through GitHub Linguist's
+/// attributes, which many repositories already set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Linguist {
+    /// `linguist-generated` is set: skip it.
+    Generated,
+    /// `linguist-vendored` is set (and `linguist-generated` isn't): skip it.
+    Vendored,
+    /// One of them is explicitly unset or `false`: index it, and exempt it
+    /// from the lockfile and minified rules.
+    Exempt,
+}
+
+/// The attributes `git check-attr` is asked for, in this order.
+const LINGUIST: [&str; 2] = ["linguist-generated", "linguist-vendored"];
+
+/// The Linguist attribute of each path in `paths` that has one; a path
+/// whose attributes are unspecified is absent. Batched like
+/// [`hash_files`]; check-attr reads `.gitattributes` and never opens the
+/// files themselves.
+pub(super) fn attributes(
+    root: &Path,
+    paths: &[&str],
+) -> Result<HashMap<String, Linguist>, WalkError> {
+    let mut attrs = HashMap::new();
+    for batch in paths.chunks(HASH_BATCH) {
+        let mut args = vec!["check-attr", "-z"];
+        args.extend_from_slice(&LINGUIST);
+        args.push("--");
+        args.extend_from_slice(batch);
+        parse_attributes(&run(root, &args)?, &mut attrs);
+    }
+    Ok(attrs)
+}
+
+/// Parses `check-attr -z` output, records of `<path> NUL <attribute> NUL
+/// <info> NUL`, into `attrs`. Each path's records arrive in one output.
+fn parse_attributes(out: &[u8], attrs: &mut HashMap<String, Linguist>) {
+    // Per path: [generated, vendored], each Some(true) for set or `true`,
+    // Some(false) for unset or `false`, None otherwise.
+    let mut raw: HashMap<&[u8], [Option<bool>; 2]> = HashMap::new();
+    let mut fields = out.split(|&b| b == 0);
+    while let (Some(path), Some(attr), Some(info)) = (fields.next(), fields.next(), fields.next()) {
+        let Some(slot) = LINGUIST.iter().position(|name| name.as_bytes() == attr) else {
+            continue;
+        };
+        let value = match info {
+            b"set" | b"true" => Some(true),
+            b"unset" | b"false" => Some(false),
+            _ => None,
+        };
+        raw.entry(path).or_default()[slot] = value;
+    }
+    for (path, [generated, vendored]) in raw {
+        let linguist = match (generated, vendored) {
+            (Some(true), _) => Linguist::Generated,
+            (_, Some(true)) => Linguist::Vendored,
+            (Some(false), _) | (_, Some(false)) => Linguist::Exempt,
+            (None, None) => continue,
+        };
+        // A path that isn't UTF-8 was already skipped by the walk.
+        if let Ok(path) = std::str::from_utf8(path) {
+            attrs.insert(path.to_owned(), linguist);
+        }
+    }
+}
+
 /// Splits NUL-separated `git -z` output into paths. A path that isn't UTF-8
 /// is an `Err` holding its lossy spelling, for the skip report.
 pub(super) fn split_paths(out: &[u8]) -> impl Iterator<Item = Result<String, String>> + '_ {
@@ -173,6 +240,23 @@ mod tests {
             paths,
             [Ok("a.rs".to_owned()), Err("dir/b \u{fffd}.rs".to_owned())]
         );
+    }
+
+    #[test]
+    fn parse_attributes_reads_nul_triples() {
+        let out = b"a b.js\0linguist-generated\0set\0a b.js\0linguist-vendored\0unspecified\0\
+                    new\nline.js\0linguist-generated\0unspecified\0new\nline.js\0linguist-vendored\0true\0\
+                    Cargo.lock\0linguist-generated\0unset\0Cargo.lock\0linguist-vendored\0unspecified\0\
+                    off.js\0linguist-generated\0false\0off.js\0linguist-vendored\0set\0\
+                    plain.rs\0linguist-generated\0unspecified\0plain.rs\0linguist-vendored\0unspecified\0";
+        let mut attrs = HashMap::new();
+        parse_attributes(out, &mut attrs);
+        assert_eq!(attrs["a b.js"], Linguist::Generated);
+        assert_eq!(attrs["new\nline.js"], Linguist::Vendored);
+        assert_eq!(attrs["Cargo.lock"], Linguist::Exempt);
+        // Vendored wins over an explicit "not generated".
+        assert_eq!(attrs["off.js"], Linguist::Vendored);
+        assert!(!attrs.contains_key("plain.rs"), "{attrs:?}");
     }
 
     #[test]
