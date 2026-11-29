@@ -11,6 +11,14 @@
 //! and citing it. This crate depends on `codecite-core` alone and reads the
 //! store through its public API.
 
+mod keyword;
+pub use keyword::requirement_keywords;
+
+mod normative;
+pub use normative::{
+    Level, NormativeStatement, StatementKind, normative_level, normative_statements,
+};
+
 mod diff;
 pub use diff::{DiffOptions, DiffResult, VersionChange, diff};
 

@@ -9,7 +9,8 @@ pub(crate) mod render;
 
 use std::collections::HashSet;
 
-use codecite_core::{Keyword, requirement_keywords};
+use codecite_core::Keyword;
+use codecite_spec::requirement_keywords;
 use scraper::Html;
 
 use crate::DocumentSource;

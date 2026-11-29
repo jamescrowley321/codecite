@@ -11,13 +11,13 @@ use std::sync::LazyLock;
 
 use codecite_core::{
     DocumentVersion, Error, Keyword, MAX_READ_BYTES, MAX_SEARCH_LIMIT, MAX_SNIPPET_BYTES, Result,
-    SectionNumber, Store, byte_prefix, instruction, requirement_keywords, write_class,
+    SectionNumber, Store, byte_prefix, instruction, write_class,
 };
 use regex::Regex;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::SpecAliases;
+use crate::{SpecAliases, requirement_keywords};
 
 /// What to diff.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

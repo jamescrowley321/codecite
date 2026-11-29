@@ -286,7 +286,6 @@ name = "codecite-core"
 version = "0.0.1"
 dependencies = [
  "globset",
- "proptest",
  "regex",
  "rusqlite",
  "schemars",
@@ -360,6 +359,7 @@ name = "codecite-spec"
 version = "0.0.1"
 dependencies = [
  "codecite-core",
+ "proptest",
  "regex",
  "rusqlite",
  "schemars",

@@ -11,12 +11,14 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use codecite_core::{
-    Citation, DocumentVersion, Error, Level, MAX_READ_BYTES, ReadOptions, Result, Scope,
-    SearchQuery, SectionNumber, StatementKind, Store, collapse, defuse_instruction, instruction,
-    normative_level, normative_statements, requirement_keywords, write_class,
+    Citation, DocumentVersion, Error, MAX_READ_BYTES, ReadOptions, Result, Scope, SearchQuery,
+    SectionNumber, Store, defuse_instruction, instruction, write_class,
 };
 
-use crate::SpecAliases;
+use crate::normative::collapse;
+use crate::{
+    Level, SpecAliases, StatementKind, normative_level, normative_statements, requirement_keywords,
+};
 
 /// How many search hits a topic looks through for one with a citation
 /// form; appendices have none.
@@ -179,7 +181,7 @@ impl Relation {
 /// holds; the sections that name it or a subsection; and the enclosing
 /// section of each such referring subsection. Elsewhere only steps
 /// with a requirement keyword count. Statements come from
-/// [`codecite_core::normative_statements`].
+/// [`normative_statements`].
 ///
 /// A citation `read` refuses is the same error, and a code citation is
 /// [`Error::NotASpecCitation`].

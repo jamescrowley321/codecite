@@ -2,7 +2,8 @@
 //! numbered sections as a spec is, each with the scope its own comment
 //! gives it.
 
-use codecite_core::{RuleScope, SectionNumber, Slugs, is_invisible_format, requirement_keywords};
+use codecite_core::{RuleScope, SectionNumber, Slugs, is_invisible_format};
+use codecite_spec::requirement_keywords;
 use pulldown_cmark::{Event, LinkType, Options, Parser, Tag, TagEnd};
 
 use crate::SpecSection;

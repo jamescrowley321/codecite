@@ -2,8 +2,9 @@
 //! and answers searches and greps against it. It also parses and formats the
 //! canonical code, document and spec citations, and references to a heading by its anchor (with the
 //! GitHub-style slugger that makes those anchors). It also splits identifiers
-//! into the search terms the index stores, and finds the BCP 14
-//! requirement keywords in spec text. Depends on no other codecite crate.
+//! into the search terms the index stores, and types the BCP 14
+//! requirement keywords a spec section stores. Depends on no other codecite
+//! crate.
 
 mod citation;
 pub use citation::{
@@ -28,12 +29,7 @@ mod language;
 pub use language::Language;
 
 mod keyword;
-pub use keyword::{Keyword, UnknownKeyword, requirement_keywords};
-
-mod normative;
-pub use normative::{
-    Level, NormativeStatement, StatementKind, collapse, normative_level, normative_statements,
-};
+pub use keyword::{Keyword, UnknownKeyword};
 
 mod role;
 pub use role::{Role, RoleGlobs, RoleRules};
