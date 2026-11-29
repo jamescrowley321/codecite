@@ -15,6 +15,8 @@ pub use citation::{
 mod error;
 pub use error::{Error, Result};
 
+pub mod git;
+
 mod imports;
 pub use imports::{imports, imports_dependency};
 
