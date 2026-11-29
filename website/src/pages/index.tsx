@@ -138,7 +138,7 @@ export default function Home(): ReactNode {
   return (
     <Layout
       title="Cited code search for AI agents"
-      description="codecite indexes your repositories and their docs into one SQLite file and answers AI coding agents with ranked results, each cited to the exact lines it came from.">
+      description="codecite runs inside a repository, indexes its code and docs into one SQLite file and answers you and your AI coding agents with ranked results, each cited to the exact lines it came from.">
       <main className={styles.page}>
         <header className={styles.hero}>
           <div className={styles.wrap}>

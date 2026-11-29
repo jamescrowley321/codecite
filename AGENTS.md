@@ -4,9 +4,9 @@ Guidance for AI coding agents working in this repository.
 
 ## What this is
 
-codecite: a single Rust binary that indexes code and specs into one SQLite file
-per corpus and answers AI agents with cited results over a CLI and an MCP
-server. Read `docs/design.md` before any non-trivial change.
+codecite: a single Rust binary, run inside a repository, that indexes its code
+and documents into one SQLite file per corpus and answers with ranked, cited
+results over a CLI, which AI agents also use, and an MCP server. Read `docs/design.md` before any non-trivial change.
 
 ## Where things live
 
