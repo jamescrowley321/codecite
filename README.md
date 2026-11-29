@@ -1,11 +1,12 @@
 # codecite
 
-**Ranked, cited answers about your code and docs, for AI coding agents.**
+**Ranked, cited answers about the repository you're in, from your terminal.**
 
-codecite is a single Rust binary that indexes your repositories and the
-documents kept with them (READMEs, design docs, house rules, specs) into one
-SQLite file per corpus. Agents query it over a CLI or an MCP server, and every
-answer cites exactly where it came from: `repo@sha:path#L10-L42`.
+codecite is a single Rust binary you run inside a repository. It indexes the
+code there and the documents kept with it (READMEs, design docs, house rules,
+specs) into one SQLite file per corpus, and answers searches with ranked lines
+that cite exactly where they came from: `repo@sha:path#L10-L42`. AI coding
+agents use the same CLI, or its MCP server, as one more consumer.
 
 ## Why codecite?
 
