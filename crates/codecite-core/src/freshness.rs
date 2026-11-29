@@ -454,7 +454,7 @@ fn is_object_id(text: &str) -> bool {
     matches!(text.len(), 40 | 64) && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::fs::{self, File};
     use std::time::{Duration, SystemTime};
 
@@ -463,12 +463,12 @@ mod tests {
     use super::*;
 
     /// A throwaway git repository with one commit on `main`.
-    struct Repo {
+    pub(crate) struct Repo {
         dir: tempfile::TempDir,
     }
 
     impl Repo {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             let repo = Repo {
                 dir: tempfile::tempdir().unwrap(),
             };
@@ -480,11 +480,11 @@ mod tests {
             repo
         }
 
-        fn root(&self) -> &Path {
+        pub(crate) fn root(&self) -> &Path {
             self.dir.path()
         }
 
-        fn git(&self, args: &[&str]) -> String {
+        pub(crate) fn git(&self, args: &[&str]) -> String {
             let output = Command::new("git")
                 .arg("-C")
                 .arg(self.root())
@@ -507,20 +507,20 @@ mod tests {
                 .to_owned()
         }
 
-        fn write(&self, path: &str, contents: &str) {
+        pub(crate) fn write(&self, path: &str, contents: &str) {
             let full = self.root().join(path);
             fs::create_dir_all(full.parent().unwrap()).unwrap();
             fs::write(full, contents).unwrap();
         }
 
-        fn commit(&self) {
+        pub(crate) fn commit(&self) {
             self.git(&["add", "-A"]);
             self.git(&["commit", "-q", "-m", "test"]);
         }
 
         /// Moves `path`'s mtime a minute ahead, as a later edit would: a
         /// test runs faster than the file system's clock ticks.
-        fn touch(&self, path: &str) {
+        pub(crate) fn touch(&self, path: &str) {
             let later = SystemTime::now() + Duration::from_secs(60);
             File::open(self.root().join(path))
                 .unwrap()

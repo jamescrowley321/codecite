@@ -61,6 +61,9 @@ pub use search::{
     MAX_SNIPPET_LINES, Scope, SearchQuery, SearchResult, SearchResults,
 };
 
+mod staleness;
+pub use staleness::Staleness;
+
 mod run;
 pub use run::{FTS_TOKENIZER, IndexRun, RunCounts};
 

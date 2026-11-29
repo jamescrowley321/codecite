@@ -188,11 +188,12 @@ fn a_missing_corpus_prints_nothing() {
 #[test]
 fn a_stale_corpus_prints_nothing() {
     let demo = Demo::new();
+    // Age refuses only a corpus with a git (or document) source.
     rusqlite::Connection::open(demo.db())
         .unwrap()
-        .execute(
-            "UPDATE meta SET value = '2026-01-01T00:00:00Z' WHERE key = 'indexed_at'",
-            [],
+        .execute_batch(
+            "UPDATE meta SET value = '2026-01-01T00:00:00Z' WHERE key = 'indexed_at';
+             UPDATE source SET kind = 'git';",
         )
         .unwrap();
     assert_eq!(

@@ -1,0 +1,412 @@
+//! Whether a corpus is stale, judging each source by its own rule.
+//!
+//! A local checkout is judged by its changes: the freshness record its
+//! index run took ([`Snapshot`]) is checked against the checkout, and the
+//! source is stale when HEAD moved or a file changed, however old the
+//! index. Every other source (git, document) was fetched at a pin, so it is
+//! judged by age, as before: past the manifest's `max_age_days` the corpus
+//! is stale and queries refuse it unless they allow a stale index. A local
+//! source never makes a query refuse; it only makes it say so.
+
+use std::path::Path;
+
+use super::Store;
+use crate::Result;
+use crate::freshness::Snapshot;
+
+/// How stale a corpus is: [`Store::staleness`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Staleness {
+    /// Whether any source is stale by its rule.
+    pub stale: bool,
+    /// Why, for the first stale source found: an index too old for its
+    /// git or document sources, else the first local source by name whose
+    /// checkout changed (`app: src/lib.rs changed`). `None` when fresh.
+    pub reason: Option<String>,
+    /// Whether queries refuse the corpus unless they allow a stale index:
+    /// only when it is older than `max_age_days` and holds a source judged
+    /// by age.
+    pub refuse: bool,
+}
+
+impl Staleness {
+    /// A corpus with nothing stale.
+    const FRESH: Staleness = Staleness {
+        stale: false,
+        reason: None,
+        refuse: false,
+    };
+}
+
+/// A local source as [`Store::staleness`] checks it.
+struct LocalSource {
+    /// Its name, which the reason names.
+    name: String,
+    /// Its checkout's root, as the index stored it.
+    root: String,
+    /// What its last index run saw, or `None` when it has no record.
+    snapshot: Option<Snapshot>,
+}
+
+impl Store {
+    /// How stale the corpus is, judging each source by its own rule: git
+    /// and document sources by the index's age, local sources by whether
+    /// their checkout changed since the index run.
+    ///
+    /// The age comes first, since it alone refuses queries; then the local
+    /// sources by name, each giving the first change found: no record
+    /// (indexed before records were kept, or a file too old to hold them),
+    /// HEAD moved, a file changed, new untracked files. A checkout that
+    /// can't be checked (moved, deleted, no longer a git work tree) is
+    /// stale too, with git's error as the reason, so the check only ever
+    /// errs towards stale.
+    ///
+    /// This stats every file of every local source, so it is for callers
+    /// that report staleness; [`Store::check_fresh`] only looks at the age.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::Error::InvalidCorpus`] when the corpus was never fully
+    /// indexed or holds a malformed record, and SQLite errors.
+    pub fn staleness(&self) -> Result<Staleness> {
+        let freshness = self.freshness()?;
+        if freshness.is_stale() && self.judged_by_age()? {
+            return Ok(Staleness {
+                stale: true,
+                reason: Some(format!(
+                    "indexed at {}, more than {} days ago",
+                    freshness.indexed_at, freshness.max_age_days
+                )),
+                refuse: true,
+            });
+        }
+        for source in self.local_sources()? {
+            let change = match source.snapshot {
+                None => "no freshness record".to_owned(),
+                Some(snapshot) => match snapshot.check(Path::new(&source.root)) {
+                    Ok(None) => continue,
+                    Ok(Some(change)) => change.to_string(),
+                    Err(err) => format!("can't check {}: {err}", source.root),
+                },
+            };
+            return Ok(Staleness {
+                stale: true,
+                reason: Some(format!("{}: {change}", source.name)),
+                refuse: false,
+            });
+        }
+        Ok(Staleness::FRESH)
+    }
+
+    /// Whether the index's age decides its freshness: when it holds a
+    /// source that isn't a local checkout, or no source at all.
+    pub(super) fn judged_by_age(&self) -> Result<bool> {
+        let judged = self.conn.query_row(
+            "SELECT NOT EXISTS (SELECT 1 FROM source WHERE kind = 'local')
+                 OR EXISTS (SELECT 1 FROM source WHERE kind <> 'local')",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok(judged)
+    }
+
+    /// Every local source with its freshness record, by name. A file from
+    /// before the records has no `source_freshness` table, opened read-only
+    /// at its own schema, so every source has no record.
+    fn local_sources(&self) -> Result<Vec<LocalSource>> {
+        let has_records: bool = self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master
+                            WHERE type = 'table' AND name = 'source_freshness')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !has_records {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT name, url FROM source WHERE kind = 'local' ORDER BY name")?;
+            let sources = stmt
+                .query_map([], |row| {
+                    Ok(LocalSource {
+                        name: row.get(0)?,
+                        root: row.get(1)?,
+                        snapshot: None,
+                    })
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+            return Ok(sources);
+        }
+        let mut stmt = self.conn.prepare(
+            "SELECT s.name, s.url, f.head, f.files, f.dirs, f.untracked
+             FROM source s LEFT JOIN source_freshness f ON f.source_id = s.id
+             WHERE s.kind = 'local' ORDER BY s.name",
+        )?;
+        type Row = (
+            String,
+            String,
+            Option<String>,
+            Option<Vec<u8>>,
+            Option<Vec<u8>>,
+            Option<Vec<u8>>,
+        );
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<Row>>>()?;
+        rows.into_iter()
+            .map(|(name, root, head, files, dirs, untracked)| {
+                let snapshot = match (head, files, dirs, untracked) {
+                    (Some(head), Some(files), Some(dirs), Some(untracked)) => Some(
+                        Snapshot::decode(&self.path, head, &files, &dirs, &untracked)?,
+                    ),
+                    _ => None,
+                };
+                Ok(LocalSource {
+                    name,
+                    root,
+                    snapshot,
+                })
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+    use crate::freshness::tests::Repo;
+    use crate::{Error, SourceRecord, corpora};
+
+    /// A corpus file in its own temporary directory.
+    struct Corpus {
+        dir: tempfile::TempDir,
+        store: Store,
+    }
+
+    impl Corpus {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+            store.set_indexed_at(30).unwrap();
+            Corpus { dir, store }
+        }
+
+        fn path(&self) -> PathBuf {
+            self.dir.path().join("demo.db")
+        }
+
+        /// Adds a source of `kind` at `url`, and returns its id.
+        fn add(&mut self, name: &str, kind: &str, url: &str) -> i64 {
+            self.store
+                .upsert_source(&SourceRecord {
+                    name,
+                    kind,
+                    url,
+                    revision: "0123456789abcdef0123456789abcdef01234567",
+                    license_spdx: None,
+                    license_class: None,
+                    is_current: true,
+                    obsoleted_by: None,
+                    updated_by: None,
+                    role_globs: None,
+                })
+                .unwrap()
+        }
+
+        /// Adds `repo` as the local source `name`, with the record an index
+        /// run would take.
+        fn add_local(&mut self, name: &str, repo: &Repo) {
+            let root = repo.root().to_str().unwrap().to_owned();
+            let id = self.add(name, "local", &root);
+            let snapshot = Snapshot::take(repo.root()).unwrap();
+            self.store.set_freshness(id, Some(&snapshot)).unwrap();
+        }
+
+        /// Makes the index `days` days old.
+        fn age(&self, days: u32) {
+            self.store
+                .conn
+                .execute(
+                    "UPDATE meta SET value = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?1)
+                     WHERE key = 'indexed_at'",
+                    [format!("-{days} days")],
+                )
+                .unwrap();
+        }
+
+        fn staleness(&self) -> Staleness {
+            self.store.staleness().unwrap()
+        }
+
+        /// Opens the file read-only, as a query does.
+        fn reader(&self) -> Store {
+            Store::open_read_only(&self.path()).unwrap()
+        }
+    }
+
+    #[test]
+    fn a_fresh_local_corpus_is_fresh() {
+        let repo = Repo::new();
+        let mut corpus = Corpus::new();
+        corpus.add_local("app", &repo);
+        assert_eq!(corpus.staleness(), Staleness::FRESH);
+        corpus.store.check_fresh(false).unwrap();
+    }
+
+    #[test]
+    fn an_old_local_only_corpus_answers_and_is_fresh() {
+        let repo = Repo::new();
+        let mut corpus = Corpus::new();
+        corpus.add_local("app", &repo);
+        corpus.add_local("lib", &repo);
+        corpus.age(90);
+        assert_eq!(corpus.staleness(), Staleness::FRESH);
+        corpus.reader().check_fresh(false).unwrap();
+    }
+
+    #[test]
+    fn a_changed_local_source_is_stale_without_refusing() {
+        let repo = Repo::new();
+        let mut corpus = Corpus::new();
+        corpus.add_local("app", &repo);
+        repo.write("src/a.rs", "fn a() { edited }\n");
+        assert_eq!(
+            corpus.staleness(),
+            Staleness {
+                stale: true,
+                reason: Some("app: src/a.rs changed".to_owned()),
+                refuse: false,
+            }
+        );
+        corpus.add("rfc", "document", "https://example.com/rfc.html");
+        corpus.age(90);
+        corpus.store.check_fresh(false).unwrap_err();
+        corpus.age(1);
+        corpus.store.check_fresh(false).unwrap();
+    }
+
+    #[test]
+    fn the_first_changed_source_by_name_gives_the_reason() {
+        let (app, lib) = (Repo::new(), Repo::new());
+        let mut corpus = Corpus::new();
+        corpus.add_local("lib", &lib);
+        corpus.add_local("app", &app);
+        lib.git(&["commit", "-q", "--allow-empty", "-m", "next"]);
+        let reason = corpus.staleness().reason.unwrap();
+        assert!(reason.starts_with("lib: HEAD moved from "), "{reason}");
+        app.write("b.md", "# app, edited\n");
+        assert_eq!(corpus.staleness().reason.unwrap(), "app: b.md changed");
+    }
+
+    #[test]
+    fn a_local_source_without_a_record_is_stale() {
+        let repo = Repo::new();
+        let mut corpus = Corpus::new();
+        corpus.add_local("app", &repo);
+        let root = repo.root().to_str().unwrap().to_owned();
+        corpus.add("old", "local", &root);
+        assert_eq!(
+            corpus.staleness().reason.as_deref(),
+            Some("old: no freshness record")
+        );
+    }
+
+    #[test]
+    fn a_file_without_the_records_table_has_no_records() {
+        let repo = Repo::new();
+        let mut corpus = Corpus::new();
+        corpus.add_local("app", &repo);
+        corpus
+            .store
+            .conn
+            .execute("DROP TABLE source_freshness", [])
+            .unwrap();
+        assert_eq!(
+            corpus.staleness().reason.as_deref(),
+            Some("app: no freshness record")
+        );
+    }
+
+    #[test]
+    fn a_checkout_that_is_gone_is_stale() {
+        let repo = Repo::new();
+        let mut corpus = Corpus::new();
+        corpus.add_local("app", &repo);
+        let root = repo.root().to_str().unwrap().to_owned();
+        drop(repo);
+        let reason = corpus.staleness().reason.unwrap();
+        assert!(
+            reason.starts_with(&format!("app: can't check {root}: ")),
+            "{reason}"
+        );
+    }
+
+    #[test]
+    fn an_old_git_source_refuses_a_mixed_corpus() {
+        let repo = Repo::new();
+        let mut corpus = Corpus::new();
+        corpus.add_local("app", &repo);
+        corpus.add("dep", "git", "https://example.com/dep.git");
+        assert_eq!(corpus.staleness(), Staleness::FRESH);
+        corpus.age(31);
+        let staleness = corpus.staleness();
+        assert!(staleness.stale && staleness.refuse, "{staleness:?}");
+        let reason = staleness.reason.unwrap();
+        assert!(reason.ends_with(", more than 30 days ago"), "{reason}");
+        assert!(matches!(
+            corpus.reader().check_fresh(false),
+            Err(Error::StaleIndex { .. })
+        ));
+        corpus.reader().check_fresh(true).unwrap();
+    }
+
+    #[test]
+    fn an_old_corpus_without_local_sources_still_refuses() {
+        let mut corpus = Corpus::new();
+        corpus.age(31);
+        assert!(corpus.staleness().refuse);
+        corpus.add("rfc", "document", "https://example.com/rfc.html");
+        assert!(corpus.staleness().refuse);
+        assert!(matches!(
+            corpus.store.check_fresh(false),
+            Err(Error::StaleIndex { .. })
+        ));
+    }
+
+    #[test]
+    fn corpora_reports_the_same_staleness() {
+        let repo = Repo::new();
+        let mut corpus = Corpus::new();
+        corpus.add_local("app", &repo);
+        corpus.age(90);
+        let info = |corpus: &Corpus| corpora(corpus.dir.path(), None).unwrap().corpora[0].clone();
+        let fresh = info(&corpus);
+        assert_eq!(
+            (fresh.stale, fresh.stale_reason.as_deref()),
+            (Some(false), None)
+        );
+        repo.write("new.rs", "fn new() {}\n");
+        repo.touch(".");
+        let stale = info(&corpus);
+        assert_eq!(stale.stale, Some(true));
+        assert_eq!(
+            stale.stale_reason.as_deref(),
+            Some("app: new untracked files")
+        );
+        let json = serde_json::to_value(&stale).unwrap();
+        assert_eq!(json["stale_reason"], "app: new untracked files");
+        assert_eq!(
+            serde_json::to_value(&fresh).unwrap().get("stale_reason"),
+            None
+        );
+    }
+}

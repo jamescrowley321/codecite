@@ -1042,7 +1042,13 @@ mod tests {
         let structured = session.ok("corpora", json!({})).await;
         assert_eq!(structured["corpora"][0]["corpus"], "demo");
         assert_eq!(structured["corpora"][0]["sources"], 3);
-        assert_eq!(structured["corpora"][0]["stale"], false);
+        // The fixture's local source `app` was written without the
+        // freshness record an index run takes, so it is stale, with why.
+        assert_eq!(structured["corpora"][0]["stale"], true);
+        assert_eq!(
+            structured["corpora"][0]["stale_reason"],
+            "app: no freshness record"
+        );
         // Without a pin reader, pins aren't checked.
         assert_eq!(structured["corpora"][0].get("pins_stale"), None);
         assert_eq!(
@@ -1082,7 +1088,8 @@ mod tests {
         let structured = session.ok("corpora", json!({})).await;
         let demo = &structured["corpora"][0];
         assert_eq!(demo["pins_stale"], true, "{demo}");
-        assert_eq!(demo["stale"], false, "{demo}");
+        // Stale pins and a stale source are reported apart.
+        assert_eq!(demo["stale_reason"], "app: no freshness record", "{demo}");
         assert_eq!(
             demo["stale_pins"],
             json!([{

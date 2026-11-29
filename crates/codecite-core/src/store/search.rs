@@ -382,10 +382,14 @@ impl Store {
     }
 
     /// Refuses an index older than its maximum age with
-    /// [`Error::StaleIndex`], unless `allow_stale` is set.
+    /// [`Error::StaleIndex`], unless `allow_stale` is set, when the age
+    /// decides its freshness: it holds a git or document source, or none.
+    /// A corpus of local checkouts is never refused on age; whether one
+    /// changed is [`Store::staleness`], which queries report and never
+    /// refuse on. Only an old index pays for the source lookup.
     pub(super) fn check_fresh(&self, allow_stale: bool) -> Result<()> {
         let freshness = self.freshness()?;
-        if freshness.is_stale() && !allow_stale {
+        if freshness.is_stale() && !allow_stale && self.judged_by_age()? {
             return Err(Error::StaleIndex {
                 corpus: self.corpus_name(),
                 indexed_at: freshness.indexed_at,
