@@ -5,7 +5,7 @@
 //! does.
 
 use codecite_core::Keyword::*;
-use codecite_index::{DocumentSource, Fetcher, LicenseClass};
+use codecite_index::{Adapter, DocumentSource, Fetcher, LicenseClass};
 use codecite_spec::{SpecDocument, SpecFormat, SpecRelations, split_spec};
 
 /// Every section's and step's text is its own line range of the
@@ -41,6 +41,7 @@ fn test_source(name: &str) -> DocumentSource {
         aliases: Vec::new(),
         obsoleted_by: None,
         updated_by: None,
+        adapter: Some(Adapter::Spec),
     }
 }
 

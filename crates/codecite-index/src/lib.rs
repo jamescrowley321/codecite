@@ -42,8 +42,8 @@ pub use license::{DetectedLicense, detect_license};
 
 mod manifest;
 pub use manifest::{
-    DocumentSource, GitSource, GuidanceSource, LicenseClass, LocalSource, Manifest, ManifestError,
-    Source,
+    Adapter, DocumentSource, GitSource, GuidanceSource, LicenseClass, LocalSource, Manifest,
+    ManifestError, Source,
 };
 
 mod repo;

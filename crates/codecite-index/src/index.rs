@@ -16,9 +16,9 @@ use codecite_core::{
 use sha2::{Digest, Sha256};
 
 use crate::{
-    CHUNKER_VERSION, Checkout, Chunker, Chunks, Clones, DocumentSource, Error, Fetcher, GitSource,
-    GuidanceError, GuidanceRule, GuidanceSource, Language, LicenseClass, LocalSource, LocalTree,
-    MAX_DOCUMENT_SIZE, Manifest, Result, SkipReason, Source, WalkOptions, decode_scip,
+    Adapter, CHUNKER_VERSION, Checkout, Chunker, Chunks, Clones, DocumentSource, Error, Fetcher,
+    GitSource, GuidanceError, GuidanceRule, GuidanceSource, Language, LicenseClass, LocalSource,
+    LocalTree, MAX_DOCUMENT_SIZE, Manifest, Result, SkipReason, Source, WalkOptions, decode_scip,
     document::split_document, manifest::excluded, read_scip_bytes, split_guidance, walk_local,
 };
 use codecite_spec::{SpecSection, split_spec};
@@ -665,15 +665,27 @@ fn index_document(
     // A document source holds one document, stored under its name.
     let path = doc.name.as_str();
     let hash = Sha256::digest(bytes);
-    // The same bytes split the same way by the same chunker, unless the
-    // version was stored as guidance: Markdown with no text of its own,
-    // split into rules.
-    if store
+    // How this run splits the page: through the spec reader only when the
+    // manifest names it, and then only when the page is in a spec layout.
+    let wants_spec = match doc.adapter {
+        Some(Adapter::Spec) => true,
+        None => false,
+    };
+    // The same bytes split the same way by the same chunker are left as
+    // they are, unless the version was stored as guidance (Markdown with no
+    // text of its own, split into rules) or by the other splitter: a spec
+    // keeps no text, a generic document keeps its own.
+    let stored_as_spec = if store
         .stored_documents(source_id)?
         .get(path)
         .is_some_and(|old| old.is_current(&hash, CHUNKER_VERSION))
         && !stored_as_guidance(store, source_id, path)?
     {
+        Some(!store.document_has_text(source_id, path)?)
+    } else {
+        None
+    };
+    if stored_as_spec == Some(wants_spec) {
         summary.unchanged += 1;
         return Ok(source_id);
     }
@@ -681,8 +693,20 @@ fn index_document(
     let page = std::str::from_utf8(bytes).map_err(|_| Error::DocumentNotUtf8 {
         name: doc.name.clone(),
     })?;
-    let written = match split_spec(page) {
-        Ok(spec) => {
+    // `SpecError` is `#[non_exhaustive]` and `UnknownFormat` its only
+    // variant, so a page the spec reader refuses for any reason is generic.
+    let spec = if wants_spec {
+        split_spec(page).ok()
+    } else {
+        None
+    };
+    // The spec adapter on a page in no spec layout: generic, as stored.
+    if spec.is_none() && stored_as_spec == Some(false) {
+        summary.unchanged += 1;
+        return Ok(source_id);
+    }
+    let written = match spec {
+        Some(spec) => {
             let step_numbers: Vec<Vec<String>> = spec
                 .sections
                 .iter()
@@ -704,10 +728,8 @@ fn index_document(
             )?
         }
         // Any other page is split at its own headings, like a file in a
-        // repository, and keeps the text its lines count in. `SpecError` is
-        // `#[non_exhaustive]` and `UnknownFormat` its only variant, so a
-        // page the spec parser refuses for any reason is generic.
-        Err(_) => {
+        // repository, and keeps the text its lines count in.
+        None => {
             let generic = split_document(page, &doc.url);
             store.write_split_document(
                 source_id,
@@ -1084,6 +1106,7 @@ mod tests {
             aliases: Vec::new(),
             obsoleted_by: None,
             updated_by: None,
+            adapter: Some(Adapter::Spec),
         })
     }
 
@@ -2917,6 +2940,55 @@ mod tests {
         // The same pin again is stored already.
         let again = corpus.index(&manifest);
         assert_eq!((again.unchanged, again.written), (1, 0));
+    }
+
+    /// [`document`] with no adapter: the page is split at its headings.
+    fn generic_document(url: String, sha256: &str) -> Source {
+        let mut source = document(url, sha256);
+        if let Source::Document(d) = &mut source {
+            d.adapter = None;
+        }
+        source
+    }
+
+    #[test]
+    fn a_spec_page_is_read_as_a_spec_only_through_the_adapter() {
+        let server = Server::start();
+        server.set("/rfc9449.html", SPEC);
+        let corpus = Corpus::new();
+        let url = server.url("/rfc9449.html");
+        let generic = manifest(vec![generic_document(url.clone(), &sha256(SPEC))]);
+        let spec = manifest(vec![document(url, &sha256(SPEC))]);
+        let numbered = |corpus: &Corpus| -> Vec<String> {
+            generic_rows(corpus)
+                .1
+                .into_iter()
+                .filter_map(|(_, number, ..)| number)
+                .collect()
+        };
+
+        // Without the adapter an RFC is a generic document: it keeps its
+        // text and its chunks carry no section numbers.
+        corpus.index(&generic);
+        let ((language, text), chunks) = generic_rows(&corpus);
+        assert_eq!(language.as_deref(), Some("html"));
+        assert!(text.is_some());
+        assert!(numbered(&corpus).is_empty(), "{chunks:?}");
+
+        // Naming the adapter re-splits the same bytes into sections.
+        let summary = corpus.index(&spec);
+        assert_eq!((summary.unchanged, summary.written), (0, 1));
+        let ((language, text), _) = generic_rows(&corpus);
+        assert_eq!((language, text), (None, None));
+        assert!(numbered(&corpus).contains(&"4.3".to_owned()));
+        let again = corpus.index(&spec);
+        assert_eq!((again.unchanged, again.written), (1, 0));
+
+        // Dropping it again stores the generic split back.
+        let summary = corpus.index(&generic);
+        assert_eq!((summary.unchanged, summary.written), (0, 1));
+        assert!(generic_rows(&corpus).0.1.is_some());
+        assert!(numbered(&corpus).is_empty());
     }
 
     #[test]

@@ -200,3 +200,45 @@ fn a_missing_anchor_is_an_error_that_names_it() {
         assert!(stderr.contains("instal"), "{command}: {stderr}");
     }
 }
+
+/// An RFC page and the sha256 its manifest pins.
+const RFC: &str = include_str!("../../codecite-index/tests/fixtures/spec/rfc-v3.html");
+const RFC_SHA256: &str = "136e1666b4530605eb2b576ca2671ac30d50b7b593320e7f0b6f468dbab50af6";
+
+#[test]
+fn an_rfc_without_the_spec_adapter_is_a_generic_document() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    // The page sits in the cache under its hash, so nothing is downloaded.
+    let cache = home.join("cache/codecite/documents");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join(RFC_SHA256), RFC).unwrap();
+    let corpora = home.join("work/corpora");
+    fs::create_dir_all(&corpora).unwrap();
+    fs::write(
+        corpora.join("specs.toml"),
+        format!(
+            "name = \"specs\"\n\n[[source]]\nkind = \"document\"\nname = \"rfc9449\"\n\
+             url = \"https://example.invalid/rfc9449.html\"\nsha256 = \"{RFC_SHA256}\"\n\
+             use = \"quote\"\ncurrent = true\n"
+        ),
+    )
+    .unwrap();
+    stdout(&codecite(home, &["index", "specs"]));
+
+    // Its sections are cited by their lines, as any page's are.
+    let found: Value = serde_json::from_str(&stdout(&codecite(
+        home,
+        &["search", "specs", "proof", "--json"],
+    )))
+    .unwrap();
+    let citation = found["results"][0]["citation"].as_str().unwrap().to_owned();
+    let lines = format!("rfc9449@sha256:{}#L", &RFC_SHA256[..12]);
+    assert!(citation.starts_with(&lines), "{found}");
+
+    // So `requirements`, which reads a spec's numbered sections, refuses it.
+    let output = codecite(home, &["requirements", "specs", &citation]);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("is not a spec citation"), "{stderr}");
+}
