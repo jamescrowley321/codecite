@@ -51,6 +51,8 @@ highlight = "all"
 # { crate = "foo@0.1.0", reason = "bar still depends on foo 0.1" }
 skip = [
     { crate = "getrandom@0.2.17", reason = "ring 0.17 (TLS for ureq, via rustls) still depends on getrandom 0.2; tempfile uses 0.4" },
+    { crate = "getrandom@0.3.4", reason = "ahash, via jsonschema (a dev-dependency of codecite-mcp), still depends on getrandom 0.3; proptest's rand uses 0.4" },
+    { crate = "r-efi@5.3.0", reason = "getrandom 0.3 (above) still depends on r-efi 5; UEFI targets only" },
     { crate = "windows-sys@0.52.0", reason = "ring 0.17 (TLS for ureq, via rustls) still depends on windows-sys 0.52; Windows only" },
     { crate = "hashbrown@0.16.1", reason = "rsqlite-vfs, via sqlite-wasm-rs (a wasm32-only dependency of rusqlite), still depends on hashbrown 0.16" },
     { crate = "syn@2.0.119", reason = "derive_more-impl and phf_macros (proc macros for scraper's selectors and cssparser) still depend on syn 2" },
