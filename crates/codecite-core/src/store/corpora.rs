@@ -250,12 +250,17 @@ fn with_causes(err: &dyn std::error::Error) -> String {
 }
 
 impl Store {
-    /// Records the manifest an index run read, as an absolute path, so the
-    /// freshness check can read its pins later without being told where it
-    /// is. A path that isn't UTF-8 can't be stored as text exactly, so it
-    /// clears the record instead, and the pins go unchecked.
+    /// Records `path` as the manifest the corpus was indexed from, outside
+    /// any run, for a fixture. An index run records it itself, in its one
+    /// transaction (see [`Store::publish_run`]). A path that isn't UTF-8
+    /// clears the record, as a run's does.
     pub fn set_manifest_path(&mut self, path: &Path) -> Result<()> {
-        match path.to_str() {
+        self.write_manifest_path(path.to_str())
+    }
+
+    /// Writes `meta.manifest_path`, or deletes it for `None`.
+    pub(crate) fn write_manifest_path(&self, path: Option<&str>) -> Result<()> {
+        match path {
             Some(path) => self.conn.execute(
                 "INSERT INTO meta (key, value) VALUES ('manifest_path', ?1)
                  ON CONFLICT (key) DO UPDATE SET value = excluded.value",
@@ -265,15 +270,6 @@ impl Store {
                 .conn
                 .execute("DELETE FROM meta WHERE key = 'manifest_path'", [])?,
         };
-        Ok(())
-    }
-
-    /// Forgets the recorded manifest, for a run that read none: a corpus
-    /// indexed from its work tree pins nothing, so a manifest path left
-    /// from an earlier run would check pins it no longer follows.
-    pub fn clear_manifest_path(&mut self) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM meta WHERE key = 'manifest_path'", [])?;
         Ok(())
     }
 
@@ -626,21 +622,6 @@ mod tests {
                 "stored": ["0123456789abcdef0123456789abcdef01234567"],
             }])
         );
-    }
-
-    #[test]
-    fn clearing_the_manifest_path_forgets_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut store = Store::open_read_write(&dir.path().join("app.db")).unwrap();
-        // Clearing when nothing is recorded is fine.
-        store.clear_manifest_path().unwrap();
-        store.set_manifest_path(Path::new("/m/app.toml")).unwrap();
-        assert_eq!(
-            store.manifest_path().unwrap(),
-            Some(PathBuf::from("/m/app.toml"))
-        );
-        store.clear_manifest_path().unwrap();
-        assert_eq!(store.manifest_path().unwrap(), None);
     }
 
     #[test]

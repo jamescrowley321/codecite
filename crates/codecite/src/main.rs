@@ -818,14 +818,21 @@ fn run_index(manifest: &Manifest, from: IndexFrom<'_>, if_stale: bool) -> anyhow
         if_stale,
         |store| Ok(is_stale(store, manifest)),
         |store| {
-            let summary = index_corpus(store, manifest, &WalkOptions::default(), &fetcher, &clones)
-                .with_context(|| format!("indexing corpus `{corpus}`"))?;
-            match from {
-                IndexFrom::Manifest(manifest_path) => store.set_manifest_path(manifest_path)?,
-                // A work tree pins nothing, so no manifest's pins may be
-                // checked.
-                IndexFrom::WorkTree(_) => store.clear_manifest_path()?,
-            }
+            // A work tree pins nothing, so the run records no manifest
+            // whose pins could be checked.
+            let manifest_path = match from {
+                IndexFrom::Manifest(manifest_path) => Some(manifest_path),
+                IndexFrom::WorkTree(_) => None,
+            };
+            let summary = index_corpus(
+                store,
+                manifest,
+                &WalkOptions::default(),
+                &fetcher,
+                &clones,
+                manifest_path,
+            )
+            .with_context(|| format!("indexing corpus `{corpus}`"))?;
             println!("indexed corpus `{corpus}` into {}", path.display());
             println!("{summary}");
             Ok(())
@@ -2121,6 +2128,7 @@ mod tests {
                     &WalkOptions::default(),
                     &fetcher,
                     &clones,
+                    None,
                 )?;
                 runs += 1;
                 if runs == 1 {

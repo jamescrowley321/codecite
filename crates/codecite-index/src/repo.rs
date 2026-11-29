@@ -635,6 +635,7 @@ mod tests {
             &crate::WalkOptions::default(),
             &crate::Fetcher::new(dir.path().join("cache")),
             &crate::Clones::new(dir.path().join("repos")),
+            None,
         )
         .unwrap();
         assert_eq!(summary.written, 1, "{summary:?}");
