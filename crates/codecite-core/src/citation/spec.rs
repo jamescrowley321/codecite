@@ -7,7 +7,7 @@ use super::{CitationError, parse_number};
 
 /// Whether `s` is a spec document name: non-empty ASCII letters, digits,
 /// `-`, `_` and `.`.
-pub(super) fn is_doc_name(s: &str) -> bool {
+pub fn is_doc_name(s: &str) -> bool {
     !s.is_empty()
         && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))

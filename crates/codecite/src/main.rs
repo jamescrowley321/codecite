@@ -1009,7 +1009,9 @@ fn def(corpus: &str, symbol: &str, allow_stale: bool, json: bool) -> anyhow::Res
 fn read(corpus: &str, citation: &str, options: &ReadOptions, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let (result, stale) = stale_beside(&store, corpus, || Ok(store.read(citation, options)?))?;
+    let (result, stale) = stale_beside(&store, corpus, || {
+        Ok(codecite_spec::read(&store, citation, options)?)
+    })?;
     to_stdout(|out| write_read(out, &result, json, stale.as_deref()))
 }
 
@@ -1019,7 +1021,9 @@ fn read(corpus: &str, citation: &str, options: &ReadOptions, json: bool) -> anyh
 fn cite(corpus: &str, citation: &str, options: &CiteOptions, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let (result, stale) = stale_beside(&store, corpus, || Ok(store.cite(citation, options)?))?;
+    let (result, stale) = stale_beside(&store, corpus, || {
+        Ok(codecite_spec::cite(&store, citation, options)?)
+    })?;
     to_stdout(|out| write_cite(out, &result, json, stale.as_deref()))
 }
 

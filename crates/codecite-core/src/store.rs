@@ -11,8 +11,8 @@ use crate::{Error, Result, Role};
 
 mod cite;
 pub use cite::{
-    CheckOptions, CitationChecker, CitationProblem, CiteOptions, CiteResult, Finding, Problem,
-    TextCheck,
+    CheckOptions, CitationChecker, CitationProblem, CiteFn, CiteOptions, CiteResult, Finding,
+    Problem, TextCheck,
 };
 
 mod context;

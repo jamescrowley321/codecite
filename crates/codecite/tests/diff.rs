@@ -7,8 +7,9 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
-use codecite_core::{ChunkRecord, DocumentRecord, SourceRecord, SpecAliases, Store};
+use codecite_core::{ChunkRecord, DocumentRecord, SourceRecord, Store};
 use codecite_spec::DiffOptions;
+use codecite_spec::SpecAliases;
 use serde_json::Value;
 
 const NEW: &str = "3b5c933d5269047b39a65166d5c4d8ff6852b06451f54ed2531b8f97299fdc50";

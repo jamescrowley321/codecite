@@ -11,8 +11,7 @@ use serde::Serialize;
 use super::Store;
 use crate::{
     AnchorCitation, Citation, CitationError, CodeCitation, CommitSha, ContentHash,
-    DocumentCitation, Error, Pin, Result, SectionNumber, SpecAliases, SpecCitation, SpecReference,
-    SpecTarget,
+    DocumentCitation, Error, Pin, Result, SectionNumber, SpecCitation, SpecTarget,
 };
 
 /// How many lines `read` returns when the caller doesn't say.
@@ -267,14 +266,12 @@ struct SpecChunk {
 impl Store {
     /// Reads the text `citation` points at.
     ///
-    /// `citation` is a canonical code, document or spec citation, a heading
-    /// named by its anchor (`app@<sha>:README.md#install`,
-    /// `notes@sha256:<12 hex>#install`), or a spec citation as people write
-    /// it (`RFC 9449 §4.3`, `OIDC Core §3.1.3.7 step 13`, a
-    /// spec URL), with the corpus's document aliases. A spec citation that
-    /// names no version reads the current one, and one that names no
-    /// document reads the one current document that has its section and
-    /// step. The result's citation always names the pinned version.
+    /// `citation` is a canonical code, document or spec citation, or a
+    /// heading named by its anchor (`app@<sha>:README.md#install`,
+    /// `notes@sha256:<12 hex>#install`). The spec citation forms people
+    /// write (`RFC 9449 §4.3`) are read by `codecite-spec`; here they are
+    /// [`Error::NotACitation`] or [`Error::BadCitation`]. The result's
+    /// citation always names the pinned version.
     ///
     /// Anything that does not resolve to exactly one span is a typed error,
     /// most of them with candidates: never a guess, and never an empty
@@ -283,12 +280,6 @@ impl Store {
     pub fn read(&self, citation: &str, options: &ReadOptions) -> Result<ReadResult> {
         self.check_fresh(options.allow_stale)?;
         let text = citation.trim();
-        let bad = |source| Error::BadCitation {
-            text: text.into(),
-            source,
-        };
-        // A canonical citation is tried first: a code path may hold `§` or
-        // the word "section", which the written forms would claim.
         let canonical = match text.parse() {
             Ok(Citation::Code(c)) => return self.read_code(&c, options),
             Ok(Citation::Spec(c)) => return self.read_spec(&c, options),
@@ -298,17 +289,12 @@ impl Store {
         if let Ok(anchor) = text.parse::<AnchorCitation>() {
             return self.read_anchor(&anchor, options);
         }
-        match SpecReference::parse(text, &self.spec_aliases()?) {
-            Ok(Some(reference)) => self.read_reference(text, &reference, options),
-            Ok(None) => match canonical {
-                CitationError::MissingAt => Err(Error::NotACitation { text: text.into() }),
-                e => Err(bad(e)),
-            },
-            Err(CitationError::UnknownDocument { found }) => Err(Error::UnknownSource {
-                name: found,
-                known: self.source_names(true)?,
+        match canonical {
+            CitationError::MissingAt => Err(Error::NotACitation { text: text.into() }),
+            source => Err(Error::BadCitation {
+                text: text.into(),
+                source,
             }),
-            Err(e) => Err(bad(e)),
         }
     }
 
@@ -318,15 +304,6 @@ impl Store {
         let mut stmt = self.conn.prepare_cached("SELECT alias, name FROM alias")?;
         let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
-    }
-
-    /// The stored aliases, to resolve the spec citations people write.
-    pub(super) fn spec_aliases(&self) -> Result<SpecAliases> {
-        let pairs = self.aliases()?;
-        Ok(pairs
-            .iter()
-            .map(|(alias, name)| (alias.as_str(), name.as_str()))
-            .collect())
     }
 
     /// Reads lines of a code file.
@@ -603,40 +580,6 @@ impl Store {
         self.read_target(&source, &target, c.step(), options)
     }
 
-    /// Reads a spec citation as people write it.
-    pub(super) fn read_reference(
-        &self,
-        text: &str,
-        r: &SpecReference,
-        options: &ReadOptions,
-    ) -> Result<ReadResult> {
-        let Some(doc) = r.doc() else {
-            // Only the written forms with `§` or `Section` omit the
-            // document, and they always name a section.
-            let SpecTarget::Section(section) = r.target() else {
-                return Err(Error::NotACitation { text: text.into() });
-            };
-            let source = self.only_document_with(text, section, r.step())?;
-            return self.read_target(&source, r.target(), r.step(), options);
-        };
-        let versions = self.sources(doc, true)?;
-        if versions.is_empty() {
-            return Err(Error::UnknownSource {
-                name: doc.into(),
-                known: self.source_names(true)?,
-            });
-        }
-        let current: Option<DocumentVersion> = self.current_document(doc)?;
-        let Some(source) = current else {
-            return Err(Error::UnknownVersion {
-                name: doc.into(),
-                version: "the current version".into(),
-                known: versions.iter().map(DocumentVersion::pinned).collect(),
-            });
-        };
-        self.read_target(&source, r.target(), r.step(), options)
-    }
-
     /// Reads a section, or a step in it, of one document version.
     fn read_target(
         &self,
@@ -727,53 +670,6 @@ impl Store {
             }
         }
         Ok((is_current && !older.is_empty()).then_some(older))
-    }
-
-    /// The one current document that has `section`, and `step` in it when
-    /// one is given.
-    ///
-    /// Several such documents are [`Error::AmbiguousDocument`] with each
-    /// one's citation, and so is none. When none has the step but exactly
-    /// one has the section, the error is [`Error::NoSuchStep`] in it.
-    fn only_document_with(
-        &self,
-        text: &str,
-        section: &SectionNumber,
-        step: Option<u32>,
-    ) -> Result<DocumentVersion> {
-        let number = section.to_string();
-        let cited = |s: &DocumentVersion| match step {
-            Some(k) => format!("{}#section-{number}/step-{k}", s.pinned()),
-            None => format!("{}#section-{number}", s.pinned()),
-        };
-        let mut with_step = self.current_documents_with_section(section, step)?;
-        if with_step.len() > 1 {
-            return Err(Error::AmbiguousDocument {
-                reference: text.into(),
-                candidates: with_step.iter().map(cited).collect(),
-            });
-        }
-        if let Some(only) = with_step.pop() {
-            return Ok(only);
-        }
-        let mut with_section = match step {
-            Some(_) => self.current_documents_with_section(section, None)?,
-            None => Vec::new(),
-        };
-        // With one, `read_target` reports the missing step, with the
-        // nearest ones.
-        if with_section.len() == 1
-            && let Some(only) = with_section.pop()
-        {
-            return Ok(only);
-        }
-        Err(Error::AmbiguousDocument {
-            reference: text.into(),
-            candidates: with_section
-                .iter()
-                .map(|s| format!("{}#section-{number}", s.pinned()))
-                .collect(),
-        })
     }
 
     /// The current document versions that have section `section`, and
@@ -1305,13 +1201,12 @@ mod tests {
                 ),
             )
             .unwrap();
-        let aliases: SpecAliases = [
-            ("OIDC Core", "openid-connect-core-1_0"),
-            ("Core", "openid-connect-core-1_0"),
-        ]
-        .into_iter()
-        .collect();
-        store.set_aliases(aliases.iter()).unwrap();
+        store
+            .set_aliases([
+                ("oidc core", "openid-connect-core-1_0"),
+                ("core", "openid-connect-core-1_0"),
+            ])
+            .unwrap();
         store.set_indexed_at(30).unwrap();
         drop(store);
         Fixture {
@@ -1348,36 +1243,6 @@ mod tests {
                 "{lines}: {err:?}"
             );
         }
-    }
-
-    #[test]
-    fn max_lines_caps_the_text() {
-        let f = fixture();
-        let options = ReadOptions {
-            max_lines: 2,
-            ..ReadOptions::default()
-        };
-        let r = f
-            .store
-            .read("app@0123456:src/lib.rs#L1-L5", &options)
-            .unwrap();
-        assert_eq!(r.text, "pub fn validate() {\n    check();");
-        assert!(r.truncated);
-        assert_eq!(r.citation, format!("app@{HEAD}:src/lib.rs#L1-L5"));
-        let r = f
-            .store
-            .read(
-                "RFC 9449 §4.3",
-                &ReadOptions {
-                    max_lines: 1,
-                    ..options
-                },
-            )
-            .unwrap();
-        assert_eq!(r.text, "4.3.  Checking DPoP Proofs");
-        assert!(r.truncated);
-        // A cut `quote` text says it is partial.
-        assert_eq!(r.instruction.as_deref(), Some(QUOTE_TRUNCATED_INSTRUCTION));
     }
 
     #[test]
@@ -1487,138 +1352,26 @@ mod tests {
     }
 
     #[test]
-    fn written_forms_read_the_current_version_and_name_it() {
+    fn written_spec_forms_are_left_to_the_spec_crate() {
         let f = fixture();
-        let core = "openid-connect-core-1_0@sha256:c0de00000000#section-3.1.3.7";
-        for (written, citation) in [
-            (
-                "RFC 9449 §4.3",
-                "rfc9449@sha256:1a2b3c4d5e6f#section-4.3".to_owned(),
-            ),
-            (
-                "RFC9449 Section 4.3",
-                "rfc9449@sha256:1a2b3c4d5e6f#section-4.3".to_owned(),
-            ),
-            (
-                "RFC 9449 §4.3 step 2",
-                "rfc9449@sha256:1a2b3c4d5e6f#section-4.3/step-2".to_owned(),
-            ),
-            ("OIDC Core §3.1.3.7 step 13", format!("{core}/step-13")),
-            ("Core 3.1.3.7(13)", format!("{core}/step-13")),
-            (
-                "https://www.rfc-editor.org/rfc/rfc9449.html#section-4.3",
-                "rfc9449@sha256:1a2b3c4d5e6f#section-4.3".to_owned(),
-            ),
-            (
-                "https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation",
-                core.to_owned(),
-            ),
-            ("§3.1.3.7 step 13", format!("{core}/step-13")),
+        for written in [
+            "RFC 9449 §4.3",
+            "§4.3",
+            "https://www.rfc-editor.org/rfc/rfc9449.html#section-4.3",
         ] {
-            assert_eq!(f.ok(written).citation, citation, "{written}");
+            let err = f.read(written).unwrap_err();
+            assert!(
+                matches!(err, Error::NotACitation { .. }),
+                "{written}: {err:?}"
+            );
         }
-        assert_eq!(
-            f.ok("Core 3.1.3.7(13)").text,
-            "13. If the auth_time Claim was requested, ..."
-        );
-    }
-
-    #[test]
-    fn a_bare_section_in_two_documents_is_ambiguous() {
-        let f = fixture();
-        let err = f.read("§4.3").unwrap_err();
-        assert!(
-            matches!(&err, Error::AmbiguousDocument { reference, candidates }
-            if reference == "§4.3" && candidates == &[
-                "openid-connect-core-1_0@sha256:c0de00000000#section-4.3",
-                "rfc9449@sha256:1a2b3c4d5e6f#section-4.3",
-            ]),
-            "{err:?}"
-        );
-        // Only RFC 9449's §4.3 has a step 2, so it is the one document.
-        assert_eq!(
-            f.ok("§4.3 step 2").citation,
-            "rfc9449@sha256:1a2b3c4d5e6f#section-4.3/step-2"
-        );
-        let err = f.read("§4.3 step 7").unwrap_err();
-        assert!(
-            matches!(&err, Error::AmbiguousDocument { candidates, .. } if candidates.len() == 2),
-            "{err:?}"
-        );
-        let err = f.read("§9.9").unwrap_err();
-        assert!(
-            matches!(&err, Error::AmbiguousDocument { candidates, .. } if candidates.is_empty()),
-            "{err:?}"
-        );
-    }
-
-    #[test]
-    fn a_missing_step_or_section_names_the_nearest() {
-        let f = fixture();
-        let err = f.read("RFC 9449 §4.3 step 14").unwrap_err();
-        let pinned = "rfc9449@sha256:1a2b3c4d5e6f#section-4.3";
-        assert!(
-            matches!(&err, Error::NoSuchStep { section, step: 14, candidates }
-                if section == pinned
-                && candidates == &[format!("{pinned}/step-12"), format!("{pinned}/step-2"), format!("{pinned}/step-1")]),
-            "{err:?}"
-        );
-        // The only document with §3.1.3.7 reports its missing step.
-        let err = f.read("§3.1.3.7 step 14").unwrap_err();
-        assert!(
-            matches!(&err, Error::NoSuchStep { candidates, .. } if candidates[0].ends_with("/step-13")),
-            "{err:?}"
-        );
-        let err = f.read("RFC 9449 §4.9").unwrap_err();
-        assert!(
-            matches!(&err, Error::NoSuchSection { document, section, candidates }
-            if document == "rfc9449@sha256:1a2b3c4d5e6f" && section == "4.9"
-            && candidates == &[
-                "rfc9449@sha256:1a2b3c4d5e6f#section-4.4",
-                "rfc9449@sha256:1a2b3c4d5e6f#section-4.3",
-                "rfc9449@sha256:1a2b3c4d5e6f#section-5",
-            ]),
-            "{err:?}"
-        );
-        let err = f
-            .read("https://openid.net/specs/openid-connect-core-1_0.html#NoSuchAnchor")
-            .unwrap_err();
-        assert!(
-            matches!(&err, Error::NoSuchSection { section, .. } if section == "#NoSuchAnchor"),
-            "{err:?}"
-        );
-    }
-
-    #[test]
-    fn text_that_is_no_citation_or_a_bad_one_is_an_error() {
-        let f = fixture();
-        assert!(matches!(
-            f.read("hello world"),
-            Err(Error::NotACitation { .. })
-        ));
-        assert!(matches!(
-            f.read("RFC 9449 §04.3"),
-            Err(Error::BadCitation {
-                source: CitationError::BadSection { .. },
-                ..
-            })
-        ));
+        // A canonical citation with a bad part is still a bad citation.
         assert!(matches!(
             f.read("rfc9449@sha256:1a2b#section-4.3"),
             Err(Error::BadCitation {
                 source: CitationError::BadHash { .. },
                 ..
             })
-        ));
-        let err = f.read("Foo §3.1").unwrap_err();
-        assert!(
-            matches!(&err, Error::UnknownSource { name, known }
-                if name == "Foo" && known == &["openid-connect-core-1_0", "rfc9449"]),
-            "{err:?}"
-        );
-        assert!(matches!(
-            f.read("RFC 9999 §1"),
-            Err(Error::UnknownSource { .. })
         ));
     }
 
@@ -1632,15 +1385,13 @@ mod tests {
                 [],
             )
             .unwrap();
-        assert!(matches!(
-            f.read("RFC 9449 §4.3"),
-            Err(Error::StaleIndex { .. })
-        ));
+        let citation = "rfc9449@sha256:1a2b3c4d5e6f#section-4.3";
+        assert!(matches!(f.read(citation), Err(Error::StaleIndex { .. })));
         let options = ReadOptions {
             allow_stale: true,
             ..ReadOptions::default()
         };
-        assert!(f.store.read("RFC 9449 §4.3", &options).is_ok());
+        assert!(f.store.read(citation, &options).is_ok());
     }
 
     #[test]
@@ -1670,128 +1421,12 @@ mod tests {
     }
 
     #[test]
-    fn json_and_human_forms() {
-        let f = fixture();
-        let spec = serde_json::to_value(f.ok("Core 3.1.3.7(13)")).unwrap();
-        let keys: Vec<&String> = spec.as_object().unwrap().keys().collect();
-        assert_eq!(
-            keys,
-            [
-                "citation",
-                "indexed_at",
-                "instruction",
-                "kind",
-                "license_class",
-                "strength",
-                "text",
-                "title",
-                "truncated"
-            ]
-        );
-        let code = serde_json::to_value(f.ok("app@0123456:src/lib.rs#L1")).unwrap();
-        assert_eq!(code["dirty"], true);
-        assert!(code.get("strength").is_none());
-        assert!(code.get("instruction").is_none());
-
-        let mut r = f.ok("Core 3.1.3.7(13)");
-        r.indexed_at = "2026-10-20T06:00:00Z".into();
-        assert_eq!(
-            r.to_string(),
-            "openid-connect-core-1_0@sha256:c0de00000000#section-3.1.3.7/step-13
-step · ID Token Validation · MUST · quote · indexed 2026-10-20T06:00:00Z
-instruction: Quote this text exactly, with its citation; never paraphrase it.
-
-13. If the auth_time Claim was requested, ...
-"
-        );
-        let mut r = f
-            .store
-            .read(
-                "app@0123456:src/lib.rs#L1-L2",
-                &ReadOptions {
-                    max_lines: 1,
-                    allow_stale: false,
-                },
-            )
-            .unwrap();
-        r.indexed_at = "2026-10-20T06:00:00Z".into();
-        assert_eq!(
-            r.to_string(),
-            format!(
-                "app@{HEAD}:src/lib.rs#L1-L2
-code · adapt · indexed 2026-10-20T06:00:00Z · dirty
-
-pub fn validate() {{
-… (truncated)
-"
-            )
-        );
-        // A source with no class prints none before its indexed time.
-        r.license_class = None;
-        assert_eq!(
-            r.to_string(),
-            format!(
-                "app@{HEAD}:src/lib.rs#L1-L2
-code · indexed 2026-10-20T06:00:00Z · dirty
-
-pub fn validate() {{
-… (truncated)
-"
-            )
-        );
-    }
-
-    #[test]
-    fn a_canonical_code_citation_wins_over_written_forms() {
-        // `§` and the word "section" in a path are not a written spec form.
-        let r = fixture().ok("app@0123456:docs/§4 section.md#L1");
-        assert_eq!(r.citation, format!("app@{HEAD}:docs/§4 section.md#L1"));
-        assert_eq!(r.text, "# Four");
-    }
-
-    #[test]
-    fn a_section_without_a_canonical_citation_is_an_error() {
-        // Appendix numbers like `A` have no canonical citation form, so
-        // read never returns one it could not read back.
-        let err = fixture()
-            .read("https://www.rfc-editor.org/rfc/rfc9449#appendix-A")
-            .unwrap_err();
-        assert!(
-            matches!(&err, Error::UncitableSection { document, section }
-                if document == "rfc9449@sha256:1a2b3c4d5e6f" && section == "A"),
-            "{err:?}"
-        );
-    }
-
-    #[test]
     fn file_lines_count_as_the_chunker_does() {
         assert_eq!(file_lines("\n"), [""]);
         assert_eq!(file_lines("a\r\nb\n"), ["a", "b"]);
         assert_eq!(file_lines("a\n\n"), ["a", ""]);
         assert_eq!(file_lines("a"), ["a"]);
         assert!(file_lines("").is_empty());
-    }
-
-    #[test]
-    fn a_current_spec_version_names_its_older_ones() {
-        let f = fixture();
-        let current = f.ok("RFC 9449 §4.3");
-        assert_eq!(
-            current.older_versions.as_deref(),
-            Some(&["rfc9449@sha256:aaaaaaaaaaaa".to_owned()][..])
-        );
-        // The older version itself, a document with one version, and code
-        // name none.
-        assert_eq!(
-            f.ok("rfc9449@sha256:aaaaaaaaaaaa#section-4.3")
-                .older_versions,
-            None
-        );
-        assert_eq!(f.ok("OIDC Core §3.1.3.7").older_versions, None);
-        assert_eq!(
-            f.ok(&format!("app@{HEAD}:src/lib.rs#L1")).older_versions,
-            None
-        );
     }
 
     /// Ten lines of Markdown: `# Notes` over lines 1-3, `## Install`

@@ -7,9 +7,8 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
-use codecite_core::{
-    ChunkRecord, CiteOptions, DocumentRecord, Keyword, SourceRecord, SpecAliases, Store,
-};
+use codecite_core::{ChunkRecord, CiteOptions, DocumentRecord, Keyword, SourceRecord, Store};
+use codecite_spec::SpecAliases;
 use serde_json::{Value, json};
 
 const RFC9449: &str = "1a2b3c4d5e6f00000000000000000000000000000000000000000000000000ff";
@@ -172,7 +171,7 @@ fn cite(home: &Path, citation: &str) -> Value {
     assert!(output.status.success(), "{citation}: {}", stderr(&output));
     let stdout = String::from_utf8(output.stdout).unwrap();
     let store = Store::open_corpus(&home.join("codecite"), "demo").unwrap();
-    let direct = store.cite(citation, &CiteOptions::default()).unwrap();
+    let direct = codecite_spec::cite(&store, citation, &CiteOptions::default()).unwrap();
     let direct = serde_json::to_value(store.answer(direct).unwrap()).unwrap();
     // Compact, with sorted keys, as `read --json` prints.
     assert_eq!(stdout, format!("{direct}\n"), "{citation}");

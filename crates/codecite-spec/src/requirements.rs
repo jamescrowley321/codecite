@@ -12,9 +12,11 @@ use serde::Serialize;
 
 use codecite_core::{
     Citation, DocumentVersion, Error, Level, MAX_READ_BYTES, ReadOptions, Result, Scope,
-    SearchQuery, SectionNumber, SpecAliases, StatementKind, Store, collapse, defuse_instruction,
-    instruction, normative_level, normative_statements, requirement_keywords, write_class,
+    SearchQuery, SectionNumber, StatementKind, Store, collapse, defuse_instruction, instruction,
+    normative_level, normative_statements, requirement_keywords, write_class,
 };
+
+use crate::SpecAliases;
 
 /// How many search hits a topic looks through for one with a citation
 /// form; appendices have none.
@@ -186,7 +188,8 @@ pub fn requirements(
     citation: &str,
     options: &RequirementsOptions,
 ) -> Result<Requirements> {
-    let read = store.read(
+    let read = crate::read(
+        store,
         citation,
         &ReadOptions {
             max_lines: 1,

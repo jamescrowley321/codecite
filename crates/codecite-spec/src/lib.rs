@@ -19,3 +19,12 @@ pub use requirements::{
     Requirement, RequirementSection, Requirements, RequirementsOptions, requirements,
     requirements_on,
 };
+
+mod written;
+pub use written::{SpecAliases, SpecReference};
+
+mod read;
+pub use read::read;
+
+mod cite;
+pub use cite::cite;

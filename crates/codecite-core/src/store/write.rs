@@ -1299,13 +1299,13 @@ mod tests {
     #[test]
     fn set_aliases_replaces_the_stored_ones() {
         let (mut store, dir) = store("aliases");
-        let first: crate::SpecAliases = [("OIDC Core", "openid-connect-core-1_0"), ("Core", "x")]
-            .into_iter()
-            .collect();
-        store.set_aliases(first.iter()).unwrap();
-        let second: crate::SpecAliases =
-            [("Core", "openid-connect-core-1_0")].into_iter().collect();
-        store.set_aliases(second.iter()).unwrap();
+        // codecite-spec's SpecAliases hands over its aliases normalized.
+        store
+            .set_aliases([("oidc core", "openid-connect-core-1_0"), ("core", "x")])
+            .unwrap();
+        store
+            .set_aliases([("core", "openid-connect-core-1_0")])
+            .unwrap();
         let rows: Vec<(String, String)> = {
             let mut stmt = store.conn.prepare("SELECT alias, name FROM alias").unwrap();
             stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))

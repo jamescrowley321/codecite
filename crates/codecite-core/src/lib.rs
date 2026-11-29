@@ -1,16 +1,15 @@
 //! Schema and query engine for codecite: owns the per-corpus SQLite store
 //! and answers searches and greps against it. It also parses and formats the
 //! canonical code, document and spec citations, and references to a heading by its anchor (with the
-//! GitHub-style slugger that makes those anchors), and parses the spec citation forms
-//! people write into unresolved references. It also splits identifiers
+//! GitHub-style slugger that makes those anchors). It also splits identifiers
 //! into the search terms the index stores, and finds the BCP 14
 //! requirement keywords in spec text. Depends on no other codecite crate.
 
 mod citation;
 pub use citation::{
     AnchorCitation, Citation, CitationError, CodeCitation, CommitSha, ContentHash,
-    DocumentCitation, LineRange, Pin, SectionNumber, SpecAliases, SpecCitation, SpecReference,
-    SpecTarget, WrittenCitation, find_citations,
+    DocumentCitation, LineRange, Pin, SectionNumber, SpecCitation, SpecTarget, WrittenCitation,
+    find_citations, is_doc_name, parse_number,
 };
 
 mod error;
@@ -57,7 +56,7 @@ pub use store::{
     SymbolRecord, VersionChunk, byte_prefix, corpora, corpora_for, corpus_info, defuse_instruction,
     instruction, is_corpus_name, symbol_name, write_class,
 };
-pub use store::{CheckOptions, CitationChecker, CitationProblem, Problem, TextCheck};
+pub use store::{CheckOptions, CitationChecker, CitationProblem, CiteFn, Problem, TextCheck};
 
 mod terms;
 pub use terms::{TERMS_VERSION, identifier_terms, split_identifier, text_terms};

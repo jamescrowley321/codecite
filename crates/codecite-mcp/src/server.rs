@@ -632,7 +632,8 @@ impl Server {
         blocking(move || {
             let store = open(&dir, params.corpus.as_deref())?;
             store.answer_beside(|| {
-                let result = store.read(
+                let result = codecite_spec::read(
+                    &store,
                     &params.citation,
                     &ReadOptions {
                         max_lines: params.max_lines.get(),

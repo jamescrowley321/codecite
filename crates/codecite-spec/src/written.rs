@@ -6,8 +6,7 @@
 
 use std::collections::HashMap;
 
-use super::spec::{SpecTarget, is_doc_name};
-use super::{CitationError, SectionNumber, parse_number};
+use codecite_core::{CitationError, SectionNumber, SpecTarget, is_doc_name, parse_number};
 
 /// The names people write for spec documents, such as `OIDC Core` for
 /// `openid-connect-core-1_0`. The manifest supplies them. Lookups ignore
@@ -265,7 +264,6 @@ fn step_word(rest: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::CitationError;
 
     /// Whether an error is the kind a malformed-input case expects.
     type ErrorCheck = fn(&CitationError) -> bool;

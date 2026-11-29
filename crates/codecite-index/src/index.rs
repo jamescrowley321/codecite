@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use codecite_core::freshness::Snapshot;
 use codecite_core::{
     ChunkRecord, DocumentRecord, IndexRun, ManifestPin, RoleGlobs, RuleScope, RunCounts,
-    ScipDocument, ScipSummary, SourceRecord, SpecAliases, Store, SymbolRecord,
+    ScipDocument, ScipSummary, SourceRecord, Store, SymbolRecord,
 };
 use sha2::{Digest, Sha256};
 
@@ -369,8 +369,8 @@ fn index_sources(
 
 /// The aliases of every document the run indexes. An alias that names two
 /// documents is [`Error::DuplicateAlias`], found before anything is written.
-fn document_aliases(manifest: &Manifest) -> Result<SpecAliases> {
-    let mut aliases = SpecAliases::new();
+fn document_aliases(manifest: &Manifest) -> Result<codecite_spec::SpecAliases> {
+    let mut aliases = codecite_spec::SpecAliases::new();
     for source in &manifest.sources {
         let (name, names) = match source {
             Source::Document(doc) => (&doc.name, &doc.aliases),
@@ -1570,9 +1570,12 @@ mod tests {
 
         // `read` resolves a rule's citation and the alias, as for a spec.
         let store = Store::open_read_only(&corpus.path()).unwrap();
-        let read = store
-            .read("House Rules §1.1", &codecite_core::ReadOptions::default())
-            .unwrap();
+        let read = codecite_spec::read(
+            &store,
+            "House Rules §1.1",
+            &codecite_core::ReadOptions::default(),
+        )
+        .unwrap();
         let hash = &sha256(RULES)[..12];
         assert_eq!(
             read.citation,
@@ -2986,7 +2989,7 @@ mod tests {
         corpus.index(&manifest(vec![doc.clone()]));
         let store = Store::open_read_only(&corpus.path()).unwrap();
         let pairs = store.aliases().unwrap();
-        let aliases: codecite_core::SpecAliases = pairs
+        let aliases: codecite_spec::SpecAliases = pairs
             .iter()
             .map(|(alias, name)| (alias.as_str(), name.as_str()))
             .collect();
