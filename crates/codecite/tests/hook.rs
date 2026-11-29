@@ -105,6 +105,11 @@ impl Env {
     }
 
     fn run_with(&self, args: &[&str], stdin: &str, envs: &[(&str, &str)]) -> Output {
+        self.run_bytes(args, stdin.as_bytes(), envs)
+    }
+
+    /// Runs `codecite` with raw `stdin` bytes, which need not be UTF-8.
+    fn run_bytes(&self, args: &[&str], stdin: &[u8], envs: &[(&str, &str)]) -> Output {
         let work = self.tmp.path().join("work");
         fs::create_dir_all(&work).unwrap();
         let mut child = Command::new(env!("CARGO_BIN_EXE_codecite"))
@@ -123,7 +128,7 @@ impl Env {
             .spawn()
             .unwrap();
         // The hook may exit before reading all of stdin.
-        let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
+        let _ = child.stdin.take().unwrap().write_all(stdin);
         child.wait_with_output().unwrap()
     }
 
@@ -356,5 +361,198 @@ fn tool_hooks_survive_bad_stdin() {
             let out = env.run(&["hook", "claude", event], stdin);
             assert_only_adds_context(&out, name);
         }
+    }
+}
+
+/// Every stdin the matrix sends, for a checkout or project at `cwd`: calls
+/// that can get context, every tool the plugin matches plus one it doesn't
+/// (`Read`), and malformed input.
+fn matrix_inputs(cwd: &Path) -> Vec<(&'static str, Vec<u8>)> {
+    let call = |tool: &str, tool_input: serde_json::Value| {
+        serde_json::json!({
+            "cwd": cwd,
+            "session_id": "s",
+            "tool_name": tool,
+            "tool_input": tool_input,
+            "tool_response": {},
+        })
+        .to_string()
+        .into_bytes()
+    };
+    let file = |name: &str| cwd.join("svc").join(name);
+    // Over the 1 MiB read cap: the hook reads a cut-off prefix.
+    let mut oversized = br#"{"tool_name":"Grep","tool_input":{"pattern":""#.to_vec();
+    oversized.resize(oversized.len() + (1 << 20) + 16, b'a');
+    oversized.extend_from_slice(br#""}}"#);
+    vec![
+        (
+            "session",
+            serde_json::json!({"cwd": cwd}).to_string().into_bytes(),
+        ),
+        (
+            "grep",
+            call("Grep", serde_json::json!({"pattern": "hello"})),
+        ),
+        (
+            "glob",
+            call("Glob", serde_json::json!({"pattern": "**/*.py"})),
+        ),
+        (
+            "bash rg",
+            call("Bash", serde_json::json!({"command": "rg hello"})),
+        ),
+        (
+            "bash ls",
+            call("Bash", serde_json::json!({"command": "ls"})),
+        ),
+        (
+            "write",
+            call(
+                "Write",
+                serde_json::json!({"file_path": file("w.py"), "content": "import requests\n"}),
+            ),
+        ),
+        (
+            "edit",
+            call(
+                "Edit",
+                serde_json::json!({"file_path": file("e.py"), "old_string": "a", "new_string": "b"}),
+            ),
+        ),
+        (
+            "multiedit",
+            call(
+                "MultiEdit",
+                serde_json::json!({"file_path": file("m.py"), "edits": []}),
+            ),
+        ),
+        (
+            "read",
+            call("Read", serde_json::json!({"file_path": file("r.py")})),
+        ),
+        ("empty", Vec::new()),
+        ("open brace", b"{".to_vec()),
+        ("array", b"[]".to_vec()),
+        ("null", b"null".to_vec()),
+        ("string", br#""hello""#.to_vec()),
+        (
+            "tool_input string",
+            call("Grep", serde_json::json!("hello")),
+        ),
+        (
+            "pattern number",
+            call("Grep", serde_json::json!({"pattern": 7})),
+        ),
+        (
+            "file_path array",
+            call(
+                "Write",
+                serde_json::json!({"file_path": ["a.py"], "content": "x"}),
+            ),
+        ),
+        ("not utf-8", b"{\"cwd\": \"\xff\xfe\"}\xc3".to_vec()),
+        ("oversized", oversized),
+    ]
+}
+
+/// The rule that a hook only adds context, over every event, every tool,
+/// malformed input and every way a corpus can be missing, broken, stale or
+/// ambiguous: each run passes [`assert_only_adds_context`].
+#[test]
+fn every_event_and_failure_only_adds_context() {
+    const EVENTS: [(&str, &str); 3] = [
+        ("session-start", "SessionStart"),
+        ("post-tool-use", "PostToolUse"),
+        ("pre-tool-use", "PreToolUse"),
+    ];
+    // Each case: a label, a fresh environment, the directory the calls name
+    // as `cwd`, and extra environment variables.
+    type Setup = fn(&Env) -> (PathBuf, Vec<(&'static str, String)>);
+    let cases: Vec<(&str, Setup)> = vec![
+        ("indexed checkout", |env| (env.index_demo(), vec![])),
+        ("guidance corpus", |env| {
+            env.index_rules();
+            (env.tmp.path().to_owned(), vec![])
+        }),
+        ("no data directory", |env| {
+            (env.tmp.path().to_owned(), vec![])
+        }),
+        ("empty data directory", |env| {
+            fs::create_dir_all(env.tmp.path().join("data/codecite")).unwrap();
+            (env.tmp.path().to_owned(), vec![])
+        }),
+        ("CODECITE_CORPUS names no corpus", |env| {
+            (
+                env.index_demo(),
+                vec![("CODECITE_CORPUS", "nope".to_owned())],
+            )
+        }),
+        ("a corpus file that isn't SQLite", |env| {
+            let repo = env.index_demo();
+            fs::write(env.tmp.path().join("data/codecite/broken.db"), "not sqlite").unwrap();
+            (repo, vec![])
+        }),
+        ("CODECITE_CORPUS names a corrupt file", |env| {
+            let repo = env.index_demo();
+            fs::write(env.tmp.path().join("data/codecite/demo.db"), "not sqlite").unwrap();
+            (repo, vec![("CODECITE_CORPUS", "demo".to_owned())])
+        }),
+        ("stale corpus", |env| {
+            let repo = env.index_demo();
+            fs::write(repo.join("src/more.py"), "def more():\n    return 2\n").unwrap();
+            git(&repo, &["add", "."]);
+            git(&repo, &["commit", "-q", "-m", "more"]);
+            (repo, vec![])
+        }),
+        ("ambiguous directory", |env| {
+            let repo = env.index_demo();
+            let manifest = env.tmp.path().join("work/corpora");
+            fs::copy(manifest.join("demo.toml"), manifest.join("twin.toml")).unwrap();
+            let text = fs::read_to_string(manifest.join("twin.toml")).unwrap();
+            fs::write(
+                manifest.join("twin.toml"),
+                text.replace("\"demo\"", "\"twin\""),
+            )
+            .unwrap();
+            let out = env.run(&["index", "twin"], "");
+            assert!(out.status.success(), "{out:?}");
+            (repo, vec![])
+        }),
+        ("unwritable state directory", |env| {
+            env.index_rules();
+            let file = env.tmp.path().join("runtime-file");
+            fs::write(&file, "").unwrap();
+            let file = file.to_str().unwrap().to_owned();
+            (env.tmp.path().to_owned(), vec![("XDG_RUNTIME_DIR", file)])
+        }),
+    ];
+    let mut replied = BTreeSet::new();
+    for (case, setup) in cases {
+        let env = Env::new();
+        let (cwd, extra) = setup(&env);
+        let envs: Vec<(&str, &str)> = extra.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        for (input, stdin) in matrix_inputs(&cwd) {
+            for (event, name) in EVENTS {
+                let out = env.run_bytes(&["hook", "claude", event], &stdin, &envs);
+                let context = std::panic::catch_unwind(|| assert_only_adds_context(&out, name))
+                    .unwrap_or_else(|_| panic!("{case} / {input} / {event}"));
+                if context.is_some() {
+                    replied.insert((case, event));
+                }
+            }
+        }
+    }
+    // The matrix isn't vacuously silent: each event really replied.
+    for (case, event) in [
+        ("indexed checkout", "session-start"),
+        ("indexed checkout", "post-tool-use"),
+        ("guidance corpus", "pre-tool-use"),
+        ("ambiguous directory", "session-start"),
+        ("stale corpus", "post-tool-use"),
+    ] {
+        assert!(
+            replied.contains(&(case, event)),
+            "{case} / {event}: {replied:?}"
+        );
     }
 }
