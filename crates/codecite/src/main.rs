@@ -16,7 +16,10 @@ use codecite_core::{
     MAX_READ_LINES, MAX_SEARCH_LIMIT, ReadOptions, ReadResult, Requirements, RequirementsOptions,
     Scope, SearchQuery, SearchResult, SearchResults, Store, is_corpus_name,
 };
-use codecite_index::{Clones, Fetcher, Manifest, Source, WalkOptions, add_sources, index_corpus};
+use codecite_index::{
+    CONFIG_FILE, Clones, Fetcher, Manifest, RepoCorpus, Source, WalkOptions, add_sources,
+    index_corpus,
+};
 
 /// Command-line arguments.
 #[derive(Parser)]
@@ -77,21 +80,26 @@ enum Command {
         #[arg(long)]
         manifest: Option<PathBuf>,
     },
-    /// Index a corpus's sources into its corpus file.
+    /// Index the git work tree you are in, or a corpus's sources from its
+    /// manifest, into its corpus file.
     #[command(after_long_help = "Examples:
+  codecite index
   codecite index myrepo
   codecite index myrepo --manifest ~/m.toml
   codecite index myrepo --print-hashes")]
     Index {
-        /// The corpus to index, as named in its manifest.
-        corpus: String,
+        /// The corpus to index, as named in its manifest. Without one,
+        /// indexes the git work tree holding the current directory, into a
+        /// corpus named by `name` in its `.codecite.toml` or else after its
+        /// root directory.
+        corpus: Option<String>,
         /// The manifest to read [default: corpora/<CORPUS>.toml].
-        #[arg(long)]
+        #[arg(long, requires = "corpus")]
         manifest: Option<PathBuf>,
         /// Download each document source, and each guidance source with a
         /// `url`, and print its sha256 without
         /// checking it against the manifest or indexing anything.
-        #[arg(long)]
+        #[arg(long, requires = "corpus")]
         print_hashes: bool,
     },
     /// Search a corpus and print ranked, cited results.
@@ -501,7 +509,10 @@ fn main() -> anyhow::Result<()> {
             corpus,
             manifest,
             print_hashes,
-        } => index(&corpus, manifest, print_hashes),
+        } => match corpus {
+            Some(corpus) => index_manifest(&corpus, manifest, print_hashes),
+            None => index_repo(),
+        },
         Command::Search {
             corpus,
             query,
@@ -666,10 +677,14 @@ fn main() -> anyhow::Result<()> {
     }
 }
 
-/// `codecite index`: reads the manifest, indexes it into the corpus file in
-/// the user's data directory, and prints a summary. With `print_hashes`, it
-/// prints each document's hash instead.
-fn index(corpus: &str, manifest: Option<PathBuf>, print_hashes: bool) -> anyhow::Result<()> {
+/// `codecite index <corpus>`: reads the manifest, indexes it into the
+/// corpus file in the user's data directory, and prints a summary. With
+/// `print_hashes`, it prints each document's hash instead.
+fn index_manifest(
+    corpus: &str,
+    manifest: Option<PathBuf>,
+    print_hashes: bool,
+) -> anyhow::Result<()> {
     check_corpus_name(corpus)?;
     let manifest_path =
         manifest.unwrap_or_else(|| Path::new("corpora").join(format!("{corpus}.toml")));
@@ -687,18 +702,46 @@ fn index(corpus: &str, manifest: Option<PathBuf>, print_hashes: bool) -> anyhow:
     let manifest_path = fs::canonicalize(&manifest_path)
         .with_context(|| format!("resolving manifest {}", manifest_path.display()))?;
 
-    let dirs = project_dirs()?;
-    let fetcher = Fetcher::new(dirs.cache_dir().join("documents"));
     if print_hashes {
+        let dirs = project_dirs()?;
+        let fetcher = Fetcher::new(dirs.cache_dir().join("documents"));
         return print_document_hashes(&manifest, &fetcher);
     }
+    run_index(&manifest, IndexFrom::Manifest(&manifest_path))
+}
 
+/// `codecite index` with no corpus: indexes the git work tree holding the
+/// current directory as one local source, configured by its optional
+/// `.codecite.toml`.
+fn index_repo() -> anyhow::Result<()> {
+    let cwd = std::env::current_dir().context("reading the current directory")?;
+    let repo = RepoCorpus::discover(&cwd)?;
+    // `discover` checks the name; checking again keeps the file name safe
+    // even if that ever changes.
+    check_corpus_name(&repo.manifest.name)?;
+    run_index(&repo.manifest, IndexFrom::WorkTree(&repo.root))
+}
+
+/// Where an index run's manifest came from.
+enum IndexFrom<'a> {
+    /// A manifest file, at this canonical path.
+    Manifest(&'a Path),
+    /// A work tree, with this canonical root.
+    WorkTree(&'a Path),
+}
+
+/// Opens (or creates) the corpus file for `manifest` under the index lock,
+/// indexes it, records where it came from, and prints the summary.
+fn run_index(manifest: &Manifest, from: IndexFrom<'_>) -> anyhow::Result<()> {
+    let corpus = manifest.name.as_str();
+    let dirs = project_dirs()?;
     let path = dirs.data_dir().join(format!("{corpus}.db"));
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
     // The lock comes first, so a second run fails on it rather than on
-    // this one's migrations.
+    // this one's migrations, and so the collision check below sees the
+    // corpus no other run is changing.
     let mut store = Store::open_for_index(&path)
         .with_context(|| format!("opening corpus file {}", path.display()))?;
     if let Some(err) = store.vacuum_error() {
@@ -707,19 +750,47 @@ fn index(corpus: &str, manifest: Option<PathBuf>, print_hashes: bool) -> anyhow:
             path.display()
         );
     }
+    if let IndexFrom::WorkTree(root) = from {
+        let roots = store.local_roots()?;
+        if let Some(held) = collision(&roots, store.source_count()?, root) {
+            bail!(
+                "corpus `{corpus}` already holds {held}; set `name` in {} to index this repository under another name",
+                root.join(CONFIG_FILE).display()
+            );
+        }
+    }
+    let fetcher = Fetcher::new(dirs.cache_dir().join("documents"));
     let clones = Clones::new(dirs.cache_dir().join("repos"));
     let summary = index_corpus(
         &mut store,
-        &manifest,
+        manifest,
         &WalkOptions::default(),
         &fetcher,
         &clones,
     )
     .with_context(|| format!("indexing corpus `{corpus}`"))?;
-    store.set_manifest_path(&manifest_path)?;
+    match from {
+        IndexFrom::Manifest(manifest_path) => store.set_manifest_path(manifest_path)?,
+        // A work tree pins nothing, so no manifest's pins may be checked.
+        IndexFrom::WorkTree(_) => store.clear_manifest_path()?,
+    }
     println!("indexed corpus `{corpus}` into {}", path.display());
     println!("{summary}");
     Ok(())
+}
+
+/// What an existing corpus holds when indexing the work tree at `root`
+/// into it would replace something else: `None` when the corpus is empty
+/// or holds exactly this tree as its one local source.
+fn collision(roots: &[String], sources: u64, root: &Path) -> Option<String> {
+    if sources == 0 {
+        return None;
+    }
+    match roots {
+        [only] if Path::new(only) == root => None,
+        [] => Some("a manifest's sources".to_owned()),
+        roots => Some(roots.join(", ")),
+    }
 }
 
 /// `codecite add`: adds each URL to the corpus's manifest as a git source,
@@ -1622,8 +1693,48 @@ mod tests {
     }
 
     #[test]
-    fn index_requires_a_corpus() {
-        assert!(Cli::try_parse_from(["codecite", "index"]).is_err());
+    fn a_work_tree_collides_with_any_other_corpus_content() {
+        let root = Path::new("/src/app");
+        assert_eq!(collision(&[], 0, root), None);
+        assert_eq!(collision(&["/src/app".into()], 1, root), None);
+        assert_eq!(
+            collision(&["/elsewhere/app".into()], 1, root).as_deref(),
+            Some("/elsewhere/app")
+        );
+        assert_eq!(
+            collision(&[], 3, root).as_deref(),
+            Some("a manifest's sources")
+        );
+        assert_eq!(
+            collision(&["/src/app".into(), "/src/lib".into()], 2, root).as_deref(),
+            Some("/src/app, /src/lib")
+        );
+    }
+
+    #[test]
+    fn index_takes_an_optional_corpus() {
+        let cli = Cli::try_parse_from(["codecite", "index"]).unwrap();
+        let Command::Index {
+            corpus,
+            manifest,
+            print_hashes,
+        } = cli.command
+        else {
+            panic!("not index");
+        };
+        assert_eq!((corpus, manifest, print_hashes), (None, None, false));
+        // A manifest names its corpus, and a work tree has no documents to
+        // hash, so both flags need one.
+        for flag in [&["--manifest", "m.toml"][..], &["--print-hashes"]] {
+            let Err(err) = Cli::try_parse_from(["codecite", "index"].iter().chain(flag)) else {
+                panic!("{flag:?} parsed without a corpus");
+            };
+            assert_eq!(
+                err.kind(),
+                clap::error::ErrorKind::MissingRequiredArgument,
+                "{flag:?}"
+            );
+        }
         let cli =
             Cli::try_parse_from(["codecite", "index", "identity", "--manifest", "m.toml"]).unwrap();
         let Command::Index {
@@ -1634,7 +1745,7 @@ mod tests {
         else {
             panic!("not index");
         };
-        assert_eq!(corpus, "identity");
+        assert_eq!(corpus.as_deref(), Some("identity"));
         assert_eq!(manifest, Some(PathBuf::from("m.toml")));
         assert!(!print_hashes);
         let cli = Cli::try_parse_from(["codecite", "index", "identity", "--print-hashes"]).unwrap();

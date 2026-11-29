@@ -258,6 +258,15 @@ impl Store {
         Ok(())
     }
 
+    /// Forgets the recorded manifest, for a run that read none: a corpus
+    /// indexed from its work tree pins nothing, so a manifest path left
+    /// from an earlier run would check pins it no longer follows.
+    pub fn clear_manifest_path(&mut self) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM meta WHERE key = 'manifest_path'", [])?;
+        Ok(())
+    }
+
     /// The manifest the last index run read, when it recorded one.
     pub fn manifest_path(&self) -> Result<Option<PathBuf>> {
         let value: Option<String> = self
@@ -604,6 +613,21 @@ mod tests {
                 "stored": ["0123456789abcdef0123456789abcdef01234567"],
             }])
         );
+    }
+
+    #[test]
+    fn clearing_the_manifest_path_forgets_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("app.db")).unwrap();
+        // Clearing when nothing is recorded is fine.
+        store.clear_manifest_path().unwrap();
+        store.set_manifest_path(Path::new("/m/app.toml")).unwrap();
+        assert_eq!(
+            store.manifest_path().unwrap(),
+            Some(PathBuf::from("/m/app.toml"))
+        );
+        store.clear_manifest_path().unwrap();
+        assert_eq!(store.manifest_path().unwrap(), None);
     }
 
     #[test]
