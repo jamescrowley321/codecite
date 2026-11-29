@@ -1,0 +1,92 @@
+"""Unit tests for bench.py: python3 -m unittest experiments/cli-vs-rg/test_bench.py"""
+
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bench  # noqa: E402
+
+CTX = dict(rg='/opt/rg', binary='/opt/codecite', corpus='fx', tree='/w/fx')
+
+
+class Argv(unittest.TestCase):
+    def test_every_tool(self):
+        q = dict(text='parse_config', **{'class': 'exact-symbol'})
+        self.assertEqual(bench.argv('rg-n', q, CTX), ['/opt/rg', '-n', '-w', '-F', '--', 'parse_config'])
+        self.assertEqual(bench.argv('rg-l', q, CTX), ['/opt/rg', '-l', '-w', '-F', '--', 'parse_config'])
+        self.assertEqual(bench.argv('git-grep', q, CTX),
+                         ['git', 'grep', '-n', '-w', '-F', '--', 'parse_config'])
+        self.assertEqual(bench.argv('codecite-search', q, CTX),
+                         ['/opt/codecite', 'search', 'fx', 'parse_config'])
+        self.assertEqual(bench.argv('codecite-grep', q, CTX),
+                         ['/opt/codecite', 'grep', 'fx', '-F', 'parse_config'])
+        self.assertEqual(bench.argv('codecite-def', q, CTX),
+                         ['/opt/codecite', 'def', 'fx', 'parse_config'])
+        self.assertEqual(bench.argv('codegraph', q, CTX),
+                         ['codegraph', 'query', 'parse_config', '-p', '/w/fx'])
+
+    def test_def_runs_on_symbol_classes_and_misses_only(self):
+        for cls in ('exact-symbol', 'ambiguous-symbol', 'miss'):
+            self.assertIsNotNone(bench.argv('codecite-def', {'text': 'x', 'class': cls}, CTX))
+        for cls in ('rare-term', 'broad-term'):
+            self.assertIsNone(bench.argv('codecite-def', {'text': 'x', 'class': cls}, CTX))
+            self.assertIsNotNone(bench.argv('rg-n', {'text': 'x', 'class': cls}, CTX))
+
+    def test_unknown_tool(self):
+        with self.assertRaises(KeyError):
+            bench.argv('ag', {'text': 'x', 'class': 'miss'}, CTX)
+
+
+class OkCodes(unittest.TestCase):
+    def test_codes(self):
+        for tool in ('rg-n', 'rg-l', 'git-grep'):
+            self.assertEqual(bench.ok_codes(tool), {0, 1})
+        # codecite def exits 1 with "the corpus defines no symbol" on a miss.
+        self.assertEqual(bench.ok_codes('codecite-def'), {0, 1})
+        # codecite search/grep print "no results"/"no matches" and exit 0; so does codegraph.
+        for tool in ('codecite-search', 'codecite-grep', 'codegraph'):
+            self.assertEqual(bench.ok_codes(tool), {0})
+
+
+class Stats(unittest.TestCase):
+    def test_p95_nearest_rank(self):
+        self.assertEqual(bench.p95(list(range(1, 21))), 19)
+        self.assertEqual(bench.p95([5.0]), 5.0)
+        self.assertEqual(bench.p95([3, 1, 2]), 3)
+
+    def test_p50_median(self):
+        self.assertEqual(bench.p50([1, 3, 2]), 2)
+        self.assertEqual(bench.p50([1, 2, 3, 4]), 2.5)
+
+
+class ColdFiles(unittest.TestCase):
+    def test_lists_tree_db_sidecars_binary_and_skips_symlinks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            tree = tmp / 'tree'
+            (tree / '.git').mkdir(parents=True)
+            (tree / 'src').mkdir()
+            (tree / '.git' / 'x').write_text('x')
+            (tree / 'src' / 'a.rs').write_text('a')
+            os.symlink(tree / 'src' / 'a.rs', tree / 'link.rs')
+            db = tmp / 'fx.db'
+            db.write_text('db')
+            (tmp / 'fx.db-wal').write_text('w')
+            binary = tmp / 'codecite'
+            binary.write_text('b')
+            got = set(bench.cold_files(tree, db, binary))
+            self.assertEqual(got, {tree / '.git' / 'x', tree / 'src' / 'a.rs', db,
+                                   tmp / 'fx.db-wal', binary})
+
+    def test_no_db(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp)
+            (tree / 'a').write_text('a')
+            self.assertEqual(list(bench.cold_files(tree, None, None)), [tree / 'a'])
+
+
+if __name__ == '__main__':
+    unittest.main()
