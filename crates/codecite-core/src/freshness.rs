@@ -291,24 +291,26 @@ impl Snapshot {
     }
 }
 
-/// Below this many files one thread stats them all: starting threads
-/// costs more than it saves on a small checkout.
-const PARALLEL_FROM: usize = 4096;
+/// Each thread stats at least this many files: starting a thread costs
+/// about as much as statting a few dozen, so a small checkout gets few.
+const PER_THREAD: usize = 256;
 
-/// At most this many threads stat a large checkout's files.
-const MAX_THREADS: usize = 8;
+/// At most this many threads stat a checkout's files.
+const MAX_THREADS: usize = 16;
 
 /// The first of `files`, in their order, whose size or mtime differs from
-/// the snapshot's. A large checkout's files are split into one contiguous
-/// run per thread, each thread finds its run's first change, and the
-/// earliest run's wins, so the answer is the one a single thread would
-/// give.
+/// the snapshot's. The files are split into one contiguous run per
+/// thread, each thread finds its run's first change, and the earliest
+/// run's wins, so the answer is the one a single thread would give. The
+/// check runs beside a query that answers in a few milliseconds, so it is
+/// spread even over a few hundred files.
 fn first_changed<'a>(root: &Path, files: &'a [FileStat]) -> Option<&'a FileStat> {
     let changed = |file: &&FileStat| stat(&root.join(&file.path)) != file.stat;
     let threads = std::thread::available_parallelism()
         .map_or(1, usize::from)
-        .min(MAX_THREADS);
-    if files.len() < PARALLEL_FROM || threads < 2 {
+        .min(MAX_THREADS)
+        .min(files.len().div_ceil(PER_THREAD));
+    if threads < 2 {
         return files.iter().find(changed);
     }
     let run = files.len().div_ceil(threads);
@@ -659,23 +661,23 @@ pub(crate) mod tests {
     #[test]
     fn a_large_checkout_reports_its_first_change_in_path_order() {
         let repo = Repo::new();
-        for n in 0..PARALLEL_FROM + 10 {
+        for n in 0..PER_THREAD * 4 + 10 {
             repo.write(&format!("many/{n:05}.txt"), "x\n");
         }
         let snapshot = Snapshot::take(repo.root()).unwrap();
-        assert!(snapshot.files.len() >= PARALLEL_FROM);
+        assert!(snapshot.files.len() > PER_THREAD * 4);
         assert_eq!(check(&repo, &snapshot), None);
         // One change near the end, in the last thread's run, and one in
         // the middle: the earlier path wins whichever thread finds it.
-        repo.write("many/04100.txt", "edited\n");
+        repo.write("many/01030.txt", "edited\n");
         assert!(matches!(
             check(&repo, &snapshot),
-            Some(Change::FileChanged { path }) if path == "many/04100.txt"
+            Some(Change::FileChanged { path }) if path == "many/01030.txt"
         ));
-        repo.write("many/02000.txt", "edited\n");
+        repo.write("many/00500.txt", "edited\n");
         assert!(matches!(
             check(&repo, &snapshot),
-            Some(Change::FileChanged { path }) if path == "many/02000.txt"
+            Some(Change::FileChanged { path }) if path == "many/00500.txt"
         ));
     }
 
