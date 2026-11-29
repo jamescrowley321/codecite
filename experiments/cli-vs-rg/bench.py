@@ -13,8 +13,14 @@ import re
 import statistics
 import subprocess
 import sys
+import time
+import tomllib
 
 HERE = Path(__file__).resolve().parent
+REPO_ROOT = HERE.parent.parent
+# Where each source's clone lives: the large repositories' own checkouts, and the history
+# benchmark's clones (made by evals/history/run.sh).
+CLONE_ROOTS = dict(local=Path.home() / 'repos', history=Path.home() / '.cache/codecite/history')
 REPOS = ('blind-peer-review', 'codecite', 'identity-model', 'identity-stack',
          'terraform-provider-descope', 'keycloak', 'kubernetes', 'linux')
 CLASSES = ('exact-symbol', 'ambiguous-symbol', 'rare-term', 'broad-term', 'miss')
@@ -142,6 +148,104 @@ def def_counts(run, binary, repo, text):
     return {'defs': len(defs), 'def_files': len(files)}
 
 
+def codegraph_env(run):
+    """CodeGraph under the run's own HOME, quiet and offline, as retrieval-generalization does."""
+    return dict(os.environ, HOME=str(Path(run) / 'home'), DO_NOT_TRACK='1',
+                CODEGRAPH_NO_UPDATE_CHECK='1', CODEGRAPH_TELEMETRY='0', NO_COLOR='1')
+
+
+def git(*args, cwd):
+    return subprocess.run(['git', *args], cwd=cwd, check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
+def clone_for(repo, entry, roots=CLONE_ROOTS):
+    return Path(roots[entry['source']]) / repo
+
+
+def make_tree(clone, run, repo, commit):
+    """A private work tree detached at `commit`, shared with `clone`'s objects, so CodeGraph's
+    .codegraph/ and the cold runs' evictions never touch a primary checkout. Reused if present."""
+    tree = tree_dir(run, repo)
+    if tree.exists():
+        head = git('rev-parse', 'HEAD', cwd=tree)
+        if head != commit:
+            raise SystemExit(f'{tree} is at {head}, not {commit}; remove it and rerun')
+        return tree
+    probe = subprocess.run(['git', 'cat-file', '-e', f'{commit}^{{commit}}'], cwd=clone,
+                           capture_output=True)
+    if probe.returncode != 0:
+        raise SystemExit(f'{clone} lacks commit {commit}; fetch it first')
+    tree.parent.mkdir(parents=True, exist_ok=True)
+    git('clone', '-q', '--shared', '--no-checkout', str(clone), str(tree), cwd=tree.parent)
+    git('checkout', '-q', '--detach', commit, cwd=tree)
+    # CodeGraph writes .codegraph/ into the tree; keep it out of git's view (and codecite's).
+    with (tree / '.git' / 'info' / 'exclude').open('a') as stream:
+        stream.write('.codegraph/\n')
+    return tree
+
+
+def write_manifest(run, repo, tree, use):
+    """A one-source local manifest; the corpus is named for the repository."""
+    path = Path(run) / 'manifests' / f'{repo}.toml'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    source = dict(kind='local', name=repo, path=str(tree), use=use)
+    path.write_text(f'name = "{repo}"\n\n[[source]]\n' + ''.join(
+        f'{key} = {json.dumps(value)}\n' for key, value in source.items()))
+    return path
+
+
+def local_uses():
+    """The `use` of each large repository, from experiments/fts-tuning/corpora.toml."""
+    corpora = tomllib.loads((REPO_ROOT / 'experiments/fts-tuning/corpora.toml').read_text())
+    return {c['name']: c['use'] for c in corpora['corpus']}
+
+
+def timed(cmd, **kwargs):
+    start = time.monotonic()
+    result = subprocess.run(cmd, capture_output=True, text=True, **kwargs)
+    return result, round(time.monotonic() - start, 3)
+
+
+def prepare(run, data, repos, roots=CLONE_ROOTS, binary=None, index=True):
+    uses = local_uses()
+    out = results_dir(run)
+    for repo in repos:
+        entry = data['repos'][repo]
+        tree = make_tree(clone_for(repo, entry, roots), run, repo, entry['commit'])
+        manifest = write_manifest(run, repo, tree, uses.get(repo, 'adapt'))
+        if not index:
+            continue
+        env = dict(codecite_env(run), XDG_CACHE_HOME=str(Path(run) / 'cache'))
+        fresh = not db_path(run, repo).exists()
+        print(f'{repo}: codecite index', flush=True)
+        cc, cc_s = timed([str(binary), 'index', repo, '--manifest', str(manifest)], env=env)
+        if cc.returncode != 0:
+            raise SystemExit(f'{repo}: codecite index failed: {cc.stderr.strip()}')
+        print(f'{repo}: codegraph init', flush=True)
+        cg, cg_s = timed(['codegraph', 'init', '--yes', str(tree)], env=codegraph_env(run))
+        if cg.returncode != 0:
+            raise SystemExit(f'{repo}: codegraph init failed: {cg.stderr.strip()}')
+        if git('status', '--porcelain', cwd=tree):
+            raise SystemExit(f'{tree} is dirty after indexing')
+        out.mkdir(parents=True, exist_ok=True)
+        record = dict(repo=repo, commit=entry['commit'], codecite_seconds=cc_s,
+                      codegraph_seconds=cg_s, database_bytes=db_path(run, repo).stat().st_size)
+        record['fresh'] = fresh
+        # One row per repository: a rerun replaces it (and is marked not fresh).
+        log = out / 'index.jsonl'
+        rows = [r for r in (log.read_text().splitlines() if log.exists() else [])
+                if json.loads(r)['repo'] != repo]
+        log.write_text(''.join(r + '\n' for r in rows + [json.dumps(record, sort_keys=True)]))
+        print(f'{repo}: codecite {cc_s} s, codegraph {cg_s} s', flush=True)
+
+
+def cmd_prepare(args):
+    binary = args.binary.resolve(strict=True) if args.index else None
+    prepare(args.run_dir.resolve(), load_questions(), args.repo or REPOS, binary=binary,
+            index=args.index)
+
+
 def cmd_validate(args):
     data = load_questions()
     checks, failures = [], []
@@ -176,6 +280,13 @@ def main():
     p.add_argument('--binary', type=Path, required=True)
     p.add_argument('--repo', action='append', choices=REPOS)
     p.set_defaults(func=cmd_validate)
+    p = sub.add_parser('prepare', help='work trees, manifests and both indexes')
+    p.add_argument('run_dir', type=Path)
+    p.add_argument('--binary', type=Path, required=True)
+    p.add_argument('--repo', action='append', choices=REPOS)
+    p.add_argument('--no-index', dest='index', action='store_false',
+                   help='work trees and manifests only')
+    p.set_defaults(func=cmd_prepare)
     args = parser.parse_args()
     args.func(args)
 

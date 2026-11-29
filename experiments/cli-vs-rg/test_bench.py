@@ -125,5 +125,72 @@ class ValidateQuestion(unittest.TestCase):
                 self.assertEqual(len(q['text'].split()), 1, q['id'])
 
 
+def git(*args, cwd):
+    import subprocess
+    env = dict(os.environ, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@t', GIT_COMMITTER_NAME='t',
+               GIT_COMMITTER_EMAIL='t@t')
+    return subprocess.run(['git', *args], cwd=cwd, env=env, check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
+class Prepare(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.clone = self.root / 'clones' / 'fx'
+        self.clone.mkdir(parents=True)
+        git('init', '-q', cwd=self.clone)
+        (self.clone / 'lib.rs').write_text('pub fn parse_config() {}\n')
+        git('add', 'lib.rs', cwd=self.clone)
+        git('commit', '-q', '-m', 'one', cwd=self.clone)
+        self.first = git('rev-parse', 'HEAD', cwd=self.clone)
+        (self.clone / 'lib.rs').write_text('pub fn parse_config() {}\npub fn later() {}\n')
+        git('commit', '-q', '-am', 'two', cwd=self.clone)
+        self.run_dir = self.root / 'run'
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_tree_is_detached_at_the_pin(self):
+        tree = bench.make_tree(self.clone, self.run_dir, 'fx', self.first)
+        self.assertEqual(tree, self.run_dir / 'trees' / 'fx')
+        self.assertEqual(git('rev-parse', 'HEAD', cwd=tree), self.first)
+        self.assertEqual((tree / 'lib.rs').read_text(), 'pub fn parse_config() {}\n')
+        self.assertEqual(git('status', '--porcelain', cwd=tree), '')
+        # The primary clone is untouched.
+        self.assertNotEqual(git('rev-parse', 'HEAD', cwd=self.clone), self.first)
+        # Rerunning reuses the tree.
+        self.assertEqual(bench.make_tree(self.clone, self.run_dir, 'fx', self.first), tree)
+
+    def test_refuses_a_clone_without_the_commit(self):
+        with self.assertRaises(SystemExit) as caught:
+            bench.make_tree(self.clone, self.run_dir, 'fx', 'f' * 40)
+        self.assertIn('lacks commit', str(caught.exception))
+        self.assertFalse((self.run_dir / 'trees' / 'fx').exists())
+
+    def test_manifest_is_a_local_source_named_for_the_repo(self):
+        tree = bench.make_tree(self.clone, self.run_dir, 'fx', self.first)
+        path = bench.write_manifest(self.run_dir, 'fx', tree, use='adapt')
+        self.assertEqual(path, self.run_dir / 'manifests' / 'fx.toml')
+        import tomllib
+        manifest = tomllib.loads(path.read_text())
+        self.assertEqual(manifest, {'name': 'fx', 'source': [
+            {'kind': 'local', 'name': 'fx', 'path': str(tree), 'use': 'adapt'}]})
+
+    def test_clone_for(self):
+        roots = dict(local=Path('/l'), history=Path('/h'))
+        self.assertEqual(bench.clone_for('linux', {'source': 'local'}, roots), Path('/l/linux'))
+        self.assertEqual(bench.clone_for('codecite', {'source': 'history'}, roots),
+                         Path('/h/codecite'))
+
+    def test_prepare_no_index(self):
+        data = {'repos': {'fx': {'source': 'local', 'commit': self.first, 'questions': []}}}
+        bench.prepare(self.run_dir, data, ['fx'], roots=dict(local=self.root / 'clones'),
+                      binary=None, index=False)
+        self.assertTrue((self.run_dir / 'trees' / 'fx' / 'lib.rs').is_file())
+        self.assertTrue((self.run_dir / 'manifests' / 'fx.toml').is_file())
+        self.assertFalse((self.run_dir / 'results' / 'index.jsonl').exists())
+
+
 if __name__ == '__main__':
     unittest.main()
