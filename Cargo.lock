@@ -302,6 +302,7 @@ dependencies = [
  "codecite-core",
  "codecite-spec",
  "globset",
+ "libc",
  "prost",
  "pulldown-cmark",
  "rusqlite",

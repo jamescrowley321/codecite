@@ -444,17 +444,16 @@ pub const MAX_MANIFEST_SIZE: u64 = 1024 * 1024;
 /// The path comes from the corpus file, which may not be the user's own,
 /// so it must be absolute and name a regular file (never a FIFO or device
 /// that would block or never end) of at most [`MAX_MANIFEST_SIZE`], and the
-/// read itself stops past that.
+/// read itself stops past that. The file is opened without blocking and
+/// the opened handle is checked, so a FIFO swapped in after a check can't
+/// hang the caller.
 pub fn manifest_pins(path: &Path) -> Option<Vec<ManifestPin>> {
     use std::io::Read as _;
 
-    if !path.is_absolute() || !std::fs::metadata(path).ok()?.is_file() {
+    if !path.is_absolute() {
         return None;
     }
-    let file = std::fs::File::open(path).ok()?;
-    if !file.metadata().ok()?.is_file() {
-        return None;
-    }
+    let file = open_regular(path)?;
     let mut text = String::new();
     file.take(MAX_MANIFEST_SIZE + 1)
         .read_to_string(&mut text)
@@ -463,6 +462,24 @@ pub fn manifest_pins(path: &Path) -> Option<Vec<ManifestPin>> {
         return None;
     }
     Manifest::parse(&text).ok().map(|manifest| pins(&manifest))
+}
+
+/// Opens `path` for reading when it names a regular file, else `None`.
+///
+/// It opens first and then checks the open handle, so nothing can swap the
+/// file between the check and the open. On Unix the open is `O_NONBLOCK`:
+/// opening a FIFO with no writer returns at once instead of waiting, and
+/// the check then turns it away. A regular file reads the same either way.
+fn open_regular(path: &Path) -> Option<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = options.open(path).ok()?;
+    file.metadata().ok()?.is_file().then_some(file)
 }
 
 /// The manifest's `name`, else the URL's last path segment without `.git`:
@@ -2300,16 +2317,43 @@ mod tests {
         assert_eq!(manifest_pins(dir.path()), None);
         assert_eq!(manifest_pins(Path::new("/dev/zero")), None);
         let fifo = dir.path().join("fifo.toml");
-        let made = std::process::Command::new("mkfifo")
-            .arg(&fifo)
-            .status()
-            .unwrap();
-        assert!(made.success());
+        mkfifo(&fifo);
         assert_eq!(manifest_pins(&fifo), None);
         let big = dir.path().join("big.toml");
         let padding = "#".repeat(MAX_MANIFEST_SIZE as usize);
         std::fs::write(&big, format!("{text}{padding}\n")).unwrap();
         assert_eq!(manifest_pins(&big), None);
+    }
+
+    /// Makes a FIFO with no writer at `path`.
+    fn mkfifo(path: &Path) {
+        let made = std::process::Command::new("mkfifo")
+            .arg(path)
+            .status()
+            .unwrap();
+        assert!(made.success());
+    }
+
+    /// Runs `f` on its own thread and fails the test if it takes over five
+    /// seconds: a blocked `open(2)` would otherwise hang the test run.
+    fn within_five_seconds<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        let (send, recv) = std::sync::mpsc::channel();
+        std::thread::spawn(move || send.send(f()));
+        recv.recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the call blocked")
+    }
+
+    #[test]
+    fn manifest_pins_never_waits_on_a_fifo() {
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("fifo.toml");
+        mkfifo(&fifo);
+        // The opener itself: a plain `File::open` of a FIFO waits for a
+        // writer that never comes.
+        let path = fifo.clone();
+        assert!(within_five_seconds(move || open_regular(&path).is_none()));
+        let path = fifo.clone();
+        assert_eq!(within_five_seconds(move || manifest_pins(&path)), None);
     }
 
     #[test]
