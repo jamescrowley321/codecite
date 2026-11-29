@@ -91,7 +91,8 @@ enum Command {
   codecite index
   codecite index myrepo
   codecite index myrepo --manifest ~/m.toml
-  codecite index myrepo --print-hashes")]
+  codecite index myrepo --print-hashes
+  codecite index --if-stale")]
     Index {
         /// The corpus to index, as named in its manifest. Without one,
         /// indexes the git work tree holding the current directory, into a
@@ -106,6 +107,12 @@ enum Command {
         /// checking it against the manifest or indexing anything.
         #[arg(long, requires = "corpus")]
         print_hashes: bool,
+        /// Index only when the corpus is stale: missing, built from another
+        /// manifest, or with a source changed since its last run. Another
+        /// run holding the lock is not an error: this one asks it to check
+        /// again when it finishes, and exits 0. For git hooks.
+        #[arg(long, conflicts_with = "print_hashes")]
+        if_stale: bool,
     },
     /// Search a corpus and print ranked, cited results.
     #[command(
@@ -527,9 +534,10 @@ fn main() -> anyhow::Result<()> {
             corpus,
             manifest,
             print_hashes,
+            if_stale,
         } => match corpus {
-            Some(corpus) => index_manifest(&corpus, manifest, print_hashes),
-            None => index_repo(),
+            Some(corpus) => index_manifest(&corpus, manifest, print_hashes, if_stale),
+            None => index_repo(if_stale),
         },
         Command::Search {
             words,
@@ -701,11 +709,13 @@ fn main() -> anyhow::Result<()> {
 
 /// `codecite index <corpus>`: reads the manifest, indexes it into the
 /// corpus file in the user's data directory, and prints a summary. With
-/// `print_hashes`, it prints each document's hash instead.
+/// `print_hashes`, it prints each document's hash instead; with `if_stale`,
+/// it indexes only a stale corpus.
 fn index_manifest(
     corpus: &str,
     manifest: Option<PathBuf>,
     print_hashes: bool,
+    if_stale: bool,
 ) -> anyhow::Result<()> {
     check_corpus_name(corpus)?;
     let manifest_path =
@@ -729,19 +739,19 @@ fn index_manifest(
         let fetcher = Fetcher::new(dirs.cache_dir().join("documents"));
         return print_document_hashes(&manifest, &fetcher);
     }
-    run_index(&manifest, IndexFrom::Manifest(&manifest_path))
+    run_index(&manifest, IndexFrom::Manifest(&manifest_path), if_stale)
 }
 
 /// `codecite index` with no corpus: indexes the git work tree holding the
 /// current directory as one local source, configured by its optional
-/// `.codecite.toml`.
-fn index_repo() -> anyhow::Result<()> {
+/// `.codecite.toml`. With `if_stale`, it indexes only a stale corpus.
+fn index_repo(if_stale: bool) -> anyhow::Result<()> {
     let cwd = std::env::current_dir().context("reading the current directory")?;
     let repo = RepoCorpus::discover(&cwd)?;
     // `discover` checks the name; checking again keeps the file name safe
     // even if that ever changes.
     check_corpus_name(&repo.manifest.name)?;
-    run_index(&repo.manifest, IndexFrom::WorkTree(&repo.root))
+    run_index(&repo.manifest, IndexFrom::WorkTree(&repo.root), if_stale)
 }
 
 /// Where an index run's manifest came from.
@@ -754,18 +764,32 @@ enum IndexFrom<'a> {
 
 /// Opens (or creates) the corpus file for `manifest` under the index lock,
 /// indexes it, records where it came from, and prints the summary.
-fn run_index(manifest: &Manifest, from: IndexFrom<'_>) -> anyhow::Result<()> {
+///
+/// With `if_stale`, a corpus [`needs_index`] finds fresh is left as it is,
+/// and a lock another run holds ends this run with a note and success,
+/// after leaving the rerun marker that asks the holder to check again.
+fn run_index(manifest: &Manifest, from: IndexFrom<'_>, if_stale: bool) -> anyhow::Result<()> {
     let corpus = manifest.name.as_str();
     let dirs = project_dirs()?;
     let path = dirs.data_dir().join(format!("{corpus}.db"));
+    if if_stale && !needs_index(&path, manifest) {
+        eprintln!("codecite: {corpus} is up to date");
+        return Ok(());
+    }
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
     // The lock comes first, so a second run fails on it rather than on
     // this one's migrations, and so the collision check below sees the
     // corpus no other run is changing.
-    let mut store = Store::open_for_index(&path)
-        .with_context(|| format!("opening corpus file {}", path.display()))?;
+    let Some(mut store) = open_for_index(&path, if_stale)
+        .with_context(|| format!("opening corpus file {}", path.display()))?
+    else {
+        eprintln!(
+            "codecite: another run is indexing {corpus}; it will index again when it finishes"
+        );
+        return Ok(());
+    };
     if let Some(err) = store.vacuum_error() {
         eprintln!(
             "warning: could not vacuum {} after upgrading it ({err}); its freed space stays until the next index run",
@@ -805,6 +829,45 @@ fn run_index(manifest: &Manifest, from: IndexFrom<'_>) -> anyhow::Result<()> {
     println!("indexed corpus `{corpus}` into {}", path.display());
     println!("{summary}");
     Ok(())
+}
+
+/// Whether an `--if-stale` run must index the corpus file at `path`: it is
+/// missing or can't be read, holds no published run, was last built from
+/// another manifest (a work tree's is its `.codecite.toml`), or a source
+/// is stale by [`Store::staleness`]. Any error reading it counts as stale,
+/// so the index run that follows reports it.
+fn needs_index(path: &Path, manifest: &Manifest) -> bool {
+    match Store::open_read_only(path) {
+        Ok(store) => is_stale(&store, manifest),
+        Err(_) => true,
+    }
+}
+
+/// Whether `store` must be indexed again from `manifest`: see
+/// [`needs_index`].
+fn is_stale(store: &Store, manifest: &Manifest) -> bool {
+    match store.manifest_hash() {
+        Ok(Some(hash)) if hash == manifest.sha256 => {}
+        _ => return true,
+    }
+    store.staleness().map_or(true, |s| s.stale)
+}
+
+/// Takes the index lock on the corpus file at `path` and opens it. With
+/// `if_stale`, a lock another run holds leaves the rerun marker, and the
+/// lock is tried once more, since the holder may have finished before it
+/// could see the marker; `None` when it is still held.
+fn open_for_index(path: &Path, if_stale: bool) -> codecite_core::Result<Option<Store>> {
+    match Store::open_for_index(path) {
+        Err(codecite_core::Error::CorpusLocked { .. }) if if_stale => {
+            Store::mark_rerun(path)?;
+            match Store::open_for_index(path) {
+                Err(codecite_core::Error::CorpusLocked { .. }) => Ok(None),
+                other => other.map(Some),
+            }
+        }
+        other => other.map(Some),
+    }
 }
 
 /// What an existing corpus holds when indexing the work tree at `root`
@@ -1839,6 +1902,7 @@ mod tests {
             corpus,
             manifest,
             print_hashes,
+            ..
         } = cli.command
         else {
             panic!("not index");
@@ -1862,6 +1926,7 @@ mod tests {
             corpus,
             manifest,
             print_hashes,
+            ..
         } = cli.command
         else {
             panic!("not index");
@@ -1874,6 +1939,32 @@ mod tests {
             panic!("not index");
         };
         assert!(print_hashes);
+    }
+
+    #[test]
+    fn index_if_stale_takes_an_optional_corpus() {
+        for args in [
+            &["codecite", "index", "--if-stale"][..],
+            &["codecite", "index", "app", "--if-stale"],
+        ] {
+            let cli = Cli::try_parse_from(args).unwrap();
+            let Command::Index { if_stale, .. } = cli.command else {
+                panic!("not index");
+            };
+            assert!(if_stale, "{args:?}");
+        }
+        let cli = Cli::try_parse_from(["codecite", "index"]).unwrap();
+        let Command::Index { if_stale, .. } = cli.command else {
+            panic!("not index");
+        };
+        assert!(!if_stale);
+        // Printing hashes indexes nothing, so there is no run to skip.
+        let Err(err) =
+            Cli::try_parse_from(["codecite", "index", "app", "--if-stale", "--print-hashes"])
+        else {
+            panic!("--if-stale parsed with --print-hashes");
+        };
+        assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict);
     }
 
     #[test]
