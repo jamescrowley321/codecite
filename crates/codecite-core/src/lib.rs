@@ -3,8 +3,10 @@
 //! canonical code, document and spec citations, and references to a heading by its anchor (with the
 //! GitHub-style slugger that makes those anchors). It also splits identifiers
 //! into the search terms the index stores, and types the BCP 14
-//! requirement keywords a spec section stores. Depends on no other codecite
-//! crate.
+//! requirement keywords a spec section stores. What only specs have (their
+//! parsers, written citation forms, `requirements` and `diff`) lives in
+//! `codecite-spec`, which reads the store through this crate's public API.
+//! Depends on no other codecite crate.
 
 mod citation;
 pub use citation::{

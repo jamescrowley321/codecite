@@ -8,7 +8,8 @@
 //! and [`Clones`] keeps a partial clone of each git source's repository.
 //! [`index_corpus`] fetches a corpus's documents and pinned commits, runs the
 //! other steps over its local sources and git sources' checkouts, splits
-//! each document into spec sections and steps through `codecite-spec`, and
+//! each document source with `adapter = "spec"` into spec sections and steps
+//! through `codecite-spec` (any other page splits at its own headings), and
 //! writes the result into its store.
 
 mod add;

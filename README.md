@@ -161,8 +161,9 @@ To point an agent at the CLI instead, paste the snippet in
 
 ### Specs, too
 
-A corpus can pin spec documents beside the code that implements them, and
-`read` takes the citations people write. From a checkout of this repository,
+A corpus can pin spec documents beside the code that implements them
+(`adapter = "spec"` on a document source), and `read` takes the citations
+people write. From a checkout of this repository,
 with the [identity corpus](docs/usage.md#the-identity-corpus) indexed:
 
 ```console
