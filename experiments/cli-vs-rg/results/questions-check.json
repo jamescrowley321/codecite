@@ -1,0 +1,618 @@
+[
+  {
+    "repo": "blind-peer-review",
+    "id": "bpr-exact-0",
+    "text": "runParseStep",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 68,
+    "files": 5,
+    "defs": 1,
+    "def_files": 1
+  },
+  {
+    "repo": "blind-peer-review",
+    "id": "bpr-exact-1",
+    "text": "lensManifest",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 3,
+    "files": 1,
+    "defs": 1,
+    "def_files": 1
+  },
+  {
+    "repo": "blind-peer-review",
+    "id": "bpr-exact-2",
+    "text": "selectRuns",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 3,
+    "files": 2,
+    "defs": 1,
+    "def_files": 1
+  },
+  {
+    "repo": "blind-peer-review",
+    "id": "bpr-ambiguous",
+    "text": "composePromptModule",
+    "error": null,
+    "class": "ambiguous-symbol",
+    "lines": 6,
+    "files": 2,
+    "defs": 2,
+    "def_files": 2
+  },
+  {
+    "repo": "blind-peer-review",
+    "id": "bpr-rare",
+    "text": "abandon",
+    "error": null,
+    "class": "rare-term",
+    "lines": 4,
+    "files": 3
+  },
+  {
+    "repo": "blind-peer-review",
+    "id": "bpr-broad",
+    "text": "findings",
+    "error": null,
+    "class": "broad-term",
+    "lines": 285,
+    "files": 66
+  },
+  {
+    "repo": "blind-peer-review",
+    "id": "bpr-miss",
+    "text": "zqxvorbitalfernglyph",
+    "error": null,
+    "class": "miss",
+    "lines": 0,
+    "files": 0
+  },
+  {
+    "repo": "codecite",
+    "id": "cc-exact-0",
+    "text": "ManifestError",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 39,
+    "files": 5,
+    "defs": 1,
+    "def_files": 1
+  },
+  {
+    "repo": "codecite",
+    "id": "cc-exact-1",
+    "text": "resolve_doc",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 8,
+    "files": 2,
+    "defs": 1,
+    "def_files": 1
+  },
+  {
+    "repo": "codecite",
+    "id": "cc-exact-2",
+    "text": "SearchParams",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 7,
+    "files": 3,
+    "defs": 1,
+    "def_files": 1
+  },
+  {
+    "repo": "codecite",
+    "id": "cc-ambiguous",
+    "text": "Citation",
+    "error": null,
+    "class": "ambiguous-symbol",
+    "lines": 70,
+    "files": 14,
+    "defs": 2,
+    "def_files": 2
+  },
+  {
+    "repo": "codecite",
+    "id": "cc-rare",
+    "text": "unclosed",
+    "error": null,
+    "class": "rare-term",
+    "lines": 3,
+    "files": 2
+  },
+  {
+    "repo": "codecite",
+    "id": "cc-broad",
+    "text": "default",
+    "error": null,
+    "class": "broad-term",
+    "lines": 291,
+    "files": 73
+  },
+  {
+    "repo": "codecite",
+    "id": "cc-miss",
+    "text": "zqxvorbitalfernglyph",
+    "error": null,
+    "class": "miss",
+    "lines": 0,
+    "files": 0
+  },
+  {
+    "repo": "identity-model",
+    "id": "im-exact-0",
+    "text": "NewTransport",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 13,
+    "files": 5,
+    "defs": 1,
+    "def_files": 1
+  },
+  {
+    "repo": "identity-model",
+    "id": "im-exact-1",
+    "text": "create_data",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 1,
+    "files": 1,
+    "defs": 1,
+    "def_files": 1
+  },
+  {
+    "repo": "identity-model",
+    "id": "im-exact-2",
+    "text": "print_result",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 3,
+    "files": 1,
+    "defs": 1,
+    "def_files": 1
+  },
+  {
+    "repo": "identity-model",
+    "id": "im-ambiguous",
+    "text": "CacheEntry",
+    "error": null,
+    "class": "ambiguous-symbol",
+    "lines": 8,
+    "files": 2,
+    "defs": 2,
+    "def_files": 2
+  },
+  {
+    "repo": "identity-model",
+    "id": "im-rare",
+    "text": "partitions",
+    "error": null,
+    "class": "rare-term",
+    "lines": 6,
+    "files": 4
+  },
+  {
+    "repo": "identity-model",
+    "id": "im-broad",
+    "text": "validation",
+    "error": null,
+    "class": "broad-term",
+    "lines": 819,
+    "files": 215
+  },
+  {
+    "repo": "identity-model",
+    "id": "im-miss",
+    "text": "zqxvorbitalfernglyph",
+    "error": null,
+    "class": "miss",
+    "lines": 0,
+    "files": 0
+  },
+  {
+    "repo": "identity-stack",
+    "id": "is-exact-0",
+    "text": "UpdateTenantSettingsRequest",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 2,
+    "files": 1,
+    "defs": 1,
+    "def_files": 1
+  },
+  {
+    "repo": "identity-stack",
+    "id": "is-exact-1",
+    "text": "get_sync_status",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 1,
+    "files": 1,
+    "defs": 1,
+    "def_files": 1
+  },
+  {
+    "repo": "identity-stack",
+    "id": "is-exact-2",
+    "text": "shutdown_telemetry",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 10,
+    "files": 4,
+    "defs": 1,
+    "def_files": 1
+  },
+  {
+    "repo": "identity-stack",
+    "id": "is-ambiguous",
+    "text": "ProviderType",
+    "error": null,
+    "class": "ambiguous-symbol",
+    "lines": 75,
+    "files": 21,
+    "defs": 2,
+    "def_files": 2
+  },
+  {
+    "repo": "identity-stack",
+    "id": "is-rare",
+    "text": "serializes",
+    "error": null,
+    "class": "rare-term",
+    "lines": 3,
+    "files": 2
+  },
+  {
+    "repo": "identity-stack",
+    "id": "is-broad",
+    "text": "session",
+    "error": null,
+    "class": "broad-term",
+    "lines": 446,
+    "files": 47
+  },
+  {
+    "repo": "identity-stack",
+    "id": "is-miss",
+    "text": "zqxvorbitalfernglyph",
+    "error": null,
+    "class": "miss",
+    "lines": 0,
+    "files": 0
+  },
+  {
+    "repo": "terraform-provider-descope",
+    "id": "tpd-exact-0",
+    "text": "convertKeysToService",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 2,
+    "files": 1,
+    "defs": 1,
+    "def_files": 1
+  },
+  {
+    "repo": "terraform-provider-descope",
+    "id": "tpd-exact-1",
+    "text": "makeUserAgent",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 2,
+    "files": 1,
+    "defs": 1,
+    "def_files": 1
+  },
+  {
+    "repo": "terraform-provider-descope",
+    "id": "tpd-exact-2",
+    "text": "RetryOnRateLimit",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 53,
+    "files": 17,
+    "defs": 1,
+    "def_files": 1
+  },
+  {
+    "repo": "terraform-provider-descope",
+    "id": "tpd-ambiguous",
+    "text": "AttributeMappingModel",
+    "error": null,
+    "class": "ambiguous-symbol",
+    "lines": 12,
+    "files": 3,
+    "defs": 2,
+    "def_files": 2
+  },
+  {
+    "repo": "terraform-provider-descope",
+    "id": "tpd-rare",
+    "text": "symmetrical",
+    "error": null,
+    "class": "rare-term",
+    "lines": 10,
+    "files": 2
+  },
+  {
+    "repo": "terraform-provider-descope",
+    "id": "tpd-broad",
+    "text": "description",
+    "error": null,
+    "class": "broad-term",
+    "lines": 822,
+    "files": 174
+  },
+  {
+    "repo": "terraform-provider-descope",
+    "id": "tpd-miss",
+    "text": "zqxvorbitalfernglyph",
+    "error": null,
+    "class": "miss",
+    "lines": 0,
+    "files": 0
+  },
+  {
+    "repo": "keycloak",
+    "id": "kc-token-endpoint",
+    "text": "TokenEndpoint",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 16,
+    "files": 9
+  },
+  {
+    "repo": "keycloak",
+    "id": "kc-authz-endpoint",
+    "text": "AuthorizationEndpoint",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 31,
+    "files": 13
+  },
+  {
+    "repo": "keycloak",
+    "id": "kc-user-resource",
+    "text": "UserResource",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 603,
+    "files": 143
+  },
+  {
+    "repo": "keycloak",
+    "id": "kc-authentication-manager",
+    "text": "AuthenticationManager",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 312,
+    "files": 91
+  },
+  {
+    "repo": "keycloak",
+    "id": "kc-session",
+    "text": "DefaultKeycloakSession",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 15,
+    "files": 6
+  },
+  {
+    "repo": "keycloak",
+    "id": "kc-oidc",
+    "text": "OIDCLoginProtocol",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 1312,
+    "files": 298
+  },
+  {
+    "repo": "keycloak",
+    "id": "keycloak-ambiguous-symbol-0",
+    "text": "getName",
+    "error": null,
+    "class": "ambiguous-symbol",
+    "lines": 6842,
+    "files": 1911
+  },
+  {
+    "repo": "keycloak",
+    "id": "keycloak-miss",
+    "text": "zzcodecite255notpresentxqz",
+    "error": null,
+    "class": "miss",
+    "lines": 0,
+    "files": 0
+  },
+  {
+    "repo": "keycloak",
+    "id": "keycloak-rare-frozen",
+    "text": "totpAppFreeOTPName",
+    "error": null,
+    "class": "rare-term",
+    "lines": 103,
+    "files": 99
+  },
+  {
+    "repo": "keycloak",
+    "id": "keycloak-broad-frozen",
+    "text": "token",
+    "error": null,
+    "class": "broad-term",
+    "lines": 13150,
+    "files": 1324
+  },
+  {
+    "repo": "kubernetes",
+    "id": "k8s-pod-spec",
+    "text": "PodSpec",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 5504,
+    "files": 825
+  },
+  {
+    "repo": "kubernetes",
+    "id": "k8s-pod",
+    "text": "Pod",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 36261,
+    "files": 7109
+  },
+  {
+    "repo": "kubernetes",
+    "id": "k8s-deployment",
+    "text": "Deployment",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 4047,
+    "files": 585
+  },
+  {
+    "repo": "kubernetes",
+    "id": "k8s-scheduler",
+    "text": "Scheduler",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 816,
+    "files": 186
+  },
+  {
+    "repo": "kubernetes",
+    "id": "k8s-kubelet",
+    "text": "RunKubelet",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 17,
+    "files": 8
+  },
+  {
+    "repo": "kubernetes",
+    "id": "kubernetes-ambiguous-symbol-0",
+    "text": "New",
+    "error": null,
+    "class": "ambiguous-symbol",
+    "lines": 14101,
+    "files": 3573
+  },
+  {
+    "repo": "kubernetes",
+    "id": "kubernetes-miss",
+    "text": "zzcodecite255notpresentxqz",
+    "error": null,
+    "class": "miss",
+    "lines": 0,
+    "files": 0
+  },
+  {
+    "repo": "kubernetes",
+    "id": "kubernetes-rare-frozen",
+    "text": "RunKubelet",
+    "error": null,
+    "class": "rare-term",
+    "lines": 17,
+    "files": 8
+  },
+  {
+    "repo": "kubernetes",
+    "id": "kubernetes-broad-frozen",
+    "text": "pod",
+    "error": null,
+    "class": "broad-term",
+    "lines": 83347,
+    "files": 3130
+  },
+  {
+    "repo": "linux",
+    "id": "linux-vfs-read",
+    "text": "vfs_read",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 151,
+    "files": 25
+  },
+  {
+    "repo": "linux",
+    "id": "linux-vfs-write",
+    "text": "vfs_write",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 14,
+    "files": 11
+  },
+  {
+    "repo": "linux",
+    "id": "linux-openat",
+    "text": "do_sys_openat2",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 10,
+    "files": 3
+  },
+  {
+    "repo": "linux",
+    "id": "linux-tcp-connect",
+    "text": "tcp_v4_connect",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 6,
+    "files": 3
+  },
+  {
+    "repo": "linux",
+    "id": "linux-task",
+    "text": "task_struct",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 8182,
+    "files": 1688
+  },
+  {
+    "repo": "linux",
+    "id": "linux-socket",
+    "text": "sock_create",
+    "error": null,
+    "class": "exact-symbol",
+    "lines": 30,
+    "files": 19
+  },
+  {
+    "repo": "linux",
+    "id": "linux-ambiguous-symbol-0",
+    "text": "probe",
+    "error": null,
+    "class": "ambiguous-symbol",
+    "lines": 17939,
+    "files": 11518
+  },
+  {
+    "repo": "linux",
+    "id": "linux-miss",
+    "text": "zzcodecite255notpresentxqz",
+    "error": null,
+    "class": "miss",
+    "lines": 0,
+    "files": 0
+  },
+  {
+    "repo": "linux",
+    "id": "linux-rare-frozen",
+    "text": "preadv2",
+    "error": null,
+    "class": "rare-term",
+    "lines": 37,
+    "files": 34
+  },
+  {
+    "repo": "linux",
+    "id": "linux-broad-frozen",
+    "text": "memory",
+    "error": null,
+    "class": "broad-term",
+    "lines": 65625,
+    "files": 15752
+  }
+]

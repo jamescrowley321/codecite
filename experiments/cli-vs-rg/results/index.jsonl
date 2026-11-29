@@ -1,0 +1,8 @@
+{"codecite_seconds": 0.306, "codegraph_seconds": 0.471, "commit": "39e9e62aacec63b9df3416cb355ca40408a31dce", "database_bytes": 3325952, "fresh": true, "repo": "blind-peer-review"}
+{"codecite_seconds": 0.506, "codegraph_seconds": 0.904, "commit": "f7209b41a00bdb8e93ff280c10609278631c8624", "database_bytes": 5586944, "fresh": true, "repo": "codecite"}
+{"codecite_seconds": 1.119, "codegraph_seconds": 1.641, "commit": "f1456691dd86029efaa4424d6080508b93d940df", "database_bytes": 15880192, "fresh": true, "repo": "identity-model"}
+{"codecite_seconds": 0.57, "codegraph_seconds": 0.95, "commit": "bacc362abbf527134278c1fc1f793ed59ea4712e", "database_bytes": 7303168, "fresh": true, "repo": "identity-stack"}
+{"codecite_seconds": 0.502, "codegraph_seconds": 0.905, "commit": "ccebf75b4eb513db9681453ebbcdbcfe68a52fed", "database_bytes": 5230592, "fresh": true, "repo": "terraform-provider-descope"}
+{"codecite_seconds": 16.865, "codegraph_seconds": 37.108, "commit": "d0284ffeb094f3b1e8b2c5a528d2d1c6314a33b1", "database_bytes": 254574592, "fresh": true, "repo": "keycloak"}
+{"codecite_seconds": 49.074, "codegraph_seconds": 64.795, "commit": "2b40648ce66b6061d48e8b468e65ee69cc18c424", "database_bytes": 685993984, "fresh": true, "repo": "kubernetes"}
+{"codecite_seconds": 227.687, "codegraph_seconds": 506.971, "commit": "7d0a66e4bb9081d75c82ec4957c50034cb0ea449", "database_bytes": 2567331840, "fresh": true, "repo": "linux"}
