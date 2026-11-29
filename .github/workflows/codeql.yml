@@ -16,6 +16,10 @@ permissions:
 # required-check contexts in oss-admin terraform/codecite.
 # `Analyze (javascript-typescript)` covers the documentation site's
 # TypeScript (config, sidebar, remark plugin), scoped to website/.
+# A pull request that changes only documentation (scripts/ci-docs-only.sh)
+# skips the analysis steps but still runs the job, so each matrix context
+# reports success; a skipped matrix job reports under its unexpanded name and
+# leaves the required checks pending.
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
@@ -42,10 +46,25 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The PR's merge commit and its base parent.
+          fetch-depth: 2
+
+      - name: Check for a docs-only change
+        id: docs
+        if: github.event_name == 'pull_request'
+        # The base branch's copy decides, so a PR can't edit the classifier
+        # to skip its own gates; with no base copy, every job runs.
+        run: |
+          if git show HEAD^1:scripts/ci-docs-only.sh >"$RUNNER_TEMP/ci-docs-only.sh" 2>/dev/null; then
+            bash "$RUNNER_TEMP/ci-docs-only.sh"
+          else
+            echo "docs_only=false" >>"$GITHUB_OUTPUT"
+          fi
 
       # Every language is analysed from source, so there is no build step.
       # `config` is empty except where a matrix entry scopes the analysis.
       - name: Initialize CodeQL
+        if: steps.docs.outputs.docs_only != 'true'
         uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           languages: ${{ matrix.language }}
@@ -53,6 +72,7 @@ jobs:
           config: ${{ matrix.config }}
 
       - name: Perform CodeQL Analysis
+        if: steps.docs.outputs.docs_only != 'true'
         uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           category: "/language:${{ matrix.language }}"

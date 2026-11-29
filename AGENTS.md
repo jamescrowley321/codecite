@@ -57,7 +57,11 @@ Rules:
 - `main` is protected: a PR merges only when it is up to date with `main` and
   the CI and security gates pass (`fmt`, `clippy`, `test`, `deny`, `zizmor`,
   `gitleaks`, `dependency-review`, CodeQL, OSV-Scanner). Renaming a gate's job
-  means renaming its required check in oss-admin in step.
+  means renaming its required check in oss-admin in step. A PR that changes
+  only `docs/` (except `docs/usage.md`, which tests read), root Markdown or
+  `ralph/*.md` skips the Rust, eval, benchmark
+  and CodeQL work (`scripts/ci-docs-only.sh`); those checks report as passed.
+  James can also admin-merge past pending checks.
 
 ## Rules for every artifact
 
