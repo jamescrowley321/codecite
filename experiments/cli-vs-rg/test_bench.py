@@ -88,5 +88,42 @@ class ColdFiles(unittest.TestCase):
             self.assertEqual(list(bench.cold_files(tree, None, None)), [tree / 'a'])
 
 
+class ValidateQuestion(unittest.TestCase):
+    def test_rules(self):
+        v = bench.validate_question
+        self.assertIsNone(v('exact-symbol', {'lines': 3, 'files': 2, 'defs': 1, 'def_files': 1}))
+        self.assertIsNotNone(v('exact-symbol', {'lines': 3, 'files': 2, 'defs': 0, 'def_files': 0}))
+        self.assertIsNone(v('ambiguous-symbol', {'lines': 9, 'files': 4, 'defs': 2, 'def_files': 2}))
+        # two definitions in one file are not ambiguous across files
+        self.assertIsNotNone(v('ambiguous-symbol', {'lines': 9, 'files': 4, 'defs': 2, 'def_files': 1}))
+        self.assertIsNone(v('rare-term', {'lines': 1, 'files': 1}))
+        self.assertIsNone(v('rare-term', {'lines': 20, 'files': 3}))
+        self.assertIsNotNone(v('rare-term', {'lines': 0, 'files': 0}))
+        self.assertIsNotNone(v('rare-term', {'lines': 21, 'files': 3}))
+        self.assertIsNone(v('broad-term', {'lines': 200, 'files': 30}))
+        self.assertIsNotNone(v('broad-term', {'lines': 199, 'files': 30}))
+        self.assertIsNone(v('miss', {'lines': 0, 'files': 0}))
+        self.assertIsNotNone(v('miss', {'lines': 1, 'files': 1}))
+
+    def test_frozen_symbol_labels_skip_the_def_rule(self):
+        # Large-repository symbols come from queries.json, already source-verified: no defs count.
+        self.assertIsNone(bench.validate_question('exact-symbol', {'lines': 3, 'files': 1}))
+
+    def test_unknown_class(self):
+        self.assertIsNotNone(bench.validate_question('behaviour', {'lines': 3, 'files': 1}))
+
+    def test_question_file_shape(self):
+        data = bench.load_questions()
+        self.assertEqual(set(data['repos']), set(bench.REPOS))
+        for name, repo in data['repos'].items():
+            self.assertIn(repo['source'], ('local', 'history'))
+            self.assertRegex(repo['commit'], '^[0-9a-f]{40}$')
+            ids = [q['id'] for q in repo['questions']]
+            self.assertEqual(len(ids), len(set(ids)), name)
+            for q in repo['questions']:
+                self.assertIn(q['class'], bench.CLASSES)
+                self.assertEqual(len(q['text'].split()), 1, q['id'])
+
+
 if __name__ == '__main__':
     unittest.main()
