@@ -598,6 +598,26 @@ mod tests {
         assert_eq!(v["hookSpecificOutput"]["additionalContext"], "a\nb");
     }
 
+    /// Every reply goes through `reply`, so the rule that a hook only adds
+    /// context starts here: exactly `hookSpecificOutput`, holding exactly
+    /// `hookEventName` and `additionalContext`.
+    #[test]
+    fn reply_carries_only_context() {
+        let v: serde_json::Value = serde_json::from_str(&reply("PreToolUse", "x")).unwrap();
+        let keys = |v: &serde_json::Value| {
+            v.as_object()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect::<std::collections::BTreeSet<String>>()
+        };
+        assert_eq!(keys(&v), ["hookSpecificOutput".to_owned()].into());
+        assert_eq!(
+            keys(&v["hookSpecificOutput"]),
+            ["additionalContext".to_owned(), "hookEventName".to_owned()].into()
+        );
+    }
+
     fn tool_call(json: serde_json::Value) -> Input {
         Input::parse(json.to_string().as_bytes())
     }

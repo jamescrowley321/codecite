@@ -3,6 +3,7 @@
 //! other platforms ignore `XDG_DATA_HOME`.
 #![cfg(target_os = "linux")]
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -137,12 +138,7 @@ fn hook_prints_the_note_for_the_checkout() {
     let repo = env.index_demo();
     let input = serde_json::json!({"cwd": repo.join("src"), "hook_event_name": "SessionStart"});
     let out = env.hook(&input.to_string());
-    assert!(out.status.success(), "{out:?}");
-    assert!(out.stderr.is_empty(), "{out:?}");
-    let reply: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    let out = &reply["hookSpecificOutput"];
-    assert_eq!(out["hookEventName"], "SessionStart");
-    let note = out["additionalContext"].as_str().unwrap();
+    let note = assert_only_adds_context(&out, "SessionStart").expect("a note");
     assert!(note.contains("`codecite search demo "), "{note}");
     assert!(note.contains("this repository"), "{note}");
 }
@@ -157,12 +153,7 @@ fn hook_survives_bad_stdin() {
     env.index_demo();
     for stdin in ["", "{", "[]", r#"{"cwd":"/nonexistent"}"#] {
         let out = env.hook(stdin);
-        assert!(out.status.success(), "{stdin:?}: {out:?}");
-        assert!(out.stderr.is_empty(), "{stdin:?}: {out:?}");
-        if !out.stdout.is_empty() {
-            let reply: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-            assert_eq!(reply["hookSpecificOutput"]["hookEventName"], "SessionStart");
-        }
+        assert_only_adds_context(&out, "SessionStart");
     }
 }
 
@@ -197,19 +188,51 @@ fn hook_without_codecite_corpora_is_silent() {
     assert!(out.stdout.is_empty(), "{out:?}");
 }
 
-/// The `hookSpecificOutput` of a tool hook's reply, checked to be for
-/// `event`; `None` when the hook printed nothing.
-fn tool_reply(out: &Output, event: &str) -> Option<String> {
-    assert!(out.status.success(), "{out:?}");
+/// Checks the rule every `codecite hook claude` event keeps: it only adds
+/// context. The hook exits 0 (Claude Code reads exit 2 as a block), says
+/// nothing on stderr, and prints nothing or one JSON object whose only key
+/// is `hookSpecificOutput`, holding exactly `hookEventName` (equal to
+/// `event`) and a string `additionalContext`. The keys are an allowlist, so
+/// a `permissionDecision`, `decision`, `continue`, `updatedInput` or any
+/// other key fails here until someone decides it on purpose. Returns the
+/// context, or `None` when the hook printed nothing.
+fn assert_only_adds_context(out: &Output, event: &str) -> Option<String> {
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
     assert!(out.stderr.is_empty(), "{out:?}");
     if out.stdout.is_empty() {
         return None;
     }
-    let reply: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let reply: serde_json::Value = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("stdout is not one JSON value ({e}): {out:?}"));
+    let keys = |v: &serde_json::Value| -> BTreeSet<String> {
+        v.as_object()
+            .unwrap_or_else(|| panic!("not an object: {reply}"))
+            .keys()
+            .cloned()
+            .collect()
+    };
+    assert_eq!(
+        keys(&reply),
+        BTreeSet::from(["hookSpecificOutput".to_owned()]),
+        "{reply}"
+    );
     let inner = &reply["hookSpecificOutput"];
+    assert_eq!(
+        keys(inner),
+        BTreeSet::from(["additionalContext".to_owned(), "hookEventName".to_owned()]),
+        "{reply}"
+    );
     assert_eq!(inner["hookEventName"], event, "{reply}");
-    assert!(inner.get("permissionDecision").is_none(), "{reply}");
-    Some(inner["additionalContext"].as_str().unwrap().to_owned())
+    let context = inner["additionalContext"]
+        .as_str()
+        .unwrap_or_else(|| panic!("additionalContext is not a string: {reply}"));
+    Some(context.to_owned())
+}
+
+/// The context a tool hook's reply adds for `event`, checked by
+/// [`assert_only_adds_context`]; `None` when the hook printed nothing.
+fn tool_reply(out: &Output, event: &str) -> Option<String> {
+    assert_only_adds_context(out, event)
 }
 
 #[test]
@@ -331,12 +354,7 @@ fn tool_hooks_survive_bad_stdin() {
     ] {
         for stdin in ["", "{", "[]", bash_ls, edit_no_file, grep_no_pattern] {
             let out = env.run(&["hook", "claude", event], stdin);
-            assert!(out.status.success(), "{event} {stdin:?}: {out:?}");
-            assert!(out.stderr.is_empty(), "{event} {stdin:?}: {out:?}");
-            if !out.stdout.is_empty() {
-                let reply: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-                assert_eq!(reply["hookSpecificOutput"]["hookEventName"], name);
-            }
+            assert_only_adds_context(&out, name);
         }
     }
 }
