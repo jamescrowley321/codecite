@@ -13,15 +13,15 @@ use anyhow::{Context as _, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use codecite_core::{
     Answer, CheckOptions, CiteOptions, CiteResult, Context, ContextQuery, ContextTarget,
-    DEFAULT_MAX_LINES, DEFAULT_SEARCH_LIMIT, Definitions, DiffOptions, DiffResult, GrepMatch,
-    GrepQuery, GrepResults, MAX_READ_LINES, MAX_SEARCH_LIMIT, ReadOptions, ReadResult,
-    Requirements, RequirementsOptions, Scope, SearchQuery, SearchResult, SearchResults, Store,
-    is_corpus_name,
+    DEFAULT_MAX_LINES, DEFAULT_SEARCH_LIMIT, Definitions, GrepMatch, GrepQuery, GrepResults,
+    MAX_READ_LINES, MAX_SEARCH_LIMIT, ReadOptions, ReadResult, Scope, SearchQuery, SearchResult,
+    SearchResults, Store, is_corpus_name,
 };
 use codecite_index::{
     CONFIG_FILE, Clones, Fetcher, Manifest, RepoCorpus, Source, WalkOptions, add_sources,
     index_corpus,
 };
+use codecite_spec::{DiffOptions, DiffResult, Requirements, RequirementsOptions};
 
 /// Command-line arguments.
 #[derive(Parser)]
@@ -1112,7 +1112,9 @@ fn assist(corpus: &str, tool: assist::Tool, input: &str, max_bytes: usize) {
 fn diff(corpus: &str, document: &str, options: &DiffOptions, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let (result, stale) = stale_beside(&store, corpus, || Ok(store.diff(document, options)?))?;
+    let (result, stale) = stale_beside(&store, corpus, || {
+        Ok(codecite_spec::diff(&store, document, options)?)
+    })?;
     to_stdout(|out| write_diff(out, &result, json, stale.as_deref()))
 }
 
@@ -1136,8 +1138,10 @@ fn requirements(
     let store = open_corpus(dirs.data_dir(), corpus)?;
     let (result, stale) = stale_beside(&store, corpus, || {
         Ok(match target {
-            Target::Citation(citation) => store.requirements(citation, options)?,
-            Target::Topic { topic, document } => store.requirements_on(topic, document, options)?,
+            Target::Citation(citation) => codecite_spec::requirements(&store, citation, options)?,
+            Target::Topic { topic, document } => {
+                codecite_spec::requirements_on(&store, topic, document, options)?
+            }
         })
     })?;
     to_stdout(|out| write_requirements(out, &result, json, stale.as_deref()))

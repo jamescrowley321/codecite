@@ -3079,7 +3079,7 @@ mod tests {
         include_str!("../tests/fixtures/spec/backchannel-1_0-final.html");
 
     /// Indexes both Back-Channel Logout versions and diffs `section`.
-    fn backchannel_diff(section: &str) -> codecite_core::DiffResult {
+    fn backchannel_diff(section: &str) -> codecite_spec::DiffResult {
         let server = Server::start();
         server.set("/current.html", BACKCHANNEL);
         server.set("/final.html", BACKCHANNEL_FINAL);
@@ -3097,16 +3097,16 @@ mod tests {
             version("/final.html", BACKCHANNEL_FINAL, false),
         ]));
         let store = Store::open_read_only(&corpus.path()).unwrap();
-        store
-            .diff(
-                "openid-connect-backchannel-1_0",
-                &codecite_core::DiffOptions {
-                    section: Some(section),
-                    allow_stale: true,
-                    ..Default::default()
-                },
-            )
-            .unwrap()
+        codecite_spec::diff(
+            &store,
+            "openid-connect-backchannel-1_0",
+            &codecite_spec::DiffOptions {
+                section: Some(section),
+                allow_stale: true,
+                ..Default::default()
+            },
+        )
+        .unwrap()
     }
 
     #[test]

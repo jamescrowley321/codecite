@@ -7,7 +7,8 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
-use codecite_core::{ChunkRecord, DiffOptions, DocumentRecord, SourceRecord, SpecAliases, Store};
+use codecite_core::{ChunkRecord, DocumentRecord, SourceRecord, SpecAliases, Store};
+use codecite_spec::DiffOptions;
 use serde_json::Value;
 
 const NEW: &str = "3b5c933d5269047b39a65166d5c4d8ff6852b06451f54ed2531b8f97299fdc50";
@@ -97,7 +98,7 @@ fn diff_prints_what_store_diff_returns() {
     assert!(out.status.success(), "{out:?}");
     let printed: Value = serde_json::from_slice(&out.stdout).unwrap();
     let store = Store::open_read_only(&home.path().join("codecite/demo.db")).unwrap();
-    let expected = store.diff(DOC, &DiffOptions::default()).unwrap();
+    let expected = codecite_spec::diff(&store, DOC, &DiffOptions::default()).unwrap();
     assert_eq!(printed, serde_json::to_value(&expected).unwrap());
     assert_eq!(printed["changes"][0]["change"], "added");
     assert_eq!(printed["changes"][0]["to_strength"][0], "REQUIRED");

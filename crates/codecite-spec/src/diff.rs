@@ -9,15 +9,13 @@ use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::sync::LazyLock;
 
+use codecite_core::{
+    DocumentVersion, Error, Keyword, MAX_READ_BYTES, MAX_SEARCH_LIMIT, MAX_SNIPPET_BYTES, Result,
+    SectionNumber, SpecAliases, Store, byte_prefix, instruction, requirement_keywords, write_class,
+};
 use regex::Regex;
-use rusqlite::params;
 use schemars::JsonSchema;
 use serde::Serialize;
-
-use super::Store;
-use super::read::{DocumentVersion, MAX_READ_BYTES, byte_prefix, instruction};
-use crate::requirement_keywords;
-use crate::{Error, Keyword, MAX_SEARCH_LIMIT, MAX_SNIPPET_BYTES, Result, SectionNumber};
 
 /// What to diff.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -83,7 +81,7 @@ impl fmt::Display for DiffResult {
             write!(f, " · section {section}")?;
         }
         write!(f, "\n{} normative changes", self.total)?;
-        super::read::write_class(f, self.license_class.as_deref())?;
+        write_class(f, self.license_class.as_deref())?;
         writeln!(f, " · indexed {}", self.indexed_at)?;
         if let Some(instruction) = &self.instruction {
             writeln!(f, "instruction: {instruction}")?;
@@ -641,315 +639,298 @@ fn keep_within(list: &mut Vec<VersionChange>, budget: &mut usize) -> bool {
     dropped
 }
 
-impl Store {
-    /// Diffs two pinned versions of the document `document`, a name or an
-    /// alias: the normative statements added, removed, changed or changed
-    /// in strength, with both versions' citations, and apart from them the
-    /// ones only reworded.
-    ///
-    /// The versions default to the current one and the older one pinned
-    /// last. A document the corpus doesn't have is
-    /// [`Error::UnknownSource`]; a version it doesn't have, or no older
-    /// version to compare with, [`Error::UnknownVersion`]; a section in
-    /// neither version [`Error::NoSuchSection`]. An index older than its
-    /// maximum age is [`Error::StaleIndex`] unless `options.allow_stale`
-    /// is set.
-    pub fn diff(&self, document: &str, options: &DiffOptions<'_>) -> Result<DiffResult> {
-        self.check_fresh(options.allow_stale)?;
-        let mut name = document.trim().to_owned();
-        let mut versions = self.sources(&name, true)?;
-        if versions.is_empty()
-            && let Some(doc) = self.spec_aliases()?.get(&name)
+/// Diffs two pinned versions of the document `document`, a name or an
+/// alias: the normative statements added, removed, changed or changed
+/// in strength, with both versions' citations, and apart from them the
+/// ones only reworded.
+///
+/// The versions default to the current one and the older one pinned
+/// last. A document the corpus doesn't have is
+/// [`Error::UnknownSource`]; a version it doesn't have, or no older
+/// version to compare with, [`Error::UnknownVersion`]; a section in
+/// neither version [`Error::NoSuchSection`]. An index older than its
+/// maximum age is [`Error::StaleIndex`] unless `options.allow_stale`
+/// is set.
+pub fn diff(store: &Store, document: &str, options: &DiffOptions<'_>) -> Result<DiffResult> {
+    store.check_fresh(options.allow_stale)?;
+    let mut name = document.trim().to_owned();
+    let pairs = store.aliases()?;
+    let aliases: SpecAliases = pairs
+        .iter()
+        .map(|(alias, name)| (alias.as_str(), name.as_str()))
+        .collect();
+    let mut versions = store.document_versions(&name)?;
+    if versions.is_empty()
+        && let Some(doc) = aliases.get(&name)
+    {
+        name = doc.to_owned();
+        versions = store.document_versions(&name)?;
+    }
+    if versions.is_empty() {
+        return Err(Error::UnknownSource {
+            name,
+            known: store.document_names()?,
+        });
+    }
+    let known: Vec<String> = versions.iter().map(DocumentVersion::pinned).collect();
+    let unknown = |version: &str| Error::UnknownVersion {
+        name: name.clone(),
+        version: version.into(),
+        known: known.clone(),
+    };
+    let pick = |asked: &str| -> Result<&DocumentVersion> {
+        let mut hex = asked.trim();
+        // A pinned version, as errors and `older_versions` list it:
+        // `doc@sha256:…`, the document by name or alias.
+        if let Some((doc, rest)) = hex.rsplit_once('@') {
+            if doc != name && aliases.get(doc) != Some(name.as_str()) {
+                return Err(unknown(asked));
+            }
+            hex = rest;
+        }
+        let hex = hex.strip_prefix("sha256:").unwrap_or(hex).to_lowercase();
+        let mut found = versions.iter().filter(|s| s.revision().starts_with(&hex));
+        match (hex.chars().all(|c| c.is_ascii_hexdigit()) && !hex.is_empty())
+            .then(|| (found.next(), found.next()))
         {
-            name = doc.to_owned();
-            versions = self.sources(&name, true)?;
+            Some((Some(one), None)) => Ok(one),
+            _ => Err(unknown(asked)),
         }
-        if versions.is_empty() {
-            return Err(Error::UnknownSource {
-                name,
-                known: self.source_names(true)?,
-            });
-        }
-        let known: Vec<String> = versions.iter().map(DocumentVersion::pinned).collect();
-        let unknown = |version: &str| Error::UnknownVersion {
-            name: name.clone(),
-            version: version.into(),
-            known: known.clone(),
-        };
-        let aliases = self.spec_aliases()?;
-        let pick = |asked: &str| -> Result<&DocumentVersion> {
-            let mut hex = asked.trim();
-            // A pinned version, as errors and `older_versions` list it:
-            // `doc@sha256:…`, the document by name or alias.
-            if let Some((doc, rest)) = hex.rsplit_once('@') {
-                if doc != name && aliases.get(doc) != Some(name.as_str()) {
-                    return Err(unknown(asked));
-                }
-                hex = rest;
-            }
-            let hex = hex.strip_prefix("sha256:").unwrap_or(hex).to_lowercase();
-            let mut found = versions.iter().filter(|s| s.revision().starts_with(&hex));
-            match (hex.chars().all(|c| c.is_ascii_hexdigit()) && !hex.is_empty())
-                .then(|| (found.next(), found.next()))
-            {
-                Some((Some(one), None)) => Ok(one),
-                _ => Err(unknown(asked)),
-            }
-        };
-        let current = self.current_document(&name)?.map(|s| s.id());
-        let to = match options.to {
-            Some(v) => pick(v)?,
-            None => versions
-                .iter()
-                .find(|s| Some(s.id()) == current)
-                .ok_or_else(|| unknown("the current version"))?,
-        };
-        // With `to` an older version, the default `from` is pinned before
-        // it, so the diff never runs backwards. The current version is the
-        // newest wherever the manifest lists it.
-        let from = match options.from {
-            Some(v) => pick(v)?,
-            None => versions
-                .iter()
-                .rev()
-                .filter(|s| Some(to.id()) == current || s.id() < to.id())
-                .find(|s| s.id() != to.id() && Some(s.id()) != current)
-                .ok_or_else(|| unknown("an older version"))?,
-        };
+    };
+    let current = store.current_document(&name)?.map(|s| s.id());
+    let to = match options.to {
+        Some(v) => pick(v)?,
+        None => versions
+            .iter()
+            .find(|s| Some(s.id()) == current)
+            .ok_or_else(|| unknown("the current version"))?,
+    };
+    // With `to` an older version, the default `from` is pinned before
+    // it, so the diff never runs backwards. The current version is the
+    // newest wherever the manifest lists it.
+    let from = match options.from {
+        Some(v) => pick(v)?,
+        None => versions
+            .iter()
+            .rev()
+            .filter(|s| Some(to.id()) == current || s.id() < to.id())
+            .find(|s| s.id() != to.id() && Some(s.id()) != current)
+            .ok_or_else(|| unknown("an older version"))?,
+    };
 
-        let old_sections = self.diff_sections(from.id())?;
-        let new_sections = self.diff_sections(to.id())?;
-        let mut old_used = vec![false; old_sections.len()];
-        let mut pairs: Vec<(Option<&Section>, Option<&Section>)> = Vec::new();
-        // An author's anchor (`LogoutToken`) follows a section when a
-        // section inserted before it renumbers it; an anchor made from the
-        // number (`section-2.5`, `rfc.section.2.5`) does not. So sections
-        // pair by authored anchor first, then by number.
-        let authored = |s: &Section| {
-            s.anchor
-                .clone()
-                .filter(|a| !a.contains(s.number.as_str()) && !a.is_empty())
-        };
-        let mut matched: Vec<Option<usize>> = vec![None; new_sections.len()];
-        for (k, n) in new_sections.iter().enumerate() {
-            let Some(anchor) = authored(n) else { continue };
-            if let Some(i) = (0..old_sections.len())
-                .find(|&i| !old_used[i] && authored(&old_sections[i]).as_ref() == Some(&anchor))
-            {
-                old_used[i] = true;
-                matched[k] = Some(i);
-            }
+    let old_sections = diff_sections(store, from)?;
+    let new_sections = diff_sections(store, to)?;
+    let mut old_used = vec![false; old_sections.len()];
+    let mut pairs: Vec<(Option<&Section>, Option<&Section>)> = Vec::new();
+    // An author's anchor (`LogoutToken`) follows a section when a
+    // section inserted before it renumbers it; an anchor made from the
+    // number (`section-2.5`, `rfc.section.2.5`) does not. So sections
+    // pair by authored anchor first, then by number.
+    let authored = |s: &Section| {
+        s.anchor
+            .clone()
+            .filter(|a| !a.contains(s.number.as_str()) && !a.is_empty())
+    };
+    let mut matched: Vec<Option<usize>> = vec![None; new_sections.len()];
+    for (k, n) in new_sections.iter().enumerate() {
+        let Some(anchor) = authored(n) else { continue };
+        if let Some(i) = (0..old_sections.len())
+            .find(|&i| !old_used[i] && authored(&old_sections[i]).as_ref() == Some(&anchor))
+        {
+            old_used[i] = true;
+            matched[k] = Some(i);
         }
-        for (k, n) in new_sections.iter().enumerate() {
-            if matched[k].is_some() {
-                continue;
-            }
-            if let Some(i) = (0..old_sections.len())
-                .find(|&i| !old_used[i] && old_sections[i].number == n.number)
-            {
-                old_used[i] = true;
-                matched[k] = Some(i);
-            }
+    }
+    for (k, n) in new_sections.iter().enumerate() {
+        if matched[k].is_some() {
+            continue;
         }
-        for (k, n) in new_sections.iter().enumerate() {
-            pairs.push((matched[k].map(|i| &old_sections[i]), Some(n)));
+        if let Some(i) =
+            (0..old_sections.len()).find(|&i| !old_used[i] && old_sections[i].number == n.number)
+        {
+            old_used[i] = true;
+            matched[k] = Some(i);
         }
-        for (i, o) in old_sections.iter().enumerate() {
-            if !old_used[i] {
-                pairs.push((Some(o), None));
-            }
+    }
+    for (k, n) in new_sections.iter().enumerate() {
+        pairs.push((matched[k].map(|i| &old_sections[i]), Some(n)));
+    }
+    for (i, o) in old_sections.iter().enumerate() {
+        if !old_used[i] {
+            pairs.push((Some(o), None));
         }
-        let asked = options.section.map(section_asked);
-        if let Some(asked) = &asked {
-            pairs.retain(|(o, n)| {
-                o.is_some_and(|s| &s.number == asked) || n.is_some_and(|s| &s.number == asked)
+    }
+    let asked = options.section.map(section_asked);
+    if let Some(asked) = &asked {
+        pairs.retain(|(o, n)| {
+            o.is_some_and(|s| &s.number == asked) || n.is_some_and(|s| &s.number == asked)
+        });
+        if pairs.is_empty() {
+            let candidates = match asked.parse::<SectionNumber>() {
+                Ok(number) => store.nearest_sections(to, &number)?,
+                Err(_) => Vec::new(),
+            };
+            return Err(Error::NoSuchSection {
+                document: to.pinned(),
+                section: asked.clone(),
+                candidates,
             });
-            if pairs.is_empty() {
-                let candidates = match asked.parse::<SectionNumber>() {
-                    Ok(number) => self.nearest_sections(to, &number)?,
-                    Err(_) => Vec::new(),
-                };
-                return Err(Error::NoSuchSection {
-                    document: to.pinned(),
-                    section: asked.clone(),
-                    candidates,
+        }
+    }
+
+    let (from_pin, to_pin) = (from.pinned(), to.pinned());
+    let mut changes = Vec::new();
+    let mut reworded = Vec::new();
+    let mut work = MAX_SIMILARITY_WORK;
+    for (o, n) in pairs {
+        let units = |s: Option<&Section>| {
+            s.map(|s| version_units(&s.text, s.start_line, &s.steps))
+                .unwrap_or_default()
+        };
+        let (old_units, new_units) = (units(o), units(n));
+        let section_cite =
+            |pin: &str, s: Option<&Section>| s.map(|s| format!("{pin}#section-{}", s.number));
+        let unit_cite = |pin: &str, s: &Section, u: &Unit| match &u.step {
+            Some(k) => format!("{pin}#section-{}/step-{k}", s.number),
+            None => format!("{pin}#section-{}", s.number),
+        };
+        let number = n.or(o).map(|s| s.number.clone()).unwrap_or_default();
+        let (paired, removed, added) = pair_within(&old_units, &new_units, &mut work);
+        let mut by_new: Vec<(usize, VersionChange)> = Vec::new();
+        for (i, j) in paired {
+            let (ou, nu) = (&old_units[i], &new_units[j]);
+            let (Some(os), Some(ns)) = (o, n) else {
+                continue;
+            };
+            if let Some(change) = classify(ou, nu) {
+                by_new.push((
+                    j,
+                    VersionChange {
+                        change: change.into(),
+                        section: number.clone(),
+                        from: Some(unit_cite(&from_pin, os, ou)),
+                        to: Some(unit_cite(&to_pin, ns, nu)),
+                        from_text: Some(ou.text.clone()),
+                        to_text: Some(nu.text.clone()),
+                        from_strength: Some(strength(&ou.keywords)),
+                        to_strength: Some(strength(&nu.keywords)),
+                        text_truncated: false,
+                    },
+                ));
+            }
+        }
+        for j in added {
+            let (nu, Some(ns)) = (&new_units[j], n) else {
+                continue;
+            };
+            if nu.is_normative() {
+                by_new.push((
+                    j,
+                    VersionChange {
+                        change: "added".into(),
+                        section: number.clone(),
+                        from: section_cite(&from_pin, o),
+                        to: Some(unit_cite(&to_pin, ns, nu)),
+                        from_text: None,
+                        to_text: Some(nu.text.clone()),
+                        from_strength: None,
+                        to_strength: Some(strength(&nu.keywords)),
+                        text_truncated: false,
+                    },
+                ));
+            }
+        }
+        by_new.sort_by_key(|(j, _)| *j);
+        let mut section_changes: Vec<VersionChange> = by_new.into_iter().map(|(_, c)| c).collect();
+        for i in removed {
+            let (ou, Some(os)) = (&old_units[i], o) else {
+                continue;
+            };
+            if ou.is_normative() {
+                section_changes.push(VersionChange {
+                    change: "removed".into(),
+                    section: number.clone(),
+                    from: Some(unit_cite(&from_pin, os, ou)),
+                    to: section_cite(&to_pin, n),
+                    from_text: Some(ou.text.clone()),
+                    to_text: None,
+                    from_strength: Some(strength(&ou.keywords)),
+                    to_strength: None,
+                    text_truncated: false,
                 });
             }
         }
-
-        let (from_pin, to_pin) = (from.pinned(), to.pinned());
-        let mut changes = Vec::new();
-        let mut reworded = Vec::new();
-        let mut work = MAX_SIMILARITY_WORK;
-        for (o, n) in pairs {
-            let units = |s: Option<&Section>| {
-                s.map(|s| version_units(&s.text, s.start_line, &s.steps))
-                    .unwrap_or_default()
-            };
-            let (old_units, new_units) = (units(o), units(n));
-            let section_cite =
-                |pin: &str, s: Option<&Section>| s.map(|s| format!("{pin}#section-{}", s.number));
-            let unit_cite = |pin: &str, s: &Section, u: &Unit| match &u.step {
-                Some(k) => format!("{pin}#section-{}/step-{k}", s.number),
-                None => format!("{pin}#section-{}", s.number),
-            };
-            let number = n.or(o).map(|s| s.number.clone()).unwrap_or_default();
-            let (paired, removed, added) = pair_within(&old_units, &new_units, &mut work);
-            let mut by_new: Vec<(usize, VersionChange)> = Vec::new();
-            for (i, j) in paired {
-                let (ou, nu) = (&old_units[i], &new_units[j]);
-                let (Some(os), Some(ns)) = (o, n) else {
-                    continue;
-                };
-                if let Some(change) = classify(ou, nu) {
-                    by_new.push((
-                        j,
-                        VersionChange {
-                            change: change.into(),
-                            section: number.clone(),
-                            from: Some(unit_cite(&from_pin, os, ou)),
-                            to: Some(unit_cite(&to_pin, ns, nu)),
-                            from_text: Some(ou.text.clone()),
-                            to_text: Some(nu.text.clone()),
-                            from_strength: Some(strength(&ou.keywords)),
-                            to_strength: Some(strength(&nu.keywords)),
-                            text_truncated: false,
-                        },
-                    ));
-                }
-            }
-            for j in added {
-                let (nu, Some(ns)) = (&new_units[j], n) else {
-                    continue;
-                };
-                if nu.is_normative() {
-                    by_new.push((
-                        j,
-                        VersionChange {
-                            change: "added".into(),
-                            section: number.clone(),
-                            from: section_cite(&from_pin, o),
-                            to: Some(unit_cite(&to_pin, ns, nu)),
-                            from_text: None,
-                            to_text: Some(nu.text.clone()),
-                            from_strength: None,
-                            to_strength: Some(strength(&nu.keywords)),
-                            text_truncated: false,
-                        },
-                    ));
-                }
-            }
-            by_new.sort_by_key(|(j, _)| *j);
-            let mut section_changes: Vec<VersionChange> =
-                by_new.into_iter().map(|(_, c)| c).collect();
-            for i in removed {
-                let (ou, Some(os)) = (&old_units[i], o) else {
-                    continue;
-                };
-                if ou.is_normative() {
-                    section_changes.push(VersionChange {
-                        change: "removed".into(),
-                        section: number.clone(),
-                        from: Some(unit_cite(&from_pin, os, ou)),
-                        to: section_cite(&to_pin, n),
-                        from_text: Some(ou.text.clone()),
-                        to_text: None,
-                        from_strength: Some(strength(&ou.keywords)),
-                        to_strength: None,
-                        text_truncated: false,
-                    });
-                }
-            }
-            for c in section_changes {
-                if c.change == "reworded" {
-                    reworded.push(c);
-                } else {
-                    changes.push(c);
-                }
+        for c in section_changes {
+            if c.change == "reworded" {
+                reworded.push(c);
+            } else {
+                changes.push(c);
             }
         }
-        let (total, reworded_total) = (changes.len(), reworded.len());
-        let mut budget = MAX_DIFF_BYTES;
-        let changes_cut = keep_within(&mut changes, &mut budget);
-        let reworded_cut = keep_within(&mut reworded, &mut budget);
-        let texts_cut = changes.iter().chain(&reworded).any(|c| c.text_truncated);
-        // Both versions' texts come back, so the stricter class holds.
-        let license_class = stricter(from.license_class(), to.license_class());
-        Ok(DiffResult {
-            document: name,
-            from: from_pin,
-            to: to_pin,
-            section: asked,
-            license_class: license_class.map(str::to_owned),
-            indexed_at: to.indexed_at().to_owned(),
-            changes,
-            reworded,
-            total,
-            reworded_total,
-            truncated: changes_cut || reworded_cut,
-            instruction: instruction(license_class, texts_cut),
-        })
     }
+    let (total, reworded_total) = (changes.len(), reworded.len());
+    let mut budget = MAX_DIFF_BYTES;
+    let changes_cut = keep_within(&mut changes, &mut budget);
+    let reworded_cut = keep_within(&mut reworded, &mut budget);
+    let texts_cut = changes.iter().chain(&reworded).any(|c| c.text_truncated);
+    // Both versions' texts come back, so the stricter class holds.
+    let license_class = stricter(from.license_class(), to.license_class());
+    Ok(DiffResult {
+        document: name,
+        from: from_pin,
+        to: to_pin,
+        section: asked,
+        license_class: license_class.map(str::to_owned),
+        indexed_at: to.indexed_at().to_owned(),
+        changes,
+        reworded,
+        total,
+        reworded_total,
+        truncated: changes_cut || reworded_cut,
+        instruction: instruction(license_class, texts_cut),
+    })
+}
 
-    /// A document version's sections with their steps, in document order.
-    /// A section whose number has no canonical citation form, such as an
-    /// appendix's `A.1`, is left out, so every change's citation reads back.
-    fn diff_sections(&self, source_id: i64) -> Result<Vec<Section>> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT c.id, c.number, c.anchor, c.start_line,
-               coalesce(c.text, codecite_lines(t.text, c.start_line, c.end_line))
-             FROM chunk c JOIN document d ON d.id = c.document_id
-             LEFT JOIN document_text t ON t.document_id = d.id
-             WHERE d.source_id = ?1 AND c.kind = 'section' ORDER BY c.id",
-        )?;
-        let rows = stmt.query_map(params![source_id], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
+/// A document version's sections with their steps, in document order.
+/// A section whose number has no canonical citation form, such as an
+/// appendix's `A.1`, is left out, so every change's citation reads back.
+fn diff_sections(store: &Store, version: &DocumentVersion) -> Result<Vec<Section>> {
+    let mut sections: Vec<(i64, Section)> = store
+        .version_chunks(version, "section")?
+        .into_iter()
+        .map(|c| {
+            (
+                c.id,
                 Section {
-                    number: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
-                    anchor: row.get(2)?,
-                    start_line: row.get(3)?,
-                    text: row.get(4)?,
+                    number: c.number.unwrap_or_default(),
+                    anchor: c.anchor,
+                    start_line: c.start_line,
+                    text: c.text,
                     steps: Vec::new(),
                 },
-            ))
-        })?;
-        let mut sections: Vec<(i64, Section)> = rows.collect::<rusqlite::Result<_>>()?;
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT c.parent_id, c.number, c.start_line, c.end_line,
-               coalesce(c.text, codecite_lines(t.text, c.start_line, c.end_line))
-             FROM chunk c JOIN document d ON d.id = c.document_id
-             LEFT JOIN document_text t ON t.document_id = d.id
-             WHERE d.source_id = ?1 AND c.kind = 'step' ORDER BY c.id",
-        )?;
-        let rows = stmt.query_map(params![source_id], |row| {
-            Ok((
-                row.get::<_, Option<i64>>(0)?,
-                StepText {
-                    number: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
-                    start_line: row.get(2)?,
-                    end_line: row.get(3)?,
-                    text: row.get(4)?,
-                },
-            ))
-        })?;
-        let index: HashMap<i64, usize> = sections
-            .iter()
-            .enumerate()
-            .map(|(i, (id, _))| (*id, i))
-            .collect();
-        for row in rows {
-            let (parent, step) = row?;
-            if let Some(&i) = parent.and_then(|p| index.get(&p)) {
-                sections[i].1.steps.push(step);
-            }
+            )
+        })
+        .collect();
+    let index: HashMap<i64, usize> = sections
+        .iter()
+        .enumerate()
+        .map(|(i, (id, _))| (*id, i))
+        .collect();
+    for c in store.version_chunks(version, "step")? {
+        if let Some(&i) = c.parent_id.and_then(|p| index.get(&p)) {
+            sections[i].1.steps.push(StepText {
+                number: c.number.unwrap_or_default(),
+                start_line: c.start_line,
+                end_line: c.end_line,
+                text: c.text,
+            });
         }
-        Ok(sections
-            .into_iter()
-            .map(|(_, s)| s)
-            .filter(|s| s.number.parse::<SectionNumber>().is_ok())
-            .collect())
     }
+    Ok(sections
+        .into_iter()
+        .map(|(_, s)| s)
+        .filter(|s| s.number.parse::<SectionNumber>().is_ok())
+        .collect())
 }
 
 #[cfg(test)]
@@ -966,7 +947,7 @@ mod tests {
         );
         assert_eq!(stricter(None, None), None);
     }
-    use crate::{ChunkRecord, DocumentRecord, SourceRecord};
+    use codecite_core::{ChunkRecord, DocumentRecord, SourceRecord};
 
     fn unit(text: &str) -> Unit {
         let units = version_units(&format!("1. Heading\n\n{text}"), 1, &[]);
@@ -1379,7 +1360,7 @@ mod tests {
                 section("2.9", 30, "2.9. New\n\nThe RP SHOULD log it."),
             ],
         );
-        let mut aliases = crate::SpecAliases::new();
+        let mut aliases = SpecAliases::new();
         aliases.insert("Back-Channel Logout", DOC);
         store.set_aliases(aliases.iter()).unwrap();
         store.set_indexed_at(30).unwrap();
@@ -1387,35 +1368,35 @@ mod tests {
     }
 
     fn diff(f: &Fixture, section: Option<&str>) -> DiffResult {
-        f.store
-            .diff(
-                DOC,
-                &DiffOptions {
-                    section,
-                    ..DiffOptions::default()
-                },
-            )
-            .unwrap()
+        super::diff(
+            &f.store,
+            DOC,
+            &DiffOptions {
+                section,
+                ..DiffOptions::default()
+            },
+        )
+        .unwrap()
     }
 
     #[test]
     fn an_approach_only_diff_says_never_to_copy() {
         let f = fixture();
-        f.store
-            .conn
+        rusqlite::Connection::open(f.store.path())
+            .unwrap()
             .execute("UPDATE source SET license_class = 'approach_only'", [])
             .unwrap();
         let d = diff(&f, Some("2.4"));
         assert_eq!(d.license_class.as_deref(), Some("approach_only"));
         assert_eq!(
             d.instruction.as_deref(),
-            Some(crate::APPROACH_ONLY_INSTRUCTION)
+            Some(codecite_core::APPROACH_ONLY_INSTRUCTION)
         );
 
         // Only the older version approach_only: its text is in the diff
         // too, so the stricter class holds.
-        f.store
-            .conn
+        rusqlite::Connection::open(f.store.path())
+            .unwrap()
             .execute(
                 "UPDATE source SET license_class = 'adapt' WHERE revision = ?1",
                 [NEW],
@@ -1425,11 +1406,11 @@ mod tests {
         assert_eq!(d.license_class.as_deref(), Some("approach_only"));
         assert_eq!(
             d.instruction.as_deref(),
-            Some(crate::APPROACH_ONLY_INSTRUCTION)
+            Some(codecite_core::APPROACH_ONLY_INSTRUCTION)
         );
         // An older quote version and a newer adapt one: quote it.
-        f.store
-            .conn
+        rusqlite::Connection::open(f.store.path())
+            .unwrap()
             .execute(
                 "UPDATE source SET license_class = 'quote' WHERE revision = ?1",
                 [OLD],
@@ -1505,7 +1486,10 @@ mod tests {
         assert_eq!(d.reworded[0].change, "reworded");
         assert_eq!(d.total, 3);
         assert!(!d.truncated);
-        assert_eq!(d.instruction.as_deref(), Some(crate::QUOTE_INSTRUCTION));
+        assert_eq!(
+            d.instruction.as_deref(),
+            Some(codecite_core::QUOTE_INSTRUCTION)
+        );
     }
 
     #[test]
@@ -1548,7 +1532,7 @@ mod tests {
             to: Some("3b5c933d"),
             ..DiffOptions::default()
         };
-        let d = f.store.diff("Back-Channel Logout", &options).unwrap();
+        let d = super::diff(&f.store, "Back-Channel Logout", &options).unwrap();
         assert_eq!((d.from.as_str(), d.to.as_str()), (NEW_PIN, NEW_PIN));
         assert!(d.changes.is_empty());
         let swapped = DiffOptions {
@@ -1557,7 +1541,7 @@ mod tests {
             section: Some("2.4"),
             ..DiffOptions::default()
         };
-        let d = f.store.diff(DOC, &swapped).unwrap();
+        let d = super::diff(&f.store, DOC, &swapped).unwrap();
         let changes: Vec<&str> = d.changes.iter().map(|c| c.change.as_str()).collect();
         assert_eq!(changes, ["strength_changed", "added", "removed"]);
         assert!(
@@ -1572,35 +1556,30 @@ mod tests {
     #[test]
     fn unknown_documents_versions_and_sections_are_errors() {
         let f = fixture();
-        let err = f
-            .store
-            .diff("rfc9999", &DiffOptions::default())
-            .unwrap_err();
+        let err = super::diff(&f.store, "rfc9999", &DiffOptions::default()).unwrap_err();
         assert!(matches!(err, Error::UnknownSource { .. }), "{err}");
-        let err = f
-            .store
-            .diff(
-                DOC,
-                &DiffOptions {
-                    from: Some("sha256:ffffffffffff"),
-                    ..DiffOptions::default()
-                },
-            )
-            .unwrap_err();
+        let err = super::diff(
+            &f.store,
+            DOC,
+            &DiffOptions {
+                from: Some("sha256:ffffffffffff"),
+                ..DiffOptions::default()
+            },
+        )
+        .unwrap_err();
         let Error::UnknownVersion { known, .. } = err else {
             panic!("{err}");
         };
         assert_eq!(known, [OLD_PIN, NEW_PIN]);
-        let err = f
-            .store
-            .diff(
-                DOC,
-                &DiffOptions {
-                    section: Some("7.1"),
-                    ..DiffOptions::default()
-                },
-            )
-            .unwrap_err();
+        let err = super::diff(
+            &f.store,
+            DOC,
+            &DiffOptions {
+                section: Some("7.1"),
+                ..DiffOptions::default()
+            },
+        )
+        .unwrap_err();
         assert!(matches!(err, Error::NoSuchSection { .. }), "{err}");
     }
 
@@ -1613,7 +1592,7 @@ mod tests {
             section: Some("2.4"),
             ..DiffOptions::default()
         };
-        let d = f.store.diff("Back-Channel Logout", &options).unwrap();
+        let d = super::diff(&f.store, "Back-Channel Logout", &options).unwrap();
         assert_eq!((d.from.as_str(), d.to.as_str()), (OLD_PIN, NEW_PIN));
         // Another document's pin is not one of this one's versions.
         let options = DiffOptions {
@@ -1621,7 +1600,7 @@ mod tests {
             ..DiffOptions::default()
         };
         assert!(matches!(
-            f.store.diff(DOC, &options),
+            super::diff(&f.store, DOC, &options),
             Err(Error::UnknownVersion { .. })
         ));
     }
@@ -1645,13 +1624,13 @@ mod tests {
             to: Some(&v2),
             ..DiffOptions::default()
         };
-        let d = store.diff(DOC, &to_v2).unwrap();
+        let d = super::diff(&store, DOC, &to_v2).unwrap();
         assert_eq!(d.from, format!("{DOC}@sha256:{}", &v1[..12]));
         let to_v1 = DiffOptions {
             to: Some(&v1),
             ..DiffOptions::default()
         };
-        let err = store.diff(DOC, &to_v1).unwrap_err();
+        let err = super::diff(&store, DOC, &to_v1).unwrap_err();
         assert!(matches!(err, Error::UnknownVersion { .. }), "{err}");
     }
 
@@ -1677,7 +1656,7 @@ mod tests {
             to: Some(NEW_PIN),
             ..DiffOptions::default()
         };
-        let d = store.diff(DOC, &options).unwrap();
+        let d = super::diff(&store, DOC, &options).unwrap();
         assert_eq!(d.from, OLD_PIN);
         assert_eq!(d.changes[0].change, "strength_changed");
     }
@@ -1704,13 +1683,13 @@ mod tests {
             vec![section("2.5", 1, &long), section("2.6", 10, &many)],
         );
         store.set_indexed_at(30).unwrap();
-        let d = store.diff(DOC, &DiffOptions::default()).unwrap();
+        let d = super::diff(&store, DOC, &DiffOptions::default()).unwrap();
         let first = &d.changes[0];
         assert!(first.text_truncated, "{first:?}");
         assert!(first.to_text.as_deref().unwrap().len() <= MAX_SNIPPET_BYTES);
         assert_eq!(
             d.instruction.as_deref(),
-            Some(crate::QUOTE_TRUNCATED_INSTRUCTION)
+            Some(codecite_core::QUOTE_TRUNCATED_INSTRUCTION)
         );
         assert_eq!(d.total, 201);
         assert!(d.truncated);
@@ -1723,7 +1702,7 @@ mod tests {
                     + c.to_text.as_deref().map_or(0, str::len)
             })
             .sum();
-        assert!(bytes <= crate::MAX_READ_BYTES, "{bytes}");
+        assert!(bytes <= MAX_READ_BYTES, "{bytes}");
     }
 
     #[test]
@@ -1782,7 +1761,7 @@ mod tests {
             ],
         );
         store.set_indexed_at(30).unwrap();
-        let d = store.diff(DOC, &DiffOptions::default()).unwrap();
+        let d = super::diff(&store, DOC, &DiffOptions::default()).unwrap();
         let changes: Vec<(&str, &str)> = d
             .changes
             .iter()
@@ -1823,7 +1802,7 @@ mod tests {
             vec![section("2.5", 1, "2.5. R\n\nX MUST.")],
         );
         store.set_indexed_at(30).unwrap();
-        let err = store.diff(DOC, &DiffOptions::default()).unwrap_err();
+        let err = super::diff(&store, DOC, &DiffOptions::default()).unwrap_err();
         let Error::UnknownVersion { version, known, .. } = err else {
             panic!("{err}");
         };

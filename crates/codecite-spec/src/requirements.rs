@@ -10,12 +10,10 @@ use regex::Regex;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::Store;
-use super::read::{DocumentVersion, MAX_READ_BYTES, ReadOptions, defuse_instruction, instruction};
-use super::search::{Scope, SearchQuery};
-use crate::{
-    Citation, Error, Level, Result, SectionNumber, StatementKind, normative_level,
-    normative_statements, requirement_keywords,
+use codecite_core::{
+    Citation, DocumentVersion, Error, Level, MAX_READ_BYTES, ReadOptions, Result, Scope,
+    SearchQuery, SectionNumber, SpecAliases, StatementKind, Store, collapse, defuse_instruction,
+    instruction, normative_level, normative_statements, requirement_keywords, write_class,
 };
 
 /// How many search hits a topic looks through for one with a citation
@@ -100,7 +98,7 @@ impl fmt::Display for Requirements {
         if let Some(title) = &self.title {
             write!(f, " · {title}")?;
         }
-        super::read::write_class(f, self.license_class.as_deref())?;
+        write_class(f, self.license_class.as_deref())?;
         writeln!(f, " · indexed {}", self.indexed_at)?;
         if let Some(instruction) = &self.instruction {
             writeln!(f, "instruction: {instruction}")?;
@@ -166,191 +164,193 @@ impl Relation {
     }
 }
 
-impl Store {
-    /// The normative statements governing the section `citation` names:
-    /// a canonical spec citation or one as people write it, as
-    /// [`Store::read`] takes it; a step asks about its section.
-    ///
-    /// The governing sections are, in one document version: the section,
-    /// with every one of its steps; its subsections, with theirs; the
-    /// sections enclosing it, short of the top-level one, whose links below
-    /// count as its own; the
-    /// sections it or a subsection names (`Section 2.4`, but not
-    /// `Section 2 of [JWT]`) or whose title of two or more words its title
-    /// holds; the sections that name it or a subsection; and the enclosing
-    /// section of each such referring subsection. Elsewhere only steps
-    /// with a requirement keyword count. Statements come from
-    /// [`crate::normative_statements`].
-    ///
-    /// A citation `read` refuses is the same error, and a code citation is
-    /// [`Error::NotASpecCitation`].
-    pub fn requirements(
-        &self,
-        citation: &str,
-        options: &RequirementsOptions,
-    ) -> Result<Requirements> {
-        let read = self.read(
-            citation,
-            &ReadOptions {
-                max_lines: 1,
-                allow_stale: options.allow_stale,
-            },
-        )?;
-        let Ok(Citation::Spec(spec)) = read.citation.parse::<Citation>() else {
-            return Err(Error::NotASpecCitation {
-                text: citation.trim().into(),
-            });
-        };
-        let source = self
-            .sources(spec.doc(), true)?
-            .into_iter()
-            .find(|s| s.revision().starts_with(spec.hash().as_str()))
-            .ok_or_else(|| Error::UnknownVersion {
-                name: spec.doc().into(),
-                version: format!("sha256:{}", spec.hash()),
-                known: Vec::new(),
-            })?;
-        self.requirements_of(&source, &spec.section().to_string())
-    }
-
-    /// The requirements of the section of `document` (a name, an alias or
-    /// `RFC 6749`, as a citation names its document)
-    /// that a spec search for `topic` ranks first in its current version,
-    /// among the first ten hits with a citation form.
-    /// No such section is [`Error::NoSectionOnTopic`].
-    pub fn requirements_on(
-        &self,
-        topic: &str,
-        document: &str,
-        options: &RequirementsOptions,
-    ) -> Result<Requirements> {
-        self.check_fresh(options.allow_stale)?;
-        let aliases = self.spec_aliases()?;
-        let resolved = aliases.document(document);
-        let name = resolved.as_deref().unwrap_or(document.trim());
-        let Some(source) = self.current_document(name)? else {
-            let versions = self.sources(name, true)?;
-            if versions.is_empty() {
-                return Err(Error::UnknownSource {
-                    name: name.into(),
-                    known: self.source_names(true)?,
-                });
-            }
-            return Err(Error::UnknownVersion {
-                name: name.into(),
-                version: "the current version".into(),
-                known: versions.iter().map(DocumentVersion::pinned).collect(),
-            });
-        };
-        let glob = glob_literal(name);
-        let results = self.search(&SearchQuery {
-            text: topic,
-            language: None,
-            path: Some(&glob),
-            only: Some(Scope::Spec),
-            limit: TOPIC_HITS,
+/// The normative statements governing the section `citation` names:
+/// a canonical spec citation or one as people write it, as
+/// [`Store::read`] takes it; a step asks about its section.
+///
+/// The governing sections are, in one document version: the section,
+/// with every one of its steps; its subsections, with theirs; the
+/// sections enclosing it, short of the top-level one, whose links below
+/// count as its own; the
+/// sections it or a subsection names (`Section 2.4`, but not
+/// `Section 2 of [JWT]`) or whose title of two or more words its title
+/// holds; the sections that name it or a subsection; and the enclosing
+/// section of each such referring subsection. Elsewhere only steps
+/// with a requirement keyword count. Statements come from
+/// [`codecite_core::normative_statements`].
+///
+/// A citation `read` refuses is the same error, and a code citation is
+/// [`Error::NotASpecCitation`].
+pub fn requirements(
+    store: &Store,
+    citation: &str,
+    options: &RequirementsOptions,
+) -> Result<Requirements> {
+    let read = store.read(
+        citation,
+        &ReadOptions {
+            max_lines: 1,
             allow_stale: options.allow_stale,
+        },
+    )?;
+    let Ok(Citation::Spec(spec)) = read.citation.parse::<Citation>() else {
+        return Err(Error::NotASpecCitation {
+            text: citation.trim().into(),
+        });
+    };
+    let source = store
+        .document_versions(spec.doc())?
+        .into_iter()
+        .find(|s| s.revision().starts_with(spec.hash().as_str()))
+        .ok_or_else(|| Error::UnknownVersion {
+            name: spec.doc().into(),
+            version: format!("sha256:{}", spec.hash()),
+            known: Vec::new(),
         })?;
-        // An appendix is indexed and found, but has no citation form.
-        let citable = |citation: &str| matches!(citation.parse(), Ok(Citation::Spec(_)));
-        let Some(top) = results.iter().find(|r| citable(&r.citation)) else {
-            return Err(Error::NoSectionOnTopic {
-                document: source.pinned(),
-                topic: topic.into(),
+    requirements_of(store, &source, &spec.section().to_string())
+}
+
+/// The requirements of the section of `document` (a name, an alias or
+/// `RFC 6749`, as a citation names its document)
+/// that a spec search for `topic` ranks first in its current version,
+/// among the first ten hits with a citation form.
+/// No such section is [`Error::NoSectionOnTopic`].
+pub fn requirements_on(
+    store: &Store,
+    topic: &str,
+    document: &str,
+    options: &RequirementsOptions,
+) -> Result<Requirements> {
+    store.check_fresh(options.allow_stale)?;
+    let pairs = store.aliases()?;
+    let aliases: SpecAliases = pairs
+        .iter()
+        .map(|(alias, name)| (alias.as_str(), name.as_str()))
+        .collect();
+    let resolved = aliases.document(document);
+    let name = resolved.as_deref().unwrap_or(document.trim());
+    let Some(source) = store.current_document(name)? else {
+        let versions = store.document_versions(name)?;
+        if versions.is_empty() {
+            return Err(Error::UnknownSource {
+                name: name.into(),
+                known: store.document_names()?,
             });
+        }
+        return Err(Error::UnknownVersion {
+            name: name.into(),
+            version: "the current version".into(),
+            known: versions.iter().map(DocumentVersion::pinned).collect(),
+        });
+    };
+    let glob = glob_literal(name);
+    let results = store.search(&SearchQuery {
+        text: topic,
+        language: None,
+        path: Some(&glob),
+        only: Some(Scope::Spec),
+        limit: TOPIC_HITS,
+        allow_stale: options.allow_stale,
+    })?;
+    // An appendix is indexed and found, but has no citation form.
+    let citable = |citation: &str| matches!(citation.parse(), Ok(Citation::Spec(_)));
+    let Some(top) = results.iter().find(|r| citable(&r.citation)) else {
+        return Err(Error::NoSectionOnTopic {
+            document: source.pinned(),
+            topic: topic.into(),
+        });
+    };
+    requirements(store, &top.citation, options)
+}
+
+/// The requirements of section `number` of one document version.
+fn requirements_of(store: &Store, source: &DocumentVersion, number: &str) -> Result<Requirements> {
+    let document = source.pinned();
+    let sections = numbered_chunks(store, source, "section")?;
+    let steps = numbered_chunks(store, source, "step")?;
+    let Some(asked) = sections.iter().position(|s| s.number == number) else {
+        return Err(Error::NoSuchSection {
+            document,
+            section: number.into(),
+            candidates: Vec::new(),
+        });
+    };
+    let relations = governing(&sections, asked);
+
+    let mut order: Vec<usize> = (0..sections.len())
+        .filter(|i| relations.contains_key(i))
+        .collect();
+    // The asked section, its subsections, then the rest, each in
+    // document order.
+    order.sort_by_key(|i| (relations[i].min(Relation::Referenced), *i));
+
+    // What the sections serialize to, headers and statements, stays
+    // within the budget; the fields around them take the rest.
+    let mut budget = MAX_READ_BYTES - 1024;
+    let mut truncated = false;
+    let mut groups = Vec::new();
+    for i in order {
+        let section = &sections[i];
+        let relation = relations[&i];
+        let all_steps = matches!(relation, Relation::Asked | Relation::Subsection);
+        let citation = format!("{document}#section-{}", section.number);
+        let statements = statements_of(section, &steps, &citation, all_steps);
+        let mut group = RequirementSection {
+            citation,
+            title: section.title.clone(),
+            relation: relation.as_str().into(),
+            statements: Vec::new(),
         };
-        self.requirements(&top.citation, options)
-    }
-
-    /// The requirements of section `number` of one document version.
-    fn requirements_of(&self, source: &DocumentVersion, number: &str) -> Result<Requirements> {
-        let document = source.pinned();
-        let sections = self.numbered_chunks(source, "section")?;
-        let steps = self.numbered_chunks(source, "step")?;
-        let Some(asked) = sections.iter().position(|s| s.number == number) else {
-            return Err(Error::NoSuchSection {
-                document,
-                section: number.into(),
-                candidates: Vec::new(),
-            });
-        };
-        let relations = governing(&sections, asked);
-
-        let mut order: Vec<usize> = (0..sections.len())
-            .filter(|i| relations.contains_key(i))
-            .collect();
-        // The asked section, its subsections, then the rest, each in
-        // document order.
-        order.sort_by_key(|i| (relations[i].min(Relation::Referenced), *i));
-
-        // What the sections serialize to, headers and statements, stays
-        // within the budget; the fields around them take the rest.
-        let mut budget = MAX_READ_BYTES - 1024;
-        let mut truncated = false;
-        let mut groups = Vec::new();
-        for i in order {
-            let section = &sections[i];
-            let relation = relations[&i];
-            let all_steps = matches!(relation, Relation::Asked | Relation::Subsection);
-            let citation = format!("{document}#section-{}", section.number);
-            let statements = statements_of(section, &steps, &citation, all_steps);
-            let mut group = RequirementSection {
-                citation,
-                title: section.title.clone(),
-                relation: relation.as_str().into(),
-                statements: Vec::new(),
-            };
-            let header = serialized_len(&group) + 1;
-            if header > budget {
+        let header = serialized_len(&group) + 1;
+        if header > budget {
+            truncated = true;
+            break;
+        }
+        budget -= header;
+        for statement in statements {
+            let cost = serialized_len(&statement) + 1;
+            if cost > budget {
                 truncated = true;
                 break;
             }
-            budget -= header;
-            for statement in statements {
-                let cost = serialized_len(&statement) + 1;
-                if cost > budget {
-                    truncated = true;
-                    break;
-                }
-                budget -= cost;
-                group.statements.push(statement);
-            }
-            groups.push(group);
-            if truncated {
-                break;
-            }
+            budget -= cost;
+            group.statements.push(statement);
         }
-        let asked = &sections[asked];
-        Ok(Requirements {
-            citation: format!("{document}#section-{}", asked.number),
-            title: asked.title.clone(),
-            license_class: source.license_class().map(str::to_owned),
-            indexed_at: source.indexed_at().to_owned(),
-            sections: groups,
-            truncated,
-            instruction: instruction(source.license_class(), truncated),
-        })
+        groups.push(group);
+        if truncated {
+            break;
+        }
     }
+    let asked = &sections[asked];
+    Ok(Requirements {
+        citation: format!("{document}#section-{}", asked.number),
+        title: asked.title.clone(),
+        license_class: source.license_class().map(str::to_owned),
+        indexed_at: source.indexed_at().to_owned(),
+        sections: groups,
+        truncated,
+        instruction: instruction(source.license_class(), truncated),
+    })
+}
 
-    /// The `kind` chunks of a document version that have a number, in
-    /// document order.
-    fn numbered_chunks(&self, source: &DocumentVersion, kind: &str) -> Result<Vec<Chunk>> {
-        Ok(self
-            .version_chunks(source, kind)?
-            .into_iter()
-            .filter_map(|c| {
-                Some(Chunk {
-                    id: c.id,
-                    number: c.number?,
-                    title: c.title,
-                    parent: c.parent_id,
-                    start_line: c.start_line.into(),
-                    end_line: c.end_line.into(),
-                    text: c.text,
-                })
+/// The `kind` chunks of a document version that have a number, in
+/// document order.
+fn numbered_chunks(store: &Store, source: &DocumentVersion, kind: &str) -> Result<Vec<Chunk>> {
+    Ok(store
+        .version_chunks(source, kind)?
+        .into_iter()
+        .filter_map(|c| {
+            Some(Chunk {
+                id: c.id,
+                number: c.number?,
+                title: c.title,
+                parent: c.parent_id,
+                start_line: c.start_line.into(),
+                end_line: c.end_line.into(),
+                text: c.text,
             })
-            .collect())
-    }
+        })
+        .collect())
 }
 
 /// How many bytes `value` serializes to as JSON.
@@ -533,7 +533,7 @@ fn statements_of(
                 citation: format!("{citation}/step-{}", step.number),
                 kind: "step".into(),
                 keywords: keywords.iter().map(|k| k.as_str().to_owned()).collect(),
-                text: crate::normative::collapse(&step.text),
+                text: collapse(&step.text),
             },
         ));
     }
@@ -572,7 +572,7 @@ static DOCUMENT_AFTER: LazyLock<Regex> = LazyLock::new(|| {
 /// (Section 2)`, `RFC 7519 Section 4`) or right after it (`Section 2 of
 /// [JWT]`, `Section 7.1 in [RFC7519]`, `Section 3 of RFC 7519`, a title of
 /// up to six words and an optional parenthesis before its `[tag]`).
-pub(crate) fn section_references(text: &str) -> Vec<String> {
+fn section_references(text: &str) -> Vec<String> {
     let mut found = Vec::new();
     for m in SECTION_REFERENCE.find_iter(text) {
         let before = text[..m.start()]
@@ -609,7 +609,7 @@ fn glob_literal(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ChunkRecord, DocumentRecord, Keyword, SourceRecord, SpecAliases};
+    use codecite_core::{ChunkRecord, DocumentRecord, Keyword, SourceRecord};
 
     const LOGOUT: &str = "1060000000000000000000000000000000000000000000000000000000000106";
     const PINNED: &str = "logout-1_0@sha256:106000000000";
@@ -810,11 +810,14 @@ mod tests {
     fn a_section_with_its_subsections_and_the_sections_linked_to_it() {
         let (store, _dir) = fixture();
         let options = RequirementsOptions::default();
-        let r = store.requirements("Logout §2.2 step 1", &options).unwrap();
+        let r = requirements(&store, "Logout §2.2 step 1", &options).unwrap();
         assert_eq!(r.citation, format!("{PINNED}#section-2.2"));
         assert_eq!(r.title.as_deref(), Some("Logout Token Validation"));
         assert_eq!(r.license_class.as_deref(), Some("quote"));
-        assert_eq!(r.instruction.as_deref(), Some(crate::QUOTE_INSTRUCTION));
+        assert_eq!(
+            r.instruction.as_deref(),
+            Some(codecite_core::QUOTE_INSTRUCTION)
+        );
         assert!(!r.truncated);
         assert_eq!(
             summary(&r),
@@ -867,9 +870,7 @@ mod tests {
         assert_eq!(r.sections[2].statements[0].kind, "row");
 
         // The canonical citation and a URL-free written one agree.
-        let canonical = store
-            .requirements(&format!("{PINNED}#section-2.2"), &options)
-            .unwrap();
+        let canonical = requirements(&store, &format!("{PINNED}#section-2.2"), &options).unwrap();
         assert_eq!(canonical, r);
         let human = r.to_string();
         assert!(
@@ -887,7 +888,7 @@ mod tests {
         // The quote instruction follows the header line.
         assert_eq!(
             human.lines().nth(1),
-            Some(format!("instruction: {}", crate::QUOTE_INSTRUCTION).as_str()),
+            Some(format!("instruction: {}", codecite_core::QUOTE_INSTRUCTION).as_str()),
             "{human}"
         );
     }
@@ -895,9 +896,7 @@ mod tests {
     #[test]
     fn a_subsection_takes_in_its_enclosing_sections_links() {
         let (store, _dir) = fixture();
-        let r = store
-            .requirements("Logout §2.2.1", &RequirementsOptions::default())
-            .unwrap();
+        let r = requirements(&store, "Logout §2.2.1", &RequirementsOptions::default()).unwrap();
         let relations: Vec<(String, String)> = summary(&r)
             .into_iter()
             .map(|(citation, relation, _)| (citation, relation))
@@ -925,18 +924,12 @@ mod tests {
     fn a_topic_in_a_document_picks_the_section() {
         let (store, _dir) = fixture();
         let options = RequirementsOptions::default();
-        let r = store
-            .requirements_on("decrypt signature", "Logout", &options)
-            .unwrap();
+        let r = requirements_on(&store, "decrypt signature", "Logout", &options).unwrap();
         assert_eq!(r.citation, format!("{PINNED}#section-2.2"));
-        let err = store
-            .requirements_on("zebra", "logout-1_0", &options)
-            .unwrap_err();
+        let err = requirements_on(&store, "zebra", "logout-1_0", &options).unwrap_err();
         assert_eq!(err.kind(), "no_section_on_topic");
         assert!(err.to_string().contains(PINNED), "{err}");
-        let err = store
-            .requirements_on("decrypt", "Nope", &options)
-            .unwrap_err();
+        let err = requirements_on(&store, "decrypt", "Nope", &options).unwrap_err();
         assert_eq!(err.kind(), "unknown_source");
     }
 
@@ -957,14 +950,10 @@ mod tests {
         let (store, _dir) = fixture();
         let options = RequirementsOptions::default();
         // Only the appendix holds "zigzag".
-        let err = store
-            .requirements_on("zigzag", "Logout", &options)
-            .unwrap_err();
+        let err = requirements_on(&store, "zigzag", "Logout", &options).unwrap_err();
         assert_eq!(err.kind(), "no_section_on_topic", "{err}");
         // The appendix ranks first for "zigzag token"; sections with "token" follow.
-        let r = store
-            .requirements_on("zigzag token", "Logout", &options)
-            .unwrap();
+        let r = requirements_on(&store, "zigzag token", "Logout", &options).unwrap();
         assert!(r.citation.starts_with(PINNED), "{}", r.citation);
     }
 
@@ -973,7 +962,7 @@ mod tests {
         let (store, _dir) = fixture();
         let options = RequirementsOptions::default();
         let code = format!("app@{HEAD}:src/lib.rs#L1");
-        let err = store.requirements(&code, &options).unwrap_err();
+        let err = requirements(&store, &code, &options).unwrap_err();
         assert_eq!(err.kind(), "not_a_spec_citation");
         assert!(err.to_string().contains("requirements"), "{err}");
         for (citation, kind) in [
@@ -981,7 +970,7 @@ mod tests {
             ("hello", "not_a_citation"),
             ("RFC 1 §1", "unknown_source"),
         ] {
-            let err = store.requirements(citation, &options).unwrap_err();
+            let err = requirements(&store, citation, &options).unwrap_err();
             assert_eq!(err.kind(), kind, "{citation}");
         }
     }
@@ -996,16 +985,13 @@ mod tests {
                 [],
             )
             .unwrap();
-        let err = store
-            .requirements("Logout §2.2", &RequirementsOptions::default())
-            .unwrap_err();
+        let err = requirements(&store, "Logout §2.2", &RequirementsOptions::default()).unwrap_err();
         assert_eq!(err.kind(), "stale_index");
-        let err = store
-            .requirements_on("decrypt", "Logout", &RequirementsOptions::default())
+        let err = requirements_on(&store, "decrypt", "Logout", &RequirementsOptions::default())
             .unwrap_err();
         assert_eq!(err.kind(), "stale_index");
         let allowed = RequirementsOptions { allow_stale: true };
-        assert!(store.requirements("Logout §2.2", &allowed).is_ok());
+        assert!(requirements(&store, "Logout §2.2", &allowed).is_ok());
     }
 
     #[test]
@@ -1044,20 +1030,20 @@ mod tests {
         };
         store.write_document(id, &doc).unwrap();
         store.set_indexed_at(30).unwrap();
-        let r = store
-            .requirements(
-                "big@sha256:106000000000#section-1",
-                &RequirementsOptions::default(),
-            )
-            .unwrap();
+        let r = requirements(
+            &store,
+            "big@sha256:106000000000#section-1",
+            &RequirementsOptions::default(),
+        )
+        .unwrap();
         assert!(r.truncated);
         // The budget counts what is serialized, not only the text.
         let bytes = serde_json::to_string(&r.sections).unwrap().len();
-        assert!(bytes <= crate::MAX_READ_BYTES, "{bytes}");
+        assert!(bytes <= MAX_READ_BYTES, "{bytes}");
         assert!(r.sections[0].statements.len() > 100);
         assert_eq!(
             r.instruction.as_deref(),
-            Some(crate::QUOTE_TRUNCATED_INSTRUCTION)
+            Some(codecite_core::QUOTE_TRUNCATED_INSTRUCTION)
         );
     }
 }

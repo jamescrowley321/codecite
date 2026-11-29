@@ -33,7 +33,7 @@ pub use keyword::{Keyword, UnknownKeyword, requirement_keywords};
 
 mod normative;
 pub use normative::{
-    Level, NormativeStatement, StatementKind, normative_level, normative_statements,
+    Level, NormativeStatement, StatementKind, collapse, normative_level, normative_statements,
 };
 
 mod role;
@@ -46,17 +46,16 @@ mod store;
 pub use store::{
     APPROACH_ONLY_INSTRUCTION, Answer, ChunkRecord, CiteOptions, CiteResult, ColumnUnit, Context,
     ContextQuery, ContextTarget, Corpora, CorpusInfo, DEFAULT_MAX_AGE_DAYS, DEFAULT_MAX_LINES,
-    DEFAULT_SEARCH_LIMIT, Definition, Definitions, DiffOptions, DiffResult, Direction,
-    DocumentRecord, DocumentVersion, FTS_TOKENIZER, Finding, Freshness, Graph, GraphNode,
-    GraphQuery, GrepMatch, GrepQuery, GrepResults, IndexRun, MAX_CONFIDENCE, MAX_CONTEXT_BYTES,
-    MAX_GRAPH_DEPTH, MAX_READ_BYTES, MAX_READ_LINES, MAX_SCIP_NAME_BYTES, MAX_SEARCH_LIMIT,
-    MAX_SNIPPET_BYTES, MAX_SNIPPET_LINES, ManifestPin, PinReader, QUOTE_INSTRUCTION,
-    QUOTE_TRUNCATED_INSTRUCTION, ROLE_DEFINITION, ReadOptions, ReadResult, Reference, References,
-    Requirement, RequirementSection, Requirements, RequirementsOptions, Rule, RuleScope, RunCounts,
-    SCHEMA_VERSION, SCIP_CONFIDENCE, ScipDefinition, ScipDocument, ScipOccurrence, ScipSummary,
-    Scope, SearchQuery, SearchResult, SearchResults, SourceRecord, StalePin, Staleness, Store,
-    StoredDocument, SymbolRecord, VersionChange, VersionChunk, corpora, corpora_for, corpus_info,
-    defuse_instruction, instruction, is_corpus_name, symbol_name,
+    DEFAULT_SEARCH_LIMIT, Definition, Definitions, Direction, DocumentRecord, DocumentVersion,
+    FTS_TOKENIZER, Finding, Freshness, Graph, GraphNode, GraphQuery, GrepMatch, GrepQuery,
+    GrepResults, IndexRun, MAX_CONFIDENCE, MAX_CONTEXT_BYTES, MAX_GRAPH_DEPTH, MAX_READ_BYTES,
+    MAX_READ_LINES, MAX_SCIP_NAME_BYTES, MAX_SEARCH_LIMIT, MAX_SNIPPET_BYTES, MAX_SNIPPET_LINES,
+    ManifestPin, PinReader, QUOTE_INSTRUCTION, QUOTE_TRUNCATED_INSTRUCTION, ROLE_DEFINITION,
+    ReadOptions, ReadResult, Reference, References, Rule, RuleScope, RunCounts, SCHEMA_VERSION,
+    SCIP_CONFIDENCE, ScipDefinition, ScipDocument, ScipOccurrence, ScipSummary, Scope, SearchQuery,
+    SearchResult, SearchResults, SourceRecord, StalePin, Staleness, Store, StoredDocument,
+    SymbolRecord, VersionChunk, byte_prefix, corpora, corpora_for, corpus_info, defuse_instruction,
+    instruction, is_corpus_name, symbol_name, write_class,
 };
 pub use store::{CheckOptions, CitationChecker, CitationProblem, Problem, TextCheck};
 

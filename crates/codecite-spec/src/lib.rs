@@ -10,3 +10,12 @@
 //! `codecite-core`: the schema, the canonical section citation, and reading
 //! and citing it. This crate depends on `codecite-core` alone and reads the
 //! store through its public API.
+
+mod diff;
+pub use diff::{DiffOptions, DiffResult, VersionChange, diff};
+
+mod requirements;
+pub use requirements::{
+    Requirement, RequirementSection, Requirements, RequirementsOptions, requirements,
+    requirements_on,
+};

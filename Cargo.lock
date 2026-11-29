@@ -360,6 +360,12 @@ name = "codecite-spec"
 version = "0.0.1"
 dependencies = [
  "codecite-core",
+ "regex",
+ "rusqlite",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

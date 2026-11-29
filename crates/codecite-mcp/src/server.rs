@@ -6,11 +6,11 @@ use std::path::PathBuf;
 
 use codecite_core::{
     Answer, Context, ContextQuery, ContextTarget, Corpora, DEFAULT_MAX_LINES, DEFAULT_SEARCH_LIMIT,
-    Definitions, DiffOptions, DiffResult, Direction, Graph, GraphQuery, GrepQuery, GrepResults,
-    MAX_CONFIDENCE, MAX_GRAPH_DEPTH, MAX_READ_LINES, MAX_SEARCH_LIMIT, PinReader, ReadOptions,
-    ReadResult, References, Requirements, RequirementsOptions, Scope, SearchQuery, SearchResults,
-    Store,
+    Definitions, Direction, Graph, GraphQuery, GrepQuery, GrepResults, MAX_CONFIDENCE,
+    MAX_GRAPH_DEPTH, MAX_READ_LINES, MAX_SEARCH_LIMIT, PinReader, ReadOptions, ReadResult,
+    References, Scope, SearchQuery, SearchResults, Store,
 };
+use codecite_spec::{DiffOptions, DiffResult, Requirements, RequirementsOptions};
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::{Json, Parameters};
 use rmcp::{ServerHandler, ServiceExt as _, tool, tool_handler, tool_router};
@@ -657,7 +657,8 @@ impl Server {
         blocking(move || {
             let store = open(&dir, params.corpus.as_deref())?;
             store.answer_beside(|| {
-                let result = store.diff(
+                let result = codecite_spec::diff(
+                    &store,
                     &params.document,
                     &DiffOptions {
                         section: params.section.as_deref(),
@@ -702,8 +703,10 @@ impl Server {
             let store = open(&dir, params.corpus.as_deref())?;
             store.answer_beside(|| {
                 let result = match target {
-                    Ok(citation) => store.requirements(&citation, &options)?,
-                    Err((topic, document)) => store.requirements_on(&topic, &document, &options)?,
+                    Ok(citation) => codecite_spec::requirements(&store, &citation, &options)?,
+                    Err((topic, document)) => {
+                        codecite_spec::requirements_on(&store, &topic, &document, &options)?
+                    }
                 };
                 Ok(result)
             })
@@ -1496,7 +1499,7 @@ mod tests {
             .await;
         let store = Store::open_corpus(dir.path(), "demo").unwrap();
         let options = RequirementsOptions::default();
-        let direct = store.requirements("RFC 9449 §4.3", &options).unwrap();
+        let direct = codecite_spec::requirements(&store, "RFC 9449 §4.3", &options).unwrap();
         assert_eq!(
             found,
             serde_json::to_value(store.answer(&direct).unwrap()).unwrap()

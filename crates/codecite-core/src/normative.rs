@@ -203,7 +203,7 @@ fn is_term(line: &str) -> bool {
 }
 
 /// `text` with each run of whitespace one space, and none at the ends.
-pub(crate) fn collapse(text: &str) -> String {
+pub fn collapse(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

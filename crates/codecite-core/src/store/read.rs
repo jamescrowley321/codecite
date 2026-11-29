@@ -935,7 +935,7 @@ impl Store {
     /// The sections of a document version nearest to `wanted`: those that
     /// share the most leading numbers with it, then the closest in the
     /// first number that differs.
-    pub(super) fn nearest_sections(
+    pub fn nearest_sections(
         &self,
         source: &DocumentVersion,
         wanted: &SectionNumber,
@@ -1079,7 +1079,7 @@ pub(super) fn write_text(f: &mut fmt::Formatter<'_>, text: &str) -> fmt::Result 
 
 /// Writes ` · <class>` for a source that has a license class, and
 /// nothing for one that has none.
-pub(super) fn write_class(f: &mut fmt::Formatter<'_>, license_class: Option<&str>) -> fmt::Result {
+pub fn write_class(f: &mut fmt::Formatter<'_>, license_class: Option<&str>) -> fmt::Result {
     match license_class {
         Some(class) => write!(f, " · {class}"),
         None => Ok(()),
@@ -1118,7 +1118,7 @@ fn cap(lines: &[&str], max_lines: u32) -> (String, bool) {
 
 /// The longest prefix of `text` that fits in `max` bytes and ends on a
 /// character boundary, and whether it is shorter than `text`.
-pub(super) fn byte_prefix(text: &str, max: usize) -> (&str, bool) {
+pub fn byte_prefix(text: &str, max: usize) -> (&str, bool) {
     let end = text.floor_char_boundary(max);
     (&text[..end], end < text.len())
 }
