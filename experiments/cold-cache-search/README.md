@@ -1,7 +1,8 @@
-# Cold-cache search (#308)
+# Cold-cache search (#308, #342)
 
 Where a search spends its time when the database is not in the page cache,
-and what moving each document's text to its own table does to it.
+what moving each document's text to its own table does to it (#308), and what
+pre-cutting phase 1 to the best raw scores does on top (#342).
 
 ## Scripts
 
@@ -23,6 +24,12 @@ and what moving each document's text to its own table does to it.
   query of `../fts-tuning/queries.json` warm, in `cli` and `mcp` mode,
   alternating base and branch on every call, and fails if their citations
   differ.
+- `precut_rate.py <run_dir> --binary <probe> --factor <n>...` runs every
+  query once with a probe binary built from `precut-probe.patch` (not part of
+  the product: it reads the factor from `PROBE_FACTOR` and prints how phase 1
+  ended) and tables, per corpus and class, how many cuts held every match
+  (`Complete`), were proved (`Proved`) or fell back to the full statement
+  (`Full`).
 
 Run the indexer as a `systemd-run --user` unit with `--setenv=PATH="$PATH"`
 (the unit's own PATH has no `sqlite3`).
@@ -102,3 +109,73 @@ with the side that goes first flipping each round. With the host quiet (load
 No warm row rises by more than 10% once the calls alternate. The first,
 FHIR-only A/B (`results/warm-ab-fhir.md`, 80 rounds, an earlier version of
 `warm_ab.py` with three queries) agrees.
+
+## Pre-cut: rank the best raw scores only (#342)
+
+After #308, a cold search still read one `chunk` leaf and one
+`chunk_fts_docsize` leaf per candidate. #342 has phase 1 run an FTS5-only
+statement first, keeping the `20 × limit` matches with the best raw
+`bm25()`, adds every chunk a name boost could lift, and scores only those
+with the ranking statement's own SQL. The cut stands when the pre-cut held
+every match or when the `limit`-th score is strictly above the last pre-cut
+raw score times the largest role weight; otherwise the full statement runs,
+so the results never change. Base is `feat/skip-minified-generated`
+(#250); both binaries build the same index, byte for byte in size.
+
+**Fallback rate** (`results/precut-rate.md`, all 44 queries, before filtered
+searches skipped the cut): no query fell back at factor 10, 20 or 50. 36 or 37
+cuts were proved and 7 or 8 held every match (rare terms and misses).
+
+**Page reads** (`results/precut-reads.md`, `results/profile-precut-*.json`,
+one cold search each):
+
+| Corpus | Query | Base | Factor 10 | Factor 20 | Factor 50 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| linux | `vfs_read` | 37,131 | 9,079 | 9,322 | 9,604 |
+| linux | `vfs_write` | 33,425 | 8,843 | 9,028 | 9,414 |
+| linux | `do_sys_openat2` | 33,658 | 8,724 | 8,910 | 9,487 |
+| linux | `tcp_v4_connect` | 13,856 | 5,334 | 5,438 | 5,747 |
+| linux | `task_struct` | 49,079 | 17,368 | 17,541 | 17,850 |
+| linux | `sock_create` | 22,605 | 7,178 | 7,361 | 7,750 |
+| fhir | `FhirContext` | 9,215 | 2,141 | 2,503 | 2,925 |
+| fhir | `RestfulServer` | 6,469 | 1,357 | 1,462 | 1,648 |
+
+2.6 to 4.4 times fewer reads. The factor barely moves them, so 20 stays: it
+leaves room for the proof on queries whose best matches are tests or docs,
+whose role weight is below 1.0. The first profile of `task_struct` read 570k
+pages: FTS5 took `chunk_fts.rowid IN (json_each(...))` as a rowid constraint
+and re-read the phrase's doclists once per candidate. A unary `+` in front of
+the column keeps it a filter on one MATCH walk, and a plan test asserts it.
+
+**Cold** (`results/precut-summary.md`, `--cold`, base then branch, ranked
+citations identical for all 44 queries): exact-symbol `cli-cold` p95 falls
+from 4,324 to 1,154 ms on Linux and from 834 to 195 ms on FHIR, and every
+class that scores candidates falls 64–78% at p50 cold. A first run that cut
+filtered searches too (`results/precut-summary-unfiltered-cut.md`) had warm
+path-filter searches 91–172% slower on FHIR and Kubernetes: the pre-cut
+computes `bm25()` for every match, while the full statement does so only for
+the rows that pass the path filter. A language, path or `only` filter now
+skips the cut, and path-filter runs at the base's speed.
+
+**Warm** (`results/warm-ab-precut.md`, 30 rounds alternating every call,
+load 4–14): the classes with many candidates got faster at p50 on all four
+corpora in both modes, 13–28% for exact-symbol and behaviour, except Linux
+ambiguous-symbol and broad-term `mcp` (+3.5%, +4.9%). Path-filter, rare-term
+and miss rows rise by at most 7.2% at p50 but one, FHIR `cli` miss (3.5 →
+4.2 ms), which the short run settles.
+
+**Warm, few-match classes** (`results/warm-ab-precut-short.md`, 300 rounds of
+miss and rare-term): a first run had FHIR `mcp` miss 12% and rare-term 14%
+slower at p50 (0.2–0.3 ms). A search with no match still ran the boosted
+chunk lookup and the restricted ranking, and one whose pre-cut held every
+match still ran the lookup, though neither can change the answer. Since
+`c82d2cc` an empty pre-cut returns at once and a complete one skips the
+lookup. Rerun with it: every row within +7.1% at p50 (FHIR `mcp` rare-term,
+1.7 → 1.9 ms, the pre-cut's own full-text walk), FHIR `mcp` miss 14% faster,
+and ranked citations identical on every call. The 30-round run predates
+`c82d2cc`, which touches only searches with fewer than `20 × limit` matches.
+
+**Covering table: not built.** The plan kept a narrower table of the ranking
+columns in reserve for the fallback. With no fallback on any of the 44
+queries, a search reads the cut's `N` chunks and a few boosted ones, and a
+covering table would only speed the fallback.
