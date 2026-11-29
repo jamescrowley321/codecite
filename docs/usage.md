@@ -1084,7 +1084,12 @@ and 2 into 123.
 It finds the canonical citations codecite prints (`repo@sha:path#L10-L42`,
 `doc@sha256:<12 hex>#L3-L9`, a heading's `#anchor`,
 `doc@sha256:<12 hex>#section-4.3/step-2`) and Markdown links whose text cites
-a `§` and whose target is a URL with an anchor. Spec citations written in
+a `§` and whose target is a URL with an anchor. A commit pin is found only
+with its `:path`, so a pip VCS pin (`pkg @ git+https://github.com/o/r@0123abc#egg=pkg`)
+is not taken for a citation, and a path stops before a Markdown link's `](`,
+so a link whose text is a citation without a fragment
+(`[app@0123456:README.md](https://…#install)`) is not one either; a citation
+in the link's target is still found. Spec citations written in
 running text, such as `RFC 9449 §4.3`, are not found; check those one at a
 time with `cite`. Directories are walked without following links or reading
 hidden entries (`.git`, `.github`), and files in them over 1 MiB, not UTF-8
