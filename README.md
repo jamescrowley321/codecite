@@ -201,8 +201,10 @@ step · ID Token Validation · SHOULD · quote · indexed 2026-10-20T20:34:20Z
 
 - A citation that doesn't resolve to exactly one span is an error listing the
   candidates, never a guess.
-- An index older than its manifest's `max_age_days` is refused unless you pass
-  `--allow-stale`.
+- An index of git or document sources older than its manifest's
+  `max_age_days` is refused unless you pass `--allow-stale`. A local checkout
+  is never refused on age: when HEAD or a file changed since indexing, a query
+  answers and prints a `stale` line saying what changed.
 - A manifest that marks `use = "adapt"` on a source whose license needs
   copyleft or source-available terms is refused, and every result from an
   `approach_only` source carries an instruction to describe its approach,

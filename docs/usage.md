@@ -125,7 +125,7 @@ A manifest names the corpus and lists its sources. `kind` is `git` when left out
 
 ```toml
 name = "mywork"
-max_age_days = 30              # queries refuse an older index unless --allow-stale
+max_age_days = 30              # queries refuse an older index of git or document sources unless --allow-stale
 
 # A checkout on this machine, indexed as its HEAD plus uncommitted changes.
 [[source]]
@@ -431,8 +431,12 @@ resolved). Each entry also has `local_root`, the matched root, and
 {"corpora":[{"age_days":0.0,"corpus":"identity","indexed_at":"2026-10-20T22:56:30Z","max_age_days":30,"pins_stale":false,"size_bytes":41594880,"sources":40,"stale":false}]}
 ```
 
-`stale` is true once the index is older than the manifest's `max_age_days`,
-and queries then refuse it unless allowed. `pins_stale` is true when the
+`stale` is true when any source is stale by its own rule, and
+`stale_reason` says why for the first one. A git or document source is
+stale once the index is older than the manifest's `max_age_days`, and
+queries then refuse the corpus unless allowed. A local checkout is stale
+once HEAD moves or a file changes after indexing, however old the index;
+queries still answer and say so (see Find and read). `pins_stale` is true when the
 manifest the corpus was last indexed from now pins a commit or document
 version the corpus doesn't hold, and `stale_pins` lists each one:
 
@@ -448,6 +452,19 @@ queries print the same warning on stderr; `codecite index` upgrades it.
 ## Find and read
 
 Ask the corpus questions and turn any citation back into exact text.
+
+When a local checkout has moved on since you indexed it (a commit, a
+checkout, an edit, a new untracked file), a query still answers and prints
+one line on stderr, and its `--json` output carries the same reason as
+`stale_reason`:
+
+```text
+codecite: stale: myservice (myservice: src/dpop/proof.rs changed); run codecite index
+```
+
+Run `codecite index` again to clear it. An index of git or document sources
+older than `max_age_days` is refused instead, unless you pass
+`--allow-stale`.
 
 Inside a repository you have indexed, leave the corpus out:
 
@@ -1490,8 +1507,8 @@ Each hook picks the corpus in this order, on every call:
    the directory.
 
 When several corpora index the directory, the note says so and asks you to
-set `CODECITE_CORPUS`; the tool hooks stay quiet. When the chosen corpus is stale, the note says queries
-fail unless they pass `allow_stale` and gives the `codecite index` command to
+set `CODECITE_CORPUS`; the tool hooks stay quiet. When the chosen corpus is stale, the note says why, that an
+index of git or document sources past its `max_age_days` fails queries unless they pass `allow_stale`, and gives the `codecite index` command to
 re-index, and the tool hooks print nothing. With no corpus to name, the hooks
 print nothing. They never fail the session; set `CODECITE_HOOK_DEBUG` to see
 their errors on stderr.
