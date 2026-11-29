@@ -383,8 +383,31 @@ fn index_without_a_corpus_indexes_the_work_tree() {
     let demo = tmp.path().join("other/demo");
     repo_with(&demo, &[("lib.rs", "fn demo_tree() {}\n")]);
     let refused = stderr(&codecite(&demo, home, &["index"]));
+    let manifest = work.join("corpora/demo.toml").canonicalize().unwrap();
     assert!(
-        refused.contains(&format!("corpus `demo` already holds {}", root.display())),
+        refused.contains(&format!(
+            "corpus `demo` already holds the sources of manifest {}",
+            manifest.display()
+        )),
+        "{refused}"
+    );
+
+    // Even from the very tree the manifest lists: a work-tree run would
+    // drop the manifest's settings and its other sources.
+    let listed = tmp.path().join("listed/shared");
+    repo_with(&listed, &[("lib.rs", "fn shared_tree() {}\n")]);
+    fs::write(
+        work.join("corpora/shared.toml"),
+        format!(
+            "name = \"shared\"\n\n[[source]]\nkind = \"local\"\nname = \"kept\"\npath = {:?}\n",
+            listed.to_str().unwrap()
+        ),
+    )
+    .unwrap();
+    stdout(&codecite(&work, home, &["index", "shared"]));
+    let refused = stderr(&codecite(&listed, home, &["index"]));
+    assert!(
+        refused.contains("corpus `shared` already holds the sources of manifest"),
         "{refused}"
     );
 

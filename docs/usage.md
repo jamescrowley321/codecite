@@ -77,12 +77,16 @@ files that changed.
 
 - **The name.** A directory name a corpus can't take (one with a space, or
   starting with `.`) stops the run and asks for `name` in `.codecite.toml`.
-  So does a corpus of that name that already holds another tree or a
-  manifest's sources: two checkouts both called `app` need different names.
+  So does a corpus of that name that already holds another tree or was
+  built from a manifest, even one listing this very tree: two checkouts both
+  called `app` need different names.
 - **Worktrees and submodules.** A linked worktree and a submodule each have
   their own root, so running inside one indexes that tree, never the
-  checkout it hangs off. A bare repository or a `.git` directory has no work
-  tree and is refused.
+  checkout it hangs off. A worktree whose directory has the same name as the
+  main checkout's needs its own `name` in `.codecite.toml`. A bare
+  repository or a `.git` directory has no work tree and is refused.
+- **The settings file.** A `.codecite.toml` that is a symlink is refused, so
+  a cloned repository can't point codecite at a file outside it.
 - **No pins.** A work tree pins nothing, so `--manifest` and
   `--print-hashes` need a corpus name, and no license class is set: results
   carry no `license_class` and no `instruction`.

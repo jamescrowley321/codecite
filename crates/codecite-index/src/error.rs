@@ -30,10 +30,6 @@ pub enum Error {
     #[error(transparent)]
     Manifest(#[from] crate::ManifestError),
 
-    /// The current directory can't be indexed without a manifest.
-    #[error(transparent)]
-    Repo(#[from] crate::RepoError),
-
     /// A local source could not be walked.
     #[error(transparent)]
     Walk(#[from] crate::WalkError),

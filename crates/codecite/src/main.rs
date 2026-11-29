@@ -752,7 +752,13 @@ fn run_index(manifest: &Manifest, from: IndexFrom<'_>) -> anyhow::Result<()> {
     }
     if let IndexFrom::WorkTree(root) = from {
         let roots = store.local_roots()?;
-        if let Some(held) = collision(&roots, store.source_count()?, root) {
+        let manifest_path = store.manifest_path()?;
+        if let Some(held) = collision(
+            &roots,
+            store.source_count()?,
+            manifest_path.as_deref(),
+            root,
+        ) {
             bail!(
                 "corpus `{corpus}` already holds {held}; set `name` in {} to index this repository under another name",
                 root.join(CONFIG_FILE).display()
@@ -780,14 +786,32 @@ fn run_index(manifest: &Manifest, from: IndexFrom<'_>) -> anyhow::Result<()> {
 }
 
 /// What an existing corpus holds when indexing the work tree at `root`
-/// into it would replace something else: `None` when the corpus is empty
-/// or holds exactly this tree as its one local source.
-fn collision(roots: &[String], sources: u64, root: &Path) -> Option<String> {
+/// into it would replace something else: `None` only when the corpus is
+/// empty, or holds exactly one source, this tree, from an earlier
+/// work-tree run (`manifest` is the manifest the corpus was last built
+/// from, if any).
+fn collision(
+    roots: &[String],
+    sources: u64,
+    manifest: Option<&Path>,
+    root: &Path,
+) -> Option<String> {
     if sources == 0 {
         return None;
     }
+    if let Some(manifest) = manifest {
+        return Some(format!("the sources of manifest {}", manifest.display()));
+    }
+    // A stored root is the root's lossy string form, so compare as text:
+    // a root that isn't valid UTF-8 still matches itself.
+    let this_tree = |stored: &String| *stored == root.to_string_lossy();
     match roots {
-        [only] if Path::new(only) == root => None,
+        [only] if this_tree(only) && sources == 1 => None,
+        [only] if this_tree(only) => Some(format!(
+            "{only} and {} other source{}",
+            sources - 1,
+            if sources == 2 { "" } else { "s" }
+        )),
         [] => Some("a manifest's sources".to_owned()),
         roots => Some(roots.join(", ")),
     }
@@ -1695,19 +1719,40 @@ mod tests {
     #[test]
     fn a_work_tree_collides_with_any_other_corpus_content() {
         let root = Path::new("/src/app");
-        assert_eq!(collision(&[], 0, root), None);
-        assert_eq!(collision(&["/src/app".into()], 1, root), None);
+        assert_eq!(collision(&[], 0, None, root), None);
+        assert_eq!(collision(&["/src/app".into()], 1, None, root), None);
         assert_eq!(
-            collision(&["/elsewhere/app".into()], 1, root).as_deref(),
+            collision(&["/elsewhere/app".into()], 1, None, root).as_deref(),
             Some("/elsewhere/app")
         );
         assert_eq!(
-            collision(&[], 3, root).as_deref(),
+            collision(&[], 3, None, root).as_deref(),
             Some("a manifest's sources")
         );
         assert_eq!(
-            collision(&["/src/app".into(), "/src/lib".into()], 2, root).as_deref(),
+            collision(&["/src/app".into(), "/src/lib".into()], 2, None, root).as_deref(),
             Some("/src/app, /src/lib")
+        );
+    }
+
+    #[test]
+    fn a_work_tree_never_replaces_a_manifest_corpus_that_lists_it() {
+        let root = Path::new("/src/app");
+        // This tree plus git or document sources: the other sources would go.
+        assert_eq!(
+            collision(&["/src/app".into()], 3, None, root).as_deref(),
+            Some("/src/app and 2 other sources")
+        );
+        // This tree alone, but built from a manifest: its settings would go.
+        assert_eq!(
+            collision(
+                &["/src/app".into()],
+                1,
+                Some(Path::new("/src/corpora/app.toml")),
+                root
+            )
+            .as_deref(),
+            Some("the sources of manifest /src/corpora/app.toml")
         );
     }
 

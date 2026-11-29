@@ -45,6 +45,13 @@ pub enum RepoError {
         source: std::io::Error,
     },
 
+    /// `.codecite.toml` is a symlink, which could point outside the tree.
+    #[error("{path} is a symlink: a repository's settings file must be a regular file in it")]
+    ConfigSymlink {
+        /// The settings file.
+        path: PathBuf,
+    },
+
     /// `.codecite.toml` is not a regular file (a directory, a FIFO).
     #[error("{path} is not a regular file")]
     ConfigNotFile {
@@ -238,21 +245,35 @@ impl RepoConfig {
             path: path.clone(),
             source,
         };
-        let meta = match std::fs::metadata(&path) {
+        // `symlink_metadata` doesn't follow a link: a cloned repository's
+        // `.codecite.toml` must not make codecite read a file outside it.
+        let meta = match std::fs::symlink_metadata(&path) {
             Ok(meta) => meta,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 return Ok((Self::default(), None));
             }
             Err(e) => return Err(read_err(e)),
         };
+        if meta.file_type().is_symlink() {
+            return Err(RepoError::ConfigSymlink { path });
+        }
         // Checked before opening, so a FIFO never blocks the open.
         if !meta.is_file() {
             return Err(RepoError::ConfigNotFile { path });
         }
+        let file = std::fs::File::open(&path).map_err(read_err)?;
+        // The path could have been swapped for a link between the check
+        // and the open; the file opened must be the one checked.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt as _;
+            let opened = file.metadata().map_err(read_err)?;
+            if (opened.dev(), opened.ino()) != (meta.dev(), meta.ino()) {
+                return Err(RepoError::ConfigSymlink { path });
+            }
+        }
         let mut text = String::new();
-        std::fs::File::open(&path)
-            .map_err(read_err)?
-            .take(MAX_MANIFEST_SIZE + 1)
+        file.take(MAX_MANIFEST_SIZE + 1)
             .read_to_string(&mut text)
             .map_err(read_err)?;
         if text.len() as u64 > MAX_MANIFEST_SIZE {
@@ -279,8 +300,7 @@ impl RepoConfig {
     fn parse(text: &str) -> Result<Self, ParseError> {
         // A SCIP key gets its own message rather than serde's generic
         // unknown-field one, so the user learns where the setting lives.
-        let table: toml::Table =
-            toml::from_str(text).map_err(|e| ParseError::Toml(e.to_string()))?;
+        let table: toml::Table = toml::from_str(text).map_err(|e| toml_error(text, &e))?;
         for key in ["scip", "scip_sha256"] {
             if table.contains_key(key) {
                 return Err(ParseError::Scip(key));
@@ -288,11 +308,26 @@ impl RepoConfig {
         }
         let config: Self = table
             .try_into()
-            .map_err(|e: toml::de::Error| ParseError::Toml(e.to_string()))?;
+            .map_err(|e: toml::de::Error| toml_error(text, &e))?;
         crate::manifest::check_roles(&config.roles)
             .map_err(|(role, message)| ParseError::RoleGlob(role, message))?;
         Ok(config)
     }
+}
+
+/// A TOML error as its message and position only: toml's own `Display`
+/// quotes the offending line, and the file's text is not ours to print.
+fn toml_error(text: &str, e: &toml::de::Error) -> ParseError {
+    let message = e.message().trim_end();
+    ParseError::Toml(match e.span() {
+        Some(span) => {
+            let before = &text[..span.start.min(text.len())];
+            let line = before.matches('\n').count() + 1;
+            let column = before.len() - before.rfind('\n').map_or(0, |i| i + 1) + 1;
+            format!("line {line}, column {column}: {message}")
+        }
+        None => message.to_owned(),
+    })
 }
 
 /// Why `.codecite.toml`'s text doesn't parse; [`RepoConfig::load`] adds
@@ -453,6 +488,28 @@ mod tests {
         fs::create_dir(dir.path().join(CONFIG_FILE)).unwrap();
         let err = RepoConfig::load(dir.path()).unwrap_err();
         assert!(matches!(err, RepoError::ConfigNotFile { .. }), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_config_is_refused_unread() {
+        let outside = tempfile::tempdir().unwrap();
+        let secret = outside.path().join("credentials");
+        fs::write(&secret, "token = sk-do-not-print\n").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(&secret, dir.path().join(CONFIG_FILE)).unwrap();
+        let err = RepoConfig::load(dir.path()).unwrap_err();
+        assert!(matches!(err, RepoError::ConfigSymlink { .. }), "{err}");
+        assert!(!err.to_string().contains("sk-do-not-print"), "{err}");
+    }
+
+    #[test]
+    fn a_parse_error_names_the_line_not_the_text() {
+        let err = load_text("name = \"ok\"\nsecret = sk-do-not-print\n").unwrap_err();
+        assert!(matches!(err, RepoError::Config { .. }), "{err}");
+        let message = err.to_string();
+        assert!(!message.contains("sk-do-not-print"), "{message}");
+        assert!(message.contains("line 2, column"), "{message}");
     }
 
     fn named(prefix: &str) -> Repo {

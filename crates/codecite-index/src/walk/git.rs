@@ -31,6 +31,9 @@ pub(crate) fn run(root: &Path, args: &[&str]) -> Result<Vec<u8>, WalkError> {
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_ALLOW_PROTOCOL", "")
         .env("GIT_NO_LAZY_FETCH", "1")
+        // Callers match git's English stderr ("not a git repository"), so
+        // a localized git must not translate it.
+        .env("LC_ALL", "C")
         // `-C` picks the repository; an inherited GIT_DIR would override it.
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
