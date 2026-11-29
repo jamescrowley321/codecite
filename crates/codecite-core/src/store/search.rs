@@ -546,6 +546,39 @@ const RANK_BOOSTED_CUT: &str = rank_boosted!(cut!());
 /// [`RANK_LEGACY`] over the candidates `?11` alone.
 const RANK_LEGACY_CUT: &str = rank_legacy!(cut!());
 
+/// The pre-cut of phase 1: the best `?5` matches by their weighted BM25
+/// score alone, before the role weight and the name boost, best first.
+/// It reads the full-text index and nothing else: no chunk, document or
+/// source row. The column weights `?2`, `?3` and `?4` are phase 1's, so
+/// each `raw` is the same number the full statement multiplies.
+const PRECUT: &str = "SELECT rowid, -bm25(chunk_fts, ?2, ?3, ?4) AS raw
+     FROM chunk_fts
+     WHERE chunk_fts MATCH ?1
+     ORDER BY raw DESC
+     LIMIT ?5";
+
+/// The chunks of the symbols whose name key is in the JSON array `?1`:
+/// every chunk a name boost could lift, matched or not.
+const BOOSTED_CHUNKS: &str = "SELECT c.id
+     FROM symbol sym
+     JOIN chunk c ON c.symbol_id = sym.id
+     WHERE sym.name_key IN (SELECT value FROM json_each(?1))";
+
+/// Every stored name key the legacy statement's `instr` test boosts for
+/// `names`: each run of consecutive names joined with U+001F. The test
+/// looks for U+001F, the key, U+001F inside U+001F, the names, U+001F, and
+/// no name is empty or holds U+001F, so a key it finds starts at the start
+/// of one name and ends at the end of a later one.
+fn boost_keys(names: &[String]) -> Vec<String> {
+    let mut keys = Vec::new();
+    for i in 0..names.len() {
+        for j in i..names.len() {
+            keys.push(names[i..=j].join("\u{1f}"));
+        }
+    }
+    keys
+}
+
 /// Phase 2 of a search: what a result shows of the chunk `?1`, its text
 /// included. A chunk of a document that stores its text stores none of its
 /// own, so its text is cut from the document's.
@@ -1569,6 +1602,81 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn precut_returns_the_best_raw_scores() {
+        let f = fixture();
+        let fts = fts_query("validate token").unwrap();
+        let precut = |n: u32| -> Vec<(i64, f64)> {
+            let mut stmt = f.store.conn.prepare(PRECUT).unwrap();
+            stmt.query_map(params![fts, 10.0, 5.0, 1.0, n], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+        };
+        let every = precut(100);
+        assert_eq!(
+            every.len(),
+            matching_rowids(&f.store, "validate token").len()
+        );
+        assert!(every.windows(2).all(|w| w[0].1 >= w[1].1), "{every:?}");
+        assert!(every.iter().all(|&(_, raw)| raw > 0.0), "{every:?}");
+        assert_eq!(precut(2), every[..2]);
+    }
+
+    #[test]
+    fn boosted_chunks_are_the_chunks_of_the_named_symbols() {
+        let f = fixture();
+        let mut stmt = f.store.conn.prepare(BOOSTED_CHUNKS).unwrap();
+        let ids: Vec<i64> = stmt
+            .query_map(["[\"validate\", \"checks\"]"], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let mut symbols: Vec<String> = ids
+            .iter()
+            .map(|&id| {
+                f.store
+                    .conn
+                    .query_row(
+                        "SELECT sym.display_name FROM chunk c
+                         JOIN symbol sym ON sym.id = c.symbol_id WHERE c.id = ?1",
+                        [id],
+                        |row| row.get(0),
+                    )
+                    .unwrap()
+            })
+            .collect();
+        symbols.sort();
+        assert_eq!(symbols, ["checks", "validate"]);
+    }
+
+    #[test]
+    fn boost_keys_cover_every_legacy_match() {
+        let names: Vec<String> = ["foo", "bar", "foobar"].map(String::from).into();
+        let mut keys = boost_keys(&names);
+        keys.sort();
+        let mut expected = vec![
+            "foo",
+            "bar",
+            "foobar",
+            "foo\u{1f}bar",
+            "bar\u{1f}foobar",
+            "foo\u{1f}bar\u{1f}foobar",
+        ];
+        expected.sort_unstable();
+        assert_eq!(keys, expected);
+        // Each key is one the legacy `instr` test matches, and a key the
+        // test matches that is not listed would have to start or end
+        // inside a name.
+        let haystack = format!("\u{1f}{}\u{1f}", names.join("\u{1f}"));
+        for key in &keys {
+            assert!(haystack.contains(&format!("\u{1f}{key}\u{1f}")), "{key:?}");
+        }
+        assert!(boost_keys(&[]).is_empty());
     }
 
     #[test]
