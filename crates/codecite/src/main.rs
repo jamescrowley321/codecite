@@ -1090,7 +1090,12 @@ pub(crate) fn stale_beside<T>(
     let (result, staleness) = store.staleness_beside(query)?;
     let reason = staleness.reason;
     if let Some(reason) = &reason {
-        eprintln!("codecite: stale: {corpus} ({reason}); run codecite index");
+        // The reason can quote a path from the checkout or git's stderr.
+        eprintln!(
+            "codecite: stale: {} ({}); run codecite index",
+            escape_controls(corpus),
+            escape_controls(reason)
+        );
     }
     Ok((result, reason))
 }

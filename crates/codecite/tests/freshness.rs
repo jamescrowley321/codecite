@@ -282,3 +282,25 @@ fn the_human_form_says_stale_on_stderr_only() {
         );
     }
 }
+
+#[test]
+fn the_stale_line_escapes_control_characters_in_a_path() {
+    let app = App::indexed();
+    // A file name can hold an escape sequence, a bell and a newline.
+    let name = "src/\u{1b}]52;c;aGk=\u{7}\ncodecite: forged.rs";
+    fs::write(app.repo().join(name), "x\n").unwrap();
+    app.index();
+    fs::write(app.repo().join(name), "edited\n").unwrap();
+    app.touch(name);
+    let (_, stderr) = ok(&codecite(
+        &app.repo(),
+        app.home(),
+        &["search", "validate_token"],
+    ));
+    assert!(!stderr.contains(['\u{1b}', '\u{7}']), "{stderr:?}");
+    assert_eq!(stderr.lines().count(), 1, "{stderr:?}");
+    assert!(
+        stderr.contains("app: src/\\u{1b}]52;c;aGk=\\u{7}\\u{a}codecite: forged.rs changed"),
+        "{stderr:?}"
+    );
+}

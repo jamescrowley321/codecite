@@ -2,8 +2,11 @@
 //!
 //! The index run takes a [`Snapshot`] of each local source before it walks
 //! the files: HEAD's commit, the size and mtime of every file git lists
-//! (tracked, plus untracked files git doesn't ignore), the mtime of each
-//! directory holding one, and the untracked list itself. A query checks the
+//! (tracked, plus untracked files git doesn't ignore; a submodule's
+//! directory is left out), the mtime of each directory holding one,
+//! directly or below, and the untracked list itself. Any change to a
+//! listed file counts, even one the manifest's include and exclude globs
+//! leave out of the index: the check errs towards "stale". A query checks the
 //! snapshot against the checkout ([`Snapshot::check`]).
 //!
 //! The check runs on every query, so its common path spawns no process:
@@ -40,7 +43,7 @@ pub struct FileStat {
     pub stat: Option<Stat>,
 }
 
-/// A directory holding at least one listed file.
+/// A directory holding at least one listed file, directly or below.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirStat {
     /// Its path from the source's root; the root itself is `""`.
@@ -56,7 +59,8 @@ pub struct Snapshot {
     pub head: String,
     /// Every file git lists, sorted by path.
     pub files: Vec<FileStat>,
-    /// Every directory holding one of `files`, sorted by path.
+    /// Every directory holding one of `files`, directly or below, sorted
+    /// by path.
     pub dirs: Vec<DirStat>,
     /// The untracked files git doesn't ignore, sorted.
     pub untracked: Vec<String>,
@@ -126,14 +130,29 @@ impl Snapshot {
         let mut paths = git_paths(root, &["--cached", "--others"])?;
         paths.dedup();
         let untracked = git_paths(root, &["--others"])?;
+        // A submodule is listed as one path, its directory: left out, so a
+        // write inside it, which the index never reads, isn't a change.
         let files: Vec<FileStat> = paths
             .into_iter()
-            .map(|path| {
-                let stat = stat(&root.join(&path));
-                FileStat { path, stat }
+            .filter_map(|path| {
+                let meta = fs::symlink_metadata(root.join(&path)).ok();
+                if meta.as_ref().is_some_and(fs::Metadata::is_dir) {
+                    return None;
+                }
+                let stat = meta.as_ref().and_then(stat_of);
+                Some(FileStat { path, stat })
             })
             .collect();
-        let dirs: BTreeSet<&str> = files.iter().map(|f| parent(&f.path)).collect();
+        // Every ancestor of a listed file, not just its parent: a new tree
+        // under a directory that holds only directories moves that
+        // directory's mtime and no other listed one.
+        let mut dirs = BTreeSet::new();
+        for file in &files {
+            let mut dir = parent(&file.path);
+            while dirs.insert(dir) && !dir.is_empty() {
+                dir = parent(dir);
+            }
+        }
         let dirs = dirs
             .into_iter()
             .map(|path| DirStat {
@@ -353,10 +372,14 @@ fn parent(path: &str) -> &str {
 /// `path`'s own size and mtime, not a symlink's target's; `None` when it
 /// can't be read.
 fn stat(path: &Path) -> Option<Stat> {
-    let meta = fs::symlink_metadata(path).ok()?;
+    stat_of(&fs::symlink_metadata(path).ok()?)
+}
+
+/// The size and mtime `meta` holds.
+fn stat_of(meta: &fs::Metadata) -> Option<Stat> {
     Some(Stat {
         size: meta.len(),
-        mtime_ns: mtime_ns(&meta)?,
+        mtime_ns: mtime_ns(meta)?,
     })
 }
 
@@ -690,6 +713,40 @@ pub(crate) mod tests {
         let change = check(&repo, &snapshot).unwrap();
         assert_eq!(change, Change::UntrackedAdded);
         assert_eq!(change.kind(), "untracked_added");
+    }
+
+    #[test]
+    fn a_new_tree_under_a_directory_of_only_directories_is_added() {
+        let repo = Repo::new();
+        repo.write("crates/one/src/lib.rs", "fn one() {}\n");
+        repo.commit();
+        let snapshot = Snapshot::take(repo.root()).unwrap();
+        let dirs: Vec<_> = snapshot.dirs.iter().map(|d| d.path.as_str()).collect();
+        assert_eq!(dirs, ["", "crates", "crates/one", "crates/one/src", "src"]);
+        // Only `crates/` and the new directories change: no directory that
+        // holds a listed file directly does.
+        repo.write("crates/two/src/lib.rs", "fn two() {}\n");
+        repo.touch("crates");
+        assert_eq!(check(&repo, &snapshot), Some(Change::UntrackedAdded));
+    }
+
+    #[test]
+    fn a_write_inside_a_submodule_stays_fresh() {
+        let repo = Repo::new();
+        let sha = repo.git(&["rev-parse", "HEAD"]);
+        fs::create_dir(repo.root().join("sub")).unwrap();
+        repo.git(&[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("160000,{sha},sub"),
+        ]);
+        repo.git(&["commit", "-q", "-m", "submodule"]);
+        let snapshot = Snapshot::take(repo.root()).unwrap();
+        assert!(snapshot.files.iter().all(|f| f.path != "sub"));
+        repo.write("sub/build.out", "noise\n");
+        repo.touch("sub");
+        assert_eq!(check(&repo, &snapshot), None);
     }
 
     #[test]

@@ -98,29 +98,23 @@ impl Pending {
             Pending::Settled(staleness) => return Ok(staleness),
             Pending::Local { corpus, sources } => (corpus, sources),
         };
-        // Decode every record before checking any, so a malformed one is an
-        // error whichever source is stale.
-        let sources = sources
-            .into_iter()
-            .map(|source| {
-                let snapshot = source
-                    .record
-                    .map(|(head, files, dirs, untracked)| {
-                        Snapshot::decode(&corpus, head, &files, &dirs, &untracked)
-                    })
-                    .transpose()?;
-                Ok((source.name, source.root, snapshot))
-            })
-            .collect::<Result<Vec<_>>>()?;
-        for (name, root, snapshot) in sources {
-            let change = match snapshot {
+        for source in sources {
+            let change = match source.record {
                 None => "no freshness record".to_owned(),
-                Some(snapshot) => match snapshot.check(Path::new(&root)) {
-                    Ok(None) => continue,
-                    Ok(Some(change)) => change.to_string(),
-                    Err(err) => format!("can't check {root}: {err}"),
-                },
+                Some((head, files, dirs, untracked)) => {
+                    // A record that doesn't decode is as good as none: the
+                    // check errs towards stale, never fails the query.
+                    match Snapshot::decode(&corpus, head, &files, &dirs, &untracked) {
+                        Err(_) => "malformed freshness record".to_owned(),
+                        Ok(snapshot) => match snapshot.check(Path::new(&source.root)) {
+                            Ok(None) => continue,
+                            Ok(Some(change)) => change.to_string(),
+                            Err(err) => format!("can't check {}: {err}", source.root),
+                        },
+                    }
+                }
             };
+            let name = source.name;
             return Ok(Staleness {
                 stale: true,
                 reason: Some(format!("{name}: {change}")),
@@ -152,7 +146,8 @@ impl Store {
     /// # Errors
     ///
     /// [`crate::Error::InvalidCorpus`] when the corpus was never fully
-    /// indexed or holds a malformed record, and SQLite errors.
+    /// indexed, and SQLite errors. A malformed record makes its source
+    /// stale, as a missing one does.
     pub fn staleness(&self) -> Result<Staleness> {
         self.pending()?.resolve()
     }
@@ -470,6 +465,16 @@ mod tests {
         corpus.store.check_fresh(false).unwrap_err();
         corpus.age(1);
         corpus.store.check_fresh(false).unwrap();
+        // Young enough to pass the age check, and still stale by its
+        // local source.
+        assert_eq!(
+            corpus.staleness(),
+            Staleness {
+                stale: true,
+                reason: Some("app: src/a.rs changed".to_owned()),
+                refuse: false,
+            }
+        );
     }
 
     #[test]
@@ -495,6 +500,26 @@ mod tests {
         assert_eq!(
             corpus.staleness().reason.as_deref(),
             Some("old: no freshness record")
+        );
+    }
+
+    #[test]
+    fn a_malformed_record_is_stale_not_an_error() {
+        let repo = Repo::new();
+        let mut corpus = Corpus::new();
+        corpus.add_local("app", &repo);
+        corpus
+            .store
+            .conn
+            .execute("UPDATE source_freshness SET files = x'00ff00'", [])
+            .unwrap();
+        assert_eq!(
+            corpus.staleness(),
+            Staleness {
+                stale: true,
+                reason: Some("app: malformed freshness record".to_owned()),
+                refuse: false,
+            }
         );
     }
 

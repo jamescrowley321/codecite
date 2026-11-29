@@ -51,8 +51,12 @@ Run on 2026-11-29 (f052c57), load averages (1 min) 4.6 to 6.1.
 | linux | 91166 | hot | 65.58 | 83.00 | +26.6% | +19.55 |
 
 Every history repository is inside the issue's 10% bar warm (2.0% to 5.6%,
-a median of 0.3 to 0.4 ms a call). Hot is noisier: its p50 is about 2 ms, so
-identity-stack's +26.9% is a 0.21 ms median paired difference. Linux pays
+a median of 0.3 to 0.4 ms a call). The bar is judged on warm: it is the
+`codecite search` an agent runs, one process per call on a warm page cache.
+Hot is an MCP tool call to a long-lived server, whose p50 is about 2 ms, so
+independent p50s swing: identity-stack's +26.9% is a 0.21 ms median paired
+difference. Hot's median paired differences are 0.12 to 0.23 ms, 6 to 12% of
+its p50, so an MCP call on a small repository can pay a little over 10%. Linux pays
 about 25 ms a query: stating 91,166 files over 16 threads still outlasts a
 65 ms query. Cold searches got slightly faster because the stats warm the
 work tree's inodes while the database is read, which is load noise as much
