@@ -813,22 +813,52 @@ fn run_index(manifest: &Manifest, from: IndexFrom<'_>, if_stale: bool) -> anyhow
     }
     let fetcher = Fetcher::new(dirs.cache_dir().join("documents"));
     let clones = Clones::new(dirs.cache_dir().join("repos"));
-    let summary = index_corpus(
+    index_until_settled(
         &mut store,
-        manifest,
-        &WalkOptions::default(),
-        &fetcher,
-        &clones,
+        if_stale,
+        |store| Ok(is_stale(store, manifest)),
+        |store| {
+            let summary = index_corpus(store, manifest, &WalkOptions::default(), &fetcher, &clones)
+                .with_context(|| format!("indexing corpus `{corpus}`"))?;
+            match from {
+                IndexFrom::Manifest(manifest_path) => store.set_manifest_path(manifest_path)?,
+                // A work tree pins nothing, so no manifest's pins may be
+                // checked.
+                IndexFrom::WorkTree(_) => store.clear_manifest_path()?,
+            }
+            println!("indexed corpus `{corpus}` into {}", path.display());
+            println!("{summary}");
+            Ok(())
+        },
     )
-    .with_context(|| format!("indexing corpus `{corpus}`"))?;
-    match from {
-        IndexFrom::Manifest(manifest_path) => store.set_manifest_path(manifest_path)?,
-        // A work tree pins nothing, so no manifest's pins may be checked.
-        IndexFrom::WorkTree(_) => store.clear_manifest_path()?,
+}
+
+/// Indexes the corpus `store` holds the lock on, then indexes it again for
+/// as long as another run leaves the rerun marker and `stale` says the
+/// corpus needs it, so a change made during a run is never left out.
+///
+/// A marker already there when the lock was taken is dropped, since this
+/// run is about to index anyway. With `check_first`, as for `--if-stale`,
+/// the first pass also runs only when `stale`: the run this one raced may
+/// have just published. The marker is removed before each recheck, so one
+/// left during a recheck or a pass asks for one more.
+fn index_until_settled(
+    store: &mut Store,
+    check_first: bool,
+    mut stale: impl FnMut(&Store) -> anyhow::Result<bool>,
+    mut index: impl FnMut(&mut Store) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    store.take_rerun()?;
+    let mut due = !check_first || stale(store)?;
+    loop {
+        if due {
+            index(store)?;
+        }
+        if !store.take_rerun()? {
+            return Ok(());
+        }
+        due = stale(store)?;
     }
-    println!("indexed corpus `{corpus}` into {}", path.display());
-    println!("{summary}");
-    Ok(())
 }
 
 /// Whether an `--if-stale` run must index the corpus file at `path`: it is
@@ -1939,6 +1969,184 @@ mod tests {
             panic!("not index");
         };
         assert!(print_hashes);
+    }
+
+    /// A store holding the lock on a fresh corpus file in a temp dir.
+    fn locked_store() -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_for_index(&dir.path().join("app.db")).unwrap();
+        (dir, store)
+    }
+
+    #[test]
+    fn without_a_marker_the_holder_indexes_once() {
+        let (dir, mut store) = locked_store();
+        let (mut checks, mut runs) = (0, 0);
+        index_until_settled(
+            &mut store,
+            false,
+            |_| {
+                checks += 1;
+                Ok(true)
+            },
+            |_| {
+                runs += 1;
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!((checks, runs), (0, 1));
+        assert!(!dir.path().join("app.db.rerun").exists());
+    }
+
+    #[test]
+    fn a_marker_left_during_a_run_makes_the_holder_check_again() {
+        let (dir, mut store) = locked_store();
+        let path = dir.path().join("app.db");
+        // A run that found the lock held while the first pass indexed.
+        let (mut checks, mut runs) = (0, 0);
+        index_until_settled(
+            &mut store,
+            false,
+            |_| {
+                checks += 1;
+                Ok(true)
+            },
+            |_| {
+                runs += 1;
+                if runs == 1 {
+                    Store::mark_rerun(&path).unwrap();
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!((checks, runs), (1, 2));
+        assert!(!dir.path().join("app.db.rerun").exists());
+
+        // The same, but the first pass already indexed the change.
+        let (mut checks, mut runs) = (0, 0);
+        index_until_settled(
+            &mut store,
+            false,
+            |_| {
+                checks += 1;
+                Ok(false)
+            },
+            |_| {
+                runs += 1;
+                Store::mark_rerun(&path).unwrap();
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!((checks, runs), (1, 1));
+        assert!(!dir.path().join("app.db.rerun").exists());
+    }
+
+    #[test]
+    fn a_holder_drops_a_leftover_marker_and_checks_first_when_asked() {
+        let (dir, mut store) = locked_store();
+        let path = dir.path().join("app.db");
+        // A marker from a run that raced one which has since finished.
+        Store::mark_rerun(&path).unwrap();
+        let (mut checks, mut runs) = (0, 0);
+        index_until_settled(
+            &mut store,
+            true,
+            |_| {
+                checks += 1;
+                Ok(false)
+            },
+            |_| {
+                runs += 1;
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!((checks, runs), (1, 0));
+        assert!(!path.with_extension("db.rerun").exists());
+    }
+
+    #[test]
+    fn a_commit_made_during_an_index_is_indexed_before_the_holder_lets_go() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("app");
+        fs::create_dir_all(&repo).unwrap();
+        let git = |args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args([
+                    "-c",
+                    "user.name=codecite",
+                    "-c",
+                    "user.email=codecite@example.com",
+                ])
+                .args(["-c", "commit.gpgsign=false"])
+                .args(args)
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_WORK_TREE")
+                .env_remove("GIT_INDEX_FILE")
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        fs::write(repo.join("README.md"), "# App\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "readme"]);
+        let corpus = RepoCorpus::discover(&repo).unwrap();
+        let path = tmp.path().join("app.db");
+        let mut store = Store::open_for_index(&path).unwrap();
+        let fetcher = Fetcher::new(tmp.path().join("documents"));
+        let clones = Clones::new(tmp.path().join("repos"));
+        let mut runs = 0;
+        index_until_settled(
+            &mut store,
+            false,
+            |store| Ok(is_stale(store, &corpus.manifest)),
+            |store| {
+                index_corpus(
+                    store,
+                    &corpus.manifest,
+                    &WalkOptions::default(),
+                    &fetcher,
+                    &clones,
+                )?;
+                runs += 1;
+                if runs == 1 {
+                    // A commit lands after the walk, and its hook finds
+                    // the lock held.
+                    fs::write(
+                        repo.join("retry.rs"),
+                        "/// Waits longer after each failure.\npub fn backoff_jitter() {}\n",
+                    )
+                    .unwrap();
+                    git(&["add", "."]);
+                    git(&["commit", "-q", "-m", "retry"]);
+                    Store::mark_rerun(&path).unwrap();
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(runs, 2);
+        assert!(!store.staleness().unwrap().stale);
+        let hits = store
+            .search(&SearchQuery {
+                text: "backoff_jitter",
+                language: None,
+                path: None,
+                only: None,
+                limit: 10,
+                allow_stale: false,
+            })
+            .unwrap();
+        assert!(
+            hits.iter().any(|hit| hit.citation.contains("retry.rs")),
+            "{hits:?}"
+        );
     }
 
     #[test]
