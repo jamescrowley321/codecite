@@ -375,7 +375,7 @@ mod tests {
             url: "https://example.com",
             revision,
             license_spdx: None,
-            license_class: if kind == "document" { "quote" } else { "adapt" },
+            license_class: Some(if kind == "document" { "quote" } else { "adapt" }),
             is_current: current,
             obsoleted_by: None,
             updated_by: None,

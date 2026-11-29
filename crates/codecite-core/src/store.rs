@@ -178,6 +178,12 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0016_document_text.sql"),
         read_compatible: false,
     },
+    // Makes `source.license_class` nullable. Every value an older file
+    // holds is still valid, and queries read the column the same way.
+    Migration {
+        sql: include_str!("../migrations/0017_optional_license_class.sql"),
+        read_compatible: true,
+    },
 ];
 
 /// The version whose migration clears the chunk text a document's text
@@ -2111,6 +2117,123 @@ mod tests {
                 if reason.contains("schema version 15") && reason.contains("codecite index")),
             "{err:?}"
         );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_source_may_have_no_license_class() {
+        let dir = scratch("no-class");
+        let path = dir.join("corpus.db");
+        let store = Store::open_read_write(&path).unwrap();
+        store
+            .conn
+            .execute(
+                "INSERT INTO source (name, kind, url, revision, license_class, indexed_at)
+                 VALUES ('s', 'local', '.', 'abc', NULL, 'now')",
+                [],
+            )
+            .unwrap();
+        let class: Option<String> = store
+            .conn
+            .query_row("SELECT license_class FROM source", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(class, None);
+        drop(store);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A version 16 corpus: one classed source with a document, a chunk,
+    /// a guidance scope and its text.
+    fn version_16_file(path: &Path) {
+        raw(path)
+            .execute_batch(&format!(
+                "{}
+                 INSERT INTO meta (key, value) VALUES ('schema_version', '16'),
+                   ('indexed_at', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), ('max_age_days', '30');
+                 INSERT INTO source (id, name, kind, url, revision, license_spdx, license_class,
+                                     indexed_at, guidance, role_globs)
+                   VALUES (1, 'app', 'local', '/src/app', 'abc', 'MIT', 'quote', 'then', 1,
+                           '{{\"test\":[\"t/**\"]}}');
+                 INSERT INTO document (id, source_id, path, language, content_hash)
+                   VALUES (1, 1, 'src/lib.rs', 'rust', x'01');
+                 INSERT INTO document_text (document_id, text) VALUES (1, 'fn a() {{}}');",
+                up_to(16)
+            ))
+            .unwrap();
+    }
+
+    #[test]
+    fn version_17_keeps_every_source_and_its_children() {
+        let dir = scratch("v16");
+        let path = dir.join("corpus.db");
+        version_16_file(&path);
+
+        let store = Store::open_read_write(&path).unwrap();
+        assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
+        let row: (String, Option<String>, Option<String>, i64, Option<String>) = store
+            .conn
+            .query_row(
+                "SELECT name, license_spdx, license_class, guidance, role_globs FROM source",
+                [],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            row,
+            (
+                "app".into(),
+                Some("MIT".into()),
+                Some("quote".into()),
+                1,
+                Some(r#"{"test":["t/**"]}"#.into())
+            )
+        );
+        let count = |sql: &str| -> i64 { store.conn.query_row(sql, [], |row| row.get(0)).unwrap() };
+        assert_eq!(count("SELECT count(*) FROM document"), 1);
+        assert_eq!(count("SELECT count(*) FROM document_text"), 1);
+        // The indexes the rebuild dropped are back, and the class is
+        // nullable.
+        assert_eq!(
+            count(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'index'
+                 AND name IN ('source_name', 'source_version')"
+            ),
+            2
+        );
+        assert_eq!(
+            count(
+                "SELECT \"notnull\" FROM pragma_table_info('source') WHERE name = 'license_class'"
+            ),
+            0
+        );
+        // Deleting a source still deletes its documents.
+        store
+            .conn
+            .execute_batch("PRAGMA foreign_keys = ON; DELETE FROM source;")
+            .unwrap();
+        assert_eq!(count("SELECT count(*) FROM document"), 0);
+        drop(store);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn read_only_reads_a_version_16_file_with_a_warning() {
+        let dir = scratch("ro-v16");
+        let path = dir.join("corpus.db");
+        version_16_file(&path);
+
+        let store = Store::open_read_only(&path).unwrap();
+        assert_eq!(store.schema_version().unwrap(), 16);
+        assert!(store.schema_warning.is_some());
+        drop(store);
         fs::remove_dir_all(&dir).unwrap();
     }
 

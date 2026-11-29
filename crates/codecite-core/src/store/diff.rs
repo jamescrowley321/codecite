@@ -1295,7 +1295,7 @@ mod tests {
             url: "https://example.com",
             revision,
             license_spdx: None,
-            license_class: "quote",
+            license_class: Some("quote"),
             is_current: current,
             obsoleted_by: None,
             updated_by: None,

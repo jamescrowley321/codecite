@@ -30,8 +30,9 @@ pub struct SourceRecord<'a> {
     pub revision: &'a str,
     /// The license as the manifest writes it.
     pub license_spdx: Option<&'a str>,
-    /// `adapt`, `approach_only`, `quote` or `excluded`.
-    pub license_class: &'a str,
+    /// `adapt`, `approach_only`, `quote` or `excluded`, or `None` when the
+    /// manifest gives the source no `use`, which is stored as `NULL`.
+    pub license_class: Option<&'a str>,
     /// Whether this is the version of a document that queries cite by
     /// default. Always true for a source that isn't a document.
     pub is_current: bool,
@@ -596,7 +597,7 @@ mod tests {
             url: "/src/app",
             revision: "0123456789abcdef0123456789abcdef01234567",
             license_spdx: Some("MIT"),
-            license_class: "adapt",
+            license_class: Some("adapt"),
             is_current: true,
             obsoleted_by: None,
             updated_by: None,
@@ -612,7 +613,7 @@ mod tests {
             url: "https://www.rfc-editor.org/rfc/rfc9449.html",
             revision: sha256,
             license_spdx: Some("IETF Trust"),
-            license_class: "quote",
+            license_class: Some("quote"),
             is_current,
             obsoleted_by: None,
             updated_by: None,

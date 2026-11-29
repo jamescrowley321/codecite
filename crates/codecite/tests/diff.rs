@@ -22,7 +22,7 @@ fn version(store: &mut Store, revision: &str, current: bool, text: &str) {
             url: "https://example.com",
             revision,
             license_spdx: None,
-            license_class: "quote",
+            license_class: Some("quote"),
             is_current: current,
             obsoleted_by: None,
             updated_by: None,

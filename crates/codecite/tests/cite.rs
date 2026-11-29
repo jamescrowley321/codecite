@@ -26,7 +26,7 @@ fn document<'a>(name: &'a str, revision: &'a str) -> SourceRecord<'a> {
         url: "https://example.com",
         revision,
         license_spdx: None,
-        license_class: "quote",
+        license_class: Some("quote"),
         is_current: true,
         obsoleted_by: None,
         updated_by: None,
@@ -92,7 +92,7 @@ fn data_home() -> tempfile::TempDir {
     let app = store
         .upsert_source(&SourceRecord {
             kind: "local",
-            license_class: "adapt",
+            license_class: Some("adapt"),
             ..document("app", HEAD)
         })
         .unwrap();

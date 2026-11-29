@@ -765,7 +765,7 @@ mod tests {
             url: "https://example.com",
             revision,
             license_spdx: Some("MIT"),
-            license_class: class,
+            license_class: Some(class),
             is_current: true,
             obsoleted_by: None,
             updated_by: None,

@@ -640,7 +640,7 @@ mod tests {
             url: "https://example.com",
             revision,
             license_spdx: None,
-            license_class: "quote",
+            license_class: Some("quote"),
             is_current: true,
             obsoleted_by: None,
             updated_by: None,
@@ -750,7 +750,7 @@ mod tests {
         let app = store
             .upsert_source(&SourceRecord {
                 kind: "local",
-                license_class: "adapt",
+                license_class: Some("adapt"),
                 ..document("app", HEAD)
             })
             .unwrap();
