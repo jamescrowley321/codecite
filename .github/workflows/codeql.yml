@@ -52,7 +52,14 @@ jobs:
       - name: Check for a docs-only change
         id: docs
         if: github.event_name == 'pull_request'
-        run: scripts/ci-docs-only.sh
+        # The base branch's copy decides, so a PR can't edit the classifier
+        # to skip its own gates; with no base copy, every job runs.
+        run: |
+          if git show HEAD^1:scripts/ci-docs-only.sh >"$RUNNER_TEMP/ci-docs-only.sh" 2>/dev/null; then
+            bash "$RUNNER_TEMP/ci-docs-only.sh"
+          else
+            echo "docs_only=false" >>"$GITHUB_OUTPUT"
+          fi
 
       # Every language is analysed from source, so there is no build step.
       # `config` is empty except where a matrix entry scopes the analysis.

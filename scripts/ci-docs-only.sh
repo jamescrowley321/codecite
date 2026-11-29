@@ -12,7 +12,11 @@
 # Documentation means files under docs/, Markdown files at the repository
 # root, and Markdown files directly in ralph/. Anything else, including
 # Markdown under evals/ (frozen eval tasks) or website/ (built by docs-build),
-# runs the full gate. Fails closed: any error prints docs_only=false.
+# runs the full gate. docs/usage.md is not documentation here: its
+# agent-snippet block is compiled into a Rust test (crates/codecite/src/hook.rs)
+# and read by the evals (evals/src/codecite_evals/task.py). Renames count both
+# paths (--no-renames), so moving code into docs/ runs the full gate. Fails
+# closed: any error prints docs_only=false.
 set -uo pipefail
 
 emit() {
@@ -26,7 +30,7 @@ emit() {
 base="${1:-HEAD^1}"
 head="${2:-HEAD}"
 
-if ! changed="$(git diff --name-only "$base" "$head" 2>/dev/null)"; then
+if ! changed="$(git diff --no-renames --name-only "$base" "$head" 2>/dev/null)"; then
   echo "could not diff $base..$head; running every job" >&2
   emit false
 fi
@@ -36,6 +40,7 @@ fi
 
 while IFS= read -r path; do
   case "$path" in
+    docs/usage.md) emit false ;;
     docs/*) ;;
     */*) [[ "$path" == ralph/*.md && "$path" != ralph/*/* ]] || emit false ;;
     *.md) ;;

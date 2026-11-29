@@ -34,12 +34,13 @@ check() {
 }
 
 check true docs/design.md
-check true docs/superpowers/specs/2026-11-28-x.md docs/usage.md
+check true docs/superpowers/specs/2026-11-28-x.md docs/design.md
 check true README.md AGENTS.md
 check true ralph/PROMPT.md
 check true docs/img/diagram.svg
 check false src/main.rs
-check false docs/usage.md crates/codecite/src/main.rs
+check false docs/design.md crates/codecite/src/main.rs
+check false docs/usage.md
 check false Cargo.toml
 check false evals/tasks/house-rules/README.md
 check false website/docs/intro.md
@@ -47,6 +48,28 @@ check false ralph/tests/review-1.md
 check false ralph/run.sh
 check false .github/workflows/ci.yml
 check false
+
+# check_rename <expected> <from> <to> : a base commit holding <from>, then
+# `git mv` to <to>; the deleted source path must be classified too.
+check_rename() {
+  local want="$1" from="$2" to="$3" dir got
+  dir="$(mktemp -d)"
+  git -C "$dir" init -q
+  mkdir -p "$dir/$(dirname "$from")" "$dir/$(dirname "$to")"
+  printf 'fn main() {}\n' >"$dir/$from"
+  git -C "$dir" add -A
+  git -C "$dir" -c user.email=t@t -c user.name=t commit -q -m base
+  git -C "$dir" mv "$from" "$to"
+  git -C "$dir" -c user.email=t@t -c user.name=t commit -q -m move
+  got="$(cd "$dir" && "$script")"
+  if [[ "$got" == "docs_only=$want" ]]; then echo "ok: mv $from $to -> $want"; else echo "FAIL: mv $from $to -> $got (want $want)"; fail=1; fi
+  rm -rf "$dir"
+}
+
+check_rename false src/a.rs docs/a.rs
+check_rename false deny.toml docs/deny.toml
+check_rename false src/hook.rs NOTES.md
+check_rename true docs/old.md docs/new.md
 
 # Fails closed when the diff can't be computed.
 dir="$(mktemp -d)"

@@ -42,7 +42,14 @@ jobs:
       - run: scripts/tests/ci-docs-only.test.sh
       - id: docs
         if: github.event_name == 'pull_request'
-        run: scripts/ci-docs-only.sh
+        # The base branch's copy decides, so a PR can't edit the classifier
+        # to skip its own gates; with no base copy, every job runs.
+        run: |
+          if git show HEAD^1:scripts/ci-docs-only.sh >"$RUNNER_TEMP/ci-docs-only.sh" 2>/dev/null; then
+            bash "$RUNNER_TEMP/ci-docs-only.sh"
+          else
+            echo "docs_only=false" >>"$GITHUB_OUTPUT"
+          fi
 
   fmt:
     name: fmt
