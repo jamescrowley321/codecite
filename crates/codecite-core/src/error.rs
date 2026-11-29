@@ -45,6 +45,16 @@ pub enum Error {
         source: std::io::Error,
     },
 
+    /// The corpus's rerun marker, `<corpus>.db.rerun`, couldn't be created
+    /// or removed.
+    #[error("could not update the rerun marker {}: {source}", path.display())]
+    RerunMarker {
+        /// The marker, `<corpus>.db.rerun`.
+        path: PathBuf,
+        /// Why it couldn't be updated.
+        source: std::io::Error,
+    },
+
     /// The corpus's lock file was opened but couldn't be locked, for a
     /// reason other than another run holding it: a filesystem without
     /// file locks.
@@ -347,6 +357,7 @@ impl Error {
             Error::CorpusLocked { .. } => "corpus_locked",
             Error::CorpusLockFailed { .. } => "corpus_lock_failed",
             Error::LockFileUnusable { .. } => "lock_file_unusable",
+            Error::RerunMarker { .. } => "rerun_marker",
             Error::Sqlite(_) => "sqlite",
             Error::SchemaTooNew { .. } => "schema_too_new",
             Error::InvalidCorpusName { .. } => "invalid_corpus_name",

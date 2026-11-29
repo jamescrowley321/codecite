@@ -11,7 +11,7 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{BUSY_TIMEOUT, Store};
 use crate::{Error, Result, TERMS_VERSION};
@@ -65,6 +65,50 @@ impl Store {
             self.lock = Some(lock(&self.path)?);
         }
         Ok(())
+    }
+
+    /// Asks the run that holds the corpus's lock to index once more when it
+    /// finishes, by creating `<corpus>.db.rerun`. An associated function,
+    /// since the caller couldn't take the lock and so holds no store.
+    pub fn mark_rerun(path: &Path) -> Result<()> {
+        let marker = rerun_path(path);
+        OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&marker)
+            .map(drop)
+            .map_err(|source| Error::RerunMarker {
+                path: marker,
+                source,
+            })
+    }
+
+    /// Removes the corpus's rerun marker and says whether there was one:
+    /// `true` asks the lock holder to check its corpus again.
+    pub fn take_rerun(&self) -> Result<bool> {
+        let marker = rerun_path(&self.path);
+        match std::fs::remove_file(&marker) {
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(source) => Err(Error::RerunMarker {
+                path: marker,
+                source,
+            }),
+        }
+    }
+
+    /// The sha256 of the manifest the last published run indexed, or
+    /// `None` before the first one.
+    pub fn manifest_hash(&self) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'manifest_hash'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?)
     }
 
     /// Records the start of a run, in its own transaction, and returns its
@@ -199,6 +243,13 @@ impl Store {
 fn lock_path(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(".lock");
+    PathBuf::from(name)
+}
+
+/// The rerun marker of the corpus at `path`: `<corpus>.db.rerun`.
+fn rerun_path(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".rerun");
     PathBuf::from(name)
 }
 
@@ -484,6 +535,50 @@ mod tests {
         assert!(message.contains(&*lock_file.to_string_lossy()), "{message}");
         assert!(message.contains("No such file"), "{message}");
         assert!(!message.contains("local filesystem"), "{message}");
+    }
+
+    #[test]
+    fn a_rerun_marker_is_taken_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("corpus.db");
+        let store = Store::open_for_index(&path).unwrap();
+        // No marker: nothing to take.
+        assert!(!store.take_rerun().unwrap());
+
+        Store::mark_rerun(&path).unwrap();
+        assert!(dir.path().join("corpus.db.rerun").exists());
+        // Marking twice is the same as once.
+        Store::mark_rerun(&path).unwrap();
+        assert!(store.take_rerun().unwrap());
+        assert!(!dir.path().join("corpus.db.rerun").exists());
+        assert!(!store.take_rerun().unwrap());
+    }
+
+    #[test]
+    fn a_rerun_marker_that_cannot_be_made_names_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("no-such-dir").join("corpus.db");
+        let err = Store::mark_rerun(&missing).unwrap_err();
+        let marker = dir.path().join("no-such-dir").join("corpus.db.rerun");
+        assert!(
+            matches!(&err, Error::RerunMarker { path, source }
+                if *path == marker && source.kind() == std::io::ErrorKind::NotFound),
+            "{err:?}"
+        );
+        assert_eq!(err.kind(), "rerun_marker");
+        assert!(err.to_string().contains(&*marker.to_string_lossy()));
+    }
+
+    #[test]
+    fn the_manifest_hash_is_the_last_published_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("corpus.db");
+        let mut store = Store::open_for_index(&path).unwrap();
+        assert_eq!(store.manifest_hash().unwrap(), None);
+        let run = store.start_run(&RUN).unwrap();
+        store.begin_publish().unwrap();
+        store.publish_run(run, &RunCounts::default()).unwrap();
+        assert_eq!(store.manifest_hash().unwrap().as_deref(), Some("ab12"));
     }
 
     #[test]
