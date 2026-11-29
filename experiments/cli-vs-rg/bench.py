@@ -5,11 +5,14 @@ Subcommands: validate, prepare, measure, summarize. See README.md.
 """
 
 import argparse
+import gzip
 import json
 import math
 import os
 from pathlib import Path
+import random
 import re
+import shutil
 import statistics
 import subprocess
 import sys
@@ -272,6 +275,187 @@ def cmd_validate(args):
     print(f'{len(checks)} questions hold their class rules')
 
 
+# Measuring.
+GREP_TOOLS = ('rg-n', 'rg-l', 'git-grep')
+CODECITE_TOOLS = ('codecite-search', 'codecite-grep', 'codecite-def')
+STATES = ('warm', 'cold')
+
+
+def pairs(questions):
+    """Every (question, tool) call one round makes, in question then tool order."""
+    probe = dict(rg='rg', binary='codecite', corpus='c', tree='t')
+    return [(q, tool) for q in questions for tool in TOOLS if argv(tool, q, probe) is not None]
+
+
+def round_order(calls, repo, state, rnd):
+    """The round's calls shuffled with a fixed seed, so a load swing doesn't land on one tool."""
+    shuffled = list(calls)
+    random.Random(f'{repo}/{state}/{rnd}').shuffle(shuffled)
+    return shuffled
+
+
+def evict_files(paths):
+    """Drop each file's pages from the page cache; returns how many files it reached."""
+    reached = 0
+    for path in paths:
+        try:
+            fd = os.open(path, os.O_RDONLY)
+        except FileNotFoundError:
+            continue
+        try:
+            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+            reached += 1
+        finally:
+            os.close(fd)
+    return reached
+
+
+def run_call(cmd, cwd, env, evict):
+    """One timed call: wall milliseconds around the whole process, start included."""
+    if evict is not None:
+        evict()
+    start = time.monotonic()
+    result = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True)
+    ms = (time.monotonic() - start) * 1000
+    return dict(ms=round(ms, 3), bytes=len(result.stdout), lines=result.stdout.count(b'\n'),
+                exit=result.returncode, stderr=result.stderr.decode(errors='replace').strip())
+
+
+def tool_binary(tool, ctx):
+    """The executable a cold call of `tool` loads, resolved through symlinks."""
+    name = {'rg-n': ctx['rg'], 'rg-l': ctx['rg'], 'git-grep': 'git',
+            'codegraph': 'codegraph'}.get(tool, ctx['binary'])
+    found = shutil.which(str(name))
+    return Path(found).resolve() if found else None
+
+
+def versions(ctx):
+    def first_line(cmd):
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        lines = (result.stdout or result.stderr).strip().splitlines()
+        return lines[0] if lines else f'(no version output, exit {result.returncode})'
+    return dict(rg=first_line([ctx['rg'], '--version']), git=first_line(['git', '--version']),
+                codecite=first_line([ctx['binary'], '--version']),
+                codegraph=first_line(['codegraph', '--version']))
+
+
+def calls_path(run, repo):
+    return results_dir(run) / f'calls-{repo}.jsonl'
+
+
+def measure(run, data, repos, binary, rg, rounds, cold_rounds, states):
+    out = results_dir(run)
+    out.mkdir(parents=True, exist_ok=True)
+    meta_path = out / 'metadata.json'
+    meta = json.loads(meta_path.read_text()) if meta_path.exists() else {'repos': {}}
+    for repo in repos:
+        entry = data['repos'][repo]
+        tree = tree_dir(run, repo)
+        ctx = dict(rg=rg, binary=str(binary), corpus=repo, tree=tree)
+        meta['versions'] = versions(ctx)
+        envs = dict(codecite=codecite_env(run), codegraph=codegraph_env(run), other=os.environ)
+        work = pairs(entry['questions'])
+        path = calls_path(run, repo)
+        # A rerun of a state replaces that state's rows.
+        kept = [line for line in (path.read_text().splitlines() if path.exists() else [])
+                if json.loads(line)['state'] not in states]
+        path.write_text(''.join(line + '\n' for line in kept))
+        load_before = os.getloadavg()
+        with path.open('a') as stream:
+            for state in states:
+                tree_files = list(cold_files(tree, db_path(run, repo), None)) if state == 'cold' else []
+                timed_rounds = rounds if state == 'warm' else cold_rounds
+                for rnd in range(timed_rounds + 1):
+                    print(f'{repo}: {state} round {rnd}/{timed_rounds}', flush=True)
+                    for q, tool in round_order(work, repo, state, rnd):
+                        cmd = argv(tool, q, ctx)
+                        env = envs['codecite' if tool.startswith('codecite') else
+                                   'codegraph' if tool == 'codegraph' else 'other']
+                        evict = None
+                        if state == 'cold':
+                            files = tree_files + [b for b in [tool_binary(tool, ctx)] if b]
+                            evict = lambda files=files: evict_files(files)
+                        got = run_call(cmd, tree, env, evict)
+                        if got['exit'] not in ok_codes(tool):
+                            raise SystemExit(f"{repo}: exit {got['exit']} from {cmd}: {got['stderr']}")
+                        del got['stderr']
+                        row = dict(repo=repo, id=q['id'], tool=tool, state=state, round=rnd,
+                                   **{'class': q['class']}, **got)
+                        stream.write(json.dumps(row, sort_keys=True) + '\n')
+        meta['repos'][repo] = dict(commit=entry['commit'], load_before=load_before,
+                                   load_after=os.getloadavg(), rounds=rounds,
+                                   cold_rounds=cold_rounds)
+        meta_path.write_text(json.dumps(meta, indent=2, sort_keys=True) + '\n')
+
+
+def fmt_ms(value):
+    return f'{value:.1f}'
+
+
+def summarize_calls(calls):
+    """Markdown: per repository, a tool x state table, then where a grep tool beats codecite."""
+    timed_calls = [c for c in calls if c['round'] > 0]
+    order = {name: i for i, name in enumerate(REPOS)}
+    repos = sorted({c['repo'] for c in timed_calls}, key=lambda r: (order.get(r, len(order)), r))
+    lines = []
+    for repo in repos:
+        mine = [c for c in timed_calls if c['repo'] == repo]
+        lines += [f'## {repo}', '',
+                  '| tool | state | calls | p50 ms | p95 ms | median bytes |',
+                  '| --- | --- | ---: | ---: | ---: | ---: |']
+        for state in STATES:
+            for tool in TOOLS:
+                rows = [c for c in mine if c['tool'] == tool and c['state'] == state]
+                if not rows:
+                    continue
+                ms = [c['ms'] for c in rows]
+                size = statistics.median(c['bytes'] for c in rows)
+                lines.append(f'| {tool} | {state} | {len(rows)} | {fmt_ms(p50(ms))} | '
+                             f'{fmt_ms(p95(ms))} | {size:g} |')
+        wins = []
+        for cls in CLASSES:
+            for state in STATES:
+                def p50_of(tool):
+                    ms = [c['ms'] for c in mine
+                          if c['tool'] == tool and c['class'] == cls and c['state'] == state]
+                    return p50(ms) if ms else None
+                ours = [(p50_of(t), t) for t in CODECITE_TOOLS if p50_of(t) is not None]
+                if not ours:
+                    continue
+                best_ms, best = min(ours)
+                theirs = [f'{t} {fmt_ms(p50_of(t))} ms' for t in GREP_TOOLS
+                          if p50_of(t) is not None and p50_of(t) < best_ms]
+                if theirs:
+                    wins.append(f"- {cls}, {state}: {', '.join(theirs)}; "
+                                f'best codecite {best} {fmt_ms(best_ms)} ms')
+        heading = 'Where rg or git grep has a lower p50 than every codecite command:'
+        lines += ['', heading, '', *wins] if wins else ['', f'{heading} none.']
+        lines.append('')
+    return '\n'.join(lines)
+
+
+def read_calls(run):
+    calls = []
+    for path in sorted(results_dir(run).glob('calls-*.jsonl*')):
+        opener = gzip.open if path.suffix == '.gz' else open
+        with opener(path, 'rt') as stream:
+            calls += [json.loads(line) for line in stream if line.strip()]
+    return calls
+
+
+def cmd_measure(args):
+    states = [args.state] if args.state else list(STATES)
+    measure(args.run_dir.resolve(), load_questions(), args.repo or REPOS,
+            args.binary.resolve(strict=True), args.rg, args.rounds, args.cold_rounds, states)
+
+
+def cmd_summarize(args):
+    text = '# cli-vs-rg results\n\nGenerated by `bench.py summarize`; see README.md.\n\n'
+    path = results_dir(args.run_dir) / 'summary.md'
+    path.write_text(text + summarize_calls(read_calls(args.run_dir)))
+    print(f'wrote {path}')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
@@ -287,6 +471,18 @@ def main():
     p.add_argument('--no-index', dest='index', action='store_false',
                    help='work trees and manifests only')
     p.set_defaults(func=cmd_prepare)
+    p = sub.add_parser('measure', help='time every tool on every question, warm and cold')
+    p.add_argument('run_dir', type=Path)
+    p.add_argument('--binary', type=Path, required=True)
+    p.add_argument('--rg', default=os.environ.get('RG', 'rg'))
+    p.add_argument('--repo', action='append', choices=REPOS)
+    p.add_argument('--rounds', type=int, default=10, help='timed warm rounds')
+    p.add_argument('--cold-rounds', type=int, default=5, help='timed cold rounds')
+    p.add_argument('--state', choices=STATES, help='one state only (default both)')
+    p.set_defaults(func=cmd_measure)
+    p = sub.add_parser('summarize', help='write results/summary.md from the calls')
+    p.add_argument('run_dir', type=Path)
+    p.set_defaults(func=cmd_summarize)
     args = parser.parse_args()
     args.func(args)
 

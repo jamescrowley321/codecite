@@ -192,5 +192,90 @@ class Prepare(unittest.TestCase):
         self.assertFalse((self.run_dir / 'results' / 'index.jsonl').exists())
 
 
+def call(tool, cls, state, ms, rnd=1, bytes_=100, repo='fx', qid='q'):
+    return dict(repo=repo, id=qid, tool=tool, state=state, round=rnd, ms=ms, bytes=bytes_,
+                lines=1, exit=0, **{'class': cls})
+
+
+class Summarize(unittest.TestCase):
+    CALLS = [
+        call('rg-n', 'exact-symbol', 'warm', 4.0, bytes_=50),
+        call('codecite-search', 'exact-symbol', 'warm', 9.0, bytes_=400),
+        call('codecite-def', 'exact-symbol', 'warm', 6.0, bytes_=80),
+        # Round 0 is untimed: never in a summary.
+        call('rg-n', 'exact-symbol', 'warm', 900.0, rnd=0),
+    ]
+
+    def test_table_and_rg_wins(self):
+        self.assertEqual(bench.summarize_calls(self.CALLS), '\n'.join([
+            '## fx',
+            '',
+            '| tool | state | calls | p50 ms | p95 ms | median bytes |',
+            '| --- | --- | ---: | ---: | ---: | ---: |',
+            '| rg-n | warm | 1 | 4.0 | 4.0 | 50 |',
+            '| codecite-search | warm | 1 | 9.0 | 9.0 | 400 |',
+            '| codecite-def | warm | 1 | 6.0 | 6.0 | 80 |',
+            '',
+            'Where rg or git grep has a lower p50 than every codecite command:',
+            '',
+            '- exact-symbol, warm: rg-n 4.0 ms; best codecite codecite-def 6.0 ms',
+            '',
+        ]))
+
+    def test_no_wins(self):
+        calls = [call('rg-n', 'miss', 'cold', 8.0), call('codecite-grep', 'miss', 'cold', 5.0)]
+        text = bench.summarize_calls(calls)
+        self.assertIn('| rg-n | cold | 1 | 8.0 | 8.0 | 100 |', text)
+        self.assertIn('Where rg or git grep has a lower p50 than every codecite command: none.',
+                      text)
+
+    def test_repos_in_bench_order_and_states_warm_then_cold(self):
+        calls = [call('rg-n', 'miss', 'cold', 2.0, repo='linux'),
+                 call('rg-n', 'miss', 'warm', 1.0, repo='linux'),
+                 call('rg-n', 'miss', 'warm', 1.0, repo='codecite')]
+        text = bench.summarize_calls(calls)
+        self.assertLess(text.index('## codecite'), text.index('## linux'))
+        self.assertLess(text.index('| rg-n | warm |', text.index('## linux')),
+                        text.index('| rg-n | cold |'))
+
+
+class Plan(unittest.TestCase):
+    QUESTIONS = [{'id': 'a', 'text': 'x', 'class': 'rare-term'},
+                 {'id': 'b', 'text': 'y', 'class': 'exact-symbol'}]
+
+    def test_pairs_skip_def_on_terms(self):
+        pairs = bench.pairs(self.QUESTIONS)
+        self.assertEqual(len(pairs), 2 * len(bench.TOOLS) - 1)
+        self.assertNotIn(('a', 'codecite-def'), {(q['id'], t) for q, t in pairs})
+
+    def test_round_order_is_shuffled_and_reproducible(self):
+        pairs = bench.pairs(self.QUESTIONS)
+        one = bench.round_order(pairs, 'fx', 'warm', 1)
+        self.assertEqual(one, bench.round_order(pairs, 'fx', 'warm', 1))
+        self.assertEqual(sorted(map(repr, one)), sorted(map(repr, pairs)))
+        self.assertNotEqual([bench.round_order(pairs, 'fx', 'warm', r) for r in range(1, 5)],
+                            [pairs] * 4)
+
+
+class RunCall(unittest.TestCase):
+    def test_measures_bytes_lines_and_exit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            got = bench.run_call(['printf', 'a\\nbb\\n'], cwd=tmp, env=os.environ, evict=None)
+            self.assertEqual((got['bytes'], got['lines'], got['exit']), (5, 2, 0))
+            self.assertGreater(got['ms'], 0)
+
+    def test_evicts_before_the_call(self):
+        seen = []
+        with tempfile.TemporaryDirectory() as tmp:
+            bench.run_call(['true'], cwd=tmp, env=os.environ, evict=lambda: seen.append(1))
+        self.assertEqual(seen, [1])
+
+    def test_evict_files_tolerates_a_vanished_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'a'
+            path.write_text('a')
+            self.assertEqual(bench.evict_files([path, Path(tmp) / 'gone']), 1)
+
+
 if __name__ == '__main__':
     unittest.main()
