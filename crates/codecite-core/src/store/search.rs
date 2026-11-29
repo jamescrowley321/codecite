@@ -263,8 +263,7 @@ impl Store {
         names: &[String],
         query: &SearchQuery<'_>,
     ) -> Result<Vec<SearchResult>> {
-        let precut = PRECUT_FACTOR.saturating_mul(query.limit);
-        self.ranked_with(fts, names, query, Some(precut))
+        self.ranked_with(fts, names, query, precut_size(query))
     }
 
     /// [`Store::ranked`] with the pre-cut's size given: `None` scores every
@@ -708,6 +707,18 @@ const PRECUT: &str = "SELECT rowid, -bm25(chunk_fts, ?2, ?3, ?4) AS raw
      WHERE chunk_fts MATCH ?1
      ORDER BY raw DESC
      LIMIT ?5";
+
+/// The pre-cut's size for `query`, or `None` to score every match.
+///
+/// A filter (language, path, `only`) skips the pre-cut. The full statement
+/// computes BM25 only for the matches the filter keeps, while [`PRECUT`]
+/// computes it for every match, which on a warm page cache costs more than
+/// the chunk reads it saves: a path filter's search took twice as long on
+/// FHIR and Kubernetes with the pre-cut.
+fn precut_size(query: &SearchQuery<'_>) -> Option<u32> {
+    let filtered = query.language.is_some() || query.path.is_some() || query.only.is_some();
+    (!filtered).then(|| PRECUT_FACTOR.saturating_mul(query.limit))
+}
 
 /// The chunks of the symbols whose name key is in the JSON array `?1`:
 /// every chunk a name boost could lift, matched or not.
@@ -1930,6 +1941,32 @@ mod tests {
             f.store.search(&q).unwrap(),
             f.store.ranked_with(&fts, &names, &q, None).unwrap()
         );
+    }
+
+    #[test]
+    fn only_an_unfiltered_search_precuts() {
+        let q = SearchQuery {
+            limit: 3,
+            ..query("token")
+        };
+        assert_eq!(precut_size(&q), Some(3 * PRECUT_FACTOR));
+        let filtered = [
+            SearchQuery {
+                language: Some("rust"),
+                ..q.clone()
+            },
+            SearchQuery {
+                path: Some("web/*"),
+                ..q.clone()
+            },
+            SearchQuery {
+                only: Some(Scope::Code),
+                ..q.clone()
+            },
+        ];
+        for q in filtered {
+            assert_eq!(precut_size(&q), None, "{q:?}");
+        }
     }
 
     #[test]
