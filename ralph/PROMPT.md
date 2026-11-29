@@ -71,6 +71,7 @@ A change to indexing, search, ranking or the CLI's output is judged on the histo
 ## Rules
 
 - ONE issue per iteration's work. Never start a second issue.
+- A long background job (a benchmark, a full index) is waited for inside the iteration: Bash calls of at most 10 minutes (`timeout: 600000`) each running an until-loop that sleeps 60 s between checks, for up to about 20 minutes in all (the iteration timeout is 30). End the iteration only if the job is still running after that. Never end an iteration right after a single "still running" check: each one costs an iteration, and the run stops at `max_iterations`.
 - Follow `AGENTS.md`: conventional commits, `<type>/<short-description>` branches, no private ID schemes (refer to `#N`), the code wins over the docs, so fix any stale doc in the same PR.
 - `git add <paths>`, never `git add .` or `-A`. Commit messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Never push to `main`, never merge, never force-push a branch that isn't in the ledger, never create or edit label definitions, never add the `eval` label (the owner runs one eval on the combined changes once the queue lands), and never change GitHub repo settings (those live in Terraform in oss-admin).
