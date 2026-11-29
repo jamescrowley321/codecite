@@ -2,6 +2,7 @@
 
 mod assist;
 mod check;
+mod corpus_arg;
 mod graph;
 mod hook;
 
