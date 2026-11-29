@@ -16,7 +16,7 @@ use codecite_core::{
 use sha2::{Digest, Sha256};
 
 use crate::{
-    CHUNKER_VERSION, Checkout, Chunker, Clones, DocumentSource, Error, Fetcher, GitSource,
+    CHUNKER_VERSION, Checkout, Chunker, Chunks, Clones, DocumentSource, Error, Fetcher, GitSource,
     GuidanceError, GuidanceRule, GuidanceSource, Language, LicenseClass, LocalSource, LocalTree,
     MAX_DOCUMENT_SIZE, Manifest, Result, SkipReason, Source, SpecError, SpecSection, WalkOptions,
     decode_scip, document::split_document, manifest::excluded, read_scip_bytes, split_guidance,
@@ -40,6 +40,10 @@ pub struct IndexSummary {
     pub cached: usize,
     /// Files not indexed, counted by reason.
     pub skipped: BTreeMap<SkipReason, usize>,
+    /// Code files whose nested definitions were partly left inside their
+    /// parent because their chunks reached the chunk-byte cap
+    /// ([`crate::CHUNK_BYTES_FACTOR`] times the file's size).
+    pub flattened: usize,
     /// Manifest sources not indexed, with the reason.
     pub skipped_sources: Vec<(String, &'static str)>,
     /// Sources deleted from the store because the run did not index them.
@@ -585,7 +589,8 @@ fn index_tree(
                 .or_default() += 1;
             continue;
         };
-        let chunks = chunker.chunk(&file.path, &text);
+        let Chunks { chunks, flattened } = chunker.chunk_file(&file.path, &text);
+        summary.flattened += usize::from(flattened);
         let symbol_ids: Vec<Option<String>> = chunks
             .iter()
             .map(|c| c.symbol.as_ref().map(|s| s.scip_id(name, &file.path)))
@@ -971,6 +976,13 @@ impl fmt::Display for IndexSummary {
                 .map(|(reason, count)| format!("{count} {}", reason.label()))
                 .collect();
             writeln!(f, "skipped: {}", parts.join(", "))?;
+        }
+        if self.flattened > 0 {
+            writeln!(
+                f,
+                "flattened: {} files past the chunk-byte cap",
+                self.flattened
+            )?;
         }
         for (name, reason) in &self.skipped_sources {
             writeln!(f, "source {name} not indexed: {reason}")?;
@@ -3017,6 +3029,7 @@ mod tests {
             downloaded: 1,
             cached: 2,
             skipped: BTreeMap::from([(SkipReason::Ignored, 3), (SkipReason::Binary, 1)]),
+            flattened: 2,
             skipped_sources: vec![("client".into(), "use = \"excluded\"")],
             removed_sources: vec!["old".into()],
             unpinned_guidance: vec!["rules".into()],
@@ -3044,6 +3057,7 @@ mod tests {
              chunks: 9 written\n\
              fetched: 1 downloaded, 2 from the cache\n\
              skipped: 3 ignored, 1 binary\n\
+             flattened: 2 files past the chunk-byte cap\n\
              source client not indexed: use = \"excluded\"\n\
              source old removed: the run no longer indexes it\n\
              scip app: 2 documents, 6 symbols given SCIP IDs, 3 added, 30 occurrences, 12 edges; \
