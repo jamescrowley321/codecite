@@ -100,6 +100,7 @@ recommended so the settings travel with the repository:
 name = "myservice-main"     # the corpus name; else the root directory's name
 include = ["src/**"]        # index only these paths; everything when empty
 exclude = ["vendor/**"]     # skip these paths
+include_generated = false   # true indexes lockfiles, generated, vendored and minified files
 
 [roles]                     # as a manifest source's roles (see Set a source's roles)
 test = ["spec/**"]
@@ -110,6 +111,7 @@ test = ["spec/**"]
 | `name` | The corpus name. ASCII letters, digits, `-`, `_` and `.`, not starting with `.` |
 | `include` | Globs of paths to index, from the root; all files when empty |
 | `exclude` | Globs of paths to skip |
+| `include_generated` | `true` indexes lockfiles, minified files and files `.gitattributes` marks generated or vendored, which are skipped by default |
 | `[roles]` | `test`, `example` and `docs` globs that replace the path conventions |
 
 `scip` and `scip_sha256` are refused here. A SCIP indexer runs project code,
@@ -211,6 +213,7 @@ imports = ["requests", "httpx"]
 | `path` | `local`, `guidance` | The top of a git work tree, or a guidance Markdown file (a relative one starts at the manifest's directory); `~` expands |
 | `url`, `commit` | `git` | The repository and a 40-character lowercase commit |
 | `include`, `exclude` | `local`, `git` | Globs over paths |
+| `include_generated` | `local`, `git` | `true` indexes lockfiles, minified files and files `.gitattributes` marks generated or vendored; `false` (the default) skips them |
 | `roles` | `local`, `git` | Globs for `test`, `example` and `docs` files, each replacing that role's path convention for the source. See Set a source's roles |
 | `scip` | `local`, `git` | A SCIP index of the source (a relative path starts at the manifest's directory); `~` expands. See Find references and callers |
 | `scip_sha256` | `local`, `git` with `scip` | The 64-character lowercase hash the index must have; without it the run's summary names the source as unpinned |
@@ -446,12 +449,23 @@ indexed corpus `identity` into ~/.local/share/codecite/identity.db
 documents: 886 written, 0 unchanged, 0 removed
 chunks: 13468 written
 fetched: 0 downloaded, 58 from the cache
-skipped: 39 ignored, 7 deny-listed, 4 symlink, 1 binary
+skipped: 39 ignored, 7 deny-listed, 4 symlink, 1 binary, 3 lockfile, 2 generated, 1 minified
+flattened: 1 files past the chunk-byte cap
 elapsed: 2.12s
 ```
 
 Skipped files are never indexed: what git ignores, deny-listed secrets (`.env*`,
-keys and certificates), symlinks, binaries and files over 1 MiB.
+keys and certificates), symlinks, binaries and files over 1 MiB. By default so
+are lockfiles (`Cargo.lock`, `package-lock.json`, `go.sum` and others, by exact
+name), files `.gitattributes` marks `linguist-generated` or `linguist-vendored`,
+and minified files (a line over 4 KiB, or a mean line over 300 bytes in a file
+over 1 KiB; Markdown, reStructuredText, AsciiDoc and `.txt` never count).
+`linguist-generated=false` or `linguist-vendored=false` on a path keeps it, and
+`include_generated = true` on the source, or in `.codecite.toml`, keeps them all.
+
+A code file's chunks hold at most four times its bytes. Past that, a nested
+definition stays inside its parent's chunk instead of getting its own, and the
+`flattened` line counts the files where that happened.
 
 ### List corpora
 
