@@ -9,8 +9,8 @@ use codecite_core::{
 };
 
 use super::{
-    HUMAN_SNIPPET_CHARS, abbreviate_commit, cut, escape_controls, project_dirs, provenance,
-    to_stdout, write_json,
+    HUMAN_SNIPPET_CHARS, abbreviate_commit, corpus_arg, cut, escape_controls, project_dirs,
+    provenance, to_stdout, write_json,
 };
 
 /// What `codecite refs -h` says it prints.
@@ -21,8 +21,8 @@ every reference shares them, then one line each:
 
 /// What `codecite refs --help` adds.
 pub(crate) const REFS_HELP: &str = "Examples:
-  codecite refs myrepo validate
-  codecite refs myrepo Client.validate --json
+  codecite refs validate
+  codecite refs Client.validate --json
   codecite refs myrepo 'rust-analyzer cargo app 0.1.0 client/impl#[Client]validate().'
 Needs a SCIP index on the symbol's source (`scip` in the manifest).
 Output: a header `N reference(s) to <id>`, with ` · <license> · indexed <at>` when
@@ -38,7 +38,7 @@ one line per symbol, nearest first:
 
 /// What `codecite graph --help` adds.
 pub(crate) const GRAPH_HELP: &str = "Examples:
-  codecite graph callers myrepo check
+  codecite graph callers check
   codecite graph callees myrepo Client.validate --depth 2 --json
 Needs a SCIP index on the symbol's source (`scip` in the manifest).
 Output: a header `N caller(s) of <id> within <depth> call(s)` (or `callee(s)`), then
@@ -49,11 +49,12 @@ one line per symbol, nearest first:
 /// `codecite refs`'s arguments.
 #[derive(Args)]
 pub(crate) struct RefsArgs {
-    /// The corpus to look in.
-    corpus: String,
-    /// The symbol: its name as written (`validate`), dotted with the names
-    /// it is inside (`Client.validate`), or its SCIP ID.
-    symbol: String,
+    /// An optional corpus, then the symbol: its name as written
+    /// (`validate`), dotted with the names it is inside (`Client.validate`),
+    /// or its SCIP ID. The corpus defaults to the one indexing the current
+    /// directory.
+    #[arg(required = true, num_args = 1..=2, value_name = "WORDS")]
+    words: Vec<String>,
     /// Leave out references below this confidence: 3 exact, 2 extracted,
     /// 1 inferred, 0 ambiguous.
     #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=i64::from(MAX_CONFIDENCE)))]
@@ -70,31 +71,38 @@ pub(crate) struct RefsArgs {
 #[derive(Subcommand)]
 pub(crate) enum GraphCommand {
     /// Print the symbols that call a symbol, out to `--depth` calls.
-    #[command(after_long_help = "Examples:
-  codecite graph callers myrepo check
+    #[command(
+        override_usage = "codecite graph callers [OPTIONS] [CORPUS] <SYMBOL>",
+        after_long_help = "Examples:
+  codecite graph callers check
   codecite graph callers myrepo Client.validate --depth 3 --json
 Output: a header `N caller(s) of <id> within <depth> call(s)`, then one line per
 symbol, nearest first:
-  <distance> · <citation> · <kind> <name> · calls <via> at <call site> · <license>")]
+  <distance> · <citation> · <kind> <name> · calls <via> at <call site> · <license>"
+    )]
     Callers(WalkArgs),
     /// Print the symbols a symbol calls, out to `--depth` calls.
-    #[command(after_long_help = "Examples:
-  codecite graph callees myrepo login
+    #[command(
+        override_usage = "codecite graph callees [OPTIONS] [CORPUS] <SYMBOL>",
+        after_long_help = "Examples:
+  codecite graph callees login
   codecite graph callees myrepo login --depth 2 --json
 Output: a header `N callee(s) of <id> within <depth> call(s)`, then one line per
 symbol, nearest first:
-  <distance> · <citation> · <kind> <name> · called by <via> at <call site> · <license>")]
+  <distance> · <citation> · <kind> <name> · called by <via> at <call site> · <license>"
+    )]
     Callees(WalkArgs),
 }
 
 /// A graph walk's arguments.
 #[derive(Args)]
 pub(crate) struct WalkArgs {
-    /// The corpus to look in.
-    corpus: String,
-    /// The symbol: its name as written (`validate`), dotted with the names
-    /// it is inside (`Client.validate`), or its SCIP ID.
-    symbol: String,
+    /// An optional corpus, then the symbol: its name as written
+    /// (`validate`), dotted with the names it is inside (`Client.validate`),
+    /// or its SCIP ID. The corpus defaults to the one indexing the current
+    /// directory.
+    #[arg(required = true, num_args = 1..=2, value_name = "WORDS")]
+    words: Vec<String>,
     /// How many calls away to go: 1 for direct callers or callees, at most
     /// 10.
     #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_GRAPH_DEPTH)))]
@@ -115,9 +123,10 @@ pub(crate) struct WalkArgs {
 /// `codecite refs`: opens the corpus read-only and prints every line that
 /// references the symbol, as JSON or in a short human form.
 pub(crate) fn refs(args: &RefsArgs) -> anyhow::Result<()> {
+    let (corpus, symbol) = corpus_arg::one("refs", args.words.clone())?;
     let dirs = project_dirs()?;
-    let store = Store::open_corpus(dirs.data_dir(), &args.corpus)?;
-    let found = store.references(&args.symbol, args.min_confidence, args.allow_stale)?;
+    let store = Store::open_corpus(dirs.data_dir(), &corpus)?;
+    let found = store.references(&symbol, args.min_confidence, args.allow_stale)?;
     to_stdout(|out| {
         if args.json {
             write_json(out, serde_json::to_value(&found)?)?;
@@ -135,10 +144,15 @@ pub(crate) fn walk(command: &GraphCommand) -> anyhow::Result<()> {
         GraphCommand::Callers(args) => (args, Direction::Callers),
         GraphCommand::Callees(args) => (args, Direction::Callees),
     };
+    let command = match direction {
+        Direction::Callers => "graph callers",
+        Direction::Callees => "graph callees",
+    };
+    let (corpus, symbol) = corpus_arg::one(command, args.words.clone())?;
     let dirs = project_dirs()?;
-    let store = Store::open_corpus(dirs.data_dir(), &args.corpus)?;
+    let store = Store::open_corpus(dirs.data_dir(), &corpus)?;
     let graph = store.graph(&GraphQuery {
-        symbol: &args.symbol,
+        symbol: &symbol,
         direction,
         depth: args.depth,
         min_confidence: args.min_confidence,
