@@ -61,7 +61,7 @@ pub fn add_sources(
                 commit: git.commit.clone(),
                 license: DetectedLicense {
                     spdx: git.license.clone(),
-                    class: git.license_class,
+                    class: git.license_class.unwrap_or(LicenseClass::ApproachOnly),
                 },
                 skipped: true,
             }),
@@ -86,7 +86,7 @@ pub fn add_sources(
                 url: url.clone(),
                 commit: commit.clone(),
                 license: None,
-                license_class: LicenseClass::Adapt,
+                license_class: None,
                 include: Vec::new(),
                 exclude: Vec::new(),
                 scip: None,
@@ -246,10 +246,10 @@ mod tests {
             (mit.url().as_str(), mit_commit.as_str())
         );
         assert_eq!(git[0].license.as_deref(), Some("MIT"));
-        assert_eq!(git[0].license_class, LicenseClass::Adapt);
+        assert_eq!(git[0].license_class, Some(LicenseClass::Adapt));
         assert_eq!(git[1].commit, bare_commit);
         assert_eq!(git[1].license, None);
-        assert_eq!(git[1].license_class, LicenseClass::ApproachOnly);
+        assert_eq!(git[1].license_class, Some(LicenseClass::ApproachOnly));
         // The clone is where the next index run looks for it.
         assert!(setup.clones.path(&mit.url()).join("LICENSE").is_file());
     }

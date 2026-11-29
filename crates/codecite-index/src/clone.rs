@@ -365,7 +365,7 @@ mod tests {
             url: remote.url(),
             commit: commit.into(),
             license: None,
-            license_class: LicenseClass::Adapt,
+            license_class: Some(LicenseClass::Adapt),
             include: Vec::new(),
             exclude: Vec::new(),
             scip: None,

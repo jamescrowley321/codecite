@@ -16,9 +16,7 @@ use codecite_core::{
     MAX_READ_LINES, MAX_SEARCH_LIMIT, ReadOptions, ReadResult, Requirements, RequirementsOptions,
     Scope, SearchQuery, SearchResult, SearchResults, Store, is_corpus_name,
 };
-use codecite_index::{
-    Clones, Fetcher, LicenseClass, Manifest, Source, WalkOptions, add_sources, index_corpus,
-};
+use codecite_index::{Clones, Fetcher, Manifest, Source, WalkOptions, add_sources, index_corpus};
 
 /// Command-line arguments.
 #[derive(Parser)]
@@ -1460,7 +1458,7 @@ fn print_document_hashes(manifest: &Manifest, fetcher: &Fetcher) -> anyhow::Resu
             },
             _ => continue,
         };
-        if doc.license_class == LicenseClass::Excluded {
+        if source.is_excluded() {
             continue;
         }
         let hash = fetcher.fetch_hash(&doc)?;

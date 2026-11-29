@@ -18,7 +18,8 @@ use crate::{
     CHUNKER_VERSION, Checkout, Chunker, Clones, DocumentSource, Error, Fetcher, GitSource,
     GuidanceError, GuidanceRule, GuidanceSource, Language, LicenseClass, LocalSource, LocalTree,
     MAX_DOCUMENT_SIZE, Manifest, Result, SkipReason, Source, SpecError, SpecSection, WalkOptions,
-    decode_scip, document::split_document, read_scip_bytes, split_guidance, split_spec, walk_local,
+    decode_scip, document::split_document, manifest::excluded, read_scip_bytes, split_guidance,
+    split_spec, walk_local,
 };
 
 /// What an index run did.
@@ -130,7 +131,7 @@ fn index_sources(
     let mut documents = Vec::new();
     for source in &manifest.sources {
         if let Source::Document(doc) = source
-            && doc.license_class != LicenseClass::Excluded
+            && !excluded(doc.license_class)
         {
             let fetched = fetcher.fetch_pinned(doc)?;
             if fetched.from_cache {
@@ -148,7 +149,7 @@ fn index_sources(
         let Source::Guidance(rules) = source else {
             continue;
         };
-        if rules.license_class == LicenseClass::Excluded {
+        if excluded(rules.license_class) {
             continue;
         }
         if let Some(doc) = rules.as_document() {
@@ -185,10 +186,10 @@ fn index_sources(
     let mut scip: Vec<Option<Vec<ScipDocument>>> = Vec::with_capacity(manifest.sources.len());
     for source in &manifest.sources {
         let (name, path, pin) = match source {
-            Source::Git(git) if git.license_class != LicenseClass::Excluded => {
+            Source::Git(git) if !excluded(git.license_class) => {
                 (git_name(git), git.scip.as_ref(), git.scip_sha256.as_ref())
             }
-            Source::Local(local) if local.license_class != LicenseClass::Excluded => (
+            Source::Local(local) if !excluded(local.license_class) => (
                 local
                     .name
                     .clone()
@@ -225,7 +226,7 @@ fn index_sources(
     }
     for source in &manifest.sources {
         if let Source::Git(git) = source
-            && git.license_class != LicenseClass::Excluded
+            && !excluded(git.license_class)
         {
             clones.fetch(git)?;
         }
@@ -243,7 +244,7 @@ fn index_sources(
     store.clear_all_scip()?;
     for (source, scip) in manifest.sources.iter().zip(&scip) {
         let walked = match source {
-            Source::Local(local) if local.license_class != LicenseClass::Excluded => {
+            Source::Local(local) if !excluded(local.license_class) => {
                 let tree = walk_local(local, options)?;
                 Walked {
                     name: source_name(local, &tree),
@@ -256,7 +257,7 @@ fn index_sources(
                     checkout: None,
                 }
             }
-            Source::Git(git) if git.license_class != LicenseClass::Excluded => {
+            Source::Git(git) if !excluded(git.license_class) => {
                 let (tree, checkout) = walk_git(clones, git, options)?;
                 Walked {
                     name: git_name(git),
@@ -284,7 +285,7 @@ fn index_sources(
                 continue;
             }
             Source::Document(doc) => {
-                if doc.license_class == LicenseClass::Excluded {
+                if excluded(doc.license_class) {
                     summary
                         .skipped_sources
                         .push((doc.name.clone(), "use = \"excluded\""));
@@ -292,7 +293,7 @@ fn index_sources(
                 continue;
             }
             Source::Guidance(rules) => {
-                if rules.license_class == LicenseClass::Excluded {
+                if excluded(rules.license_class) {
                     summary
                         .skipped_sources
                         .push((rules.name.clone(), "use = \"excluded\""));
@@ -361,7 +362,7 @@ fn document_aliases(manifest: &Manifest) -> Result<SpecAliases> {
             Source::Guidance(rules) => (&rules.name, &rules.aliases),
             _ => continue,
         };
-        if source.license_class() == LicenseClass::Excluded {
+        if source.is_excluded() {
             continue;
         }
         for alias in names {
@@ -402,13 +403,13 @@ pub fn pins(manifest: &Manifest) -> Vec<ManifestPin> {
         .sources
         .iter()
         .filter_map(|source| match source {
-            Source::Git(git) if git.license_class != LicenseClass::Excluded => {
+            Source::Git(git) if !excluded(git.license_class) => {
                 Some(pin(git_name(git), &git.commit))
             }
-            Source::Document(doc) if doc.license_class != LicenseClass::Excluded => {
+            Source::Document(doc) if !excluded(doc.license_class) => {
                 Some(pin(doc.name.clone(), &doc.sha256))
             }
-            Source::Guidance(rules) if rules.license_class != LicenseClass::Excluded => rules
+            Source::Guidance(rules) if !excluded(rules.license_class) => rules
                 .sha256
                 .as_deref()
                 .map(|sha256| pin(rules.name.clone(), sha256)),
@@ -498,7 +499,7 @@ struct Walked<'a> {
     /// source.
     url: String,
     license: Option<&'a str>,
-    license_class: LicenseClass,
+    license_class: Option<LicenseClass>,
     /// The source's role globs, which replace the path conventions.
     roles: &'a RoleGlobs,
     /// The walk. Its HEAD is the commit results cite: a local checkout's
@@ -524,7 +525,7 @@ fn index_tree(
         url: &walked.url,
         revision: &tree.head,
         license_spdx: walked.license,
-        license_class: Some(walked.license_class.as_str()),
+        license_class: walked.license_class.map(LicenseClass::as_str),
         is_current: true,
         obsoleted_by: None,
         updated_by: None,
@@ -626,7 +627,7 @@ fn index_document(
         url: &doc.url,
         revision: &doc.sha256,
         license_spdx: doc.license.as_deref(),
-        license_class: Some(doc.license_class.as_str()),
+        license_class: doc.license_class.map(LicenseClass::as_str),
         is_current: doc.current,
         obsoleted_by: doc.obsoleted_by.as_deref(),
         updated_by: doc.updated_by.as_deref(),
@@ -753,7 +754,7 @@ fn index_guidance(
         url: &url,
         revision,
         license_spdx: rules.license.as_deref(),
-        license_class: Some(rules.license_class.as_str()),
+        license_class: rules.license_class.map(LicenseClass::as_str),
         is_current: true,
         obsoleted_by: None,
         updated_by: None,
@@ -1026,7 +1027,7 @@ mod tests {
             name: name.map(str::to_owned),
             path: repo.path().to_owned(),
             license: Some("MIT".into()),
-            license_class: LicenseClass::Adapt,
+            license_class: Some(LicenseClass::Adapt),
             include: Vec::new(),
             exclude: Vec::new(),
             scip: None,
@@ -1041,7 +1042,7 @@ mod tests {
             url,
             sha256: sha256.into(),
             license: Some("IETF Trust".into()),
-            license_class: LicenseClass::Quote,
+            license_class: Some(LicenseClass::Quote),
             current: true,
             aliases: Vec::new(),
             obsoleted_by: None,
@@ -1075,7 +1076,7 @@ mod tests {
             url: remote.url(),
             commit: commit.into(),
             license: Some("Apache-2.0".into()),
-            license_class: LicenseClass::Adapt,
+            license_class: Some(LicenseClass::Adapt),
             include: Vec::new(),
             exclude: Vec::new(),
             scip: None,
@@ -1460,7 +1461,7 @@ mod tests {
             url,
             sha256,
             license: None,
-            license_class: LicenseClass::Quote,
+            license_class: Some(LicenseClass::Quote),
             aliases: vec!["House Rules".into()],
             scope: RuleScope::default(),
             rules: BTreeMap::new(),
@@ -1844,6 +1845,25 @@ mod tests {
     }
 
     #[test]
+    fn a_source_without_use_is_indexed_with_no_class() {
+        let repo = fixture();
+        let corpus = Corpus::new();
+        let mut source = local(&repo, Some("app"));
+        if let Source::Local(l) = &mut source {
+            l.license_class = None;
+        }
+        let summary = corpus.index(&manifest(vec![source]));
+
+        assert_eq!(summary.written, 3);
+        assert!(summary.skipped_sources.is_empty());
+        let class: Option<String> = corpus
+            .sql()
+            .query_row("SELECT license_class FROM source", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(class, None);
+    }
+
+    #[test]
     fn reindexing_rewrites_only_the_changed_document() {
         let repo = fixture();
         let corpus = Corpus::new();
@@ -1982,7 +2002,7 @@ mod tests {
 
         let mut excluded = local(&repo, Some("app"));
         if let Source::Local(l) = &mut excluded {
-            l.license_class = LicenseClass::Excluded;
+            l.license_class = Some(LicenseClass::Excluded);
         }
         let summary = corpus.index(&manifest(vec![excluded]));
         assert_eq!(summary.removed_sources, ["app"]);
@@ -2130,7 +2150,7 @@ mod tests {
         let mut excluded = git(&remote, &commit);
         if let Source::Git(g) = &mut excluded {
             g.name = Some("skipped".into());
-            g.license_class = LicenseClass::Excluded;
+            g.license_class = Some(LicenseClass::Excluded);
         }
         let pinned = guidance(None, Some("https://x/rules.md".into()), Some("cc".into()));
         let mut unpinned = guidance(Some("RULES.md".into()), None, None);
@@ -2575,7 +2595,7 @@ mod tests {
         g.name = Some("client".into());
         assert_eq!(git_name(g), "client");
 
-        g.license_class = LicenseClass::Excluded;
+        g.license_class = Some(LicenseClass::Excluded);
         let corpus = Corpus::new();
         let summary = corpus.index(&manifest(vec![source]));
         assert_eq!(
@@ -2921,7 +2941,7 @@ mod tests {
         let corpus = Corpus::new();
         let mut doc = document(server.url("/rfc9449.html"), &sha256(SPEC));
         if let Source::Document(d) = &mut doc {
-            d.license_class = LicenseClass::Excluded;
+            d.license_class = Some(LicenseClass::Excluded);
         }
         let summary = corpus.index(&manifest(vec![doc]));
         assert_eq!(server.requests(), 0);
