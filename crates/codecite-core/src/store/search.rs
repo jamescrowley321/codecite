@@ -512,8 +512,8 @@ impl Store {
                 continue;
             };
             if !by_name.contains_key(name) {
-                let older = match self.current_version(name)? {
-                    Some(current) => self.older_versions(name, current.id)?,
+                let older = match self.current_document(name)? {
+                    Some(current) => self.older_versions(name, current.id())?,
                     None => None,
                 };
                 by_name.insert(name.to_owned(), older);
@@ -544,7 +544,7 @@ impl Store {
     /// A corpus of local checkouts is never refused on age; whether one
     /// changed is [`Store::staleness`], which queries report and never
     /// refuse on. Only an old index pays for the source lookup.
-    pub(super) fn check_fresh(&self, allow_stale: bool) -> Result<()> {
+    pub fn check_fresh(&self, allow_stale: bool) -> Result<()> {
         let freshness = self.freshness()?;
         if freshness.is_stale() && !allow_stale && self.judged_by_age()? {
             return Err(Error::StaleIndex {

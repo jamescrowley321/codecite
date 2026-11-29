@@ -11,7 +11,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::Store;
-use super::read::{pinned, write_text};
+use super::read::write_text;
 use super::search::MAX_SNIPPET_LINES;
 use crate::{
     CitationError, Error, ReadOptions, ReadResult, Result, SpecCitation, SpecReference,
@@ -137,7 +137,7 @@ impl Finding {
 
     /// The finding `read`'s error stands for, or the error back when it
     /// stays an error.
-    fn from_error(err: Error) -> Result<Finding> {
+    pub fn from_error(err: Error) -> Result<Finding> {
         Ok(match err {
             Error::NoSuchSection {
                 document,
@@ -202,6 +202,27 @@ impl fmt::Display for Finding {
                 "ambiguous_document: {reference} names no document and is in {} current documents",
                 candidates.len()
             ),
+        }
+    }
+}
+
+impl CiteResult {
+    /// A resolved result from what `read` returned. Nothing supersedes it
+    /// yet: the caller that knows sets `superseded_by`.
+    pub fn from_read(read: ReadResult) -> CiteResult {
+        CiteResult {
+            resolved: true,
+            citation: Some(read.citation),
+            kind: Some(read.kind),
+            title: read.title,
+            anchor: read.anchor,
+            license_class: read.license_class,
+            indexed_at: Some(read.indexed_at),
+            text: Some(read.text),
+            truncated: Some(read.truncated),
+            strength: read.strength,
+            instruction: read.instruction,
+            ..CiteResult::default()
         }
     }
 }
@@ -285,7 +306,7 @@ impl Store {
     /// takes the URL's document when it names none.
     fn cite_link(&self, label: &str, url: &str, options: &CiteOptions) -> Result<CiteResult> {
         self.check_fresh(options.allow_stale)?;
-        let aliases = self.aliases()?;
+        let aliases = self.spec_aliases()?;
         let parse = |text: &str| match SpecReference::parse(text, &aliases) {
             Ok(Some(reference)) => Ok(reference),
             Ok(None) => Err(Error::NotACitation { text: text.into() }),
@@ -341,19 +362,8 @@ impl Store {
     fn resolved(&self, read: ReadResult) -> Result<CiteResult> {
         let superseded_by = self.superseded_by(&read.citation)?;
         Ok(CiteResult {
-            resolved: true,
-            citation: Some(read.citation),
-            kind: Some(read.kind),
-            title: read.title,
-            anchor: read.anchor,
-            license_class: read.license_class,
-            indexed_at: Some(read.indexed_at),
-            text: Some(read.text),
-            truncated: Some(read.truncated),
-            strength: read.strength,
-            instruction: read.instruction,
             superseded_by,
-            ..CiteResult::default()
+            ..CiteResult::from_read(read)
         })
     }
 
@@ -380,15 +390,15 @@ impl Store {
             return Ok(None);
         };
         if let Some(by) = obsoleted_by {
-            return Ok(Some(match self.current_version(&by)? {
-                Some(source) => pinned(&source),
+            return Ok(Some(match self.current_document(&by)? {
+                Some(source) => source.pinned(),
                 None => by,
             }));
         }
         if is_current {
             return Ok(None);
         }
-        Ok(self.current_version(c.doc())?.map(|s| pinned(&s)))
+        Ok(self.current_document(c.doc())?.map(|s| s.pinned()))
     }
 }
 
@@ -832,7 +842,7 @@ mod tests {
         let aliases: SpecAliases = [("OIDC Core", "openid-connect-core-1_0")]
             .into_iter()
             .collect();
-        store.set_aliases(&aliases).unwrap();
+        store.set_aliases(aliases.iter()).unwrap();
         store.set_indexed_at(30).unwrap();
         drop(store);
         Fixture {

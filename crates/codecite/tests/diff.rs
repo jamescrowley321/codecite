@@ -73,7 +73,7 @@ fn data_home() -> tempfile::TempDir {
         "2.4. Logout Token\n\niat\nREQUIRED. Issued at time, [Core] (S., “Core,” December 2023.).\nexp\nREQUIRED. Expiration time.",
     );
     let aliases: SpecAliases = [("Back-Channel Logout", DOC)].into_iter().collect();
-    store.set_aliases(&aliases).unwrap();
+    store.set_aliases(aliases.iter()).unwrap();
     store.set_indexed_at(30).unwrap();
     home
 }

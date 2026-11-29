@@ -11,7 +11,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::Store;
-use super::read::{instruction, pinned};
+use super::read::{instruction, source_row};
 use super::search::{MAX_SEARCH_LIMIT, MAX_SNIPPET_BYTES, snippet};
 use crate::{Keyword, Language, Result, imports, imports_dependency};
 
@@ -422,8 +422,8 @@ impl Store {
     /// keyword, by document name and in document order, with no scope yet.
     fn guidance_rules(&self) -> Result<Vec<RuleRow>> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT s.id, s.name, s.revision, s.license_class, s.indexed_at,
-                    c.number, c.title, c.strength,
+            "SELECT s.id, s.name, s.revision, s.license_class, s.indexed_at, s.is_current,
+                    s.obsoleted_by, c.number, c.title, c.strength,
                     coalesce(c.text, codecite_lines(t.text, c.start_line, c.end_line))
              FROM source s
              JOIN document d ON d.source_id = s.id
@@ -434,30 +434,24 @@ impl Store {
              ORDER BY s.name, c.id",
         )?;
         let rows = stmt.query_map([], |row| {
-            let source = super::read::SourceRow {
-                id: row.get(0)?,
-                name: row.get(1)?,
-                revision: row.get(2)?,
-                license_class: row.get(3)?,
-                indexed_at: row.get(4)?,
-            };
-            let number: String = row.get(5)?;
-            let strength: String = row.get(7)?;
-            let text: String = row.get(8)?;
+            let source = source_row(row)?;
+            let number: String = row.get(7)?;
+            let strength: String = row.get(9)?;
+            let text: String = row.get(10)?;
             let (text, truncated) = snippet(&text);
             debug_assert!(text.len() <= MAX_SNIPPET_BYTES);
             let keywords: Vec<Keyword> =
                 strength.split(',').filter_map(|k| k.parse().ok()).collect();
             Ok(RuleRow {
-                source_id: source.id,
+                source_id: source.id(),
                 rule: Rule {
-                    citation: format!("{}#section-{number}", pinned(&source)),
-                    title: row.get(6)?,
+                    citation: format!("{}#section-{number}", source.pinned()),
+                    title: row.get(8)?,
                     strength: keywords.iter().map(|k| k.as_str().to_owned()).collect(),
                     scope: RuleScope::default(),
-                    instruction: instruction(source.license_class.as_deref(), truncated),
-                    license_class: source.license_class,
-                    indexed_at: source.indexed_at,
+                    instruction: instruction(source.license_class(), truncated),
+                    license_class: source.license_class().map(str::to_owned),
+                    indexed_at: source.indexed_at().to_owned(),
                     text,
                     truncated,
                 },

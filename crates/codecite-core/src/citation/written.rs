@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use super::spec::is_doc_name;
+use super::spec::{SpecTarget, is_doc_name};
 use super::{CitationError, SectionNumber, parse_number};
 
 /// The names people write for spec documents, such as `OIDC Core` for
@@ -63,16 +63,6 @@ fn normalize(s: &str) -> String {
         .map(str::to_ascii_lowercase)
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-/// What a written citation points at inside its document.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum SpecTarget {
-    /// A numbered section, such as `3.1.3.7`.
-    Section(SectionNumber),
-    /// The document's own anchor, such as `IDTokenValidation` or
-    /// `appendix-B`, from a URL.
-    Anchor(String),
 }
 
 /// A spec citation as people write it, not yet resolved against a corpus:

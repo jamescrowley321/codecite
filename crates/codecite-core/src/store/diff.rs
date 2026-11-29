@@ -15,7 +15,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::Store;
-use super::read::{MAX_READ_BYTES, SourceRow, byte_prefix, instruction, pinned};
+use super::read::{DocumentVersion, MAX_READ_BYTES, byte_prefix, instruction};
 use crate::requirement_keywords;
 use crate::{Error, Keyword, MAX_SEARCH_LIMIT, MAX_SNIPPET_BYTES, Result, SectionNumber};
 
@@ -659,7 +659,7 @@ impl Store {
         let mut name = document.trim().to_owned();
         let mut versions = self.sources(&name, true)?;
         if versions.is_empty()
-            && let Some(doc) = self.aliases()?.get(&name)
+            && let Some(doc) = self.spec_aliases()?.get(&name)
         {
             name = doc.to_owned();
             versions = self.sources(&name, true)?;
@@ -670,14 +670,14 @@ impl Store {
                 known: self.source_names(true)?,
             });
         }
-        let known: Vec<String> = versions.iter().map(pinned).collect();
+        let known: Vec<String> = versions.iter().map(DocumentVersion::pinned).collect();
         let unknown = |version: &str| Error::UnknownVersion {
             name: name.clone(),
             version: version.into(),
             known: known.clone(),
         };
-        let aliases = self.aliases()?;
-        let pick = |asked: &str| -> Result<&SourceRow> {
+        let aliases = self.spec_aliases()?;
+        let pick = |asked: &str| -> Result<&DocumentVersion> {
             let mut hex = asked.trim();
             // A pinned version, as errors and `older_versions` list it:
             // `doc@sha256:…`, the document by name or alias.
@@ -688,7 +688,7 @@ impl Store {
                 hex = rest;
             }
             let hex = hex.strip_prefix("sha256:").unwrap_or(hex).to_lowercase();
-            let mut found = versions.iter().filter(|s| s.revision.starts_with(&hex));
+            let mut found = versions.iter().filter(|s| s.revision().starts_with(&hex));
             match (hex.chars().all(|c| c.is_ascii_hexdigit()) && !hex.is_empty())
                 .then(|| (found.next(), found.next()))
             {
@@ -696,12 +696,12 @@ impl Store {
                 _ => Err(unknown(asked)),
             }
         };
-        let current = self.current_version(&name)?.map(|s| s.id);
+        let current = self.current_document(&name)?.map(|s| s.id());
         let to = match options.to {
             Some(v) => pick(v)?,
             None => versions
                 .iter()
-                .find(|s| Some(s.id) == current)
+                .find(|s| Some(s.id()) == current)
                 .ok_or_else(|| unknown("the current version"))?,
         };
         // With `to` an older version, the default `from` is pinned before
@@ -712,13 +712,13 @@ impl Store {
             None => versions
                 .iter()
                 .rev()
-                .filter(|s| Some(to.id) == current || s.id < to.id)
-                .find(|s| s.id != to.id && Some(s.id) != current)
+                .filter(|s| Some(to.id()) == current || s.id() < to.id())
+                .find(|s| s.id() != to.id() && Some(s.id()) != current)
                 .ok_or_else(|| unknown("an older version"))?,
         };
 
-        let old_sections = self.diff_sections(from.id)?;
-        let new_sections = self.diff_sections(to.id)?;
+        let old_sections = self.diff_sections(from.id())?;
+        let new_sections = self.diff_sections(to.id())?;
         let mut old_used = vec![false; old_sections.len()];
         let mut pairs: Vec<(Option<&Section>, Option<&Section>)> = Vec::new();
         // An author's anchor (`LogoutToken`) follows a section when a
@@ -770,14 +770,14 @@ impl Store {
                     Err(_) => Vec::new(),
                 };
                 return Err(Error::NoSuchSection {
-                    document: pinned(to),
+                    document: to.pinned(),
                     section: asked.clone(),
                     candidates,
                 });
             }
         }
 
-        let (from_pin, to_pin) = (pinned(from), pinned(to));
+        let (from_pin, to_pin) = (from.pinned(), to.pinned());
         let mut changes = Vec::new();
         let mut reworded = Vec::new();
         let mut work = MAX_SIMILARITY_WORK;
@@ -874,14 +874,14 @@ impl Store {
         let reworded_cut = keep_within(&mut reworded, &mut budget);
         let texts_cut = changes.iter().chain(&reworded).any(|c| c.text_truncated);
         // Both versions' texts come back, so the stricter class holds.
-        let license_class = stricter(from.license_class.as_deref(), to.license_class.as_deref());
+        let license_class = stricter(from.license_class(), to.license_class());
         Ok(DiffResult {
             document: name,
             from: from_pin,
             to: to_pin,
             section: asked,
             license_class: license_class.map(str::to_owned),
-            indexed_at: to.indexed_at.clone(),
+            indexed_at: to.indexed_at().to_owned(),
             changes,
             reworded,
             total,
@@ -1381,7 +1381,7 @@ mod tests {
         );
         let mut aliases = crate::SpecAliases::new();
         aliases.insert("Back-Channel Logout", DOC);
-        store.set_aliases(&aliases).unwrap();
+        store.set_aliases(aliases.iter()).unwrap();
         store.set_indexed_at(30).unwrap();
         Fixture { store, _dir: dir }
     }

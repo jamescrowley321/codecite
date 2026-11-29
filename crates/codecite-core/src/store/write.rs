@@ -12,8 +12,7 @@ use super::lines::LineStarts;
 use super::search::name_key;
 use crate::freshness::Snapshot;
 use crate::{
-    Keyword, Result, Role, RoleGlobs, RoleRules, SpecAliases, TERMS_VERSION, identifier_terms,
-    text_terms,
+    Keyword, Result, Role, RoleGlobs, RoleRules, TERMS_VERSION, identifier_terms, text_terms,
 };
 
 /// A source to create or update. A document is matched by its name and
@@ -424,11 +423,14 @@ impl Store {
 
     /// Replaces the stored document aliases with `aliases`, so `read` can
     /// resolve `OIDC Core §3.1` without the manifest.
-    pub fn set_aliases(&mut self, aliases: &SpecAliases) -> Result<()> {
+    pub fn set_aliases<'a>(
+        &mut self,
+        aliases: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Result<()> {
         let tx = self.conn.savepoint()?;
         tx.execute("DELETE FROM alias", [])?;
         let mut insert = tx.prepare("INSERT INTO alias (alias, name) VALUES (?1, ?2)")?;
-        for (alias, name) in aliases.iter() {
+        for (alias, name) in aliases {
             insert.execute([alias, name])?;
         }
         drop(insert);
@@ -1297,12 +1299,13 @@ mod tests {
     #[test]
     fn set_aliases_replaces_the_stored_ones() {
         let (mut store, dir) = store("aliases");
-        let first: SpecAliases = [("OIDC Core", "openid-connect-core-1_0"), ("Core", "x")]
+        let first: crate::SpecAliases = [("OIDC Core", "openid-connect-core-1_0"), ("Core", "x")]
             .into_iter()
             .collect();
-        store.set_aliases(&first).unwrap();
-        let second: SpecAliases = [("Core", "openid-connect-core-1_0")].into_iter().collect();
-        store.set_aliases(&second).unwrap();
+        store.set_aliases(first.iter()).unwrap();
+        let second: crate::SpecAliases =
+            [("Core", "openid-connect-core-1_0")].into_iter().collect();
+        store.set_aliases(second.iter()).unwrap();
         let rows: Vec<(String, String)> = {
             let mut stmt = store.conn.prepare("SELECT alias, name FROM alias").unwrap();
             stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))

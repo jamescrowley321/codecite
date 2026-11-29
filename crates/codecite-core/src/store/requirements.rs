@@ -11,9 +11,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::Store;
-use super::read::{
-    MAX_READ_BYTES, ReadOptions, SourceRow, defuse_instruction, instruction, pinned,
-};
+use super::read::{DocumentVersion, MAX_READ_BYTES, ReadOptions, defuse_instruction, instruction};
 use super::search::{Scope, SearchQuery};
 use crate::{
     Citation, Error, Level, Result, SectionNumber, StatementKind, normative_level,
@@ -206,7 +204,7 @@ impl Store {
         let source = self
             .sources(spec.doc(), true)?
             .into_iter()
-            .find(|s| s.revision.starts_with(spec.hash().as_str()))
+            .find(|s| s.revision().starts_with(spec.hash().as_str()))
             .ok_or_else(|| Error::UnknownVersion {
                 name: spec.doc().into(),
                 version: format!("sha256:{}", spec.hash()),
@@ -227,10 +225,10 @@ impl Store {
         options: &RequirementsOptions,
     ) -> Result<Requirements> {
         self.check_fresh(options.allow_stale)?;
-        let aliases = self.aliases()?;
+        let aliases = self.spec_aliases()?;
         let resolved = aliases.document(document);
         let name = resolved.as_deref().unwrap_or(document.trim());
-        let Some(source) = self.current_version(name)? else {
+        let Some(source) = self.current_document(name)? else {
             let versions = self.sources(name, true)?;
             if versions.is_empty() {
                 return Err(Error::UnknownSource {
@@ -241,7 +239,7 @@ impl Store {
             return Err(Error::UnknownVersion {
                 name: name.into(),
                 version: "the current version".into(),
-                known: versions.iter().map(pinned).collect(),
+                known: versions.iter().map(DocumentVersion::pinned).collect(),
             });
         };
         let glob = glob_literal(name);
@@ -257,7 +255,7 @@ impl Store {
         let citable = |citation: &str| matches!(citation.parse(), Ok(Citation::Spec(_)));
         let Some(top) = results.iter().find(|r| citable(&r.citation)) else {
             return Err(Error::NoSectionOnTopic {
-                document: pinned(&source),
+                document: source.pinned(),
                 topic: topic.into(),
             });
         };
@@ -265,10 +263,10 @@ impl Store {
     }
 
     /// The requirements of section `number` of one document version.
-    fn requirements_of(&self, source: &SourceRow, number: &str) -> Result<Requirements> {
-        let document = pinned(source);
-        let sections = self.version_chunks(source.id, "section")?;
-        let steps = self.version_chunks(source.id, "step")?;
+    fn requirements_of(&self, source: &DocumentVersion, number: &str) -> Result<Requirements> {
+        let document = source.pinned();
+        let sections = self.numbered_chunks(source, "section")?;
+        let steps = self.numbered_chunks(source, "step")?;
         let Some(asked) = sections.iter().position(|s| s.number == number) else {
             return Err(Error::NoSuchSection {
                 document,
@@ -326,36 +324,32 @@ impl Store {
         Ok(Requirements {
             citation: format!("{document}#section-{}", asked.number),
             title: asked.title.clone(),
-            license_class: source.license_class.clone(),
-            indexed_at: source.indexed_at.clone(),
+            license_class: source.license_class().map(str::to_owned),
+            indexed_at: source.indexed_at().to_owned(),
             sections: groups,
             truncated,
-            instruction: instruction(source.license_class.as_deref(), truncated),
+            instruction: instruction(source.license_class(), truncated),
         })
     }
 
-    /// The `kind` chunks of a document version, in document order.
-    fn version_chunks(&self, source_id: i64, kind: &str) -> Result<Vec<Chunk>> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT c.id, c.number, c.title, c.parent_id, c.start_line, c.end_line,
-               coalesce(c.text, codecite_lines(t.text, c.start_line, c.end_line))
-             FROM chunk c JOIN document d ON d.id = c.document_id
-             LEFT JOIN document_text t ON t.document_id = d.id
-             WHERE d.source_id = ?1 AND c.kind = ?2 AND c.number IS NOT NULL
-             ORDER BY c.id",
-        )?;
-        let rows = stmt.query_map(rusqlite::params![source_id, kind], |row| {
-            Ok(Chunk {
-                id: row.get(0)?,
-                number: row.get(1)?,
-                title: row.get(2)?,
-                parent: row.get(3)?,
-                start_line: row.get(4)?,
-                end_line: row.get(5)?,
-                text: row.get(6)?,
+    /// The `kind` chunks of a document version that have a number, in
+    /// document order.
+    fn numbered_chunks(&self, source: &DocumentVersion, kind: &str) -> Result<Vec<Chunk>> {
+        Ok(self
+            .version_chunks(source, kind)?
+            .into_iter()
+            .filter_map(|c| {
+                Some(Chunk {
+                    id: c.id,
+                    number: c.number?,
+                    title: c.title,
+                    parent: c.parent_id,
+                    start_line: c.start_line.into(),
+                    end_line: c.end_line.into(),
+                    text: c.text,
+                })
             })
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+            .collect())
     }
 }
 
@@ -789,7 +783,7 @@ mod tests {
         };
         store.write_document(logout, &doc).unwrap();
         let aliases: SpecAliases = [("Logout", "logout-1_0")].into_iter().collect();
-        store.set_aliases(&aliases).unwrap();
+        store.set_aliases(aliases.iter()).unwrap();
         store.set_indexed_at(30).unwrap();
         drop(store);
         (Store::open_read_only(&path).unwrap(), dir)

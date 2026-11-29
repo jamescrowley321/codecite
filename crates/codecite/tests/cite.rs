@@ -151,7 +151,7 @@ fn data_home() -> tempfile::TempDir {
     let aliases: SpecAliases = [("OIDC Core", "openid-connect-core-1_0")]
         .into_iter()
         .collect();
-    store.set_aliases(&aliases).unwrap();
+    store.set_aliases(aliases.iter()).unwrap();
     store.set_indexed_at(30).unwrap();
     home
 }

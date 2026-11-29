@@ -361,7 +361,7 @@ fn index_sources(
         )?);
     }
     summary.removed_sources = store.delete_sources_except(&keep)?;
-    store.set_aliases(&aliases)?;
+    store.set_aliases(aliases.iter())?;
     store.set_indexed_at(manifest.max_age_days)?;
     summary.elapsed = started.elapsed();
     Ok(summary)
@@ -2985,7 +2985,11 @@ mod tests {
         }
         corpus.index(&manifest(vec![doc.clone()]));
         let store = Store::open_read_only(&corpus.path()).unwrap();
-        let aliases = store.aliases().unwrap();
+        let pairs = store.aliases().unwrap();
+        let aliases: codecite_core::SpecAliases = pairs
+            .iter()
+            .map(|(alias, name)| (alias.as_str(), name.as_str()))
+            .collect();
         assert_eq!(aliases.get("dpop"), Some("rfc9449"));
         assert_eq!(aliases.get("OAuth DPoP"), Some("rfc9449"));
         drop(store);

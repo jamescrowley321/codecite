@@ -19,10 +19,10 @@ mod document;
 pub use document::DocumentCitation;
 
 mod spec;
-pub use spec::{ContentHash, SectionNumber, SpecCitation};
+pub use spec::{ContentHash, SectionNumber, SpecCitation, SpecTarget};
 
 mod written;
-pub use written::{SpecAliases, SpecReference, SpecTarget};
+pub use written::{SpecAliases, SpecReference};
 
 mod find;
 pub use find::{WrittenCitation, find_citations};
