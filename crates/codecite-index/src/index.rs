@@ -562,6 +562,12 @@ fn index_tree(
                 continue;
             }
         };
+        // Checked before the hash, so a stored file that became minified
+        // is removed like any other newly skipped file.
+        if !file.exempt && crate::walk::is_minified(&file.path, &bytes) {
+            *summary.skipped.entry(SkipReason::Minified).or_default() += 1;
+            continue;
+        }
         let hash = Sha256::digest(&bytes);
         if stored
             .get(&file.path)
@@ -1954,6 +1960,38 @@ mod tests {
             corpus.chunk_ids().keys().collect::<Vec<_>>(),
             ["README.md", "src/lib.rs"]
         );
+    }
+
+    #[test]
+    fn a_minified_file_is_skipped_unless_include_generated() {
+        let repo = fixture();
+        let minified = format!("var a={};\n", "1+".repeat(3000));
+        repo.write("assets/app.min.js", minified.as_str());
+        repo.commit_all(&["."]);
+        let corpus = Corpus::new();
+        let summary = corpus.index(&manifest(vec![local(&repo, Some("app"))]));
+        assert_eq!(summary.skipped[&SkipReason::Minified], 1);
+        assert!(!corpus.chunk_ids().contains_key("assets/app.min.js"));
+        assert!(summary.to_string().contains("1 minified"), "{summary}");
+
+        // A stored file rewritten minified is removed.
+        repo.write("src/lib.rs", minified.as_str());
+        let summary = corpus.index(&manifest(vec![local(&repo, Some("app"))]));
+        assert_eq!(summary.skipped[&SkipReason::Minified], 2);
+        assert_eq!(summary.removed, 1);
+        assert!(!corpus.chunk_ids().contains_key("src/lib.rs"));
+
+        let mut source = local(&repo, Some("app"));
+        if let Source::Local(local) = &mut source {
+            local.include_generated = true;
+        }
+        let summary = corpus.index(&manifest(vec![source]));
+        assert!(
+            !summary.skipped.contains_key(&SkipReason::Minified),
+            "{summary:?}"
+        );
+        assert!(corpus.chunk_ids().contains_key("assets/app.min.js"));
+        assert!(corpus.chunk_ids().contains_key("src/lib.rs"));
     }
 
     #[test]

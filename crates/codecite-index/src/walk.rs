@@ -140,6 +140,43 @@ fn is_lockfile(name: &str) -> bool {
     LOCKFILES.contains(&name)
 }
 
+/// A line longer than this many bytes makes a file minified.
+const MINIFIED_LINE: usize = 4 * 1024;
+
+/// A file larger than this many bytes is minified when its mean line is
+/// longer than [`MINIFIED_MEAN`].
+const MINIFIED_MEAN_MIN_SIZE: usize = 1024;
+
+/// The mean line length, in bytes, past which a file is minified.
+const MINIFIED_MEAN: usize = 300;
+
+/// The extensions of prose, which is never minified: an unwrapped
+/// paragraph splits into sections or windows with no nesting.
+const PROSE_EXTENSIONS: [&str; 5] = ["md", "markdown", "rst", "txt", "adoc"];
+
+/// Whether a file's contents look minified: any line over 4 KiB, or over
+/// 1 KiB in all with a mean line over 300 bytes. Prose is exempt.
+pub(crate) fn is_minified(path: &str, bytes: &[u8]) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let prose = name.rsplit_once('.').is_some_and(|(_, ext)| {
+        PROSE_EXTENSIONS
+            .iter()
+            .any(|prose| prose.eq_ignore_ascii_case(ext))
+    });
+    if prose {
+        return false;
+    }
+    let body = bytes.strip_suffix(b"\n").unwrap_or(bytes);
+    let mut lines = 0;
+    for line in body.split(|&b| b == b'\n') {
+        if line.len() > MINIFIED_LINE {
+            return true;
+        }
+        lines += 1;
+    }
+    bytes.len() > MINIFIED_MEAN_MIN_SIZE && bytes.len() / lines > MINIFIED_MEAN
+}
+
 /// Whether a file's leading bytes look binary: a NUL byte, git's rule.
 fn looks_binary(prefix: &[u8]) -> bool {
     prefix.contains(&0)
@@ -556,6 +593,31 @@ mod tests {
         assert!(!looks_binary("fn main() {}\n// ünïcödé\n".as_bytes()));
         assert!(looks_binary(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"));
         assert!(looks_binary(b"text then \0"));
+    }
+
+    #[test]
+    fn minified_files() {
+        let line = |n: usize| "x".repeat(n);
+        // One line over 4 KiB.
+        assert!(is_minified("assets/app.min.js", line(5 * 1024).as_bytes()));
+        // A bundle: 46 lines of 9 KiB.
+        let bundle = vec![line(9 * 1024); 46].join("\n");
+        assert!(is_minified("vendor/bundle.js", bundle.as_bytes()));
+        // 2 KiB on 4 lines: the mean line is 512 bytes.
+        let dense = vec![line(511); 4].join("\n") + "\n";
+        assert!(is_minified("dense.css", dense.as_bytes()));
+        // A short one-liner is too small to judge by its mean.
+        assert!(!is_minified("one.js", line(600).as_bytes()));
+        // Ordinary code, and a long file with a few long lines.
+        let code = "fn main() {\n    println!(\"hi\");\n}\n".repeat(200);
+        assert!(!is_minified("src/main.rs", code.as_bytes()));
+        let mixed = format!("{}{}\n", "let a = 1;\n".repeat(100), line(2000));
+        assert!(!is_minified("mixed.js", mixed.as_bytes()));
+        // Prose is exempt: an unwrapped paragraph is not minified code.
+        for path in ["README.md", "docs/a.MARKDOWN", "b.rst", "c.txt", "d.adoc"] {
+            assert!(!is_minified(path, line(5 * 1024).as_bytes()), "{path}");
+        }
+        assert!(!is_minified("empty.js", b""));
     }
 
     fn filter(include: &[&str], exclude: &[&str]) -> PathFilter {
