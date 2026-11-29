@@ -205,6 +205,7 @@ impl RepoCorpus {
                 scip: None,
                 scip_sha256: None,
                 roles: config.roles,
+                include_generated: config.include_generated,
             })],
             sha256: crate::fetch::hex(&Sha256::digest(text.unwrap_or_default())),
         };
@@ -232,6 +233,10 @@ pub struct RepoConfig {
     /// docs roles; the default keeps them.
     #[serde(default)]
     pub roles: RoleGlobs,
+    /// Index lockfiles, minified files and files `.gitattributes` marks
+    /// generated or vendored, which are skipped by default.
+    #[serde(default)]
+    pub include_generated: bool,
 }
 
 impl RepoConfig {
@@ -554,6 +559,7 @@ mod tests {
                 scip: None,
                 scip_sha256: None,
                 roles: RoleGlobs::default(),
+                include_generated: false,
             })]
         );
     }
@@ -592,6 +598,19 @@ mod tests {
             assert!(msg.contains(&dir_name(repo.path())), "{msg}");
             assert!(msg.contains("set `name` in .codecite.toml"), "{msg}");
         }
+    }
+
+    #[test]
+    fn include_generated_reaches_the_local_source() {
+        let generated =
+            |repo: &Repo| match &RepoCorpus::discover(repo.path()).unwrap().manifest.sources[..] {
+                [Source::Local(local)] => local.include_generated,
+                other => panic!("{other:?}"),
+            };
+        let repo = named("mine");
+        assert!(!generated(&repo));
+        repo.write(CONFIG_FILE, "include_generated = true\n");
+        assert!(generated(&repo));
     }
 
     #[test]

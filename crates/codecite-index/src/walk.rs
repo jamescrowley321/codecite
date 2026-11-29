@@ -109,6 +109,37 @@ fn is_ssh_key_name(name: &str) -> bool {
         .is_some_and(|rest| !rest.is_empty() && !rest.contains('.'))
 }
 
+/// Lockfile names, matched exactly: package managers write them, and their
+/// pinned versions and hashes are nothing an agent searches for.
+const LOCKFILES: [&str; 21] = [
+    "Cargo.lock",
+    "uv.lock",
+    "poetry.lock",
+    "Pipfile.lock",
+    "pdm.lock",
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "bun.lock",
+    "deno.lock",
+    "composer.lock",
+    "Gemfile.lock",
+    "go.sum",
+    "flake.lock",
+    "Podfile.lock",
+    "pubspec.lock",
+    "mix.lock",
+    "packages.lock.json",
+    "gradle.lockfile",
+    "Package.resolved",
+];
+
+/// Whether a file name is a known lockfile.
+fn is_lockfile(name: &str) -> bool {
+    LOCKFILES.contains(&name)
+}
+
 /// Whether a file's leading bytes look binary: a NUL byte, git's rule.
 fn looks_binary(prefix: &[u8]) -> bool {
     prefix.contains(&0)
@@ -235,6 +266,15 @@ pub enum SkipReason {
     /// The contents are not valid UTF-8. Found when indexing reads the
     /// whole file, never by the walk.
     NonUtf8Content,
+    /// `.gitattributes` marks it `linguist-generated`.
+    Generated,
+    /// `.gitattributes` marks it `linguist-vendored`.
+    Vendored,
+    /// A package manager's lockfile, such as `Cargo.lock` or `yarn.lock`.
+    Lockfile,
+    /// Minified: a line over 4 KiB, or long lines throughout. Found when
+    /// indexing reads the whole file, never by the walk.
+    Minified,
 }
 
 impl SkipReason {
@@ -251,6 +291,10 @@ impl SkipReason {
             Self::Binary => "binary",
             Self::NonUtf8Path => "non-UTF-8 path",
             Self::NonUtf8Content => "non-UTF-8 content",
+            Self::Generated => "generated",
+            Self::Vendored => "vendored",
+            Self::Lockfile => "lockfile",
+            Self::Minified => "minified",
         }
     }
 }
@@ -287,7 +331,14 @@ pub fn walk_local(source: &LocalSource, options: &WalkOptions) -> Result<LocalTr
                 continue;
             }
         };
-        match check(&root, &path, &filter, options, &mut real_dirs)? {
+        match check(
+            &root,
+            &path,
+            &filter,
+            options,
+            source.include_generated,
+            &mut real_dirs,
+        )? {
             Check::Keep { size } => files.push(LocalFile {
                 path,
                 size,
@@ -340,6 +391,7 @@ fn check(
     path: &str,
     filter: &PathFilter,
     options: &WalkOptions,
+    include_generated: bool,
     real_dirs: &mut HashSet<String>,
 ) -> Result<Check, WalkError> {
     if !filter.allows(path) {
@@ -348,6 +400,9 @@ fn check(
     let name = path.rsplit('/').next().unwrap_or(path);
     if is_deny_listed(name) {
         return Ok(Check::Skip(SkipReason::DenyListed));
+    }
+    if !include_generated && is_lockfile(name) {
+        return Ok(Check::Skip(SkipReason::Lockfile));
     }
     if let Some(reason) = check_ancestors(root, path, real_dirs)? {
         return Ok(Check::Skip(reason));
@@ -514,6 +569,7 @@ mod tests {
             scip: None,
             scip_sha256: None,
             roles: Default::default(),
+            include_generated: false,
         }
     }
 
@@ -746,6 +802,43 @@ mod tests {
             !marker.exists(),
             "git fetched from the promisor remote and ran its upload-pack"
         );
+    }
+
+    #[test]
+    fn walk_skips_lockfiles_unless_include_generated() {
+        let repo = Repo::new();
+        repo.write("Cargo.lock", "# lock\n");
+        repo.write("web/yarn.lock", "# lock\n");
+        // Only the exact name is a lockfile.
+        repo.write("docs/Cargo.lock.md", "# about the lockfile\n");
+        repo.write("src/lib.rs", "pub fn lib() {}\n");
+        repo.commit_all(&["."]);
+
+        let tree = walk_local(&local(&repo), &WalkOptions::default()).unwrap();
+        assert_eq!(
+            paths(&tree),
+            [("docs/Cargo.lock.md", false), ("src/lib.rs", false)]
+        );
+        assert_eq!(
+            tree.skipped,
+            [
+                SkippedFile {
+                    path: "Cargo.lock".into(),
+                    reason: SkipReason::Lockfile
+                },
+                SkippedFile {
+                    path: "web/yarn.lock".into(),
+                    reason: SkipReason::Lockfile
+                },
+            ]
+        );
+        assert_eq!(SkipReason::Lockfile.label(), "lockfile");
+
+        let mut source = local(&repo);
+        source.include_generated = true;
+        let tree = walk_local(&source, &WalkOptions::default()).unwrap();
+        assert_eq!(tree.files.len(), 4, "{:?}", tree.files);
+        assert!(tree.skipped.is_empty(), "{:?}", tree.skipped);
     }
 
     #[test]
