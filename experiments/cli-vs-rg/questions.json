@@ -252,7 +252,7 @@
         },
         {
           "id": "keycloak-rare-frozen",
-          "text": "totpappfreeotpname",
+          "text": "totpAppFreeOTPName",
           "class": "rare-term"
         },
         {
@@ -303,7 +303,7 @@
         },
         {
           "id": "kubernetes-rare-frozen",
-          "text": "runkubelet",
+          "text": "RunKubelet",
           "class": "rare-term"
         },
         {

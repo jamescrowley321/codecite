@@ -11,7 +11,8 @@
 # Run it detached: the full matrix takes hours, and a systemd unit's own PATH has no linuxbrew
 # `codegraph`, hence --setenv=PATH. RG names ripgrep (in a Claude Code shell `rg` is a function).
 # REPOS="linux keycloak" limits the repositories; the history clones come from
-# evals/history/run.sh. Extra flags (e.g. --rounds 2 --cold-rounds 1) go to every measure call.
+# evals/history/run.sh. INDEX=0 resumes on a run directory whose trees and indexes exist, keeping
+# their fresh index timings (a reindex would replace them with not-fresh rows). Extra flags (e.g. --rounds 2 --cold-rounds 1) go to every measure call.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -31,7 +32,9 @@ repo_flags=()
 for repo in "${repos[@]}"; do repo_flags+=(--repo "$repo"); done
 
 bench=(python3 "$here/bench.py")
-"${bench[@]}" prepare "$run" --binary "$binary" "${repo_flags[@]}"
+prepare_flags=()
+[[ "${INDEX:-1}" == 0 ]] && prepare_flags=(--no-index)
+"${bench[@]}" prepare "$run" --binary "$binary" "${repo_flags[@]}" "${prepare_flags[@]}"
 "${bench[@]}" validate "$run" --binary "$binary" "${repo_flags[@]}"
 for repo in "${repos[@]}"; do
   cold=()

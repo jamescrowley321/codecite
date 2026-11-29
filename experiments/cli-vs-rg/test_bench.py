@@ -105,6 +105,16 @@ class ValidateQuestion(unittest.TestCase):
         self.assertIsNone(v('miss', {'lines': 0, 'files': 0}))
         self.assertIsNotNone(v('miss', {'lines': 1, 'files': 1}))
 
+    def test_frozen_rare_terms_keep_their_source_stratum(self):
+        # experiments/fts-tuning draws rare terms from 1-200 matches, so a frozen label holds
+        # there; a hand-picked history rare term still needs 1-20 lines.
+        v = bench.validate_question
+        self.assertIsNone(v('rare-term', {'lines': 103, 'files': 40}, frozen=True))
+        self.assertIsNone(v('rare-term', {'lines': 200, 'files': 40}, frozen=True))
+        self.assertIsNotNone(v('rare-term', {'lines': 201, 'files': 40}, frozen=True))
+        self.assertIsNotNone(v('rare-term', {'lines': 0, 'files': 0}, frozen=True))
+        self.assertIsNotNone(v('rare-term', {'lines': 37, 'files': 34}))
+
     def test_frozen_symbol_labels_skip_the_def_rule(self):
         # Large-repository symbols come from queries.json, already source-verified: no defs count.
         self.assertIsNone(bench.validate_question('exact-symbol', {'lines': 3, 'files': 1}))

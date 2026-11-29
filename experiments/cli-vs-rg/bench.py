@@ -85,10 +85,12 @@ def load_questions(path=HERE / 'questions.json'):
     return json.loads(Path(path).read_text())
 
 
-def validate_question(cls, counts):
+def validate_question(cls, counts, frozen=False):
     """The class rule on a question's counts, or None when it holds. `lines`/`files` come from
     `git grep -w -F` at the pin; `defs`/`def_files` from `codecite def`, absent for the frozen
-    large-repository labels (already source-verified in experiments/fts-tuning/queries.json)."""
+    large-repository labels (already source-verified in experiments/fts-tuning/queries.json).
+    A frozen rare term keeps the stratum it was drawn from there, 1-200 matches, so `frozen`
+    widens the rare-term rule from 1-20 lines to 1-200."""
     lines = counts['lines']
     if cls == 'exact-symbol':
         if 'defs' in counts and counts['defs'] < 1:
@@ -99,7 +101,8 @@ def validate_question(cls, counts):
             return f"defined in {counts['def_files']} file(s), not 2 or more"
         return None if lines >= 1 else 'no matching line'
     if cls == 'rare-term':
-        return None if 1 <= lines <= 20 else f'{lines} lines, not 1-20'
+        top = 200 if frozen else 20
+        return None if 1 <= lines <= top else f'{lines} lines, not 1-{top}'
     if cls == 'broad-term':
         return None if lines >= 200 else f'{lines} lines, fewer than 200'
     if cls == 'miss':
@@ -260,7 +263,7 @@ def cmd_validate(args):
             symbol = q['class'] in ('exact-symbol', 'ambiguous-symbol')
             if entry['source'] == 'history' and symbol:
                 counts.update(def_counts(args.run_dir, args.binary, repo, q['text']))
-            error = validate_question(q['class'], counts)
+            error = validate_question(q['class'], counts, frozen=entry['source'] == 'local')
             checks.append(dict(repo=repo, id=q['id'], text=q['text'], error=error,
                                **{'class': q['class']}, **counts))
             if error:
