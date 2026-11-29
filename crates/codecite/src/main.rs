@@ -884,8 +884,7 @@ fn check_corpus_name(corpus: &str) -> anyhow::Result<()> {
 fn search(corpus: &str, query: &SearchQuery<'_>, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let results = store.search(query)?;
-    let stale = stale(&store, corpus)?;
+    let (results, stale) = stale_beside(&store, corpus, || Ok(store.search(query)?))?;
     to_stdout(|out| write_results(out, results, json, stale.as_deref()))
 }
 
@@ -894,8 +893,7 @@ fn search(corpus: &str, query: &SearchQuery<'_>, json: bool) -> anyhow::Result<(
 fn grep(corpus: &str, query: &GrepQuery<'_>, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let matches = store.grep(query)?;
-    let stale = stale(&store, corpus)?;
+    let (matches, stale) = stale_beside(&store, corpus, || Ok(store.grep(query)?))?;
     to_stdout(|out| write_matches(out, matches, json, stale.as_deref()))
 }
 
@@ -904,8 +902,12 @@ fn grep(corpus: &str, query: &GrepQuery<'_>, json: bool) -> anyhow::Result<()> {
 fn def(corpus: &str, symbol: &str, allow_stale: bool, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let found = store.definition(symbol, allow_stale)?;
-    let stale = stale(&store, corpus)?;
+    let (found, stale) =
+        stale_beside(
+            &store,
+            corpus,
+            || Ok(store.definition(symbol, allow_stale)?),
+        )?;
     to_stdout(|out| write_definitions(out, &found, json, stale.as_deref()))
 }
 
@@ -914,8 +916,7 @@ fn def(corpus: &str, symbol: &str, allow_stale: bool, json: bool) -> anyhow::Res
 fn read(corpus: &str, citation: &str, options: &ReadOptions, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let result = store.read(citation, options)?;
-    let stale = stale(&store, corpus)?;
+    let (result, stale) = stale_beside(&store, corpus, || Ok(store.read(citation, options)?))?;
     to_stdout(|out| write_read(out, &result, json, stale.as_deref()))
 }
 
@@ -925,8 +926,7 @@ fn read(corpus: &str, citation: &str, options: &ReadOptions, json: bool) -> anyh
 fn cite(corpus: &str, citation: &str, options: &CiteOptions, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let result = store.cite(citation, options)?;
-    let stale = stale(&store, corpus)?;
+    let (result, stale) = stale_beside(&store, corpus, || Ok(store.cite(citation, options)?))?;
     to_stdout(|out| write_cite(out, &result, json, stale.as_deref()))
 }
 
@@ -941,8 +941,7 @@ fn cite_check(
 ) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let report = check::check(&store, paths, options)?;
-    stale(&store, corpus)?;
+    let (report, _) = stale_beside(&store, corpus, || check::check(&store, paths, options))?;
     to_stdout(|out| check::write_report(out, &report, json))?;
     if !report.problems.is_empty() {
         std::process::exit(1);
@@ -971,11 +970,12 @@ fn context(
     let target = ContextTarget::inspect(path, root, content.as_deref())?;
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let found = store.context(&ContextQuery {
-        target: &target,
-        allow_stale,
+    let (found, stale) = stale_beside(&store, corpus, || {
+        Ok(store.context(&ContextQuery {
+            target: &target,
+            allow_stale,
+        })?)
     })?;
-    let stale = stale(&store, corpus)?;
     to_stdout(|out| write_context(out, &found, json, stale.as_deref()))
 }
 
@@ -1019,8 +1019,7 @@ fn assist(corpus: &str, tool: assist::Tool, input: &str, max_bytes: usize) {
 fn diff(corpus: &str, document: &str, options: &DiffOptions, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let result = store.diff(document, options)?;
-    let stale = stale(&store, corpus)?;
+    let (result, stale) = stale_beside(&store, corpus, || Ok(store.diff(document, options)?))?;
     to_stdout(|out| write_diff(out, &result, json, stale.as_deref()))
 }
 
@@ -1042,11 +1041,12 @@ fn requirements(
 ) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let result = match target {
-        Target::Citation(citation) => store.requirements(citation, options)?,
-        Target::Topic { topic, document } => store.requirements_on(topic, document, options)?,
-    };
-    let stale = stale(&store, corpus)?;
+    let (result, stale) = stale_beside(&store, corpus, || {
+        Ok(match target {
+            Target::Citation(citation) => store.requirements(citation, options)?,
+            Target::Topic { topic, document } => store.requirements_on(topic, document, options)?,
+        })
+    })?;
     to_stdout(|out| write_requirements(out, &result, json, stale.as_deref()))
 }
 
@@ -1078,15 +1078,21 @@ fn open_corpus(dir: &Path, corpus: &str) -> anyhow::Result<Store> {
     Ok(store)
 }
 
-/// Why `corpus` is stale, if it is, said on stderr as a schema warning
-/// is, for a query that has answered: its `--json` output carries the
-/// reason as `stale_reason`. See [`Store::staleness`].
-pub(crate) fn stale(store: &Store, corpus: &str) -> anyhow::Result<Option<String>> {
-    let reason = store.staleness()?.reason;
+/// Runs `query` and says why `corpus` is stale, if it is, on stderr as a
+/// schema warning is, once the query has answered: its `--json` output
+/// carries the reason as `stale_reason`. The checkouts are checked while
+/// the query runs: see [`Store::staleness_beside`].
+pub(crate) fn stale_beside<T>(
+    store: &Store,
+    corpus: &str,
+    query: impl FnOnce() -> anyhow::Result<T>,
+) -> anyhow::Result<(T, Option<String>)> {
+    let (result, staleness) = store.staleness_beside(query)?;
+    let reason = staleness.reason;
     if let Some(reason) = &reason {
         eprintln!("codecite: stale: {corpus} ({reason}); run codecite index");
     }
-    Ok(reason)
+    Ok((result, reason))
 }
 
 /// `result` as a query's `--json` prints it: its JSON with

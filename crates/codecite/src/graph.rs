@@ -10,7 +10,7 @@ use codecite_core::{
 
 use super::{
     HUMAN_SNIPPET_CHARS, abbreviate_commit, answer, corpus_arg, cut, escape_controls, project_dirs,
-    provenance, stale, to_stdout, write_json,
+    provenance, stale_beside, to_stdout, write_json,
 };
 
 /// What `codecite refs -h` says it prints.
@@ -126,8 +126,9 @@ pub(crate) fn refs(args: &RefsArgs) -> anyhow::Result<()> {
     let (corpus, symbol) = corpus_arg::one("refs", args.words.clone())?;
     let dirs = project_dirs()?;
     let store = Store::open_corpus(dirs.data_dir(), &corpus)?;
-    let found = store.references(&symbol, args.min_confidence, args.allow_stale)?;
-    let stale = stale(&store, &corpus)?;
+    let (found, stale) = stale_beside(&store, &corpus, || {
+        Ok(store.references(&symbol, args.min_confidence, args.allow_stale)?)
+    })?;
     to_stdout(|out| {
         if args.json {
             write_json(out, answer(&found, stale.as_deref())?)?;
@@ -152,14 +153,15 @@ pub(crate) fn walk(command: &GraphCommand) -> anyhow::Result<()> {
     let (corpus, symbol) = corpus_arg::one(command, args.words.clone())?;
     let dirs = project_dirs()?;
     let store = Store::open_corpus(dirs.data_dir(), &corpus)?;
-    let graph = store.graph(&GraphQuery {
-        symbol: &symbol,
-        direction,
-        depth: args.depth,
-        min_confidence: args.min_confidence,
-        allow_stale: args.allow_stale,
+    let (graph, stale) = stale_beside(&store, &corpus, || {
+        Ok(store.graph(&GraphQuery {
+            symbol: &symbol,
+            direction,
+            depth: args.depth,
+            min_confidence: args.min_confidence,
+            allow_stale: args.allow_stale,
+        })?)
     })?;
-    let stale = stale(&store, &corpus)?;
     to_stdout(|out| {
         if args.json {
             write_json(out, answer(&graph, stale.as_deref())?)?;

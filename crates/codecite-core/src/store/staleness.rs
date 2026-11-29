@@ -8,7 +8,7 @@
 //! is stale and queries refuse it unless they allow a stale index. A local
 //! source never makes a query refuse; it only makes it say so.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -59,14 +59,76 @@ pub struct Answer<T> {
     pub stale_reason: Option<String>,
 }
 
+/// A local source's freshness record as stored: its HEAD and the three
+/// blobs [`Snapshot::decode`] reads.
+type Record = (String, Vec<u8>, Vec<u8>, Vec<u8>);
+
 /// A local source as [`Store::staleness`] checks it.
 struct LocalSource {
     /// Its name, which the reason names.
     name: String,
     /// Its checkout's root, as the index stored it.
     root: String,
-    /// What its last index run saw, or `None` when it has no record.
-    snapshot: Option<Snapshot>,
+    /// What its last index run saw, still encoded, or `None` when it has no
+    /// record.
+    record: Option<Record>,
+}
+
+/// What a staleness check needs from the corpus file, read up front so the
+/// check itself needs no connection: a `rusqlite::Connection` can't be
+/// shared between threads, but this can be moved to one.
+enum Pending {
+    /// Settled from the file alone: the index is too old, or the corpus
+    /// holds no local source.
+    Settled(Staleness),
+    /// Local sources whose checkouts must be looked at.
+    Local {
+        /// The corpus file, for a malformed record's error.
+        corpus: PathBuf,
+        /// The sources, by name.
+        sources: Vec<LocalSource>,
+    },
+}
+
+impl Pending {
+    /// Checks every local source against its checkout: see
+    /// [`Store::staleness`].
+    fn resolve(self) -> Result<Staleness> {
+        let (corpus, sources) = match self {
+            Pending::Settled(staleness) => return Ok(staleness),
+            Pending::Local { corpus, sources } => (corpus, sources),
+        };
+        // Decode every record before checking any, so a malformed one is an
+        // error whichever source is stale.
+        let sources = sources
+            .into_iter()
+            .map(|source| {
+                let snapshot = source
+                    .record
+                    .map(|(head, files, dirs, untracked)| {
+                        Snapshot::decode(&corpus, head, &files, &dirs, &untracked)
+                    })
+                    .transpose()?;
+                Ok((source.name, source.root, snapshot))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        for (name, root, snapshot) in sources {
+            let change = match snapshot {
+                None => "no freshness record".to_owned(),
+                Some(snapshot) => match snapshot.check(Path::new(&root)) {
+                    Ok(None) => continue,
+                    Ok(Some(change)) => change.to_string(),
+                    Err(err) => format!("can't check {root}: {err}"),
+                },
+            };
+            return Ok(Staleness {
+                stale: true,
+                reason: Some(format!("{name}: {change}")),
+                refuse: false,
+            });
+        }
+        Ok(Staleness::FRESH)
+    }
 }
 
 impl Store {
@@ -84,44 +146,59 @@ impl Store {
     ///
     /// This stats every file of every local source, so it is for callers
     /// that report staleness; [`Store::check_fresh`] only looks at the age.
+    /// A query should use [`Store::staleness_beside`], which hides that
+    /// cost behind the query's own.
     ///
     /// # Errors
     ///
     /// [`crate::Error::InvalidCorpus`] when the corpus was never fully
     /// indexed or holds a malformed record, and SQLite errors.
     pub fn staleness(&self) -> Result<Staleness> {
-        let freshness = self.freshness()?;
-        if freshness.is_stale() && self.judged_by_age()? {
-            return Ok(Staleness {
-                stale: true,
-                reason: Some(format!(
-                    "indexed at {}, more than {} days ago",
-                    freshness.indexed_at, freshness.max_age_days
-                )),
-                refuse: true,
-            });
-        }
-        for source in self.local_sources()? {
-            let change = match source.snapshot {
-                None => "no freshness record".to_owned(),
-                Some(snapshot) => match snapshot.check(Path::new(&source.root)) {
-                    Ok(None) => continue,
-                    Ok(Some(change)) => change.to_string(),
-                    Err(err) => format!("can't check {}: {err}", source.root),
-                },
-            };
-            return Ok(Staleness {
-                stale: true,
-                reason: Some(format!("{}: {change}", source.name)),
-                refuse: false,
-            });
-        }
-        Ok(Staleness::FRESH)
+        self.pending()?.resolve()
+    }
+
+    /// Runs `query` and [`Store::staleness`] at the same time, and returns
+    /// both: the checkouts are checked on a second thread while `query`
+    /// reads the corpus on this one, so a query on a local corpus takes
+    /// about as long as the slower of the two, not their sum.
+    ///
+    /// `query`'s error wins over the check's, as it would if the check ran
+    /// after it.
+    ///
+    /// # Errors
+    ///
+    /// `query`'s error, else [`Store::staleness`]'s.
+    pub fn staleness_beside<T, E>(
+        &self,
+        query: impl FnOnce() -> std::result::Result<T, E>,
+    ) -> std::result::Result<(T, Staleness), E>
+    where
+        E: From<crate::Error>,
+    {
+        let pending = match self.pending() {
+            Ok(Pending::Settled(staleness)) => return Ok((query()?, staleness)),
+            Ok(pending) => pending,
+            Err(err) => {
+                query()?;
+                return Err(err.into());
+            }
+        };
+        // A scoped thread may borrow nothing from this one here, but the
+        // scope still guarantees it is joined before `staleness_beside`
+        // returns, even when `query` panics.
+        std::thread::scope(|scope| {
+            let check = scope.spawn(move || pending.resolve());
+            let result = query();
+            let staleness = check
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            Ok((result?, staleness?))
+        })
     }
 
     /// `result` with why the corpus is stale, if it is: see
     /// [`Store::staleness`], whose cost it shares, so call it once a query
-    /// has answered.
+    /// has answered, or use [`Store::answer_beside`].
     ///
     /// # Errors
     ///
@@ -130,6 +207,43 @@ impl Store {
         Ok(Answer {
             result,
             stale_reason: self.staleness()?.reason,
+        })
+    }
+
+    /// `query`'s result with why the corpus is stale, if it is, checked
+    /// while `query` runs: see [`Store::staleness_beside`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::staleness_beside`].
+    pub fn answer_beside<T>(&self, query: impl FnOnce() -> Result<T>) -> Result<Answer<T>> {
+        let (result, staleness) = self.staleness_beside(query)?;
+        Ok(Answer {
+            result,
+            stale_reason: staleness.reason,
+        })
+    }
+
+    /// Reads what [`Store::staleness`] needs from the file.
+    fn pending(&self) -> Result<Pending> {
+        let freshness = self.freshness()?;
+        if freshness.is_stale() && self.judged_by_age()? {
+            return Ok(Pending::Settled(Staleness {
+                stale: true,
+                reason: Some(format!(
+                    "indexed at {}, more than {} days ago",
+                    freshness.indexed_at, freshness.max_age_days
+                )),
+                refuse: true,
+            }));
+        }
+        let sources = self.local_sources()?;
+        if sources.is_empty() {
+            return Ok(Pending::Settled(Staleness::FRESH));
+        }
+        Ok(Pending::Local {
+            corpus: self.path.clone(),
+            sources,
         })
     }
 
@@ -155,61 +269,31 @@ impl Store {
             [],
             |row| row.get(0),
         )?;
-        if !has_records {
-            let mut stmt = self
-                .conn
-                .prepare("SELECT name, url FROM source WHERE kind = 'local' ORDER BY name")?;
-            let sources = stmt
-                .query_map([], |row| {
-                    Ok(LocalSource {
-                        name: row.get(0)?,
-                        root: row.get(1)?,
-                        snapshot: None,
-                    })
-                })?
-                .collect::<rusqlite::Result<_>>()?;
-            return Ok(sources);
-        }
-        let mut stmt = self.conn.prepare(
+        let sql = if has_records {
             "SELECT s.name, s.url, f.head, f.files, f.dirs, f.untracked
              FROM source s LEFT JOIN source_freshness f ON f.source_id = s.id
-             WHERE s.kind = 'local' ORDER BY s.name",
-        )?;
-        type Row = (
-            String,
-            String,
-            Option<String>,
-            Option<Vec<u8>>,
-            Option<Vec<u8>>,
-            Option<Vec<u8>>,
-        );
-        let rows = stmt
+             WHERE s.kind = 'local' ORDER BY s.name"
+        } else {
+            "SELECT name, url, NULL, NULL, NULL, NULL
+             FROM source WHERE kind = 'local' ORDER BY name"
+        };
+        let mut stmt = self.conn.prepare(sql)?;
+        let sources = stmt
             .query_map([], |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                    row.get(5)?,
-                ))
-            })?
-            .collect::<rusqlite::Result<Vec<Row>>>()?;
-        rows.into_iter()
-            .map(|(name, root, head, files, dirs, untracked)| {
-                let snapshot = match (head, files, dirs, untracked) {
-                    (Some(head), Some(files), Some(dirs), Some(untracked)) => Some(
-                        Snapshot::decode(&self.path, head, &files, &dirs, &untracked)?,
-                    ),
+                let record = match (row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?) {
+                    (Some(head), Some(files), Some(dirs), Some(untracked)) => {
+                        Some((head, files, dirs, untracked))
+                    }
                     _ => None,
                 };
                 Ok(LocalSource {
-                    name,
-                    root,
-                    snapshot,
+                    name: row.get(0)?,
+                    root: row.get(1)?,
+                    record,
                 })
-            })
-            .collect()
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(sources)
     }
 }
 
@@ -303,6 +387,48 @@ mod tests {
             stale,
             json!({"n": 1, "stale_reason": "app: src/a.rs changed"})
         );
+    }
+
+    #[test]
+    fn staleness_beside_a_query_matches_staleness_after_it() {
+        let repo = Repo::new();
+        let mut corpus = Corpus::new();
+        corpus.add_local("app", &repo);
+        let (n, staleness) = corpus.store.staleness_beside(|| Ok::<_, Error>(1)).unwrap();
+        assert_eq!((n, staleness), (1, Staleness::FRESH));
+        repo.write("src/a.rs", "fn a() { edited }\n");
+        let (_, staleness) = corpus
+            .store
+            .staleness_beside(|| Ok::<_, Error>(()))
+            .unwrap();
+        assert_eq!(staleness, corpus.staleness());
+        assert_eq!(staleness.reason.as_deref(), Some("app: src/a.rs changed"));
+        let answer = corpus.store.answer_beside(|| Ok(json!({"n": 1}))).unwrap();
+        assert_eq!(answer, corpus.store.answer(json!({"n": 1})).unwrap());
+    }
+
+    fn no_such_symbol() -> Error {
+        Error::NoSuchSymbol {
+            symbol: "q".to_owned(),
+            candidates: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_query_error_wins_over_the_check() {
+        let mut corpus = Corpus::new();
+        corpus.add("old", "local", "/nonexistent/checkout");
+        let err = corpus
+            .store
+            .staleness_beside(|| -> Result<()> { Err(no_such_symbol()) })
+            .unwrap_err();
+        assert!(matches!(err, Error::NoSuchSymbol { .. }), "{err:?}");
+        corpus.store.conn.execute("DELETE FROM meta", []).unwrap();
+        let err = corpus
+            .store
+            .staleness_beside(|| -> Result<()> { Err(no_such_symbol()) })
+            .unwrap_err();
+        assert!(matches!(err, Error::NoSuchSymbol { .. }), "{err:?}");
     }
 
     #[test]

@@ -445,14 +445,16 @@ impl Server {
         let dir = self.data_dir.clone();
         blocking(move || {
             let store = Store::open_corpus_or_only(&dir, params.corpus.as_deref())?;
-            let graph = store.graph(&GraphQuery {
-                symbol: &params.symbol,
-                direction,
-                depth: params.depth.get(),
-                min_confidence: params.min_confidence,
-                allow_stale: params.allow_stale,
-            })?;
-            store.answer(graph)
+            store.answer_beside(|| {
+                let graph = store.graph(&GraphQuery {
+                    symbol: &params.symbol,
+                    direction,
+                    depth: params.depth.get(),
+                    min_confidence: params.min_confidence,
+                    allow_stale: params.allow_stale,
+                })?;
+                Ok(graph)
+            })
         })
         .await
     }
@@ -483,15 +485,17 @@ impl Server {
         // pool; `SearchQuery` borrows from it there.
         blocking(move || {
             let store = open(&dir, params.corpus.as_deref())?;
-            let results = store.search(&SearchQuery {
-                text: &params.query,
-                language: params.language.as_deref(),
-                path: params.path.as_deref(),
-                only: params.only,
-                limit: params.limit.get(),
-                allow_stale: params.allow_stale,
-            })?;
-            store.answer(SearchResults { results })
+            store.answer_beside(|| {
+                let results = store.search(&SearchQuery {
+                    text: &params.query,
+                    language: params.language.as_deref(),
+                    path: params.path.as_deref(),
+                    only: params.only,
+                    limit: params.limit.get(),
+                    allow_stale: params.allow_stale,
+                })?;
+                Ok(SearchResults { results })
+            })
         })
         .await
     }
@@ -507,17 +511,19 @@ impl Server {
         let dir = self.data_dir.clone();
         blocking(move || {
             let store = open(&dir, params.corpus.as_deref())?;
-            let matches = store.grep(&GrepQuery {
-                pattern: &params.pattern,
-                fixed: params.fixed,
-                ignore_case: params.ignore_case,
-                language: params.language.as_deref(),
-                path: params.path.as_deref(),
-                only: params.only,
-                limit: params.limit.get(),
-                allow_stale: params.allow_stale,
-            })?;
-            store.answer(GrepResults { matches })
+            store.answer_beside(|| {
+                let matches = store.grep(&GrepQuery {
+                    pattern: &params.pattern,
+                    fixed: params.fixed,
+                    ignore_case: params.ignore_case,
+                    language: params.language.as_deref(),
+                    path: params.path.as_deref(),
+                    only: params.only,
+                    limit: params.limit.get(),
+                    allow_stale: params.allow_stale,
+                })?;
+                Ok(GrepResults { matches })
+            })
         })
         .await
     }
@@ -533,8 +539,10 @@ impl Server {
         let dir = self.data_dir.clone();
         blocking(move || {
             let store = open(&dir, params.corpus.as_deref())?;
-            let found = store.definition(&params.symbol, params.allow_stale)?;
-            store.answer(found)
+            store.answer_beside(|| {
+                let found = store.definition(&params.symbol, params.allow_stale)?;
+                Ok(found)
+            })
         })
         .await
     }
@@ -550,9 +558,11 @@ impl Server {
         let dir = self.data_dir.clone();
         blocking(move || {
             let store = Store::open_corpus_or_only(&dir, params.corpus.as_deref())?;
-            let found =
-                store.references(&params.symbol, params.min_confidence, params.allow_stale)?;
-            store.answer(found)
+            store.answer_beside(|| {
+                let found =
+                    store.references(&params.symbol, params.min_confidence, params.allow_stale)?;
+                Ok(found)
+            })
         })
         .await
     }
@@ -599,11 +609,13 @@ impl Server {
                 Some(&cwd),
             )?;
             let store = open(&dir, params.corpus.as_deref())?;
-            let found = store.context(&ContextQuery {
-                target: &target,
-                allow_stale: params.allow_stale,
-            })?;
-            store.answer(found)
+            store.answer_beside(|| {
+                let found = store.context(&ContextQuery {
+                    target: &target,
+                    allow_stale: params.allow_stale,
+                })?;
+                Ok(found)
+            })
         })
         .await
     }
@@ -619,14 +631,16 @@ impl Server {
         let dir = self.data_dir.clone();
         blocking(move || {
             let store = open(&dir, params.corpus.as_deref())?;
-            let result = store.read(
-                &params.citation,
-                &ReadOptions {
-                    max_lines: params.max_lines.get(),
-                    allow_stale: params.allow_stale,
-                },
-            )?;
-            store.answer(result)
+            store.answer_beside(|| {
+                let result = store.read(
+                    &params.citation,
+                    &ReadOptions {
+                        max_lines: params.max_lines.get(),
+                        allow_stale: params.allow_stale,
+                    },
+                )?;
+                Ok(result)
+            })
         })
         .await
     }
@@ -642,16 +656,18 @@ impl Server {
         let dir = self.data_dir.clone();
         blocking(move || {
             let store = open(&dir, params.corpus.as_deref())?;
-            let result = store.diff(
-                &params.document,
-                &DiffOptions {
-                    section: params.section.as_deref(),
-                    from: params.from.as_deref(),
-                    to: params.to.as_deref(),
-                    allow_stale: params.allow_stale,
-                },
-            )?;
-            store.answer(result)
+            store.answer_beside(|| {
+                let result = store.diff(
+                    &params.document,
+                    &DiffOptions {
+                        section: params.section.as_deref(),
+                        from: params.from.as_deref(),
+                        to: params.to.as_deref(),
+                        allow_stale: params.allow_stale,
+                    },
+                )?;
+                Ok(result)
+            })
         })
         .await
     }
@@ -684,11 +700,13 @@ impl Server {
         };
         blocking(move || {
             let store = open(&dir, params.corpus.as_deref())?;
-            let result = match target {
-                Ok(citation) => store.requirements(&citation, &options)?,
-                Err((topic, document)) => store.requirements_on(&topic, &document, &options)?,
-            };
-            store.answer(result)
+            store.answer_beside(|| {
+                let result = match target {
+                    Ok(citation) => store.requirements(&citation, &options)?,
+                    Err((topic, document)) => store.requirements_on(&topic, &document, &options)?,
+                };
+                Ok(result)
+            })
         })
         .await
     }
