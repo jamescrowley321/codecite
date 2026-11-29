@@ -88,7 +88,10 @@ tree-sitter grammars and SQLite are compiled from C. Git sources also need
 
 ## Quick start
 
-Index a repository (codecite itself works well for a first try), then search
+Already in a git repository? `codecite index` with no corpus indexes the
+work tree you are in, into a corpus named after its directory
+([Index a repository](docs/usage.md#index-a-repository)). To pin a
+repository at a commit instead, add it, index it, then search
 it. Run these from any directory: `add` writes the manifest to
 `corpora/<corpus>.toml` under the current one.
 
@@ -173,6 +176,7 @@ step · ID Token Validation · SHOULD · quote · indexed 2026-10-20T20:34:20Z
 | Command | What you get |
 | --- | --- |
 | `codecite add <corpus> <url>...` | Adds git repositories to `corpora/<corpus>.toml`, pinned at their current commit, with their license detected (SPDX) and a license class proposed. One corpus can span many repositories |
+| `codecite index` | Indexes the git work tree you are in, as it is checked out, into a corpus named after its directory or by `name` in its `.codecite.toml` |
 | `codecite index <corpus>` | Indexes the local checkouts, git repositories (at pinned commits) and documents (pinned by sha256) that `corpora/<corpus>.toml` lists. Code splits at definitions with tree-sitter (Rust, Python, TypeScript, JavaScript, Go, C, C# and Java); RFC and OpenID HTML splits into numbered sections and steps; any other Markdown, HTML or text splits at its headings and is cited by lines. Later runs work offline and rewrite only what changed |
 | `codecite search <corpus> "<query>"` | Ranked results, each with its citation, license class and when it was indexed. Identifiers match however they are written (`validate token` finds `validateToken`) |
 | `codecite grep <corpus> <pattern>` | Lines matching a regex, or exact text with `--fixed`, across the indexed code, documents and specs, each with its citation: a code or document line, or the spec step or section that holds it. For the literal strings ranking is weak at: a claim name, an error message, `token_type_hint=\w+` |

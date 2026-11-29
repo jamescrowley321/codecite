@@ -8,7 +8,8 @@ New here? The [README's quick start](../README.md) indexes a repository in
 three commands. This guide goes from there, in the order you'll meet things:
 
 1. **Concepts**: the four words the rest of the guide leans on.
-2. **Build a corpus**: manifests, guidance, `add`, `index` and `corpora`.
+2. **Build a corpus**: `index` in a repository, `.codecite.toml`,
+   manifests, guidance, `add` and `corpora`.
 3. **Find and read**: `search`, `grep`, `read`, `def`, `refs`, `graph`
    and `context`.
 4. **Check citations**: `cite`, and `cite check` in CI.
@@ -48,7 +49,70 @@ flowchart LR
 
 ## Build a corpus
 
-Describe the sources, pin them, index them, and see what is indexed.
+Index the repository you are in, or describe sources in a manifest, pin
+them and index them; then see what is indexed.
+
+### Index a repository
+
+```sh
+cd ~/repos/myservice
+codecite index
+```
+
+With no corpus named, `codecite index` indexes the git work tree that holds
+the current directory, from its root, as one local source: what is checked
+out plus uncommitted changes, skipping what git ignores. The corpus is named
+after the root directory, so this prints:
+
+```text
+indexed corpus `myservice` into ~/.local/share/codecite/myservice.db
+documents: 724 written, 0 unchanged, 0 removed
+chunks: 8008 written
+skipped: 10 symlink, 1 oversized, 1 binary
+elapsed: 4.62s
+```
+
+and `codecite search myservice "..."` queries it. Later runs rewrite only the
+files that changed.
+
+- **The name.** A directory name a corpus can't take (one with a space, or
+  starting with `.`) stops the run and asks for `name` in `.codecite.toml`.
+  So does a corpus of that name that already holds another tree or a
+  manifest's sources: two checkouts both called `app` need different names.
+- **Worktrees and submodules.** A linked worktree and a submodule each have
+  their own root, so running inside one indexes that tree, never the
+  checkout it hangs off. A bare repository or a `.git` directory has no work
+  tree and is refused.
+- **No pins.** A work tree pins nothing, so `--manifest` and
+  `--print-hashes` need a corpus name, and no license class is set: results
+  carry no `license_class` and no `instruction`.
+
+An optional `.codecite.toml` at the repository's root holds settings for it.
+Every key is optional, unknown keys are errors, and committing the file is
+recommended so the settings travel with the repository:
+
+```toml
+name = "myservice-main"     # the corpus name; else the root directory's name
+include = ["src/**"]        # index only these paths; everything when empty
+exclude = ["vendor/**"]     # skip these paths
+
+[roles]                     # as a manifest source's roles (see Set a source's roles)
+test = ["spec/**"]
+```
+
+| Key | What it does |
+| --- | --- |
+| `name` | The corpus name. ASCII letters, digits, `-`, `_` and `.`, not starting with `.` |
+| `include` | Globs of paths to index, from the root; all files when empty |
+| `exclude` | Globs of paths to skip |
+| `[roles]` | `test`, `example` and `docs` globs that replace the path conventions |
+
+`scip` and `scip_sha256` are refused here. A SCIP indexer runs project code,
+so a repository you cloned must never be able to turn one on for you: that
+opt-in lives in per-user config (#236).
+
+To pin git repositories and documents, or to put several sources in one
+corpus, write a manifest instead.
 
 ### Write a manifest
 
@@ -296,7 +360,9 @@ codecite index mywork                      # reads corpora/mywork.toml
 codecite index mywork --manifest ~/m.toml  # or any manifest file
 ```
 
-Run it from a checkout of the repository that holds the manifest. The first run
+With a corpus named, `index` reads its manifest; run it from a checkout of
+the repository that holds the manifest (without one, see Index a
+repository). The first run
 downloads documents and clones git sources into `~/.cache/codecite`; later runs
 work offline and rewrite only the files whose content changed. A document whose
 bytes no longer match its pin, or a commit the repository doesn't have, stops
