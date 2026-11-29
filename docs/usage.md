@@ -72,8 +72,9 @@ skipped: 10 symlink, 1 oversized, 1 binary
 elapsed: 4.62s
 ```
 
-and `codecite search myservice "..."` queries it. Later runs rewrite only the
-files that changed.
+and `codecite search "..."`, run anywhere inside the tree, queries it (see
+[Find and read](#find-and-read)). Later runs rewrite only the files that
+changed.
 
 - **The name.** A directory name a corpus can't take (one with a space, or
   starting with `.`) stops the run and asks for `name` in `.codecite.toml`.
@@ -447,6 +448,27 @@ queries print the same warning on stderr; `codecite index` upgrades it.
 ## Find and read
 
 Ask the corpus questions and turn any citation back into exact text.
+
+Inside a repository you have indexed, leave the corpus out:
+
+```sh
+cd ~/repos/myservice/src
+codecite search "verify proof"
+codecite def validate
+codecite read "myservice@9458d60:src/dpop/proof.rs#L207-L212"
+```
+
+`search`, `grep`, `def`, `read`, `refs`, `graph callers|callees` and
+`context` find the corpus from the current directory: the one whose local
+source holds it, as `codecite corpora --for .` lists them. With none, the
+command stops and says to run `codecite index` there or name a corpus. With
+several, it lists them and asks you to name one. Naming the corpus first
+always works, from anywhere, as in the examples below. `def`, `read`,
+`refs`, `graph` and `context` take one query word, so two positionals are a
+corpus and the query. `search` and `grep` join their words into one query
+(`codecite search verify proof` searches `verify proof`), unless the first
+word names a corpus that exists, which is then the corpus: quote a query
+whose first word is a corpus name, or name the corpus too.
 
 ### Search
 
