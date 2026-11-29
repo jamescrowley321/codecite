@@ -1,7 +1,7 @@
 # What the local-source freshness check costs a query (#338)
 
 Every query on a local corpus reads HEAD in process and lstats every file and
-directory the index run recorded. `freshness.py` times `codecite search` with
+directory the index run recorded, on a thread beside the query itself. `freshness.py` times `codecite search` with
 the base binary (`feat/corpus-from-cwd`) and the new one on the same work
 trees, alternating call by call, cold, warm and hot (see the script's
 docstring). Each side queries a database it indexed itself: the base binary
@@ -21,8 +21,54 @@ Questions and pins are `../cli-vs-rg/questions.json`; `--trees
 
 ## Results
 
-Run on 2026-11-28, load averages (1 min) 3.4 to 5.7. 30 warm and hot
-rounds, 5 cold (3 on Linux). Files are `git ls-files` at the pin.
+`results/` is the final run (f052c57). `results-run1/` and `results-run2/`
+are the earlier code, kept for comparison. Files are `git ls-files` at the
+pin; 30 warm and hot rounds, 5 cold (3 on Linux).
+
+### Final: the check beside the query, stats over threads from 256 files
+
+Run on 2026-11-29 (f052c57), load averages (1 min) 4.6 to 6.1.
+
+| repository | files | tier | base p50 ms | new p50 ms | overhead | median paired Δ ms |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| blind-peer-review | 216 | cold | 24.67 | 22.67 | -8.1% | -1.54 |
+| blind-peer-review | 216 | warm | 4.18 | 4.34 | +3.7% | +0.31 |
+| blind-peer-review | 216 | hot | 1.94 | 2.10 | +8.2% | +0.15 |
+| codecite | 218 | cold | 25.40 | 23.64 | -7.0% | -1.98 |
+| codecite | 218 | warm | 4.55 | 4.65 | +2.0% | +0.29 |
+| codecite | 218 | hot | 1.94 | 2.00 | +2.9% | +0.12 |
+| identity-model | 793 | cold | 41.65 | 40.61 | -2.5% | -1.81 |
+| identity-model | 793 | warm | 6.10 | 6.28 | +2.8% | +0.35 |
+| identity-model | 793 | hot | 2.75 | 2.84 | +3.2% | +0.23 |
+| identity-stack | 333 | cold | 27.68 | 25.96 | -6.2% | -1.30 |
+| identity-stack | 333 | warm | 4.78 | 4.99 | +4.3% | +0.37 |
+| identity-stack | 333 | hot | 1.82 | 2.31 | +26.9% | +0.21 |
+| terraform-provider-descope | 471 | cold | 30.34 | 27.97 | -7.8% | -1.70 |
+| terraform-provider-descope | 471 | warm | 4.74 | 5.01 | +5.6% | +0.35 |
+| terraform-provider-descope | 471 | hot | 1.88 | 2.00 | +6.5% | +0.16 |
+| linux | 91166 | cold | 1864.09 | 1894.51 | +1.6% | +26.90 |
+| linux | 91166 | warm | 64.79 | 86.93 | +34.2% | +24.79 |
+| linux | 91166 | hot | 65.58 | 83.00 | +26.6% | +19.55 |
+
+Every history repository is inside the issue's 10% bar warm (2.0% to 5.6%,
+a median of 0.3 to 0.4 ms a call). Hot is noisier: its p50 is about 2 ms, so
+identity-stack's +26.9% is a 0.21 ms median paired difference. Linux pays
+about 25 ms a query: stating 91,166 files over 16 threads still outlasts a
+65 ms query. Cold searches got slightly faster because the stats warm the
+work tree's inodes while the database is read, which is load noise as much
+as anything. No query spawned git (`strace -f -e execve`).
+
+### Run 2: the check beside the query, stats over threads from 4,096 files
+
+5d643c4: warm overhead blind-peer-review +6.4%, codecite +5.5%,
+identity-model +7.2%, identity-stack +4.7%, terraform-provider-descope
++12.7%; Linux +24 ms (+30%). The check outlasted a ~5 ms query on the
+largest small repository, so f052c57 spreads the stats from 256 files a
+thread, up to 16 threads.
+
+### Run 1: a full stat of every file before the query answers
+
+Run on 2026-11-28 (d5c4812), load averages (1 min) 3.4 to 5.7.
 
 | repository | files | tier | base p50 ms | new p50 ms | overhead | median paired Δ ms |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |

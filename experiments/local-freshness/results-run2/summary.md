@@ -1,0 +1,20 @@
+| repository | tier | calls | base p50 ms | new p50 ms | overhead | median paired Δ ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| blind-peer-review | cold | 35 | 26.74 | 24.91 | -6.9% | -2.95 |
+| blind-peer-review | warm | 210 | 4.92 | 5.24 | +6.4% | +0.30 |
+| blind-peer-review | hot | 210 | 2.41 | 2.54 | +5.3% | +0.14 |
+| codecite | cold | 35 | 28.19 | 26.18 | -7.1% | -1.80 |
+| codecite | warm | 210 | 5.54 | 5.85 | +5.5% | +0.32 |
+| codecite | hot | 210 | 2.07 | 2.15 | +3.9% | +0.14 |
+| identity-model | cold | 35 | 44.63 | 44.13 | -1.1% | -1.14 |
+| identity-model | warm | 210 | 5.66 | 6.06 | +7.2% | +0.79 |
+| identity-model | hot | 210 | 3.45 | 3.55 | +2.7% | +0.27 |
+| identity-stack | cold | 35 | 30.64 | 30.20 | -1.4% | -1.73 |
+| identity-stack | warm | 210 | 5.58 | 5.84 | +4.7% | +0.47 |
+| identity-stack | hot | 210 | 2.89 | 3.02 | +4.3% | +0.26 |
+| terraform-provider-descope | cold | 35 | 32.34 | 30.76 | -4.9% | -2.18 |
+| terraform-provider-descope | warm | 210 | 5.68 | 6.40 | +12.7% | +0.82 |
+| terraform-provider-descope | hot | 210 | 3.29 | 3.33 | +1.2% | +0.24 |
+| linux | cold | 30 | 1924.02 | 1937.65 | +0.7% | +26.79 |
+| linux | warm | 300 | 69.20 | 90.20 | +30.3% | +24.12 |
+| linux | hot | 300 | 65.35 | 83.72 | +28.1% | +19.74 |

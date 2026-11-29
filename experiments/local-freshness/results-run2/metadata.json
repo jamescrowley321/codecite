@@ -1,0 +1,32 @@
+{
+  "blind-peer-review": {
+    "commit": "39e9e62aacec63b9df3416cb355ca40408a31dce",
+    "files": 216,
+    "load_after": "6.56 8.16 8.01"
+  },
+  "codecite": {
+    "commit": "f7209b41a00bdb8e93ff280c10609278631c8624",
+    "files": 218,
+    "load_after": "6.27 8.07 7.98"
+  },
+  "identity-model": {
+    "commit": "f1456691dd86029efaa4424d6080508b93d940df",
+    "files": 793,
+    "load_after": "6.07 7.97 7.95"
+  },
+  "identity-stack": {
+    "commit": "bacc362abbf527134278c1fc1f793ed59ea4712e",
+    "files": 333,
+    "load_after": "6.15 7.95 7.94"
+  },
+  "linux": {
+    "commit": "7d0a66e4bb9081d75c82ec4957c50034cb0ea449",
+    "files": 91166,
+    "load_after": "4.72 5.37 6.70"
+  },
+  "terraform-provider-descope": {
+    "commit": "ccebf75b4eb513db9681453ebbcdbcfe68a52fed",
+    "files": 471,
+    "load_after": "6.29 7.92 7.93"
+  }
+}
