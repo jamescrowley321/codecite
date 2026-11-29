@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use super::Store;
 use super::lines::LineStarts;
 use super::search::name_key;
+use crate::freshness::Snapshot;
 use crate::{
     Keyword, Result, Role, RoleGlobs, RoleRules, SpecAliases, TERMS_VERSION, identifier_terms,
     text_terms,
@@ -381,6 +382,30 @@ impl Store {
         drop(delete);
         tx.commit()?;
         Ok(sources.into_iter().map(|(_, label)| label).collect())
+    }
+
+    /// Replaces the source's freshness record with `snapshot`, or deletes
+    /// it when `snapshot` is `None`, as for a source that isn't a local
+    /// checkout (a git source with a local source's old name, say).
+    pub fn set_freshness(&mut self, source_id: i64, snapshot: Option<&Snapshot>) -> Result<()> {
+        match snapshot {
+            Some(snapshot) => self.conn.execute(
+                "INSERT OR REPLACE INTO source_freshness (source_id, head, files, dirs, untracked)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    source_id,
+                    snapshot.head,
+                    snapshot.files_blob(),
+                    snapshot.dirs_blob(),
+                    snapshot.untracked_blob(),
+                ],
+            )?,
+            None => self.conn.execute(
+                "DELETE FROM source_freshness WHERE source_id = ?1",
+                [source_id],
+            )?,
+        };
+        Ok(())
     }
 
     /// Records when the corpus was last indexed, in `meta.indexed_at`, and
@@ -1084,6 +1109,48 @@ mod tests {
         assert_eq!(count(&store, "SELECT count(*) FROM symbol"), 1);
         assert_eq!(matches(&store, "path:lib"), 0);
         assert_eq!(matches(&store, "path:other"), 1);
+        drop(store);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn set_freshness_replaces_deletes_and_goes_with_its_source() {
+        use crate::freshness::{FileStat, Stat};
+        let (mut store, dir) = store("freshness");
+        let snapshot = |head: &str| Snapshot {
+            head: head.to_owned(),
+            files: vec![FileStat {
+                path: "src/lib.rs".into(),
+                stat: Some(Stat {
+                    size: 3,
+                    mtime_ns: 7,
+                }),
+            }],
+            dirs: Vec::new(),
+            untracked: vec!["new.rs".into()],
+        };
+        let rows = |store: &Store| count(store, "SELECT count(*) FROM source_freshness");
+        let app = store.upsert_source(&source("app")).unwrap();
+        let old = store.upsert_source(&source("old")).unwrap();
+        store.set_freshness(app, Some(&snapshot("a"))).unwrap();
+        store.set_freshness(app, Some(&snapshot("b"))).unwrap();
+        store.set_freshness(old, Some(&snapshot("c"))).unwrap();
+        assert_eq!(rows(&store), 2);
+        let (head, files): (String, Vec<u8>) = store
+            .conn
+            .query_row(
+                "SELECT head, files FROM source_freshness WHERE source_id = ?1",
+                [app],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(head, "b");
+        assert_eq!(files, snapshot("b").files_blob());
+
+        store.set_freshness(app, None).unwrap();
+        assert_eq!(rows(&store), 1);
+        store.delete_sources_except(&[app]).unwrap();
+        assert_eq!(rows(&store), 0);
         drop(store);
         fs::remove_dir_all(&dir).unwrap();
     }

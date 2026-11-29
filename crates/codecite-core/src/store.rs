@@ -184,6 +184,13 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0017_optional_license_class.sql"),
         read_compatible: true,
     },
+    // Adds each local source's freshness record. A query that finds no
+    // table treats every local source as having no record, which it
+    // reports as stale, never as an error.
+    Migration {
+        sql: include_str!("../migrations/0018_source_freshness.sql"),
+        read_compatible: true,
+    },
 ];
 
 /// The version whose migration clears the chunk text a document's text
