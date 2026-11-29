@@ -15,6 +15,7 @@ pub use citation::{
 mod error;
 pub use error::{Error, Result};
 
+pub mod freshness;
 pub mod git;
 
 mod imports;

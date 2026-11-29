@@ -1,0 +1,739 @@
+//! Whether a local checkout changed since the index run read it.
+//!
+//! The index run takes a [`Snapshot`] of each local source before it walks
+//! the files: HEAD's commit, the size and mtime of every file git lists
+//! (tracked, plus untracked files git doesn't ignore), the mtime of each
+//! directory holding one, and the untracked list itself. A query checks the
+//! snapshot against the checkout ([`Snapshot::check`]).
+//!
+//! The check runs on every query, so its common path spawns no process:
+//! HEAD is read from `.git` in process ([`head`]) and every file is one
+//! `lstat`. Only when a directory's mtime moved, which is how a new file
+//! shows (and also a build writing ignored files), does it ask git for the
+//! untracked list, and the source is stale only if that list grew. Taking
+//! the snapshot before the walk means an edit during the run makes the
+//! source stale, never fresh: the check errs only towards "stale".
+
+use std::collections::BTreeSet;
+use std::fmt;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::{Error, Result};
+
+/// A file's size and modification time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stat {
+    /// Its length in bytes.
+    pub size: u64,
+    /// Its mtime, in nanoseconds since the Unix epoch.
+    pub mtime_ns: i64,
+}
+
+/// One file git lists in the source, as the snapshot saw it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileStat {
+    /// Its path from the source's root, with `/` separators.
+    pub path: String,
+    /// Its size and mtime, or `None` when it was missing (a tracked file
+    /// deleted from the work tree).
+    pub stat: Option<Stat>,
+}
+
+/// A directory holding at least one listed file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirStat {
+    /// Its path from the source's root; the root itself is `""`.
+    pub path: String,
+    /// Its mtime in nanoseconds, or `None` when it couldn't be read.
+    pub mtime_ns: Option<i64>,
+}
+
+/// What an index run saw of a local checkout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Snapshot {
+    /// HEAD's commit.
+    pub head: String,
+    /// Every file git lists, sorted by path.
+    pub files: Vec<FileStat>,
+    /// Every directory holding one of `files`, sorted by path.
+    pub dirs: Vec<DirStat>,
+    /// The untracked files git doesn't ignore, sorted.
+    pub untracked: Vec<String>,
+}
+
+/// The first way a checkout differs from its snapshot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Change {
+    /// HEAD is another commit: a commit, a checkout, a reset.
+    HeadMoved {
+        /// The commit the index run read.
+        from: String,
+        /// The commit checked out now.
+        to: String,
+    },
+    /// A file's size or mtime differs, or it appeared or vanished; the
+    /// first such path in sort order.
+    FileChanged {
+        /// Its path from the source's root.
+        path: String,
+    },
+    /// git lists an untracked file the index run didn't see.
+    UntrackedAdded,
+}
+
+impl Change {
+    /// The change as a stable machine-readable word, as JSON's
+    /// `stale_reason` kind: `head_moved`, `files_changed` or
+    /// `untracked_added`.
+    #[must_use]
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Change::HeadMoved { .. } => "head_moved",
+            Change::FileChanged { .. } => "files_changed",
+            Change::UntrackedAdded => "untracked_added",
+        }
+    }
+}
+
+impl fmt::Display for Change {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Change::HeadMoved { from, to } => {
+                write!(f, "HEAD moved from {} to {}", short(from), short(to))
+            }
+            Change::FileChanged { path } => write!(f, "{path} changed"),
+            Change::UntrackedAdded => f.write_str("new untracked files"),
+        }
+    }
+}
+
+/// The first 12 characters of a commit id, as people quote them.
+fn short(sha: &str) -> &str {
+    sha.get(..12).unwrap_or(sha)
+}
+
+impl Snapshot {
+    /// Takes the snapshot of the checkout at `root`, which must be the top
+    /// of a git work tree with a commit.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Git`] when git can't list the files or resolve HEAD, and
+    /// [`Error::Io`] when it can't be run.
+    pub fn take(root: &Path) -> Result<Snapshot> {
+        let head = head(root)?;
+        let mut paths = git_paths(root, &["--cached", "--others"])?;
+        paths.dedup();
+        let untracked = git_paths(root, &["--others"])?;
+        let files: Vec<FileStat> = paths
+            .into_iter()
+            .map(|path| {
+                let stat = stat(&root.join(&path));
+                FileStat { path, stat }
+            })
+            .collect();
+        let dirs: BTreeSet<&str> = files.iter().map(|f| parent(&f.path)).collect();
+        let dirs = dirs
+            .into_iter()
+            .map(|path| DirStat {
+                path: path.to_owned(),
+                mtime_ns: dir_mtime(root, path),
+            })
+            .collect();
+        Ok(Snapshot {
+            head,
+            files,
+            dirs,
+            untracked,
+        })
+    }
+
+    /// The first way the checkout at `root` differs from the snapshot, in
+    /// the order HEAD, files, untracked files; `None` when it doesn't.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Git`] when git can't resolve HEAD or list the untracked
+    /// files, and [`Error::Io`] when it can't be run.
+    pub fn check(&self, root: &Path) -> Result<Option<Change>> {
+        let now = head(root)?;
+        if now != self.head {
+            return Ok(Some(Change::HeadMoved {
+                from: self.head.clone(),
+                to: now,
+            }));
+        }
+        if let Some(file) = self
+            .files
+            .iter()
+            .find(|file| stat(&root.join(&file.path)) != file.stat)
+        {
+            return Ok(Some(Change::FileChanged {
+                path: file.path.clone(),
+            }));
+        }
+        let dir_moved = self
+            .dirs
+            .iter()
+            .any(|dir| dir_mtime(root, &dir.path) != dir.mtime_ns);
+        if dir_moved && git_paths(root, &["--others"])? != self.untracked {
+            return Ok(Some(Change::UntrackedAdded));
+        }
+        Ok(None)
+    }
+
+    /// The files as stored: `path NUL size NUL mtime_ns NUL` per file, with
+    /// `-` for both numbers when the file was missing.
+    #[must_use]
+    pub fn files_blob(&self) -> Vec<u8> {
+        let mut blob = Vec::new();
+        for file in &self.files {
+            push(&mut blob, &file.path);
+            match file.stat {
+                Some(stat) => {
+                    push(&mut blob, &stat.size.to_string());
+                    push(&mut blob, &stat.mtime_ns.to_string());
+                }
+                None => {
+                    push(&mut blob, "-");
+                    push(&mut blob, "-");
+                }
+            }
+        }
+        blob
+    }
+
+    /// The directories as stored: `path NUL mtime_ns NUL` per directory,
+    /// `-` for an mtime that couldn't be read.
+    #[must_use]
+    pub fn dirs_blob(&self) -> Vec<u8> {
+        let mut blob = Vec::new();
+        for dir in &self.dirs {
+            push(&mut blob, &dir.path);
+            push(
+                &mut blob,
+                &dir.mtime_ns.map_or("-".to_owned(), |m| m.to_string()),
+            );
+        }
+        blob
+    }
+
+    /// The untracked files as stored: `path NUL` per file.
+    #[must_use]
+    pub fn untracked_blob(&self) -> Vec<u8> {
+        let mut blob = Vec::new();
+        for path in &self.untracked {
+            push(&mut blob, path);
+        }
+        blob
+    }
+
+    /// Reads a snapshot back from its stored parts; `corpus` names the file
+    /// they came from, for the error.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidCorpus`] when a blob isn't in the stored form.
+    pub fn decode(
+        corpus: &Path,
+        head: String,
+        files: &[u8],
+        dirs: &[u8],
+        untracked: &[u8],
+    ) -> Result<Snapshot> {
+        let bad = |what: &str| Error::InvalidCorpus {
+            path: corpus.to_owned(),
+            reason: format!("malformed source freshness record ({what})"),
+        };
+        let files = fields(files)
+            .ok_or_else(|| bad("files"))?
+            .chunks(3)
+            .map(|record| match record {
+                [path, "-", "-"] => Some(FileStat {
+                    path: (*path).to_owned(),
+                    stat: None,
+                }),
+                [path, size, mtime] => Some(FileStat {
+                    path: (*path).to_owned(),
+                    stat: Some(Stat {
+                        size: size.parse().ok()?,
+                        mtime_ns: mtime.parse().ok()?,
+                    }),
+                }),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| bad("files"))?;
+        let dirs = fields(dirs)
+            .ok_or_else(|| bad("dirs"))?
+            .chunks(2)
+            .map(|record| match record {
+                [path, "-"] => Some(DirStat {
+                    path: (*path).to_owned(),
+                    mtime_ns: None,
+                }),
+                [path, mtime] => Some(DirStat {
+                    path: (*path).to_owned(),
+                    mtime_ns: Some(mtime.parse().ok()?),
+                }),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| bad("dirs"))?;
+        let untracked = fields(untracked)
+            .ok_or_else(|| bad("untracked"))?
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        Ok(Snapshot {
+            head,
+            files,
+            dirs,
+            untracked,
+        })
+    }
+}
+
+/// Appends `field` and its NUL terminator.
+fn push(blob: &mut Vec<u8>, field: &str) {
+    blob.extend_from_slice(field.as_bytes());
+    blob.push(0);
+}
+
+/// Splits a blob of NUL-terminated UTF-8 fields; `None` when it isn't one.
+fn fields(blob: &[u8]) -> Option<Vec<&str>> {
+    if blob.is_empty() {
+        return Some(Vec::new());
+    }
+    let body = blob.strip_suffix(&[0])?;
+    body.split(|&b| b == 0)
+        .map(|field| std::str::from_utf8(field).ok())
+        .collect()
+}
+
+/// The directory part of a `/`-separated path; `""` for the root.
+fn parent(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(dir, _)| dir)
+}
+
+/// `path`'s own size and mtime, not a symlink's target's; `None` when it
+/// can't be read.
+fn stat(path: &Path) -> Option<Stat> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    Some(Stat {
+        size: meta.len(),
+        mtime_ns: mtime_ns(&meta)?,
+    })
+}
+
+/// The mtime of the directory `dir` under `root`.
+fn dir_mtime(root: &Path, dir: &str) -> Option<i64> {
+    let path = if dir.is_empty() {
+        root.to_owned()
+    } else {
+        root.join(dir)
+    };
+    mtime_ns(&fs::symlink_metadata(path).ok()?)
+}
+
+#[cfg(unix)]
+fn mtime_ns(meta: &fs::Metadata) -> Option<i64> {
+    use std::os::unix::fs::MetadataExt;
+    meta.mtime()
+        .checked_mul(1_000_000_000)?
+        .checked_add(meta.mtime_nsec())
+}
+
+#[cfg(not(unix))]
+fn mtime_ns(meta: &fs::Metadata) -> Option<i64> {
+    let since = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    i64::try_from(since.as_nanos()).ok()
+}
+
+/// `git ls-files -z --exclude-standard <which>`, sorted. A path that isn't
+/// UTF-8 is left out, as the walk leaves it out of the index.
+fn git_paths(root: &Path, which: &[&str]) -> Result<Vec<String>> {
+    let mut args = vec!["ls-files", "-z", "--exclude-standard"];
+    args.extend_from_slice(which);
+    let out = git(root, &args)?;
+    let mut paths: Vec<String> = out
+        .split(|&b| b == 0)
+        .filter(|path| !path.is_empty())
+        .filter_map(|path| String::from_utf8(path.to_vec()).ok())
+        .collect();
+    paths.sort();
+    Ok(paths)
+}
+
+/// Runs a read-only git command through [`crate::git::command`].
+fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
+    let output = crate::git::command(root).args(args).output()?;
+    if !output.status.success() {
+        return Err(Error::Git {
+            root: root.to_owned(),
+            command: format!("git {}", args.join(" ")),
+            stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        });
+    }
+    Ok(output.stdout)
+}
+
+/// HEAD's commit in the checkout at `root`: read from `.git` in process,
+/// or from `git rev-parse HEAD` when the layout is one [`head_in_process`]
+/// doesn't read.
+///
+/// # Errors
+///
+/// [`Error::Git`] when git can't resolve HEAD, and [`Error::Io`] when it
+/// can't be run.
+pub fn head(root: &Path) -> Result<String> {
+    if let Some(head) = head_in_process(root) {
+        return Ok(head);
+    }
+    let out = git(root, &["rev-parse", "--verify", "HEAD^{commit}"])?;
+    Ok(String::from_utf8_lossy(&out).trim_end().to_owned())
+}
+
+/// HEAD's commit read from the files: `.git` as a directory or as a
+/// `gitdir:` file (a linked worktree), its `commondir`, a detached HEAD or
+/// `ref: refs/heads/<branch>` resolved as a loose ref or in `packed-refs`.
+/// `None` for anything else (reftable, a symbolic ref chain, a file that
+/// can't be read), so the caller asks git.
+fn head_in_process(root: &Path) -> Option<String> {
+    let gitdir = gitdir(root)?;
+    let common = match fs::read_to_string(gitdir.join("commondir")) {
+        Ok(text) => gitdir.join(text.trim_end()),
+        Err(_) => gitdir.clone(),
+    };
+    if common.join("reftable").exists() {
+        return None;
+    }
+    let head = fs::read_to_string(gitdir.join("HEAD")).ok()?;
+    let head = head.trim_end();
+    if is_object_id(head) {
+        return Some(head.to_owned());
+    }
+    let name = head.strip_prefix("ref: ")?;
+    if !name.starts_with("refs/heads/") || name.split('/').any(|part| part == "..") {
+        return None;
+    }
+    if let Ok(loose) = fs::read_to_string(common.join(name)) {
+        let loose = loose.trim_end();
+        return is_object_id(loose).then(|| loose.to_owned());
+    }
+    let packed = fs::read_to_string(common.join("packed-refs")).ok()?;
+    packed
+        .lines()
+        .filter(|line| !line.starts_with('#') && !line.starts_with('^'))
+        .find_map(|line| {
+            let (id, line_name) = line.split_once(' ')?;
+            (line_name == name && is_object_id(id)).then(|| id.to_owned())
+        })
+}
+
+/// The git directory of the work tree at `root`: `.git` itself, or the
+/// directory a `.git` file's `gitdir:` line names.
+fn gitdir(root: &Path) -> Option<PathBuf> {
+    let dotgit = root.join(".git");
+    let meta = fs::symlink_metadata(&dotgit).ok()?;
+    if meta.is_dir() {
+        return Some(dotgit);
+    }
+    let text = fs::read_to_string(&dotgit).ok()?;
+    let target = text.strip_prefix("gitdir: ")?.trim_end();
+    Some(root.join(target))
+}
+
+/// A full SHA-1 or SHA-256 object id in lowercase hex.
+fn is_object_id(text: &str) -> bool {
+    matches!(text.len(), 40 | 64) && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+#[cfg(test)]
+mod tests {
+    use std::fs::{self, File};
+    use std::time::{Duration, SystemTime};
+
+    use std::process::Command;
+
+    use super::*;
+
+    /// A throwaway git repository with one commit on `main`.
+    struct Repo {
+        dir: tempfile::TempDir,
+    }
+
+    impl Repo {
+        fn new() -> Self {
+            let repo = Repo {
+                dir: tempfile::tempdir().unwrap(),
+            };
+            repo.git(&["init", "-q", "-b", "main"]);
+            repo.write(".gitignore", "*.log\n");
+            repo.write("src/a.rs", "fn a() {}\n");
+            repo.write("b.md", "# b\n");
+            repo.commit();
+            repo
+        }
+
+        fn root(&self) -> &Path {
+            self.dir.path()
+        }
+
+        fn git(&self, args: &[&str]) -> String {
+            let output = Command::new("git")
+                .arg("-C")
+                .arg(self.root())
+                .args(["-c", "user.name=codecite", "-c", "user.email=c@example.com"])
+                .args(["-c", "commit.gpgsign=false"])
+                .args(args)
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_WORK_TREE")
+                .env_remove("GIT_INDEX_FILE")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8(output.stdout)
+                .unwrap()
+                .trim_end()
+                .to_owned()
+        }
+
+        fn write(&self, path: &str, contents: &str) {
+            let full = self.root().join(path);
+            fs::create_dir_all(full.parent().unwrap()).unwrap();
+            fs::write(full, contents).unwrap();
+        }
+
+        fn commit(&self) {
+            self.git(&["add", "-A"]);
+            self.git(&["commit", "-q", "-m", "test"]);
+        }
+
+        /// Moves `path`'s mtime a minute ahead, as a later edit would: a
+        /// test runs faster than the file system's clock ticks.
+        fn touch(&self, path: &str) {
+            let later = SystemTime::now() + Duration::from_secs(60);
+            File::open(self.root().join(path))
+                .unwrap()
+                .set_modified(later)
+                .unwrap();
+        }
+    }
+
+    fn check(repo: &Repo, snapshot: &Snapshot) -> Option<Change> {
+        snapshot.check(repo.root()).unwrap()
+    }
+
+    #[test]
+    fn fresh_right_after_take() {
+        let repo = Repo::new();
+        repo.write("dirty.rs", "untracked\n");
+        let snapshot = Snapshot::take(repo.root()).unwrap();
+        assert_eq!(check(&repo, &snapshot), None);
+        assert_eq!(snapshot.head, repo.git(&["rev-parse", "HEAD"]));
+        assert_eq!(snapshot.untracked, ["dirty.rs"]);
+        let paths: Vec<_> = snapshot.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, [".gitignore", "b.md", "dirty.rs", "src/a.rs"]);
+        let dirs: Vec<_> = snapshot.dirs.iter().map(|d| d.path.as_str()).collect();
+        assert_eq!(dirs, ["", "src"]);
+    }
+
+    #[test]
+    fn a_commit_moves_head() {
+        let repo = Repo::new();
+        let snapshot = Snapshot::take(repo.root()).unwrap();
+        let from = snapshot.head.clone();
+        repo.git(&["commit", "-q", "--allow-empty", "-m", "next"]);
+        let to = repo.git(&["rev-parse", "HEAD"]);
+        let change = check(&repo, &snapshot).unwrap();
+        assert_eq!(change, Change::HeadMoved { from, to });
+        assert_eq!(change.kind(), "head_moved");
+    }
+
+    #[test]
+    fn a_checkout_of_another_branch_moves_head() {
+        let repo = Repo::new();
+        repo.git(&["checkout", "-q", "-b", "other"]);
+        repo.git(&["commit", "-q", "--allow-empty", "-m", "other"]);
+        repo.git(&["checkout", "-q", "main"]);
+        let snapshot = Snapshot::take(repo.root()).unwrap();
+        repo.git(&["checkout", "-q", "other"]);
+        assert!(matches!(
+            check(&repo, &snapshot),
+            Some(Change::HeadMoved { .. })
+        ));
+    }
+
+    #[test]
+    fn an_edit_to_a_clean_file_changes_it() {
+        let repo = Repo::new();
+        let snapshot = Snapshot::take(repo.root()).unwrap();
+        repo.write("src/a.rs", "fn a() { edited }\n");
+        let change = check(&repo, &snapshot).unwrap();
+        assert_eq!(
+            change,
+            Change::FileChanged {
+                path: "src/a.rs".to_owned()
+            }
+        );
+        assert_eq!(change.kind(), "files_changed");
+        assert_eq!(change.to_string(), "src/a.rs changed");
+    }
+
+    #[test]
+    fn an_edit_of_the_same_size_changes_it_by_mtime() {
+        let repo = Repo::new();
+        let snapshot = Snapshot::take(repo.root()).unwrap();
+        repo.write("b.md", "# c\n");
+        repo.touch("b.md");
+        assert!(matches!(
+            check(&repo, &snapshot),
+            Some(Change::FileChanged { path }) if path == "b.md"
+        ));
+    }
+
+    #[test]
+    fn an_edit_to_an_already_dirty_file_changes_it() {
+        let repo = Repo::new();
+        repo.write("src/a.rs", "fn a() { dirty }\n");
+        let snapshot = Snapshot::take(repo.root()).unwrap();
+        assert_eq!(check(&repo, &snapshot), None);
+        repo.write("src/a.rs", "fn a() { dirtier still }\n");
+        assert!(matches!(
+            check(&repo, &snapshot),
+            Some(Change::FileChanged { path }) if path == "src/a.rs"
+        ));
+    }
+
+    #[test]
+    fn a_deleted_file_changes_it() {
+        let repo = Repo::new();
+        let snapshot = Snapshot::take(repo.root()).unwrap();
+        fs::remove_file(repo.root().join("b.md")).unwrap();
+        assert!(matches!(
+            check(&repo, &snapshot),
+            Some(Change::FileChanged { path }) if path == "b.md"
+        ));
+    }
+
+    #[test]
+    fn a_new_untracked_file_is_added() {
+        let repo = Repo::new();
+        let snapshot = Snapshot::take(repo.root()).unwrap();
+        repo.write("src/new.rs", "fn new() {}\n");
+        repo.touch("src");
+        let change = check(&repo, &snapshot).unwrap();
+        assert_eq!(change, Change::UntrackedAdded);
+        assert_eq!(change.kind(), "untracked_added");
+    }
+
+    #[test]
+    fn a_new_ignored_file_stays_fresh() {
+        let repo = Repo::new();
+        let snapshot = Snapshot::take(repo.root()).unwrap();
+        repo.write("src/build.log", "noise\n");
+        repo.touch("src");
+        assert_eq!(check(&repo, &snapshot), None);
+    }
+
+    #[test]
+    fn head_resolves_a_packed_ref_in_process() {
+        let repo = Repo::new();
+        repo.git(&["pack-refs", "--all"]);
+        assert!(!repo.root().join(".git/refs/heads/main").exists());
+        assert_eq!(
+            head_in_process(repo.root()),
+            Some(repo.git(&["rev-parse", "HEAD"]))
+        );
+    }
+
+    #[test]
+    fn head_resolves_a_linked_worktree_in_process() {
+        let repo = Repo::new();
+        let parent = tempfile::tempdir().unwrap();
+        let linked = parent.path().join("linked");
+        repo.git(&[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "side",
+            linked.to_str().unwrap(),
+        ]);
+        repo.git(&["commit", "-q", "--allow-empty", "-m", "main moves on"]);
+        let expected = Command::new("git")
+            .arg("-C")
+            .arg(&linked)
+            .args(["rev-parse", "HEAD"])
+            .output()
+            .unwrap();
+        let expected = String::from_utf8(expected.stdout).unwrap();
+        assert_eq!(
+            head_in_process(&linked).as_deref(),
+            Some(expected.trim_end())
+        );
+        assert_ne!(head_in_process(&linked), head_in_process(repo.root()));
+    }
+
+    #[test]
+    fn head_resolves_a_detached_head_in_process() {
+        let repo = Repo::new();
+        let sha = repo.git(&["rev-parse", "HEAD"]);
+        repo.git(&["checkout", "-q", "--detach"]);
+        assert_eq!(head_in_process(repo.root()), Some(sha));
+    }
+
+    #[test]
+    fn head_falls_back_to_git_for_an_unknown_layout() {
+        let repo = Repo::new();
+        // A symbolic ref chain: HEAD -> refs/heads/alias -> refs/heads/main.
+        repo.git(&["symbolic-ref", "refs/heads/alias", "refs/heads/main"]);
+        repo.git(&["symbolic-ref", "HEAD", "refs/heads/alias"]);
+        assert_eq!(head_in_process(repo.root()), None);
+        assert_eq!(head(repo.root()).unwrap(), repo.git(&["rev-parse", "HEAD"]));
+    }
+
+    #[test]
+    fn blobs_round_trip() {
+        let repo = Repo::new();
+        repo.write("dirty.rs", "x\n");
+        fs::remove_file(repo.root().join("b.md")).unwrap();
+        let snapshot = Snapshot::take(repo.root()).unwrap();
+        assert!(
+            snapshot
+                .files
+                .iter()
+                .any(|f| f.path == "b.md" && f.stat.is_none())
+        );
+        let back = Snapshot::decode(
+            Path::new("c.db"),
+            snapshot.head.clone(),
+            &snapshot.files_blob(),
+            &snapshot.dirs_blob(),
+            &snapshot.untracked_blob(),
+        )
+        .unwrap();
+        assert_eq!(back, snapshot);
+    }
+
+    #[test]
+    fn decode_rejects_a_malformed_blob() {
+        for files in [&b"a.rs\0"[..], b"a.rs\x0012\x00x\x00", b"a.rs\0-\0"] {
+            let err =
+                Snapshot::decode(Path::new("c.db"), "h".to_owned(), files, b"", b"").unwrap_err();
+            assert!(matches!(err, Error::InvalidCorpus { .. }), "{err:?}");
+        }
+        let err =
+            Snapshot::decode(Path::new("c.db"), "h".to_owned(), b"", b"src\0", b"").unwrap_err();
+        assert!(matches!(err, Error::InvalidCorpus { .. }), "{err:?}");
+    }
+}
