@@ -1,7 +1,7 @@
 //! Walking a local source: list the checkout's files the way git sees them,
 //! skip what must not be indexed, and report every skip with its reason.
 
-mod git;
+pub(crate) mod git;
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};

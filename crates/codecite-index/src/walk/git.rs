@@ -21,7 +21,7 @@ use super::WalkError;
 /// no transport at all and overrides any `protocol.*.allow` in the config,
 /// so a missing object fails the command instead. `GIT_NO_LAZY_FETCH`
 /// says the same thing to git 2.44 and later.
-pub(super) fn run(root: &Path, args: &[&str]) -> Result<Vec<u8>, WalkError> {
+pub(crate) fn run(root: &Path, args: &[&str]) -> Result<Vec<u8>, WalkError> {
     let output = Command::new("git")
         .arg("-C")
         .arg(root)
@@ -72,7 +72,7 @@ pub(super) fn head(root: &Path) -> Result<String, WalkError> {
 }
 
 /// `path` with symlinks resolved, so `/var/…` and `/private/var/…` compare equal.
-pub(super) fn canonical(path: &Path) -> Result<PathBuf, WalkError> {
+pub(crate) fn canonical(path: &Path) -> Result<PathBuf, WalkError> {
     fs::canonicalize(path).map_err(|source| WalkError::Io {
         path: path.to_owned(),
         source,
