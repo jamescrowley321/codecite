@@ -26,14 +26,17 @@ flags, with examples.
 - **Corpus:** a named set of sources indexed together into one SQLite file,
   `~/.local/share/codecite/<corpus>.db` on Linux (`$XDG_DATA_HOME` moves it).
 - **Manifest:** the committed TOML file, `corpora/<corpus>.toml`, that lists a
-  corpus's sources, each pinned to a commit or a sha256, with its license class.
+  corpus's sources, each pinned to a commit or a sha256, optionally with a
+  license class.
 - **Citation:** the string that names one span. Every result carries one, and
   `read` turns one back into the exact text. Code and documents are cited by
   lines (`repo@sha:path#L10-L42`, `notes@sha256:1a2b3c4d5e6f#L3-L9`), specs by
   section (`rfc9449@sha256:2d8657f07291#section-4.3`).
-- **License class:** how an agent may use a source: `adapt` (adapt the code
-  with attribution), `approach_only` (describe the approach, never copy),
-  `quote` (normative spec text: quote exactly) or `excluded` (not indexed).
+- **License class:** optional; how an agent may use a source: `adapt` (adapt
+  the code with attribution), `approach_only` (describe the approach, never
+  copy), `quote` (normative spec text: quote exactly) or `excluded` (not
+  indexed). A source without one has no class: its results carry no
+  `license_class` and no `instruction`.
 
 ```mermaid
 flowchart LR
@@ -99,7 +102,7 @@ imports = ["requests", "httpx"]
 
 | Field | Sources | Meaning |
 | --- | --- | --- |
-| `use` | all, required | `adapt`, `approach_only`, `quote` or `excluded` |
+| `use` | all | `adapt`, `approach_only`, `quote` or `excluded`. Optional: a source without it has no license class, so its results carry no `license_class` in `--json`, no `instruction`, and no class in the human forms |
 | `license` | all | The license, as people write it: an SPDX expression such as `MIT OR Apache-2.0`, or a name such as `IETF Trust` |
 | `name` | all; required for documents and guidance | Defaults to the checkout's directory or the URL's last segment |
 | `path` | `local`, `guidance` | The top of a git work tree, or a guidance Markdown file (a relative one starts at the manifest's directory); `~` expands |
@@ -425,7 +428,7 @@ per result: its citation, then its kind (`function`, `class`, `variable`,
 its text. `--json` adds a heading section's `title` and `anchor`, which `read`
 takes in place of the lines. Results come
 best first; `--json` adds each one's score. When the results share a license
-class and index time, the header gives them once; otherwise each line carries
+class (when the source has one) and index time, the header gives them once; otherwise each line carries
 its own, before the text. A result from an `approach_only` source adds the
 line `instruction: Describe the approach in your own words; never copy this
 text or code. …`, under the header when every result shares it and under its
@@ -585,7 +588,7 @@ app@0123456789ab:tests/callback.rs#L1-L3 · function callback · test · fn call
 ```
 
 One line per definition: its citation, kind, symbol and role, then the first
-line of its text. A header gives the license class and index time once when
+line of its text. A header gives the license class (if any) and index time once when
 the definitions share them. `read` a definition's citation for its whole text. `--json` prints
 `{"symbol", "ambiguous", "total", "results"}`; each result also carries
 `id`, the symbol ID the graph tools take, and `providers` and `confidence`:
