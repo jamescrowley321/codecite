@@ -66,16 +66,31 @@ pins.
 - [ ] The README answers whether small repositories lose cold to `rg`, and names each case where `rg` or `git grep` beats codecite.
 - [ ] `docs/design.md`'s performance paragraph cites the results.
 
+**`refactor(manifest): make license and use optional`**
+
+Licensing is out of scope. A source without `use` has no license class: no
+class in the human output and no `instruction`. A source that sets
+`approach_only` or `quote` behaves as today, so the identity corpus and the
+evals are unchanged. `add` keeps detecting `license` and stops writing `use`.
+
+- [ ] A manifest with no `use` or `license` on any source parses and indexes.
+- [ ] Results from such a source print no class and carry no `instruction`; JSON leaves `license_class` out.
+- [ ] Sources with `approach_only` or `quote` give the same output as before, byte for byte.
+- [ ] `docs/design.md` and `docs/usage.md` describe classes as optional.
+
 **`feat(cli): index the current repository without a manifest`**
 
 `codecite index` with no corpus argument, inside a git work tree, indexes the
 tree as one `local` source; the corpus is named after the root directory. An
-optional `.codecite.toml` at the root may set `name`, `include`, `exclude`,
-`roles` and `scip`. Named manifests keep working unchanged.
+optional `.codecite.toml` at the root may set `name`, `include`, `exclude`
+and `roles`. It cannot turn on a SCIP indexer: that switch lives only in
+per-user config (#236). Named manifests keep working unchanged.
 
 - [ ] In a fresh git repository with no manifest, `codecite index` builds a corpus and prints its name and path.
 - [ ] `.codecite.toml` fields are applied; unknown keys are errors naming the field.
 - [ ] A name already used by a corpus from another root is refused, saying to set `name`.
+- [ ] A git worktree indexes into its own corpus, named after the worktree's root, and never collides with the main checkout's corpus (`.git` as a file is handled). A bare repository is an error that says there is no work tree; a submodule is indexed as its own repository, and the parent's corpus excludes it.
+- [ ] A `scip` key in `.codecite.toml` is an error saying the switch is per-user config.
 - [ ] Outside a git work tree, `codecite index` with no corpus is an error that says what to do.
 - [ ] `docs/usage.md` leads Build a corpus with this path.
 
@@ -90,6 +105,7 @@ scripts, hooks and evals don't change.
 
 - [ ] Inside an indexed tree, `codecite search "retry backoff"` searches its corpus.
 - [ ] `codecite search <corpus> <query>` behaves as before.
+- [ ] An unquoted multi-word query is never misread: when the first of several positionals isn't a known corpus, all positionals are joined as the query, so `codecite search retry backoff` searches for "retry backoff" in the directory's corpus.
 - [ ] With no corpus for the directory, the error suggests `codecite index`; with several, it lists them.
 - [ ] `-h` and `--help` examples show the short form.
 
@@ -98,12 +114,18 @@ Depends on `feat(cli): index the current repository without a manifest`.
 **`feat(index): judge a local source's freshness by its changes, not its age`**
 
 A 30-day age limit means nothing for a checkout. Record HEAD and a
-fingerprint of the dirty set when a local source is indexed. Queries on a
+fingerprint of the dirty set when a local source is indexed; the fingerprint
+covers each dirty or untracked file's path, size and mtime (or content hash),
+not only the set of paths. Queries on a
 corpus whose sources are all local never refuse on age; they print one
 `stale` line, and JSON carries `stale_reason`, when HEAD moved or the working
-tree changed. Git sources keep `max_age_days`.
+tree changed. Git sources keep `max_age_days`. In a corpus that mixes the two, each source
+is judged by its own rule and the corpus is stale when any source is. A
+source with no freshness record yet (indexed before this change) is stale.
 
 - [ ] A commit, a checkout, an edit or a new untracked file after indexing each produce the `stale` line; reindexing clears it.
+- [ ] Editing a file that was already dirty when indexed produces the `stale` line.
+- [ ] A local source with no freshness record is reported stale; a mixed corpus is stale when any source is.
 - [ ] A local-only corpus older than `max_age_days` answers without `--allow-stale`.
 - [ ] The check adds at most 10% to median search time on the history repositories; its cost on Linux is measured and reported in the PR.
 - [ ] `corpora` reports the same staleness.
@@ -112,25 +134,20 @@ tree changed. Git sources keep `max_age_days`.
 
 So a post-commit, post-checkout or post-merge hook can keep a corpus current:
 `--if-stale` exits at once when the freshness check finds nothing changed,
-and exits 0 with a one-line note when another run holds the lock.
+and exits 0 with a one-line note when another run holds the lock. A run that
+finds the lock held leaves a rerun marker; the lock holder rechecks freshness
+when it finishes and indexes again while the marker is set, so a commit made
+during an index is never lost. Hook runs never run a SCIP indexer unless the
+repository is trusted in per-user config (#236). A source with no freshness
+record counts as stale.
 
 - [ ] With nothing changed, `codecite index --if-stale` writes nothing and exits 0.
-- [ ] With the lock held, it exits 0 and says another run is indexing.
+- [ ] With the lock held, it exits 0, says another run is indexing, and leaves the rerun marker.
+- [ ] A commit made while an index is in flight ends with a fresh corpus once the in-flight run finishes.
+- [ ] With no freshness record, `--if-stale` indexes.
 - [ ] `docs/usage.md` has a hook recipe that runs it in the background.
 
 Depends on `feat(index): judge a local source's freshness by its changes, not its age`.
-
-**`refactor(manifest): make license and use optional`**
-
-Licensing is out of scope. A source without `use` has no license class: no
-class in the human output and no `instruction`. A source that sets
-`approach_only` or `quote` behaves as today, so the identity corpus and the
-evals are unchanged. `add` keeps detecting `license` and stops writing `use`.
-
-- [ ] A manifest with no `use` or `license` on any source parses and indexes.
-- [ ] Results from such a source print no class and carry no `instruction`; JSON leaves `license_class` out.
-- [ ] Sources with `approach_only` or `quote` give the same output as before, byte for byte.
-- [ ] `docs/design.md` and `docs/usage.md` describe classes as optional.
 
 **`test(hook): codecite hook claude never blocks or rewrites a tool call`**
 
@@ -166,7 +183,7 @@ Depends on `test(bench): codecite against rg, git grep and CodeGraph on small an
 | #253 | docs(design): drop the ATTACH promise and decide on cross-corpus search | none | Per-repo CLI | Closed by the design.md rewrite |
 | #256 | feat(grep): trigram candidate index when corpora pass about 5M lines | Parked | Search speed | Add "Depends on" the benchmark issue; work it only if `codecite grep` loses to `rg` at scale |
 | #237 | feat: approximate call and import edges from tree-sitter | M6 | M6 | First in M6 |
-| #236 | feat: run a SCIP indexer for a trusted source at its pinned commit | M6 | M6 | Retitle `feat: run a SCIP indexer for a trusted source during index`; scope covers a local source's working tree as well as a git pin |
+| #236 | feat: run a SCIP indexer for a trusted source at its pinned commit | M6 | M6 | Retitle `feat: run a SCIP indexer for a trusted source during index`; scope covers a local source's working tree as well as a git pin. Off by default: trust is opt-in per repository in per-user config the repository can't set, never `~/repos` wholesale; a committed `.codecite.toml` alone can't turn on indexer execution; hook-driven `--if-stale` runs skip SCIP unless the repository was trusted that way |
 | #243 | refactor(store): integer symbol keys, per-source symbols and provider runs for the graph tables | M6 | M6 | After #236 |
 | #235 | feat: impact and path graph tools | M6 | M6 | Last in M6 |
 | #191 | refactor(spec): move the spec layer into a codecite-spec crate behind adapter = "spec" | Spec adapter (later) | Spec out of core | Starts fresh from `main` |

@@ -121,8 +121,9 @@ The numbers below are from the repository, with their files.
    step and one more file per repository.
 2. **No manifest needed (recommended).** `codecite index` inside a git work
    tree indexes it as a `local` source, the corpus named after the root
-   directory. An optional `.codecite.toml` at the root holds `exclude`,
-   `roles` and the SCIP switch. Every command run inside the tree resolves the
+   directory. An optional `.codecite.toml` at the root holds `exclude` and
+   `roles`; the SCIP switch lives in per-user config the repository can't
+   set (open question 3). Every command run inside the tree resolves the
    corpus from the current directory, the way `corpora --for` does today, so
    `codecite search "retry backoff"` works with no corpus argument. Named
    manifests keep working for pinned git and document corpora.
@@ -130,21 +131,29 @@ The numbers below are from the repository, with their files.
 
 Option 2 removes both setup steps James would repeat across 19 repositories.
 Its cost is a second way to define a corpus and a CLI grammar change (one
-positional means the query, two mean corpus and query).
+positional means the query, two mean corpus and query, and several whose first
+isn't a known corpus are one unquoted query). A git worktree gets its own
+corpus, named after its root.
 
 ### Keeping the index fresh
 
-1. **Warn (recommended).** Record HEAD and a fingerprint of the dirty set at
-   index time. A query on a local corpus never refuses on age; it prints one
+1. **Warn (recommended).** Record HEAD and a fingerprint of the dirty set
+   (each dirty or untracked file's path, size and mtime, so a second edit to
+   an already-dirty file counts) at index time. A query on a local corpus never refuses on age; it prints one
    `stale` line when HEAD moved or the working tree changed. A
    `codecite index --if-stale` exits fast when nothing changed and does not
-   fail on a held lock, so post-commit, post-checkout and post-merge hooks can
-   run it in the background.
+   fail on a held lock: it leaves a rerun marker, and the lock holder
+   rechecks freshness when it finishes, so a commit made mid-index isn't
+   lost. Post-commit, post-checkout and post-merge hooks can run it in the
+   background.
 2. **Reindex before every query.** Always fresh, but a no-op reindex is 9 to
    11 s on Linux, and a query would write.
 3. **A watcher.** Fresh and fast, but it is a daemon, an anti-goal.
 
-Option 1 keeps a query read-only and bounded. Git sources keep `max_age_days`.
+Option 1 keeps a query read-only and bounded. Git sources keep
+`max_age_days`; in a corpus mixing local and git sources each source is
+judged by its own rule and the corpus is stale when any source is. A source
+with no freshness record yet counts as stale.
 
 ### License classes
 
@@ -241,7 +250,11 @@ retrieval loss on any repository, and no latency regression over 10% at p50.
    enough for a CLI change to merge, or should the A/B agent eval still gate
    every change to search and output?
 2. **Licensing.** Simplify (optional classes, recommended), park, or remove?
-3. **SCIP trust.** Indexers run build scripts. Opt in per repository in
-   `.codecite.toml`, or trust every local source under `~/repos` by default?
+3. **SCIP trust.** Indexers run build scripts, so a freshly cloned
+   repository must never run one by default. Recommended: off by default,
+   opted in per repository in per-user config (`~/.config/codecite/`) that a
+   repository can't set; never trust `~/repos` wholesale, and never let a
+   committed `.codecite.toml` turn it on. Hook-driven `index --if-stale` runs
+   skip SCIP unless the repository was trusted that way. Agree?
 4. **`.codecite.toml`.** Commit it in each repository, or keep it out of the
    tree (global gitignore, or under `~/.config/codecite/`)?
