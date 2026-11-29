@@ -1,0 +1,24 @@
+diff --git a/crates/codecite-core/src/store/search.rs b/crates/codecite-core/src/store/search.rs
+index 4f7f376..8ffd93a 100644
+--- a/crates/codecite-core/src/store/search.rs
++++ b/crates/codecite-core/src/store/search.rs
+@@ -263,7 +263,8 @@ impl Store {
+         names: &[String],
+         query: &SearchQuery<'_>,
+     ) -> Result<Vec<SearchResult>> {
+-        let precut = PRECUT_FACTOR.saturating_mul(query.limit);
++        let factor = std::env::var("PROBE_FACTOR").ok().and_then(|v| v.parse().ok()).unwrap_or(PRECUT_FACTOR);
++        let precut = factor.saturating_mul(query.limit);
+         self.ranked_with(fts, names, query, Some(precut))
+     }
+ 
+@@ -279,7 +280,8 @@ impl Store {
+         // One read transaction holds both phases, so an index run that
+         // commits between them can't take away a chunk phase 1 chose.
+         let snapshot = self.conn.unchecked_transaction()?;
+-        let (ranked, _) = self.rank(fts, names, query, precut)?;
++        let (ranked, how) = self.rank(fts, names, query, precut)?;
++        eprintln!("PROBE phase1={how:?}");
+         let results = ranked
+             .into_iter()
+             .map(|(id, score)| self.ranked_result(id, score))
