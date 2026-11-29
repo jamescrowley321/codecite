@@ -263,6 +263,7 @@ dependencies = [
  "codecite-mcp",
  "directories",
  "rusqlite",
+ "serde",
  "serde_json",
  "tempfile",
 ]

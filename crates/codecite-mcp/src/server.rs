@@ -5,7 +5,7 @@ use std::num::NonZeroU32;
 use std::path::PathBuf;
 
 use codecite_core::{
-    Context, ContextQuery, ContextTarget, Corpora, DEFAULT_MAX_LINES, DEFAULT_SEARCH_LIMIT,
+    Answer, Context, ContextQuery, ContextTarget, Corpora, DEFAULT_MAX_LINES, DEFAULT_SEARCH_LIMIT,
     Definitions, DiffOptions, DiffResult, Direction, Graph, GraphQuery, GrepQuery, GrepResults,
     MAX_CONFIDENCE, MAX_GRAPH_DEPTH, MAX_READ_LINES, MAX_SEARCH_LIMIT, PinReader, ReadOptions,
     ReadResult, References, Requirements, RequirementsOptions, Scope, SearchQuery, SearchResults,
@@ -441,17 +441,18 @@ impl Server {
         &self,
         params: GraphParams,
         direction: Direction,
-    ) -> Result<Json<Output<Graph>>, Json<Output<Graph>>> {
+    ) -> Result<Json<Output<Answer<Graph>>>, Json<Output<Answer<Graph>>>> {
         let dir = self.data_dir.clone();
         blocking(move || {
             let store = Store::open_corpus_or_only(&dir, params.corpus.as_deref())?;
-            store.graph(&GraphQuery {
+            let graph = store.graph(&GraphQuery {
                 symbol: &params.symbol,
                 direction,
                 depth: params.depth.get(),
                 min_confidence: params.min_confidence,
                 allow_stale: params.allow_stale,
-            })
+            })?;
+            store.answer(graph)
         })
         .await
     }
@@ -461,7 +462,7 @@ impl Server {
 impl Server {
     /// The `corpora` tool: the same JSON as `codecite corpora`.
     #[tool(
-        description = "List the corpora this server can search: each one's age, size, source count and whether it is stale, plus `pins_stale` and `stale_pins` when the manifest it was indexed from now pins revisions it doesn't hold, and a `warning` when its schema is older than this server's. A stale corpus is refused unless a query allows it; stale pins and a warning only mean it should be indexed again."
+        description = "List the corpora this server can search: each one's age, size, source count and whether it is stale, plus `pins_stale` and `stale_pins` when the manifest it was indexed from now pins revisions it doesn't hold, and a `warning` when its schema is older than this server's. `stale_reason` says why a stale corpus is stale. A corpus older than its maximum age is refused unless a query allows it; a local checkout that changed since it was indexed, stale pins and a warning only mean it should be indexed again."
     )]
     async fn corpora(&self) -> Result<Json<Output<Corpora>>, Json<Output<Corpora>>> {
         let dir = self.data_dir.clone();
@@ -471,12 +472,12 @@ impl Server {
 
     /// The `search` tool: the same JSON as `codecite search --json`.
     #[tool(
-        description = "Search a corpus of code, documents and specs. Returns ranked results, best first, each with its citation (a code span `repo@sha:path#L10-L42`, a fetched document's lines `doc@sha256:<12 hex>#L3-L9`, or a spec section `doc@sha256:<12 hex>#section-4.3[/step-2]`), kind, role (source, test, example, docs or spec), symbol, a section's heading title and anchor, score, license class, indexed_at and a snippet of at most 40 lines and 4 KiB. A snippet is an exact prefix of its chunk's lines, with `\\n` line endings, cut on a character boundary with no marker in the text; `snippet_truncated` is true when it stops before the chunk ends. Pass a result's citation to `read` for its exact text. For a spec question asked in plain words, search with the terms the spec would use (protocol, parameter, claim, endpoint and error names), not the asker's words: `token endpoint client authentication public client`, not `must a public client log in to get a token`. Search the original wording too only when it already holds spec terms. A search that matches nothing returns no results; an unknown corpus, a stale index or a query with no words is an error."
+        description = "Search a corpus of code, documents and specs. Returns ranked results, best first, each with its citation (a code span `repo@sha:path#L10-L42`, a fetched document's lines `doc@sha256:<12 hex>#L3-L9`, or a spec section `doc@sha256:<12 hex>#section-4.3[/step-2]`), kind, role (source, test, example, docs or spec), symbol, a section's heading title and anchor, score, license class, indexed_at and a snippet of at most 40 lines and 4 KiB. A snippet is an exact prefix of its chunk's lines, with `\\n` line endings, cut on a character boundary with no marker in the text; `snippet_truncated` is true when it stops before the chunk ends. Pass a result's citation to `read` for its exact text. For a spec question asked in plain words, search with the terms the spec would use (protocol, parameter, claim, endpoint and error names), not the asker's words: `token endpoint client authentication public client`, not `must a public client log in to get a token`. Search the original wording too only when it already holds spec terms. A search that matches nothing returns no results; an unknown corpus, an index older than its maximum age or a query with no words is an error. Every query tool's result carries `stale_reason` when the corpus is stale, such as a local checkout changed since it was indexed: the answer may be out of date."
     )]
     async fn search(
         &self,
         Parameters(params): Parameters<SearchParams>,
-    ) -> Result<Json<Output<SearchResults>>, Json<Output<SearchResults>>> {
+    ) -> Result<Json<Output<Answer<SearchResults>>>, Json<Output<Answer<SearchResults>>>> {
         let dir = self.data_dir.clone();
         // `params` moves into the closure, which owns it on the blocking
         // pool; `SearchQuery` borrows from it there.
@@ -490,19 +491,19 @@ impl Server {
                 limit: params.limit.get(),
                 allow_stale: params.allow_stale,
             })?;
-            Ok(SearchResults { results })
+            store.answer(SearchResults { results })
         })
         .await
     }
 
     /// The `grep` tool: the same JSON as `codecite grep --json`.
     #[tool(
-        description = "Find the lines of a corpus's code, documents and specs that match a regular expression, or with `fixed` an exact string: claim names, error messages, header names, patterns like `token_type_hint=\\w+`. Each match is one line with its citation (a code line `repo@sha:path#L12`, a fetched document's line `doc@sha256:<12 hex>#L12`, or the spec step or section holding it), kind, role, license class, indexed_at and text, the line held to 4 KiB with `truncated` true when cut; matches come in index order, unscored. Nothing matching is no matches; an unknown corpus, a stale index, or an empty, invalid or multi-line pattern is an error."
+        description = "Find the lines of a corpus's code, documents and specs that match a regular expression, or with `fixed` an exact string: claim names, error messages, header names, patterns like `token_type_hint=\\w+`. Each match is one line with its citation (a code line `repo@sha:path#L12`, a fetched document's line `doc@sha256:<12 hex>#L12`, or the spec step or section holding it), kind, role, license class, indexed_at and text, the line held to 4 KiB with `truncated` true when cut; matches come in index order, unscored. Nothing matching is no matches; an unknown corpus, an index older than its maximum age, or an empty, invalid or multi-line pattern is an error."
     )]
     async fn grep(
         &self,
         Parameters(params): Parameters<GrepParams>,
-    ) -> Result<Json<Output<GrepResults>>, Json<Output<GrepResults>>> {
+    ) -> Result<Json<Output<Answer<GrepResults>>>, Json<Output<Answer<GrepResults>>>> {
         let dir = self.data_dir.clone();
         blocking(move || {
             let store = open(&dir, params.corpus.as_deref())?;
@@ -516,7 +517,7 @@ impl Server {
                 limit: params.limit.get(),
                 allow_stale: params.allow_stale,
             })?;
-            Ok(GrepResults { matches })
+            store.answer(GrepResults { matches })
         })
         .await
     }
@@ -528,11 +529,12 @@ impl Server {
     async fn definition(
         &self,
         Parameters(params): Parameters<DefinitionParams>,
-    ) -> Result<Json<Output<Definitions>>, Json<Output<Definitions>>> {
+    ) -> Result<Json<Output<Answer<Definitions>>>, Json<Output<Answer<Definitions>>>> {
         let dir = self.data_dir.clone();
         blocking(move || {
             let store = open(&dir, params.corpus.as_deref())?;
-            store.definition(&params.symbol, params.allow_stale)
+            let found = store.definition(&params.symbol, params.allow_stale)?;
+            store.answer(found)
         })
         .await
     }
@@ -544,11 +546,13 @@ impl Server {
     async fn references(
         &self,
         Parameters(params): Parameters<ReferencesParams>,
-    ) -> Result<Json<Output<References>>, Json<Output<References>>> {
+    ) -> Result<Json<Output<Answer<References>>>, Json<Output<Answer<References>>>> {
         let dir = self.data_dir.clone();
         blocking(move || {
             let store = Store::open_corpus_or_only(&dir, params.corpus.as_deref())?;
-            store.references(&params.symbol, params.min_confidence, params.allow_stale)
+            let found =
+                store.references(&params.symbol, params.min_confidence, params.allow_stale)?;
+            store.answer(found)
         })
         .await
     }
@@ -560,7 +564,7 @@ impl Server {
     async fn callers(
         &self,
         Parameters(params): Parameters<GraphParams>,
-    ) -> Result<Json<Output<Graph>>, Json<Output<Graph>>> {
+    ) -> Result<Json<Output<Answer<Graph>>>, Json<Output<Answer<Graph>>>> {
         self.walk(params, Direction::Callers).await
     }
 
@@ -571,7 +575,7 @@ impl Server {
     async fn callees(
         &self,
         Parameters(params): Parameters<GraphParams>,
-    ) -> Result<Json<Output<Graph>>, Json<Output<Graph>>> {
+    ) -> Result<Json<Output<Answer<Graph>>>, Json<Output<Answer<Graph>>>> {
         self.walk(params, Direction::Callees).await
     }
 
@@ -582,7 +586,7 @@ impl Server {
     async fn context(
         &self,
         Parameters(params): Parameters<ContextParams>,
-    ) -> Result<Json<Output<Context>>, Json<Output<Context>>> {
+    ) -> Result<Json<Output<Answer<Context>>>, Json<Output<Answer<Context>>>> {
         let dir = self.data_dir.clone();
         blocking(move || {
             // The file is read from disk only inside the server's working
@@ -595,10 +599,11 @@ impl Server {
                 Some(&cwd),
             )?;
             let store = open(&dir, params.corpus.as_deref())?;
-            store.context(&ContextQuery {
+            let found = store.context(&ContextQuery {
                 target: &target,
                 allow_stale: params.allow_stale,
-            })
+            })?;
+            store.answer(found)
         })
         .await
     }
@@ -610,17 +615,18 @@ impl Server {
     async fn read(
         &self,
         Parameters(params): Parameters<ReadParams>,
-    ) -> Result<Json<Output<ReadResult>>, Json<Output<ReadResult>>> {
+    ) -> Result<Json<Output<Answer<ReadResult>>>, Json<Output<Answer<ReadResult>>>> {
         let dir = self.data_dir.clone();
         blocking(move || {
             let store = open(&dir, params.corpus.as_deref())?;
-            store.read(
+            let result = store.read(
                 &params.citation,
                 &ReadOptions {
                     max_lines: params.max_lines.get(),
                     allow_stale: params.allow_stale,
                 },
-            )
+            )?;
+            store.answer(result)
         })
         .await
     }
@@ -632,11 +638,11 @@ impl Server {
     async fn diff(
         &self,
         Parameters(params): Parameters<DiffParams>,
-    ) -> Result<Json<Output<DiffResult>>, Json<Output<DiffResult>>> {
+    ) -> Result<Json<Output<Answer<DiffResult>>>, Json<Output<Answer<DiffResult>>>> {
         let dir = self.data_dir.clone();
         blocking(move || {
             let store = open(&dir, params.corpus.as_deref())?;
-            store.diff(
+            let result = store.diff(
                 &params.document,
                 &DiffOptions {
                     section: params.section.as_deref(),
@@ -644,7 +650,8 @@ impl Server {
                     to: params.to.as_deref(),
                     allow_stale: params.allow_stale,
                 },
-            )
+            )?;
+            store.answer(result)
         })
         .await
     }
@@ -657,7 +664,7 @@ impl Server {
     async fn requirements(
         &self,
         Parameters(params): Parameters<RequirementsParams>,
-    ) -> Result<Json<Output<Requirements>>, Json<Output<Requirements>>> {
+    ) -> Result<Json<Output<Answer<Requirements>>>, Json<Output<Answer<Requirements>>>> {
         let target = match (params.citation, params.topic, params.document) {
             (Some(citation), None, None) => Ok(citation),
             (None, Some(topic), Some(document)) => Err((topic, document)),
@@ -677,10 +684,11 @@ impl Server {
         };
         blocking(move || {
             let store = open(&dir, params.corpus.as_deref())?;
-            match target {
-                Ok(citation) => store.requirements(&citation, &options),
-                Err((topic, document)) => store.requirements_on(&topic, &document, &options),
-            }
+            let result = match target {
+                Ok(citation) => store.requirements(&citation, &options)?,
+                Err((topic, document)) => store.requirements_on(&topic, &document, &options)?,
+            };
+            store.answer(result)
         })
         .await
     }
@@ -1001,7 +1009,7 @@ mod tests {
                 allow_stale: false,
             })
             .unwrap();
-        serde_json::to_value(SearchResults { results }).unwrap()
+        serde_json::to_value(store.answer(SearchResults { results }).unwrap()).unwrap()
     }
 
     #[tokio::test]
@@ -1170,6 +1178,12 @@ mod tests {
             let output = Value::Object((*tool.output_schema.clone().unwrap()).clone());
             (input, output)
         };
+        // A result's schema is its answer's: the result's own fields with
+        // `stale_reason` beside them.
+        let answer = |output: &Value, field: &str| {
+            let answer = &output["$defs"]["Answer"]["properties"];
+            answer.get(field).is_some() && answer.get("stale_reason").is_some()
+        };
         let (input, output) = schema("search");
         assert_eq!(input["required"], json!(["query"]));
         for field in ["corpus", "language", "path", "limit", "allow_stale"] {
@@ -1179,14 +1193,13 @@ mod tests {
         assert_eq!(input["properties"]["limit"]["default"], 5);
         assert_eq!(input["properties"]["limit"]["minimum"], 1);
         assert_eq!(input["properties"]["limit"]["maximum"], 50);
-        assert!(output["$defs"]["SearchResults"].is_object(), "{output}");
+        assert!(answer(&output, "results"), "{output}");
         let (input, output) = schema("read");
         assert_eq!(input["required"], json!(["citation"]));
         assert_eq!(input["properties"]["max_lines"]["default"], 80);
         assert_eq!(input["properties"]["max_lines"]["minimum"], 1);
         assert_eq!(input["properties"]["max_lines"]["maximum"], 500);
-        let read = &output["$defs"]["ReadResult"];
-        assert!(read["properties"].get("instruction").is_some(), "{output}");
+        assert!(answer(&output, "instruction"), "{output}");
         let (input, output) = schema("grep");
         assert_eq!(input["required"], json!(["pattern"]));
         for field in ["corpus", "fixed", "ignore_case", "language", "path", "only"] {
@@ -1194,7 +1207,7 @@ mod tests {
         }
         assert_eq!(input["properties"]["limit"]["default"], 5);
         assert_eq!(input["properties"]["limit"]["maximum"], 50);
-        assert!(output["$defs"]["GrepResults"].is_object(), "{output}");
+        assert!(answer(&output, "matches"), "{output}");
         let (input, output) = schema("definition");
         assert_eq!(input["required"], json!(["symbol"]));
         assert_eq!(input["additionalProperties"], false, "{input}");
@@ -1225,7 +1238,12 @@ mod tests {
         assert_eq!(found["results"].as_array().unwrap().len(), 1);
         // Nothing matching is an empty list, not an error.
         let none = session.ok("search", json!({"query": "zzzz"})).await;
-        assert_eq!(none, json!({"results": []}));
+        // The fixture's local source was written without a freshness
+        // record, so every answer says the corpus is stale, and why.
+        assert_eq!(
+            none,
+            json!({"results": [], "stale_reason": "app: no freshness record"})
+        );
         // `only` keeps one kind.
         for (query, only, spec) in [("proof", "spec", true), ("validate", "code", false)] {
             let found = session
@@ -1261,7 +1279,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             found,
-            serde_json::to_value(GrepResults { matches: direct }).unwrap()
+            serde_json::to_value(store.answer(GrepResults { matches: direct }).unwrap()).unwrap()
         );
         assert_eq!(
             found["matches"][0]["citation"],
@@ -1293,7 +1311,10 @@ mod tests {
             1
         );
         let none = session.ok("grep", json!({"pattern": "zzzz"})).await;
-        assert_eq!(none, json!({"matches": []}));
+        assert_eq!(
+            none,
+            json!({"matches": [], "stale_reason": "app: no freshness record"})
+        );
         let err = session.err("grep", json!({"pattern": "is_empty("})).await;
         assert_eq!(err["kind"], "bad_pattern");
         assert!(
@@ -1312,7 +1333,13 @@ mod tests {
         let dir = fixture();
         let session = Session::start(dir.path()).await;
         let store = Store::open_corpus(dir.path(), "demo").unwrap();
-        let direct = |symbol: &str| serde_json::to_value(store.definition(symbol, false).unwrap());
+        let direct = |symbol: &str| {
+            serde_json::to_value(
+                store
+                    .answer(store.definition(symbol, false).unwrap())
+                    .unwrap(),
+            )
+        };
 
         let found = session
             .ok("definition", json!({"symbol": "validate"}))
@@ -1379,7 +1406,10 @@ mod tests {
                 &ReadOptions::default(),
             )
             .unwrap();
-        assert_eq!(read, serde_json::to_value(direct).unwrap());
+        assert_eq!(
+            read,
+            serde_json::to_value(store.answer(direct).unwrap()).unwrap()
+        );
 
         // Code has no instruction, and the line cap applies.
         let citation = format!("app@{HEAD}:src/lib.rs#L1-L3");
@@ -1449,7 +1479,10 @@ mod tests {
         let store = Store::open_corpus(dir.path(), "demo").unwrap();
         let options = RequirementsOptions::default();
         let direct = store.requirements("RFC 9449 §4.3", &options).unwrap();
-        assert_eq!(found, serde_json::to_value(&direct).unwrap());
+        assert_eq!(
+            found,
+            serde_json::to_value(store.answer(&direct).unwrap()).unwrap()
+        );
         assert_eq!(found["citation"], "rfc9449@sha256:1a2b00000000#section-4.3");
         assert_eq!(found["instruction"], codecite_core::QUOTE_INSTRUCTION);
         let statement = &found["sections"][0]["statements"][0];
@@ -1663,7 +1696,12 @@ mod tests {
             .await;
         assert_eq!(
             refs,
-            serde_json::to_value(store.references("validate", 0, false).unwrap()).unwrap()
+            serde_json::to_value(
+                store
+                    .answer(store.references("validate", 0, false).unwrap())
+                    .unwrap()
+            )
+            .unwrap()
         );
         assert_eq!(refs["id"], SCIP_VALIDATE);
         assert_eq!(
@@ -1684,7 +1722,12 @@ mod tests {
         };
         assert_eq!(
             callers,
-            serde_json::to_value(store.graph(&query(Direction::Callers)).unwrap()).unwrap()
+            serde_json::to_value(
+                store
+                    .answer(store.graph(&query(Direction::Callers)).unwrap())
+                    .unwrap()
+            )
+            .unwrap()
         );
         assert_eq!(callers["results"][0]["id"], SCIP_CHECK);
         // Not a symbol at all.

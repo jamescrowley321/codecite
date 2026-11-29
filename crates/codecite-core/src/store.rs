@@ -62,7 +62,7 @@ pub use search::{
 };
 
 mod staleness;
-pub use staleness::Staleness;
+pub use staleness::{Answer, Staleness};
 
 mod run;
 pub use run::{FTS_TOKENIZER, IndexRun, RunCounts};

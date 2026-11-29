@@ -12,10 +12,11 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use codecite_core::{
-    CheckOptions, CiteOptions, CiteResult, Context, ContextQuery, ContextTarget, DEFAULT_MAX_LINES,
-    DEFAULT_SEARCH_LIMIT, Definitions, DiffOptions, DiffResult, GrepMatch, GrepQuery, GrepResults,
-    MAX_READ_LINES, MAX_SEARCH_LIMIT, ReadOptions, ReadResult, Requirements, RequirementsOptions,
-    Scope, SearchQuery, SearchResult, SearchResults, Store, is_corpus_name,
+    Answer, CheckOptions, CiteOptions, CiteResult, Context, ContextQuery, ContextTarget,
+    DEFAULT_MAX_LINES, DEFAULT_SEARCH_LIMIT, Definitions, DiffOptions, DiffResult, GrepMatch,
+    GrepQuery, GrepResults, MAX_READ_LINES, MAX_SEARCH_LIMIT, ReadOptions, ReadResult,
+    Requirements, RequirementsOptions, Scope, SearchQuery, SearchResult, SearchResults, Store,
+    is_corpus_name,
 };
 use codecite_index::{
     CONFIG_FILE, Clones, Fetcher, Manifest, RepoCorpus, Source, WalkOptions, add_sources,
@@ -884,7 +885,8 @@ fn search(corpus: &str, query: &SearchQuery<'_>, json: bool) -> anyhow::Result<(
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
     let results = store.search(query)?;
-    to_stdout(|out| write_results(out, results, json))
+    let stale = stale(&store, corpus)?;
+    to_stdout(|out| write_results(out, results, json, stale.as_deref()))
 }
 
 /// `codecite grep`: opens the corpus read-only and prints the matching
@@ -893,7 +895,8 @@ fn grep(corpus: &str, query: &GrepQuery<'_>, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
     let matches = store.grep(query)?;
-    to_stdout(|out| write_matches(out, matches, json))
+    let stale = stale(&store, corpus)?;
+    to_stdout(|out| write_matches(out, matches, json, stale.as_deref()))
 }
 
 /// `codecite def`: opens the corpus read-only and prints every definition
@@ -902,7 +905,8 @@ fn def(corpus: &str, symbol: &str, allow_stale: bool, json: bool) -> anyhow::Res
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
     let found = store.definition(symbol, allow_stale)?;
-    to_stdout(|out| write_definitions(out, &found, json))
+    let stale = stale(&store, corpus)?;
+    to_stdout(|out| write_definitions(out, &found, json, stale.as_deref()))
 }
 
 /// `codecite read`: opens the corpus read-only and prints the cited text,
@@ -911,7 +915,8 @@ fn read(corpus: &str, citation: &str, options: &ReadOptions, json: bool) -> anyh
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
     let result = store.read(citation, options)?;
-    to_stdout(|out| write_read(out, &result, json))
+    let stale = stale(&store, corpus)?;
+    to_stdout(|out| write_read(out, &result, json, stale.as_deref()))
 }
 
 /// `codecite cite`: opens the corpus read-only and prints what the
@@ -921,7 +926,8 @@ fn cite(corpus: &str, citation: &str, options: &CiteOptions, json: bool) -> anyh
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
     let result = store.cite(citation, options)?;
-    to_stdout(|out| write_cite(out, &result, json))
+    let stale = stale(&store, corpus)?;
+    to_stdout(|out| write_cite(out, &result, json, stale.as_deref()))
 }
 
 /// `codecite cite check`: opens the corpus read-only, checks every citation
@@ -936,6 +942,7 @@ fn cite_check(
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
     let report = check::check(&store, paths, options)?;
+    stale(&store, corpus)?;
     to_stdout(|out| check::write_report(out, &report, json))?;
     if !report.problems.is_empty() {
         std::process::exit(1);
@@ -968,7 +975,8 @@ fn context(
         target: &target,
         allow_stale,
     })?;
-    to_stdout(|out| write_context(out, &found, json))
+    let stale = stale(&store, corpus)?;
+    to_stdout(|out| write_context(out, &found, json, stale.as_deref()))
 }
 
 /// `codecite assist`: prints the block for one grep or glob call, or
@@ -1012,7 +1020,8 @@ fn diff(corpus: &str, document: &str, options: &DiffOptions, json: bool) -> anyh
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
     let result = store.diff(document, options)?;
-    to_stdout(|out| write_diff(out, &result, json))
+    let stale = stale(&store, corpus)?;
+    to_stdout(|out| write_diff(out, &result, json, stale.as_deref()))
 }
 
 /// What `codecite requirements` asks about.
@@ -1037,7 +1046,8 @@ fn requirements(
         Target::Citation(citation) => store.requirements(citation, options)?,
         Target::Topic { topic, document } => store.requirements_on(topic, document, options)?,
     };
-    to_stdout(|out| write_requirements(out, &result, json))
+    let stale = stale(&store, corpus)?;
+    to_stdout(|out| write_requirements(out, &result, json, stale.as_deref()))
 }
 
 /// Writes requirements to `out`: as JSON, or their `Display` form with
@@ -1046,9 +1056,10 @@ fn write_requirements(
     out: &mut impl std::io::Write,
     result: &Requirements,
     json: bool,
+    stale_reason: Option<&str>,
 ) -> std::io::Result<()> {
     if json {
-        write_json(out, serde_json::to_value(result)?)?;
+        write_json(out, answer(result, stale_reason)?)?;
     } else {
         for line in result.to_string().lines() {
             writeln!(out, "{}", escape_controls(line))?;
@@ -1065,6 +1076,30 @@ fn open_corpus(dir: &Path, corpus: &str) -> anyhow::Result<Store> {
         eprintln!("codecite: {warning}");
     }
     Ok(store)
+}
+
+/// Why `corpus` is stale, if it is, said on stderr as a schema warning
+/// is, for a query that has answered: its `--json` output carries the
+/// reason as `stale_reason`. See [`Store::staleness`].
+pub(crate) fn stale(store: &Store, corpus: &str) -> anyhow::Result<Option<String>> {
+    let reason = store.staleness()?.reason;
+    if let Some(reason) = &reason {
+        eprintln!("codecite: stale: {corpus} ({reason}); run codecite index");
+    }
+    Ok(reason)
+}
+
+/// `result` as a query's `--json` prints it: its JSON with
+/// `stale_reason` beside its fields when the corpus is stale, the same
+/// [`Answer`] the MCP tool returns.
+pub(crate) fn answer(
+    result: impl serde::Serialize,
+    stale_reason: Option<&str>,
+) -> serde_json::Result<serde_json::Value> {
+    serde_json::to_value(Answer {
+        result,
+        stale_reason: stale_reason.map(str::to_owned),
+    })
 }
 
 /// `codecite corpora`: prints the corpora as the MCP `corpora` tool returns
@@ -1119,9 +1154,10 @@ fn write_read(
     out: &mut impl std::io::Write,
     result: &ReadResult,
     json: bool,
+    stale_reason: Option<&str>,
 ) -> std::io::Result<()> {
     if json {
-        write_json(out, serde_json::to_value(result)?)?;
+        write_json(out, answer(result, stale_reason)?)?;
     } else {
         for line in result.to_string().lines() {
             writeln!(out, "{}", escape_controls(line))?;
@@ -1136,9 +1172,10 @@ fn write_cite(
     out: &mut impl std::io::Write,
     result: &CiteResult,
     json: bool,
+    stale_reason: Option<&str>,
 ) -> std::io::Result<()> {
     if json {
-        write_json(out, serde_json::to_value(result)?)?;
+        write_json(out, answer(result, stale_reason)?)?;
     } else {
         for line in result.to_string().lines() {
             writeln!(out, "{}", escape_controls(line))?;
@@ -1153,9 +1190,10 @@ fn write_diff(
     out: &mut impl std::io::Write,
     result: &DiffResult,
     json: bool,
+    stale_reason: Option<&str>,
 ) -> std::io::Result<()> {
     if json {
-        write_json(out, serde_json::to_value(result)?)?;
+        write_json(out, answer(result, stale_reason)?)?;
     } else {
         for line in result.to_string().lines() {
             writeln!(out, "{}", escape_controls(line))?;
@@ -1171,9 +1209,10 @@ fn write_results(
     out: &mut impl std::io::Write,
     results: Vec<SearchResult>,
     json: bool,
+    stale_reason: Option<&str>,
 ) -> std::io::Result<()> {
     if json {
-        write_json(out, serde_json::to_value(SearchResults { results })?)?;
+        write_json(out, answer(SearchResults { results }, stale_reason)?)?;
     } else {
         out.write_all(human(&results).as_bytes())?;
     }
@@ -1186,9 +1225,10 @@ fn write_matches(
     out: &mut impl std::io::Write,
     matches: Vec<GrepMatch>,
     json: bool,
+    stale_reason: Option<&str>,
 ) -> std::io::Result<()> {
     if json {
-        write_json(out, serde_json::to_value(GrepResults { matches })?)?;
+        write_json(out, answer(GrepResults { matches }, stale_reason)?)?;
     } else {
         out.write_all(human_matches(&matches).as_bytes())?;
     }
@@ -1262,9 +1302,10 @@ fn write_context(
     out: &mut impl std::io::Write,
     found: &Context,
     json: bool,
+    stale_reason: Option<&str>,
 ) -> std::io::Result<()> {
     if json {
-        write_json(out, serde_json::to_value(found)?)?;
+        write_json(out, answer(found, stale_reason)?)?;
     } else {
         out.write_all(human_context(found).as_bytes())?;
     }
@@ -1333,9 +1374,10 @@ fn write_definitions(
     out: &mut impl std::io::Write,
     found: &Definitions,
     json: bool,
+    stale_reason: Option<&str>,
 ) -> std::io::Result<()> {
     if json {
-        write_json(out, serde_json::to_value(found)?)?;
+        write_json(out, answer(found, stale_reason)?)?;
     } else {
         out.write_all(human_definitions(found).as_bytes())?;
     }
@@ -2118,7 +2160,7 @@ mod tests {
             ..CiteResult::default()
         };
         let mut out = Vec::new();
-        write_cite(&mut out, &result, false).unwrap();
+        write_cite(&mut out, &result, false, None).unwrap();
         assert_eq!(
             String::from_utf8(out).unwrap(),
             "rfc9449@sha256:1a2b3c4d5e6f#section-4.3
@@ -2129,10 +2171,10 @@ section · Checking\\u{1b}[2J · MUST · quote · indexed 2026-10-20T06:00:00Z
 "
         );
         let mut out = Vec::new();
-        write_cite(&mut out, &result, true).unwrap();
+        write_cite(&mut out, &result, true, None).unwrap();
         let json: serde_json::Value = serde_json::from_slice(&out).unwrap();
         assert_eq!(json["findings"], serde_json::json!([]));
-        let err = write_cite(&mut ClosedPipe, &result, true).unwrap_err();
+        let err = write_cite(&mut ClosedPipe, &result, true, None).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::BrokenPipe);
     }
 
@@ -2233,7 +2275,7 @@ app@0123456789ab:src/b.rs#L1-L5 · method callback · source · quote · indexed
         assert!(out.contains("src/a\\u{1b}.rs"), "{out}");
         assert!(out.contains("fn x() {} \\u{7}"), "{out}");
         assert!(!out.chars().any(|c| c.is_control() && c != '\n'), "{out}");
-        let err = write_definitions(&mut ClosedPipe, &found, true).unwrap_err();
+        let err = write_definitions(&mut ClosedPipe, &found, true, None).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::BrokenPipe);
     }
 
@@ -2269,7 +2311,7 @@ app@0123456789ab:src/b.rs#L1-L5 · method callback · source · quote · indexed
             older_versions: None,
         };
         let mut out = Vec::new();
-        write_read(&mut out, &result, false).unwrap();
+        write_read(&mut out, &result, false, None).unwrap();
         assert_eq!(
             String::from_utf8(out).unwrap(),
             "app@0123456:a.md#L1-L2
@@ -2279,7 +2321,7 @@ code · adapt · indexed 2026-10-20T06:00:00Z
 \tend
 "
         );
-        let err = write_read(&mut ClosedPipe, &result, true).unwrap_err();
+        let err = write_read(&mut ClosedPipe, &result, true, None).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::BrokenPipe);
     }
 
@@ -2584,9 +2626,9 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · quote · indexed 2026-10-20T06
         );
         assert_eq!(human_matches(&[]), "no matches\n");
         let mut out = Vec::new();
-        write_matches(&mut out, Vec::new(), true).unwrap();
+        write_matches(&mut out, Vec::new(), true, None).unwrap();
         assert_eq!(out, b"{\"matches\":[]}\n");
-        let err = write_matches(&mut ClosedPipe, Vec::new(), false).unwrap_err();
+        let err = write_matches(&mut ClosedPipe, Vec::new(), false, None).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::BrokenPipe);
     }
 
@@ -2716,7 +2758,7 @@ app@0123456789ab:src/a.rs#L1-L5 · method callback · source · pub fn callback(
             older_versions: None,
         };
         let mut out = Vec::new();
-        write_read(&mut out, &read, false).unwrap();
+        write_read(&mut out, &read, false, None).unwrap();
         assert_eq!(
             String::from_utf8(out).unwrap(),
             format!(
@@ -2737,7 +2779,7 @@ app@0123456789ab:src/a.rs#L1-L5 · method callback · source · pub fn callback(
             ..CiteResult::default()
         };
         let mut out = Vec::new();
-        write_cite(&mut out, &cite, false).unwrap();
+        write_cite(&mut out, &cite, false, None).unwrap();
         assert_eq!(
             String::from_utf8(out).unwrap(),
             format!(
@@ -2810,8 +2852,8 @@ app@0123456789ab:src/a.rs#L1-L5 · method callback · source · pub fn callback(
             ..CiteResult::default()
         };
         let mut both = Vec::new();
-        write_read(&mut both, &read, false).unwrap();
-        write_cite(&mut both, &cite, false).unwrap();
+        write_read(&mut both, &read, false, None).unwrap();
+        write_cite(&mut both, &cite, false, None).unwrap();
         let out = String::from_utf8(both).unwrap();
         let instructions = out
             .lines()
@@ -2837,14 +2879,14 @@ app@0123456789ab:src/a.rs#L1-L5 · method callback · source · pub fn callback(
     #[test]
     fn a_closed_stdout_is_an_error_not_a_panic() {
         for json in [true, false] {
-            let err = write_results(&mut ClosedPipe, Vec::new(), json).unwrap_err();
+            let err = write_results(&mut ClosedPipe, Vec::new(), json, None).unwrap_err();
             assert_eq!(err.kind(), std::io::ErrorKind::BrokenPipe);
         }
         let mut out = Vec::new();
-        write_results(&mut out, Vec::new(), false).unwrap();
+        write_results(&mut out, Vec::new(), false, None).unwrap();
         assert_eq!(out, b"no results\n");
         let mut out = Vec::new();
-        write_results(&mut out, Vec::new(), true).unwrap();
+        write_results(&mut out, Vec::new(), true, None).unwrap();
         assert_eq!(out, b"{\"results\":[]}\n");
     }
 

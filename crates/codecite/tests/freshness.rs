@@ -1,0 +1,284 @@
+//! A local source is judged by its changes, not its age (#338): a query
+//! on a corpus whose checkout changed since `codecite index` answers, says
+//! `stale` on stderr and carries `stale_reason` in its JSON; indexing again
+//! clears both. Linux only, since other platforms ignore `XDG_DATA_HOME`.
+#![cfg(target_os = "linux")]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::time::{Duration, SystemTime};
+
+use serde_json::Value;
+
+fn git(dir: &Path, args: &[&str]) {
+    let status = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args([
+            "-c",
+            "user.name=codecite",
+            "-c",
+            "user.email=codecite@example.com",
+        ])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?}");
+}
+
+/// Runs the binary in `cwd` with its data directory under `home`.
+fn codecite(cwd: &Path, home: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_codecite"))
+        .current_dir(cwd)
+        .env("HOME", home)
+        .env("XDG_DATA_HOME", home.join("data"))
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// Asserts the run succeeded and returns its stdout and stderr.
+fn ok(output: &Output) -> (String, String) {
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(output.status.success(), "{stderr}");
+    (String::from_utf8(output.stdout.clone()).unwrap(), stderr)
+}
+
+const LIB: &str = "\
+/// Checks a bearer token before any handler runs.
+pub fn validate_token(token: &str) -> bool {
+    !token.is_empty()
+}
+";
+
+/// A checkout `app` with two commits, indexed by `codecite index`.
+struct App {
+    tmp: tempfile::TempDir,
+}
+
+impl App {
+    fn indexed() -> App {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("app");
+        fs::create_dir_all(repo.join("src")).unwrap();
+        git(&repo, &["init", "-q"]);
+        fs::write(repo.join("README.md"), "# App\n").unwrap();
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-q", "-m", "readme"]);
+        fs::write(repo.join("src/lib.rs"), LIB).unwrap();
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-q", "-m", "lib"]);
+        let app = App { tmp };
+        app.index();
+        app
+    }
+
+    fn home(&self) -> &Path {
+        self.tmp.path()
+    }
+
+    fn repo(&self) -> PathBuf {
+        self.home().join("app")
+    }
+
+    fn index(&self) {
+        ok(&codecite(&self.repo(), self.home(), &["index"]));
+    }
+
+    /// `codecite search validate_token --json` in the checkout: its
+    /// `stale_reason`, after checking the stderr line says the same.
+    fn stale_reason(&self) -> Option<String> {
+        let (stdout, stderr) = ok(&codecite(
+            &self.repo(),
+            self.home(),
+            &["search", "validate_token", "--json"],
+        ));
+        let json: Value = serde_json::from_str(&stdout).unwrap();
+        assert!(json["results"].as_array().is_some(), "{json}");
+        let reason = json
+            .get("stale_reason")
+            .map(|r| r.as_str().unwrap().to_owned());
+        match &reason {
+            Some(reason) => assert!(
+                stderr.contains(&format!(
+                    "codecite: stale: app ({reason}); run codecite index"
+                )),
+                "{stderr}"
+            ),
+            None => assert!(!stderr.contains("stale"), "{stderr}"),
+        }
+        reason
+    }
+
+    /// Moves `path`'s mtime a minute ahead, as a later change would; the
+    /// filesystem clock is too coarse to rely on otherwise.
+    fn touch(&self, path: &str) {
+        fs::File::open(self.repo().join(path))
+            .unwrap()
+            .set_modified(SystemTime::now() + Duration::from_secs(60))
+            .unwrap();
+    }
+
+    fn db(&self) -> rusqlite::Connection {
+        rusqlite::Connection::open(self.home().join("data/codecite/app.db")).unwrap()
+    }
+}
+
+/// Checks that `change` makes the corpus stale with a reason holding
+/// `expected`, and that indexing again clears it.
+fn stale_until_reindexed(change: impl FnOnce(&App), expected: &str) {
+    let app = App::indexed();
+    assert_eq!(app.stale_reason(), None);
+    change(&app);
+    let reason = app.stale_reason().unwrap_or_else(|| panic!("{expected}"));
+    assert!(reason.starts_with("app: "), "{reason}");
+    assert!(reason.contains(expected), "{reason}");
+    app.index();
+    assert_eq!(app.stale_reason(), None, "{expected}");
+}
+
+#[test]
+fn a_commit_after_indexing_is_stale_until_reindexed() {
+    stale_until_reindexed(
+        |app| {
+            git(
+                &app.repo(),
+                &["commit", "-q", "--allow-empty", "-m", "more"],
+            )
+        },
+        "HEAD moved",
+    );
+}
+
+#[test]
+fn a_checkout_after_indexing_is_stale_until_reindexed() {
+    stale_until_reindexed(
+        |app| git(&app.repo(), &["checkout", "-q", "HEAD~1"]),
+        "HEAD moved",
+    );
+}
+
+#[test]
+fn an_edit_after_indexing_is_stale_until_reindexed() {
+    stale_until_reindexed(
+        |app| {
+            fs::write(app.repo().join("src/lib.rs"), format!("{LIB}// edited\n")).unwrap();
+            app.touch("src/lib.rs");
+        },
+        "src/lib.rs changed",
+    );
+}
+
+#[test]
+fn a_new_untracked_file_is_stale_until_reindexed() {
+    stale_until_reindexed(
+        |app| {
+            fs::write(app.repo().join("src/new.rs"), "fn new() {}\n").unwrap();
+            app.touch("src");
+        },
+        "new untracked files",
+    );
+}
+
+#[test]
+fn editing_a_file_already_dirty_when_indexed_is_stale() {
+    let app = App::indexed();
+    fs::write(app.repo().join("src/lib.rs"), format!("{LIB}// dirty\n")).unwrap();
+    app.index();
+    assert_eq!(app.stale_reason(), None);
+    fs::write(app.repo().join("src/lib.rs"), format!("{LIB}// dirtier\n")).unwrap();
+    app.touch("src/lib.rs");
+    assert_eq!(
+        app.stale_reason().as_deref(),
+        Some("app: src/lib.rs changed")
+    );
+}
+
+#[test]
+fn a_local_source_without_a_record_is_stale() {
+    let app = App::indexed();
+    app.db()
+        .execute("DELETE FROM source_freshness", [])
+        .unwrap();
+    assert_eq!(
+        app.stale_reason().as_deref(),
+        Some("app: no freshness record")
+    );
+}
+
+#[test]
+fn an_old_local_only_corpus_answers_without_allow_stale() {
+    let app = App::indexed();
+    app.db()
+        .execute(
+            "UPDATE meta SET value = '2020-01-01T00:00:00Z' WHERE key = 'indexed_at'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(app.stale_reason(), None);
+    // `corpora` agrees: not stale, with no reason.
+    let (stdout, _) = ok(&codecite(&app.repo(), app.home(), &["corpora"]));
+    let corpora: Value = serde_json::from_str(&stdout).unwrap();
+    let app_corpus = &corpora["corpora"][0];
+    assert_eq!(app_corpus["stale"], false, "{corpora}");
+    assert!(app_corpus.get("stale_reason").is_none(), "{corpora}");
+}
+
+#[test]
+fn an_old_git_source_in_the_corpus_still_refuses() {
+    let app = App::indexed();
+    let db = app.db();
+    db.execute("UPDATE source SET kind = 'git'", []).unwrap();
+    db.execute(
+        "UPDATE meta SET value = '2020-01-01T00:00:00Z' WHERE key = 'indexed_at'",
+        [],
+    )
+    .unwrap();
+    let refused = codecite(
+        &app.repo(),
+        app.home(),
+        &["search", "app", "validate_token"],
+    );
+    assert!(!refused.status.success());
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(stderr.contains("more than"), "{stderr}");
+    // Allowed, it answers and says why it is stale.
+    let (stdout, stderr) = ok(&codecite(
+        &app.repo(),
+        app.home(),
+        &["search", "app", "validate_token", "--allow-stale", "--json"],
+    ));
+    let json: Value = serde_json::from_str(&stdout).unwrap();
+    let reason = json["stale_reason"].as_str().unwrap();
+    assert!(reason.contains("more than 30 days ago"), "{reason}");
+    assert!(
+        stderr.contains("codecite: stale: app (indexed at "),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn the_human_form_says_stale_on_stderr_only() {
+    let app = App::indexed();
+    fs::write(app.repo().join("src/lib.rs"), format!("{LIB}// edited\n")).unwrap();
+    app.touch("src/lib.rs");
+    for args in [
+        &["search", "validate_token"][..],
+        &["grep", "validate_token"],
+        &["def", "validate_token"],
+    ] {
+        let (stdout, stderr) = ok(&codecite(&app.repo(), app.home(), args));
+        assert!(!stdout.contains("stale"), "{args:?}: {stdout}");
+        assert_eq!(
+            stderr.trim_end(),
+            "codecite: stale: app (app: src/lib.rs changed); run codecite index",
+            "{args:?}"
+        );
+    }
+}

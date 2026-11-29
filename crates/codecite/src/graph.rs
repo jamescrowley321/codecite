@@ -9,8 +9,8 @@ use codecite_core::{
 };
 
 use super::{
-    HUMAN_SNIPPET_CHARS, abbreviate_commit, corpus_arg, cut, escape_controls, project_dirs,
-    provenance, to_stdout, write_json,
+    HUMAN_SNIPPET_CHARS, abbreviate_commit, answer, corpus_arg, cut, escape_controls, project_dirs,
+    provenance, stale, to_stdout, write_json,
 };
 
 /// What `codecite refs -h` says it prints.
@@ -127,9 +127,10 @@ pub(crate) fn refs(args: &RefsArgs) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = Store::open_corpus(dirs.data_dir(), &corpus)?;
     let found = store.references(&symbol, args.min_confidence, args.allow_stale)?;
+    let stale = stale(&store, &corpus)?;
     to_stdout(|out| {
         if args.json {
-            write_json(out, serde_json::to_value(&found)?)?;
+            write_json(out, answer(&found, stale.as_deref())?)?;
         } else {
             out.write_all(human_references(&found).as_bytes())?;
         }
@@ -158,9 +159,10 @@ pub(crate) fn walk(command: &GraphCommand) -> anyhow::Result<()> {
         min_confidence: args.min_confidence,
         allow_stale: args.allow_stale,
     })?;
+    let stale = stale(&store, &corpus)?;
     to_stdout(|out| {
         if args.json {
-            write_json(out, serde_json::to_value(&graph)?)?;
+            write_json(out, answer(&graph, stale.as_deref())?)?;
         } else {
             out.write_all(human_graph(&graph).as_bytes())?;
         }

@@ -21,6 +21,7 @@ codecite-core.workspace = true
 codecite-index.workspace = true
 codecite-lsp.workspace = true
 codecite-mcp.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

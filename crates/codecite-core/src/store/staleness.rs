@@ -10,6 +10,9 @@
 
 use std::path::Path;
 
+use schemars::JsonSchema;
+use serde::Serialize;
+
 use super::Store;
 use crate::Result;
 use crate::freshness::Snapshot;
@@ -36,6 +39,24 @@ impl Staleness {
         reason: None,
         refuse: false,
     };
+}
+
+/// A query's result with why its corpus is stale, if it is: what a
+/// query command prints with `--json` and its MCP tool returns. The
+/// result's own fields come first, flattened into the same object, and
+/// `stale_reason` is left out when the corpus is fresh, so a fresh
+/// corpus answers with exactly the result's JSON.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct Answer<T> {
+    /// The query's result.
+    #[serde(flatten)]
+    pub result: T,
+    /// Why the corpus is stale (`app: src/lib.rs changed`), when it is:
+    /// a local checkout changed since the index run, or an index past its
+    /// maximum age that the query allowed. Index the corpus again to clear
+    /// it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stale_reason: Option<String>,
 }
 
 /// A local source as [`Store::staleness`] checks it.
@@ -96,6 +117,20 @@ impl Store {
             });
         }
         Ok(Staleness::FRESH)
+    }
+
+    /// `result` with why the corpus is stale, if it is: see
+    /// [`Store::staleness`], whose cost it shares, so call it once a query
+    /// has answered.
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::staleness`].
+    pub fn answer<T>(&self, result: T) -> Result<Answer<T>> {
+        Ok(Answer {
+            result,
+            stale_reason: self.staleness()?.reason,
+        })
     }
 
     /// Whether the index's age decides its freshness: when it holds a
@@ -182,6 +217,8 @@ impl Store {
 mod tests {
     use std::path::PathBuf;
 
+    use serde_json::json;
+
     use super::*;
     use crate::freshness::tests::Repo;
     use crate::{Error, SourceRecord, corpora};
@@ -251,6 +288,21 @@ mod tests {
         fn reader(&self) -> Store {
             Store::open_read_only(&self.path()).unwrap()
         }
+    }
+
+    #[test]
+    fn an_answer_carries_the_stale_reason_only_when_stale() {
+        let repo = Repo::new();
+        let mut corpus = Corpus::new();
+        corpus.add_local("app", &repo);
+        let fresh = serde_json::to_value(corpus.store.answer(json!({"n": 1})).unwrap()).unwrap();
+        assert_eq!(fresh, json!({"n": 1}));
+        repo.write("src/a.rs", "fn a() { edited }\n");
+        let stale = serde_json::to_value(corpus.store.answer(json!({"n": 1})).unwrap()).unwrap();
+        assert_eq!(
+            stale,
+            json!({"n": 1, "stale_reason": "app: src/a.rs changed"})
+        );
     }
 
     #[test]

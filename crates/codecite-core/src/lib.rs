@@ -40,7 +40,7 @@ pub use role::{Role, RoleGlobs, RoleRules};
 
 mod store;
 pub use store::{
-    APPROACH_ONLY_INSTRUCTION, ChunkRecord, CiteOptions, CiteResult, ColumnUnit, Context,
+    APPROACH_ONLY_INSTRUCTION, Answer, ChunkRecord, CiteOptions, CiteResult, ColumnUnit, Context,
     ContextQuery, ContextTarget, Corpora, CorpusInfo, DEFAULT_MAX_AGE_DAYS, DEFAULT_MAX_LINES,
     DEFAULT_SEARCH_LIMIT, Definition, Definitions, DiffOptions, DiffResult, Direction,
     DocumentRecord, FTS_TOKENIZER, Finding, Freshness, Graph, GraphNode, GraphQuery, GrepMatch,
