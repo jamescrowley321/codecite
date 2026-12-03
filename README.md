@@ -47,27 +47,29 @@ grammars are built from C) and `git`. There is no release on crates.io yet.
 
 ## Quick start
 
-This walks through indexing the repository you're working in.
+This walks through indexing the repository you're working in. The output
+shown is from indexing a checkout of codecite itself, so swap `codecite` for
+your repository's name and path.
 
 **1. Say what to index.** Create `corpora/<name>.toml` in your repository.
 `<name>` is what you'll call the index (codecite calls it a *corpus*):
 
 ```toml
-# corpora/myrepo.toml
-name = "myrepo"
+# corpora/codecite.toml
+name = "codecite"
 
 [[source]]
 kind = "local"
-path = "/absolute/path/to/myrepo"   # a git checkout; ~ works too
-use = "adapt"                       # your own code: results may be reused
+path = "~/repos/codecite"   # the top of a git checkout
+use = "adapt"               # your own code: results may be reused
 ```
 
 **2. Index it.** This takes seconds, and later runs only rewrite what
 changed:
 
 ```console
-$ codecite index myrepo
-indexed corpus `myrepo` into ~/.local/share/codecite/myrepo.db
+$ codecite index codecite
+indexed corpus `codecite` into ~/.local/share/codecite/codecite.db
 documents: 787 written, 0 unchanged, 0 removed
 chunks: 8715 written
 skipped: 10 symlink, 1 oversized, 4 binary
@@ -78,13 +80,13 @@ elapsed: 4.76s
 headings.
 
 ```console
-$ codecite search myrepo "detect license file"
+$ codecite search codecite "detect license file"
 ```
 
 **4. Read a result.** Paste the citation from a search hit:
 
 ```console
-$ codecite read myrepo 'codecite@18975fee4cce:crates/codecite-index/src/license.rs#L126-L159' --max-lines 3
+$ codecite read codecite 'codecite@18975fee4cce:crates/codecite-index/src/license.rs#L126-L159' --max-lines 3
 codecite@18975fee4cced56cfe447d0e17db9e29f17baa4f:crates/codecite-index/src/license.rs#L126-L159
 code · adapt · indexed 2026-12-03T03:25:20Z
 
@@ -95,7 +97,7 @@ pub fn detect_license(dir: &Path) -> io::Result<DetectedLicense> {
 ```
 
 Run commands from the directory that holds `corpora/`, which is usually the
-repository root. Re-run `codecite index myrepo` after you change code.
+repository root. Re-run `codecite index codecite` after you change code.
 
 To index a repository you don't have checked out, use
 `codecite add <name> <git-url>`. It writes the manifest for you, pinned at
