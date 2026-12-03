@@ -294,7 +294,7 @@ mod tests {
             url,
             sha256,
             license: None,
-            license_class: LicenseClass::Quote,
+            license_class: Some(LicenseClass::Quote),
             current: true,
             aliases: Vec::new(),
             obsoleted_by: None,

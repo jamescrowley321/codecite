@@ -65,7 +65,8 @@ pub struct Definition {
     /// `docs`.
     pub role: &'static str,
     /// How agents may use the source: `adapt`, `approach_only` or `quote`.
-    pub license_class: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub license_class: Option<String>,
     /// When the definition's source was last indexed.
     pub indexed_at: String,
     /// Whether the file differed from the cited commit when it was indexed.
@@ -188,7 +189,7 @@ impl Store {
             let provider: String = row.get(12)?;
             let local_id: Option<String> = row.get(13)?;
             let (providers, confidence) = provenance(&provider, local_id.as_deref());
-            let license_class: String = row.get(8)?;
+            let license_class: Option<String> = row.get(8)?;
             let start: u32 = row.get(2)?;
             let end: u32 = row.get(3)?;
             let definition = Definition {
@@ -197,7 +198,7 @@ impl Store {
                 id: row.get(0)?,
                 kind: row.get(1)?,
                 role: role.as_str(),
-                instruction: copy_instruction(&license_class),
+                instruction: copy_instruction(license_class.as_deref()),
                 license_class,
                 indexed_at: row.get(9)?,
                 dirty: row.get(5)?,
@@ -499,11 +500,11 @@ mod tests {
     }
 
     fn fixture() -> (tempfile::TempDir, Store) {
-        fixture_licensed("adapt")
+        fixture_licensed(Some("adapt"))
     }
 
-    /// The fixture, its one source of `license_class`.
-    fn fixture_licensed(license_class: &str) -> (tempfile::TempDir, Store) {
+    /// The fixture, its one source of `license_class`, or of none.
+    fn fixture_licensed(license_class: Option<&str>) -> (tempfile::TempDir, Store) {
         let dir = tempfile::tempdir().unwrap();
         let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
         let app = store
@@ -569,7 +570,7 @@ mod tests {
         assert_eq!(def.id, "codecite . app . src/`client.rs`/Client#");
         assert_eq!(def.kind, "struct");
         assert_eq!(def.role, "source");
-        assert_eq!(def.license_class, "adapt");
+        assert_eq!(def.license_class.as_deref(), Some("adapt"));
         assert!(!def.dirty);
         assert_eq!(def.snippet, "pub struct Client;");
         assert_eq!(def.providers, ["treesitter"]);
@@ -689,7 +690,7 @@ mod tests {
                 url: "/src/app",
                 revision: HEAD,
                 license_spdx: None,
-                license_class: "adapt",
+                license_class: Some("adapt"),
                 is_current: true,
                 obsoleted_by: None,
                 updated_by: None,
@@ -724,7 +725,7 @@ mod tests {
                 url: "/src/app",
                 revision: HEAD,
                 license_spdx: None,
-                license_class: "adapt",
+                license_class: Some("adapt"),
                 is_current: true,
                 obsoleted_by: None,
                 updated_by: None,
@@ -907,15 +908,22 @@ mod tests {
             SearchQuery,
         };
         for (class, expected) in [
-            ("approach_only", Some(APPROACH_ONLY_INSTRUCTION)),
-            ("adapt", None),
+            (Some("approach_only"), Some(APPROACH_ONLY_INSTRUCTION)),
+            (Some("adapt"), None),
             // A quote source's snippets carry none; its text is quoted
             // from `read`, whose instruction says how.
-            ("quote", None),
+            (Some("quote"), None),
+            // A source with no class carries no instruction.
+            (None, None),
         ] {
+            let class_name = class.unwrap_or("none");
             let (_dir, store) = fixture_licensed(class);
             let def = &store.definition("Client", false).unwrap().results[0];
-            assert_eq!(def.instruction.as_deref(), expected, "{class} definition");
+            assert_eq!(
+                def.instruction.as_deref(),
+                expected,
+                "{class_name} definition"
+            );
             let search = store
                 .search(&SearchQuery {
                     text: "callback",
@@ -928,7 +936,7 @@ mod tests {
                 .unwrap();
             assert!(!search.is_empty());
             for hit in &search {
-                assert_eq!(hit.instruction.as_deref(), expected, "{class} search");
+                assert_eq!(hit.instruction.as_deref(), expected, "{class_name} search");
             }
             let grep = store
                 .grep(&GrepQuery {
@@ -944,11 +952,24 @@ mod tests {
                 .unwrap();
             assert!(!grep.is_empty());
             for found in &grep {
-                assert_eq!(found.instruction.as_deref(), expected, "{class} grep");
+                assert_eq!(found.instruction.as_deref(), expected, "{class_name} grep");
             }
             // The field is left out of the JSON when there is none.
             let json = serde_json::to_value(def).unwrap();
             assert_eq!(json.get("instruction").is_some(), expected.is_some());
+            // So is the class, for a source that has none.
+            let has_class = |value: serde_json::Value| value.get("license_class").is_some();
+            assert_eq!(has_class(json), class.is_some(), "{class_name} definition");
+            assert_eq!(
+                has_class(serde_json::to_value(&search[0]).unwrap()),
+                class.is_some(),
+                "{class_name} search"
+            );
+            assert_eq!(
+                has_class(serde_json::to_value(&grep[0]).unwrap()),
+                class.is_some(),
+                "{class_name} grep"
+            );
             let options = ReadOptions {
                 max_lines: 80,
                 allow_stale: false,
@@ -957,13 +978,23 @@ mod tests {
             let cite = store
                 .cite(&def.citation, &CiteOptions { allow_stale: false })
                 .unwrap();
-            if class == "quote" {
+            assert_eq!(
+                has_class(serde_json::to_value(&read).unwrap()),
+                class.is_some(),
+                "{class_name} read"
+            );
+            assert_eq!(
+                has_class(serde_json::to_value(&cite).unwrap()),
+                class.is_some(),
+                "{class_name} cite"
+            );
+            if class == Some("quote") {
                 assert_eq!(read.instruction.as_deref(), Some(QUOTE_INSTRUCTION));
                 assert_eq!(cite.instruction.as_deref(), Some(QUOTE_INSTRUCTION));
                 continue;
             }
-            assert_eq!(read.instruction.as_deref(), expected, "{class} read");
-            assert_eq!(cite.instruction.as_deref(), expected, "{class} cite");
+            assert_eq!(read.instruction.as_deref(), expected, "{class_name} read");
+            assert_eq!(cite.instruction.as_deref(), expected, "{class_name} cite");
         }
     }
 
@@ -984,7 +1015,7 @@ mod tests {
                 url: "/src/app",
                 revision: HEAD,
                 license_spdx: Some("MIT"),
-                license_class: "adapt",
+                license_class: Some("adapt"),
                 is_current: true,
                 obsoleted_by: None,
                 updated_by: None,

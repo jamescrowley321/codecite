@@ -85,8 +85,8 @@ fn add_pins_and_licenses_a_repository_that_index_then_cites() {
     assert_eq!(
         out,
         format!(
-            "added {url} @ {} · MIT · adapt\n\
-             check each license and use, then run: codecite index mywork\n",
+            "added {url} @ {} · MIT\n\
+             check each license, then run: codecite index mywork\n",
             &commit[..12]
         )
     );
@@ -95,7 +95,7 @@ fn add_pins_and_licenses_a_repository_that_index_then_cites() {
         manifest,
         format!(
             "name = \"mywork\"\n\n[[source]]\nkind = \"git\"\nurl = \"{url}\"\n\
-             commit = \"{commit}\"\nlicense = \"MIT\"\nuse = \"adapt\"\n"
+             commit = \"{commit}\"\nlicense = \"MIT\"\n"
         )
     );
 
@@ -123,6 +123,8 @@ fn add_pins_and_licenses_a_repository_that_index_then_cites() {
         hits.contains(&format!("app@{}:src/lib.rs", &commit[..12])),
         "{hits}"
     );
+    // A source with no `use` has no class, so none is printed.
+    assert!(hits.starts_with("1 result · indexed "), "{hits}");
 }
 
 #[test]

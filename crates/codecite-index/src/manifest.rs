@@ -49,9 +49,10 @@ pub struct GitSource {
     pub commit: String,
     /// The license as written by a person (an SPDX expression or a name).
     pub license: Option<String>,
-    /// How agents may use this source.
-    #[serde(rename = "use")]
-    pub license_class: LicenseClass,
+    /// How agents may use this source; `None` when the manifest leaves
+    /// `use` out, and results then carry no class.
+    #[serde(rename = "use", default)]
+    pub license_class: Option<LicenseClass>,
     /// Globs of paths to index; empty means everything.
     #[serde(default)]
     pub include: Vec<String>,
@@ -80,9 +81,10 @@ pub struct LocalSource {
     pub path: PathBuf,
     /// The license as written by a person (an SPDX expression or a name).
     pub license: Option<String>,
-    /// How agents may use this source.
-    #[serde(rename = "use")]
-    pub license_class: LicenseClass,
+    /// How agents may use this source; `None` when the manifest leaves
+    /// `use` out, and results then carry no class.
+    #[serde(rename = "use", default)]
+    pub license_class: Option<LicenseClass>,
     /// Globs of paths to index; empty means everything.
     #[serde(default)]
     pub include: Vec<String>,
@@ -113,9 +115,10 @@ pub struct DocumentSource {
     pub sha256: String,
     /// The license as written by a person (an SPDX expression or a name).
     pub license: Option<String>,
-    /// How agents may use this source.
-    #[serde(rename = "use")]
-    pub license_class: LicenseClass,
+    /// How agents may use this source; `None` when the manifest leaves
+    /// `use` out, and results then carry no class.
+    #[serde(rename = "use", default)]
+    pub license_class: Option<LicenseClass>,
     /// Whether this is the version queries cite by default.
     #[serde(default)]
     pub current: bool,
@@ -147,9 +150,10 @@ pub struct GuidanceSource {
     pub sha256: Option<String>,
     /// The license as written by a person (an SPDX expression or a name).
     pub license: Option<String>,
-    /// How agents may use this source.
-    #[serde(rename = "use")]
-    pub license_class: LicenseClass,
+    /// How agents may use this source; `None` when the manifest leaves
+    /// `use` out, and results then carry no class.
+    #[serde(rename = "use", default)]
+    pub license_class: Option<LicenseClass>,
     /// Other names citations use for this document.
     #[serde(default)]
     pub aliases: Vec<String>,
@@ -226,8 +230,8 @@ impl Source {
         }
     }
 
-    /// How agents may use this source.
-    pub fn license_class(&self) -> LicenseClass {
+    /// How agents may use this source, when the manifest says.
+    pub fn license_class(&self) -> Option<LicenseClass> {
         match self {
             Source::Git(git) => git.license_class,
             Source::Local(local) => local.license_class,
@@ -235,6 +239,18 @@ impl Source {
             Source::Guidance(rules) => rules.license_class,
         }
     }
+
+    /// Whether the manifest says `use = "excluded"`: such a source is
+    /// listed but never indexed.
+    pub fn is_excluded(&self) -> bool {
+        excluded(self.license_class())
+    }
+}
+
+/// Whether a source's class keeps it out of the index. A source with no
+/// class is indexed.
+pub(crate) fn excluded(class: Option<LicenseClass>) -> bool {
+    class == Some(LicenseClass::Excluded)
 }
 
 /// Why a manifest was rejected. Every per-source variant names the source.
@@ -533,7 +549,7 @@ fn parse_source(
             })?,
         );
     }
-    if source.license_class() == LicenseClass::Adapt
+    if source.license_class() == Some(LicenseClass::Adapt)
         && let Some(license) = source.license()
         && let Some(forbidding) = crate::license::forbids_adapting(license)
     {
@@ -710,7 +726,7 @@ updated_by = "openid-connect-core-1_0-errata2"
         assert_eq!(git.commit, COMMIT);
         assert_eq!(git.name, None);
         assert_eq!(git.license.as_deref(), Some("MIT"));
-        assert_eq!(git.license_class, LicenseClass::Adapt);
+        assert_eq!(git.license_class, Some(LicenseClass::Adapt));
         assert_eq!(git.include, ["lib/**", "docs/**"]);
         assert_eq!(git.exclude, ["lib/vendor/**"]);
 
@@ -720,7 +736,10 @@ updated_by = "openid-connect-core-1_0-errata2"
         assert_eq!(local.path, Path::new("/srv/identity-model"));
         assert_eq!(local.license, None);
         assert_eq!(m.sources[1].name(), Some("identity-model"));
-        assert_eq!(m.sources[1].license_class(), LicenseClass::ApproachOnly);
+        assert_eq!(
+            m.sources[1].license_class(),
+            Some(LicenseClass::ApproachOnly)
+        );
 
         let Source::Document(doc) = &m.sources[2] else {
             panic!("{:?}", m.sources[2])
@@ -734,7 +753,7 @@ updated_by = "openid-connect-core-1_0-errata2"
             doc.updated_by.as_deref(),
             Some("openid-connect-core-1_0-errata2")
         );
-        assert_eq!(doc.license_class, LicenseClass::Quote);
+        assert_eq!(doc.license_class, Some(LicenseClass::Quote));
     }
 
     #[test]
@@ -751,7 +770,7 @@ updated_by = "openid-connect-core-1_0-errata2"
             panic!()
         };
         assert!(git.include.is_empty() && git.exclude.is_empty());
-        assert_eq!(git.license_class, LicenseClass::Excluded);
+        assert_eq!(git.license_class, Some(LicenseClass::Excluded));
     }
 
     #[test]
@@ -1274,6 +1293,32 @@ updated_by = "openid-connect-core-1_0-errata2"
             )));
             assert!(m.is_ok(), "{class}: {m:?}");
         }
+    }
+
+    #[test]
+    fn use_and_license_are_optional() {
+        let m = Manifest::parse(&manifest(&format!(
+            "[[source]]\nurl = \"u\"\ncommit = \"{COMMIT}\"\n\
+             [[source]]\nkind = \"local\"\npath = \"/a\"\n\
+             [[source]]\nkind = \"document\"\nname = \"d\"\nurl = \"u\"\nsha256 = \"{SHA256}\"\ncurrent = true\n\
+             [[source]]\nkind = \"guidance\"\nname = \"g\"\npath = \"/r.md\"\n"
+        )))
+        .unwrap();
+        assert_eq!(m.sources.len(), 4);
+        for source in &m.sources {
+            assert_eq!(source.license_class(), None, "{source:?}");
+            assert_eq!(source.license(), None, "{source:?}");
+            assert!(!source.is_excluded(), "{source:?}");
+        }
+
+        // Only `adapt` is judged against the license, so a copyleft
+        // license with no `use` stands.
+        let m = Manifest::parse(&manifest(&format!(
+            "[[source]]\nurl = \"u\"\ncommit = \"{COMMIT}\"\nlicense = \"GPL-3.0-only\"\n"
+        )))
+        .unwrap();
+        assert_eq!(m.sources[0].license_class(), None);
+        assert_eq!(m.sources[0].license(), Some("GPL-3.0-only"));
     }
 
     #[test]

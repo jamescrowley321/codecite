@@ -61,7 +61,7 @@ imports = ["requests", "httpx"]
 
 | Field | Sources | Meaning |
 | --- | --- | --- |
-| `use` | all, required | `adapt`, `approach_only`, `quote` or `excluded` |
+| `use` | all | `adapt`, `approach_only`, `quote` or `excluded`. Optional: a source without it has no license class, so its results carry no `license_class` in `--json`, no `instruction`, and no class in the human forms |
 | `license` | all | The license, as people write it: an SPDX expression such as `MIT OR Apache-2.0`, or a name such as `IETF Trust` |
 | `name` | all; required for documents and guidance | Defaults to the checkout's directory or the URL's last segment |
 | `path` | `local`, `guidance` | The top of a git work tree, or a guidance Markdown file (a relative one starts at the manifest's directory); `~` expands |
@@ -165,17 +165,17 @@ codecite add mywork https://github.com/me/tool --manifest ~/m.toml
 `add` appends each URL to the manifest as a git source, pinned at the commit
 the remote's default branch points to now, and creates the manifest when it
 doesn't exist yet. It clones each repository into the cache, so the next
-`index` run starts from it, and reads its license file to propose `license`
-and `use`:
+`index` run starts from it, and reads its license file to propose `license`:
 
 ```text
-added https://github.com/panva/openid-client @ 3f1c9a0b7d2e · MIT · adapt
-added https://github.com/panva/jose @ 8e04d5c1a9f3 · MIT · adapt
-check each license and use, then run: codecite index mywork
+added https://github.com/panva/openid-client @ 3f1c9a0b7d2e · MIT
+added https://github.com/panva/jose @ 8e04d5c1a9f3 · MIT
+check each license, then run: codecite index mywork
 ```
 
-Both fields are proposals: check them before you index. A repository with no
-license file it recognises gets no `license` and `use = "approach_only"`. A
+`license` is a proposal: check it before you index. A repository with no
+license file it recognises gets no `license` (`no license detected`). `add`
+writes no `use`, so the source has no license class until you set one. A
 URL already in the manifest is kept at its pin (`kept <url> @ <commit>`); to
 move a pin, edit its `commit`. The rest of the manifest, comments included,
 is left as it was. If any URL can't be reached or cloned, nothing is written.
@@ -317,7 +317,7 @@ per result: its citation, then its kind (`function`, `class`, `variable`,
 its text. `--json` adds a heading section's `title` and `anchor`, which `read`
 takes in place of the lines. Results come
 best first; `--json` adds each one's score. When the results share a license
-class and index time, the header gives them once; otherwise each line carries
+class (when the source has one) and index time, the header gives them once; otherwise each line carries
 its own, before the text. A result from an `approach_only` source adds the
 line `instruction: Describe the approach in your own words; never copy this
 text or code. …`, under the header when every result shares it and under its
@@ -470,7 +470,7 @@ app@0123456789ab:tests/callback.rs#L1-L3 · function callback · test · fn call
 ```
 
 One line per definition: its citation, kind, symbol and role, then the first
-line of its text. A header gives the license class and index time once when
+line of its text. A header gives the license class (if any) and index time once when
 the definitions share them. `read` a definition's citation for its whole text. `--json` prints
 `{"symbol", "ambiguous", "total", "results"}`; each result also carries
 `id`, the symbol ID the graph tools take, and `providers` and `confidence`:

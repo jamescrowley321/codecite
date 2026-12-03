@@ -792,7 +792,7 @@ mod tests {
             url: format!("https://www.rfc-editor.org/rfc/{name}.html"),
             sha256: "0".repeat(64),
             license: None,
-            license_class: crate::LicenseClass::Quote,
+            license_class: Some(crate::LicenseClass::Quote),
             current: true,
             aliases: Vec::new(),
             obsoleted_by: None,

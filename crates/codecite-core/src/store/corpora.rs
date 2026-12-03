@@ -349,7 +349,7 @@ mod tests {
             url: "/src/app",
             revision: "0123456789abcdef0123456789abcdef01234567",
             license_spdx: Some("MIT"),
-            license_class: "adapt",
+            license_class: Some("adapt"),
             is_current: true,
             obsoleted_by: None,
             updated_by: None,

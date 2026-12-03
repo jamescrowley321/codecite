@@ -508,7 +508,7 @@ mod tests {
             name: None,
             path: repo.path().to_owned(),
             license: None,
-            license_class: LicenseClass::ApproachOnly,
+            license_class: Some(LicenseClass::ApproachOnly),
             include: Vec::new(),
             exclude: Vec::new(),
             scip: None,

@@ -344,7 +344,8 @@ pub struct Rule {
     /// What the rule applies to; empty when it applies to every file.
     pub scope: RuleScope,
     /// How agents may use the source: `adapt`, `approach_only` or `quote`.
-    pub license_class: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub license_class: Option<String>,
     /// When the guidance was last indexed.
     pub indexed_at: String,
     /// The rule's first 40 lines, cut to 4 KiB, as a search snippet is.
@@ -454,7 +455,7 @@ impl Store {
                     title: row.get(6)?,
                     strength: keywords.iter().map(|k| k.as_str().to_owned()).collect(),
                     scope: RuleScope::default(),
-                    instruction: instruction(&source.license_class, truncated),
+                    instruction: instruction(source.license_class.as_deref(), truncated),
                     license_class: source.license_class,
                     indexed_at: source.indexed_at,
                     text,
@@ -575,7 +576,7 @@ mod tests {
                     url: "https://example.com",
                     revision: RULES,
                     license_spdx: None,
-                    license_class: "quote",
+                    license_class: Some("quote"),
                     is_current: true,
                     obsoleted_by: None,
                     updated_by: None,
@@ -702,7 +703,7 @@ mod tests {
         assert_eq!(first.citation, "house-rules@sha256:1a2b3c4d5e6f#section-2");
         assert_eq!(first.strength, ["MUST"]);
         assert_eq!(first.scope.languages, ["python"]);
-        assert_eq!(first.license_class, "quote");
+        assert_eq!(first.license_class.as_deref(), Some("quote"));
         assert!(first.instruction.is_some());
         assert!(context.rules[2].scope.is_empty());
     }
@@ -763,7 +764,7 @@ mod tests {
                 url: "u",
                 revision: RULES,
                 license_spdx: None,
-                license_class: "adapt",
+                license_class: Some("adapt"),
                 is_current: true,
                 obsoleted_by: None,
                 updated_by: None,
@@ -817,7 +818,7 @@ mod tests {
             url: "u",
             revision: RULES,
             license_spdx: None,
-            license_class: "quote",
+            license_class: Some("quote"),
             is_current: true,
             obsoleted_by: None,
             updated_by: None,

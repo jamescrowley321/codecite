@@ -49,7 +49,8 @@ pub struct DiffResult {
     /// How agents may use the document: `quote` for the specs. The
     /// stricter of the two versions' classes, since both versions' texts
     /// come back.
-    pub license_class: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub license_class: Option<String>,
     /// When the newer version was last indexed.
     pub indexed_at: String,
     /// The normative statements added, removed or changed, in the newer
@@ -81,11 +82,9 @@ impl fmt::Display for DiffResult {
         if let Some(section) = &self.section {
             write!(f, " · section {section}")?;
         }
-        writeln!(
-            f,
-            "\n{} normative changes · {} · indexed {}",
-            self.total, self.license_class, self.indexed_at
-        )?;
+        write!(f, "\n{} normative changes", self.total)?;
+        super::read::write_class(f, self.license_class.as_deref())?;
+        writeln!(f, " · indexed {}", self.indexed_at)?;
         if let Some(instruction) = &self.instruction {
             writeln!(f, "instruction: {instruction}")?;
         }
@@ -124,12 +123,13 @@ impl fmt::Display for DiffResult {
 }
 
 /// The stricter of two license classes: `approach_only`, then `quote`,
-/// then `adapt`.
-fn stricter<'a>(a: &'a str, b: &'a str) -> &'a str {
-    let rank = |class: &str| match class {
-        "approach_only" => 2,
-        "quote" => 1,
-        _ => 0,
+/// then `adapt`, then none, so a class on either side holds.
+fn stricter<'a>(a: Option<&'a str>, b: Option<&'a str>) -> Option<&'a str> {
+    let rank = |class: Option<&str>| match class {
+        Some("approach_only") => 3,
+        Some("quote") => 2,
+        Some(_) => 1,
+        None => 0,
     };
     if rank(b) > rank(a) { b } else { a }
 }
@@ -874,13 +874,13 @@ impl Store {
         let reworded_cut = keep_within(&mut reworded, &mut budget);
         let texts_cut = changes.iter().chain(&reworded).any(|c| c.text_truncated);
         // Both versions' texts come back, so the stricter class holds.
-        let license_class = stricter(&from.license_class, &to.license_class);
+        let license_class = stricter(from.license_class.as_deref(), to.license_class.as_deref());
         Ok(DiffResult {
             document: name,
             from: from_pin,
             to: to_pin,
             section: asked,
-            license_class: license_class.to_owned(),
+            license_class: license_class.map(str::to_owned),
             indexed_at: to.indexed_at.clone(),
             changes,
             reworded,
@@ -955,6 +955,17 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_stricter_class_holds_over_a_missing_one() {
+        assert_eq!(stricter(None, Some("adapt")), Some("adapt"));
+        assert_eq!(stricter(Some("quote"), None), Some("quote"));
+        assert_eq!(
+            stricter(Some("adapt"), Some("approach_only")),
+            Some("approach_only")
+        );
+        assert_eq!(stricter(None, None), None);
+    }
     use crate::{ChunkRecord, DocumentRecord, SourceRecord};
 
     fn unit(text: &str) -> Unit {
@@ -1295,7 +1306,7 @@ mod tests {
             url: "https://example.com",
             revision,
             license_spdx: None,
-            license_class: "quote",
+            license_class: Some("quote"),
             is_current: current,
             obsoleted_by: None,
             updated_by: None,
@@ -1395,7 +1406,7 @@ mod tests {
             .execute("UPDATE source SET license_class = 'approach_only'", [])
             .unwrap();
         let d = diff(&f, Some("2.4"));
-        assert_eq!(d.license_class, "approach_only");
+        assert_eq!(d.license_class.as_deref(), Some("approach_only"));
         assert_eq!(
             d.instruction.as_deref(),
             Some(crate::APPROACH_ONLY_INSTRUCTION)
@@ -1411,7 +1422,7 @@ mod tests {
             )
             .unwrap();
         let d = diff(&f, Some("2.4"));
-        assert_eq!(d.license_class, "approach_only");
+        assert_eq!(d.license_class.as_deref(), Some("approach_only"));
         assert_eq!(
             d.instruction.as_deref(),
             Some(crate::APPROACH_ONLY_INSTRUCTION)
@@ -1425,7 +1436,7 @@ mod tests {
             )
             .unwrap();
         let d = diff(&f, Some("2.4"));
-        assert_eq!(d.license_class, "quote");
+        assert_eq!(d.license_class.as_deref(), Some("quote"));
         assert!(
             d.instruction
                 .is_some_and(|i| i.starts_with("Quote this text exactly"))

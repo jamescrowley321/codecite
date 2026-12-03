@@ -9,8 +9,8 @@ use codecite_core::{
 };
 
 use super::{
-    HUMAN_SNIPPET_CHARS, abbreviate_commit, cut, escape_controls, project_dirs, to_stdout,
-    write_json,
+    HUMAN_SNIPPET_CHARS, abbreviate_commit, cut, escape_controls, project_dirs, provenance,
+    to_stdout, write_json,
 };
 
 /// What `codecite refs -h` says it prints.
@@ -186,12 +186,10 @@ fn human_references(found: &References) -> String {
         let _ = write!(out, ", the first {}", found.results.len());
     }
     if let Some(first) = shared {
-        let _ = write!(
-            out,
-            " · {} · indexed {}",
-            escape_controls(&first.license_class),
-            escape_controls(&first.indexed_at)
-        );
+        out.push_str(&provenance(
+            first.license_class.as_deref(),
+            &first.indexed_at,
+        ));
     }
     out.push('\n');
     for r in &found.results {
@@ -206,12 +204,7 @@ fn human_references(found: &References) -> String {
             out.push_str(" · dirty");
         }
         if shared.is_none() {
-            let _ = write!(
-                out,
-                " · {} · indexed {}",
-                escape_controls(&r.license_class),
-                escape_controls(&r.indexed_at)
-            );
+            out.push_str(&provenance(r.license_class.as_deref(), &r.indexed_at));
         }
         let _ = write!(
             out,
@@ -276,4 +269,57 @@ fn human_graph(graph: &Graph) -> String {
         out.push('\n');
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use codecite_core::Reference;
+
+    fn reference(line: u32, class: Option<&str>) -> Reference {
+        Reference {
+            citation: format!("app@0123456789abcdef0123456789abcdef01234567:src/a.rs#L{line}"),
+            enclosing: None,
+            access: Vec::new(),
+            role: "source",
+            text: "  run();".into(),
+            truncated: false,
+            license_class: class.map(Into::into),
+            instruction: None,
+            indexed_at: "2026-10-20T06:00:00Z".into(),
+            dirty: false,
+            providers: vec!["scip".into()],
+            confidence: 3,
+        }
+    }
+
+    fn references(results: Vec<Reference>) -> References {
+        References {
+            symbol: "run".into(),
+            id: "app . run().".into(),
+            total: results.len(),
+            results,
+        }
+    }
+
+    #[test]
+    fn references_without_a_class_print_no_class() {
+        assert_eq!(
+            human_references(&references(vec![reference(3, None), reference(9, None)])),
+            "2 references to app . run(). · indexed 2026-10-20T06:00:00Z
+app@0123456789ab:src/a.rs#L3 · run();
+app@0123456789ab:src/a.rs#L9 · run();
+"
+        );
+        assert_eq!(
+            human_references(&references(vec![
+                reference(3, None),
+                reference(9, Some("quote"))
+            ])),
+            "2 references to app . run().
+app@0123456789ab:src/a.rs#L3 · indexed 2026-10-20T06:00:00Z · run();
+app@0123456789ab:src/a.rs#L9 · quote · indexed 2026-10-20T06:00:00Z · run();
+"
+        );
+    }
 }

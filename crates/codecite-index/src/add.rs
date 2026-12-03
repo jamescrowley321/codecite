@@ -6,10 +6,7 @@ use std::fs;
 use std::io::{ErrorKind, Write as _};
 use std::path::Path;
 
-use crate::{
-    Clones, DetectedLicense, Error, GitSource, LicenseClass, Manifest, Source, detect_license,
-    remote_head,
-};
+use crate::{Clones, Error, GitSource, Manifest, Source, detect_license, remote_head};
 
 /// One URL [`add_sources`] handled.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,8 +15,9 @@ pub struct Added {
     pub url: String,
     /// The pinned commit; for a skipped URL, the manifest's pin.
     pub commit: String,
-    /// The proposed license; for a skipped URL, what the manifest says.
-    pub license: DetectedLicense,
+    /// The SPDX ID of the license found in the checkout; for a skipped URL,
+    /// what the manifest says. `None` when no license was recognised.
+    pub license: Option<String>,
     /// Already in the manifest, so left as it was.
     pub skipped: bool,
 }
@@ -59,10 +57,7 @@ pub fn add_sources(
             Source::Git(git) => Some(Added {
                 url: git.url.clone(),
                 commit: git.commit.clone(),
-                license: DetectedLicense {
-                    spdx: git.license.clone(),
-                    class: git.license_class,
-                },
+                license: git.license.clone(),
                 skipped: true,
             }),
             _ => None,
@@ -86,19 +81,21 @@ pub fn add_sources(
                 url: url.clone(),
                 commit: commit.clone(),
                 license: None,
-                license_class: LicenseClass::Adapt,
+                license_class: None,
                 include: Vec::new(),
                 exclude: Vec::new(),
                 scip: None,
                 scip_sha256: None,
                 roles: Default::default(),
             })?;
-            detect_license(checkout.path())?
+            // Only the SPDX ID goes in the manifest; the class it suggests
+            // is left for the owner to set as `use` if they want one.
+            detect_license(checkout.path())?.spdx
         };
         if !text.ends_with('\n') {
             text.push('\n');
         }
-        text.push_str(&source_table(url, &commit, &license));
+        text.push_str(&source_table(url, &commit, license.as_deref()));
         let entry = Added {
             url: url.clone(),
             commit,
@@ -119,16 +116,15 @@ pub fn add_sources(
 }
 
 /// The `[[source]]` table for one git source, after a blank line.
-fn source_table(url: &str, commit: &str, license: &DetectedLicense) -> String {
+fn source_table(url: &str, commit: &str, license: Option<&str>) -> String {
     let mut table = format!(
         "\n[[source]]\nkind = \"git\"\nurl = {}\ncommit = {}\n",
         quote(url),
         quote(commit)
     );
-    if let Some(spdx) = &license.spdx {
+    if let Some(spdx) = license {
         table.push_str(&format!("license = {}\n", quote(spdx)));
     }
-    table.push_str(&format!("use = {}\n", quote(license.class.as_str())));
     table
 }
 
@@ -220,19 +216,13 @@ mod tests {
                 Added {
                     url: mit.url(),
                     commit: mit_commit.clone(),
-                    license: DetectedLicense {
-                        spdx: Some("MIT".into()),
-                        class: LicenseClass::Adapt
-                    },
+                    license: Some("MIT".into()),
                     skipped: false,
                 },
                 Added {
                     url: bare.url(),
                     commit: bare_commit.clone(),
-                    license: DetectedLicense {
-                        spdx: None,
-                        class: LicenseClass::ApproachOnly
-                    },
+                    license: None,
                     skipped: false,
                 },
             ]
@@ -246,10 +236,14 @@ mod tests {
             (mit.url().as_str(), mit_commit.as_str())
         );
         assert_eq!(git[0].license.as_deref(), Some("MIT"));
-        assert_eq!(git[0].license_class, LicenseClass::Adapt);
+        assert_eq!(git[0].license_class, None);
         assert_eq!(git[1].commit, bare_commit);
         assert_eq!(git[1].license, None);
-        assert_eq!(git[1].license_class, LicenseClass::ApproachOnly);
+        assert_eq!(git[1].license_class, None);
+        // `add` proposes no `use`: the owner sets one only to restrict how
+        // agents may use a source.
+        let text = fs::read_to_string(setup.manifest()).unwrap();
+        assert!(!text.lines().any(|l| l.starts_with("use")), "{text}");
         // The clone is where the next index run looks for it.
         assert!(setup.clones.path(&mit.url()).join("LICENSE").is_file());
     }
@@ -288,10 +282,7 @@ mod tests {
             [Added {
                 url: mit.url(),
                 commit,
-                license: DetectedLicense {
-                    spdx: Some("MIT".into()),
-                    class: LicenseClass::Adapt
-                },
+                license: Some("MIT".into()),
                 skipped: true,
             }]
         );
