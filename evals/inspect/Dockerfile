@@ -52,7 +52,8 @@ ENV UV_LINK_MODE=copy
 # start (/opt/project-start.tar), before warm.sh (prepare.sh) installs it.
 COPY warm.sh /tmp/warm.sh
 # ONE_COMMIT=1 (a repo-questions task) makes the same one-commit repository
-# with nothing to install, packs it, so a recursive grep reads one pack
+# with nothing to install and no start tarball (its scorer reads only the
+# answer), packs it, so a recursive grep reads one pack
 # rather than every loose object, and installs ripgrep for both arms: the
 # tree is a whole kernel.
 ARG ONE_COMMIT=0
@@ -62,7 +63,7 @@ RUN if [ "$ONE_COMMIT" = 1 ]; then \
 RUN if [ "$LANGUAGE" != none ] || [ "$ONE_COMMIT" = 1 ]; then \
       git init -q . && git add -A \
       && git -c user.name=eval -c user.email=eval@localhost commit -qm export \
-      && git archive -o /opt/project-start.tar HEAD \
+      && { [ "$ONE_COMMIT" = 1 ] || git archive -o /opt/project-start.tar HEAD; } \
       && { [ "$ONE_COMMIT" != 1 ] || git gc -q; } \
       && bash /tmp/warm.sh; \
     elif [ -f pyproject.toml ]; then \

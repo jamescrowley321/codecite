@@ -11,8 +11,10 @@ Design: `docs/superpowers/specs/2026-12-03-linux-questions-design.md` (#378).
 
 `questions.toml` holds 30:
 
-- 6 kept from the retrieval benchmark's Linux cases that aren't exact-name
-  lookups (`behaviour`, `path`, `term`), each rewritten as an agent asks.
+- 6 kept from the retrieval benchmark's 7 Linux cases that aren't plain
+  exact-name lookups (`behaviour`, `path`, `term`), each rewritten as an agent
+  asks. `linux-f255-linux-path-filter-3` is left out: its query is the name
+  `vfs_read` itself, with a path filter, so it is an exact-name lookup.
   `preadv2` accepts both its native and its compat definition.
 - 24 drawn from source alone: `sample.py --n 60 --seed 378` over the pinned
   tree (`draws.json`), taken in draw order until the set reached 30. A
@@ -54,5 +56,6 @@ top-level directory.
   and fails a wrong file, a line past the definition, a missing file and
   malformed output. Needs no Linux checkout.
 - `LINUX_REPO=~/repos/linux uv run --locked python -m codecite_evals.repo_questions`:
-  the set is well-formed, no question names its definition, and every
-  label's first line names the definition at the pin.
+  the set is well-formed, no question gives its answer away, and at the pin
+  every label's `def` line names the definition, its `start` takes in the
+  comment attached above, and its `end` is inside the file.

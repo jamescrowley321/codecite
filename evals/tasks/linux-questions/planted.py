@@ -37,6 +37,7 @@ def cases(q, others):
     yield "reference", f"location: {path}:{start}\n", True
     yield "last line", f"location: {path}:{end}\n", True
     yield "absolute, quoted", f"\n  Location:  `/work/project/{path}:{start}`.\n", True
+    yield "codecite citation", f"location: linux@7d0a66e4bb90:{path}#L{start}-L{end}\n", True
     for a in q["accepted"][1:]:
         yield f"accepted {a['path']}", f"location: {a['path']}:{a['start']}\n", True
     if not any(a["path"] == path and a["start"] <= end + 1 <= a["end"] for a in q["accepted"]):

@@ -267,9 +267,13 @@ p95 guardrail of 150 ms.
   `-T arms=tools` is refused. One epoch is a run per question, so its
   `task.json` sets 1 epoch on the quick tier and 3 on the full. `uv run
   --locked python -m codecite_evals.repo_questions` checks the set: no
-  question names its definition, no top-level directory holds more than
-  half, and with `LINUX_REPO` every label's first line names the definition
-  at the pin.
+  question gives its answer away (every word of the name, or a distinctive
+  file name), no top-level directory holds more than
+  half, and with `LINUX_REPO` every label's `def` line names the definition
+  at the pin and its range takes in the comment attached above it. The
+  scorer reads the answer file back and judges it on the host, and accepts a
+  codecite citation (`linux@<commit>:<path>#L<a>-L<b>`) as its path and first
+  line.
 
 - **Replay tasks** (`replay-<repo>-<pr>`, `"kind": "replay"`): real past
   work. The prompt is an issue as it was asked, the project is its repository

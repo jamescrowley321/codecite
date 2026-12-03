@@ -289,3 +289,74 @@ def test_one_commit_image_has_ripgrep_and_a_packed_repo():
     block = dockerfile[dockerfile.index("ARG ONE_COMMIT=0"):]
     assert 'if [ "$ONE_COMMIT" = 1 ]; then' in block
     assert "ripgrep" in block and "git gc" in block
+
+
+# Review round 1 (#384).
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "location: linux@7d0a66e4bb90:fs/read_write.c#L552-L581\n",
+        "location: linux@7d0a66e4bb90:fs/read_write.c#L560\n",
+        "location: fs/read_write.c#L556-L570\n",
+    ],
+)
+def test_codecite_citation_form_scores(tmp_path, text):
+    assert score(READ, text, tmp_path)["passed"] is True
+
+
+def test_codecite_citation_outside_fails(tmp_path):
+    verdict = score(READ, "location: linux@7d0a66e4bb90:fs/read_write.c#L540-L551\n", tmp_path)
+    assert verdict["passed"] is False and verdict["reason"] == "line outside the definition"
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"path": "fs/r.c", "start": 3, "def": 50, "end": 6},
+        {"path": "fs/r.c", "start": 0, "end": 6},
+        {"path": "fs/r.c", "start": 30, "end": 40},
+    ],
+)
+def test_check_against_tree_reports_bad_ranges_without_crashing(tmp_path, entry):
+    repo, commit = git_tree(tmp_path)
+    failures = repo_questions.check_against_tree([question(0, name="vfs_read", accepted=[entry])], repo, commit)
+    assert any(f.startswith("q0:") for f in failures)
+
+
+def test_one_commit_image_writes_no_start_tarball():
+    dockerfile = (Path(__file__).resolve().parents[1] / "inspect" / "Dockerfile").read_text()
+    assert '{ [ "$ONE_COMMIT" = 1 ] || git archive -o /opt/project-start.tar HEAD; }' in dockerfile
+
+
+class FakeSandbox:
+    def __init__(self, answer):
+        self.answer = answer
+        self.ran = []
+
+    async def read_file(self, path, text=True):
+        if self.answer is None:
+            raise FileNotFoundError(path)
+        return self.answer
+
+    async def exec(self, *a, **k):  # the scorer must not trust the sandbox to score
+        self.ran.append(a)
+        raise AssertionError("scored inside the sandbox")
+
+
+@pytest.mark.parametrize("answer,value", [("location: fs/read_write.c:560\n", 1), ("location: fs/open.c:1\n", 0), (None, 0)])
+def test_scorer_scores_on_the_host(monkeypatch, answer, value):
+    import asyncio
+    from types import SimpleNamespace
+
+    fake = FakeSandbox(answer)
+    monkeypatch.setattr(repo_questions, "sandbox", lambda: fake)
+    monkeypatch.setattr(repo_questions, "store", lambda: {})
+    qid = TASK_QUESTIONS[0]["id"]
+    if answer and "read_write" in answer:
+        assert TASK_QUESTIONS[0]["accepted"][0]["path"] == "fs/read_write.c"
+    state = SimpleNamespace(metadata={"question": qid})
+    result = asyncio.run(repo_questions.location(repo_questions.TASK_ID)(state, None))
+    assert result.value == value
+    assert fake.ran == []

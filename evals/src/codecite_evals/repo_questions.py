@@ -22,6 +22,7 @@ It checks that:
 """
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -138,10 +139,14 @@ def check_against_tree(questions: list[dict], repo: Path, commit: str) -> list[s
                 failures.append(f"{q['id']}: {a['path']} is not a file at {commit[:12]}")
                 continue
             lines = shown.stdout.decode("utf-8", "replace").splitlines()
+            line = a.get("def", a["start"])
+            if not 1 <= a["start"] <= line <= a["end"]:
+                failures.append(f"{q['id']}: {a['path']}: want 1 <= start <= def <= end, got "
+                                f"{a['start']}..{line}..{a['end']}")
+                continue
             if a["end"] > len(lines):
                 failures.append(f"{q['id']}: {a['path']}: end {a['end']} is past the file's {len(lines)} lines")
                 continue
-            line = a.get("def", a["start"])
             if q["name"] not in lines[line - 1]:
                 failures.append(f"{q['id']}: {a['path']} line {line} doesn't name `{q['name']}`")
             above = lines[a["start"] - 2].strip() if a["start"] > 1 else ""
@@ -159,7 +164,8 @@ def codecite_note(task_dir: Path) -> str:
         f"The `codecite` command is on your PATH. Its corpus `eval` indexes the kernel source in `{tree}`. "
         '`codecite search eval "<query>"` prints ranked results with citations, and '
         '`codecite read eval "<citation>"` prints the text a citation points at. '
-        "A citation's path and start line can go on the `location:` line as they are."
+        "A citation such as `linux@7d0a66e4bb90:fs/open.c#L1400-L1440` may go on the `location:` line as it is, "
+        "or as its path and first line (`fs/open.c:1400`)."
     )
 
 
@@ -201,27 +207,35 @@ def linux_questions(arms: str = "ab") -> Task:
     )
 
 
+def score_module(task_dir: Path):
+    """The task's score.py, loaded on the host."""
+    path = task_dir / spec(task_dir)["score"]
+    module_spec = importlib.util.spec_from_file_location(f"{TASK_ID.replace('-', '_')}_score", path)
+    module = importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(module)
+    return module
+
+
 @scorer(metrics=[accuracy(), stderr()])
 def location(task_id: str):
     """Correct when the answer file's location is inside an accepted
-    definition (score.py, run in the sandbox). The accepted ranges and
-    score.py reach the sandbox only now, after the agent exits."""
+    definition. The answer file is read back from the sandbox and judged on
+    the host by score.py's `judge`, so nothing the agent leaves in the
+    sandbox (a python3 on PATH, a process rewriting files) decides it."""
     task_dir = config.task_dir(task_id)
     s = spec(task_dir)
     by_id = {q["id"]: q for q in load(task_dir)}
+    judge = score_module(task_dir).judge
 
     async def score(state: TaskState, target: Target) -> Score:
-        sb = sandbox()
         q = by_id[state.metadata["question"]]
-        await sb.write_file("/score/expected.json", json.dumps({"accepted": q["accepted"]}))
-        await sb.write_file("/score/score.py", (task_dir / s["score"]).read_text())
         try:
-            result = await sb.exec(["python3", "-I", "/score/score.py", "/score/expected.json", s["answer"]], timeout=60)
-            verdict = json.loads(result.stdout) if result.success else None
-        except (TimeoutError, ValueError):
-            verdict = None
-        if not isinstance(verdict, dict):
-            verdict = {"passed": False, "reason": "scorer crashed", "location": None}
+            text, problem = await sandbox().read_file(s["answer"]), None
+        except FileNotFoundError:
+            text, problem = None, "no answer file"
+        except Exception:  # unreadable, not UTF-8, too large, a directory
+            text, problem = None, "answer file is unreadable"
+        verdict = judge({"accepted": q["accepted"]}, text, problem)
         stopped, sandbox_error = store().get("stopped"), store().get("sandbox_error")
         passed = verdict.get("passed") is True and not stopped
         return Score(

@@ -55,11 +55,11 @@ Three were considered:
 ## Questions
 
 - **Kept from the retrieval benchmark:** its non-exact Linux cases
-  (`behaviour`, `path`, `term`, 7 in all), each rewritten as an agent would ask
-  it, and keeping its label.
+  (`behaviour`, `path`, `term`) except the one whose query is the name itself,
+  6 in all, each rewritten as an agent would ask it, and keeping its label.
 - **New:** about 25 behaviour questions drawn with
   `experiments/retrieval-generalization/sample.py` at a new seed. Each draw is
-  a definition in an implementation file. Its question paraphrases what the
+  a definition in a non-test source file (`.c` or `.h`). Its question paraphrases what the
   definition does, from its doc comment and body, without naming it, written
   before any tool runs on the question. A person reads the line each label
   points at, and rejects draws that are generated code, test code, trivial
@@ -87,7 +87,7 @@ scorer is stdlib only and runs in the sandbox after the agent exits, as
 ## The sandbox
 
 - The tree is staged as `git archive` of the pin (no history) at
-  `/work/linux`, the same bytes in both arms.
+  `/work/project`, the same bytes in both arms.
 - The codecite arm's image indexes it at build time with the `eval` corpus
   covering exactly that tree. The baseline arm strips codecite and its index,
   as every task does. Both arms have the shell, `grep` and `rg`.
