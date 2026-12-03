@@ -459,13 +459,15 @@ keys and certificates), symlinks, binaries and files over 1 MiB. By default so
 are lockfiles (`Cargo.lock`, `package-lock.json`, `go.sum` and others, by exact
 name), files `.gitattributes` marks `linguist-generated` or `linguist-vendored`,
 and minified files (a line over 4 KiB, or a mean line over 300 bytes in a file
-over 1 KiB; Markdown, reStructuredText, AsciiDoc and `.txt` never count).
+over 1 KiB, unless that text reads as prose, one byte in ten a space; Markdown,
+reStructuredText, AsciiDoc, LaTeX, Org, MDX and `.txt` never count).
 `linguist-generated=false` or `linguist-vendored=false` on a path keeps it, and
 `include_generated = true` on the source, or in `.codecite.toml`, keeps them all.
 
 A code file's chunks hold at most four times its bytes. Past that, a nested
 definition stays inside its parent's chunk instead of getting its own, and the
-`flattened` line counts the files where that happened.
+`flattened` line counts the files this run chunked where that happened; an
+unchanged file isn't chunked again, so a later run doesn't count it.
 
 ### List corpora
 
