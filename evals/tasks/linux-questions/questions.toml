@@ -1,0 +1,236 @@
+# Questions for the linux-questions task (#378): where a definition is in the
+# Linux kernel at 7d0a66e4bb9081d75c82ec4957c50034cb0ea449, asked the way an
+# agent asks, without naming it. `codecite_evals.repo_questions` holds the
+# rules and checks every label against the tree.
+#
+# Each question has:
+# - `text`: the question as the agent gets it;
+# - `name`: the definition's identifier, for the checks only;
+# - `accepted`: the whole definitions that answer it, as `{path, start, end}`
+#   lines at the pin, read from source by a person (any line inside counts);
+# - `source`: `cases.json:<id>` for a case kept from
+#   experiments/retrieval-generalization, `draw:378:<n>` for draw n of
+#   draws.json (sample.py, seed 378).
+#
+# This file holds the answers. It never goes into the sandbox image: the agent
+# gets only `text`, and the scorer reads `accepted` after the agent exits.
+# Labels were written from source alone; no codecite or CodeGraph run was
+# looked at while writing them.
+
+# Kept from the retrieval benchmark's Linux cases.
+
+[[question]]
+id = "vfs-read-into-user-buffer"
+text = "Where is the VFS-level function that reads from an open file into a userspace buffer, checking the file mode and access before calling the filesystem's read method?"
+name = "vfs_read"
+source = "cases.json:linux-f255-linux-read-behaviour"
+accepted = [{ path = "fs/read_write.c", start = 552, end = 581 }]
+
+[[question]]
+id = "tcp-ipv4-outgoing-connect"
+text = "Where does the kernel start an outgoing TCP connection over IPv4: the function that picks the route and source address, binds a port and sends the SYN?"
+name = "tcp_v4_connect"
+source = "cases.json:linux-f255-linux-tcp-behaviour"
+accepted = [{ path = "net/ipv4/tcp_ipv4.c", start = 224, end = 365 }]
+
+[[question]]
+id = "asahi-gpu-timestamp-ioctl-args"
+text = "In the Apple GPU DRM driver's userspace API, which structure holds the arguments of the ioctl that reads the GPU's current timestamp?"
+name = "drm_asahi_get_time"
+source = "cases.json:linux-behaviour-0"
+accepted = [{ path = "include/uapi/drm/asahi_drm.h", start = 1152, end = 1158 }]
+
+[[question]]
+id = "crash-dump-disk-encryption-key"
+text = "Which structure keeps a disk-encryption key, with its size and description, so the crash dump kernel can unlock the encrypted volume?"
+name = "dm_crypt_key"
+source = "cases.json:linux-behaviour-3"
+accepted = [{ path = "kernel/crash_dump_dm_crypt.c", start = 16, end = 20 }]
+
+[[question]]
+id = "crash-dump-disk-encryption-key-in-kernel-dir"
+text = "Somewhere under kernel/, a structure stores an encryption key for the crash dump kernel along with the key's description. Where is it defined?"
+name = "dm_crypt_key"
+source = "cases.json:linux-path-3"
+accepted = [{ path = "kernel/crash_dump_dm_crypt.c", start = 16, end = 20 }]
+
+[[question]]
+id = "vectored-positional-read-with-flags-syscall"
+text = "Where is the system call defined that reads into several buffers at a given file offset and also takes per-call RWF flags?"
+name = "preadv2"
+source = "cases.json:linux-f255-linux-rare-frozen"
+accepted = [
+  { path = "fs/read_write.c", start = 1182, end = 1192 },
+  { path = "fs/read_write.c", start = 1249, end = 1259 },
+]
+
+# New, from draws.json (seed 378), in draw order. README.md lists the draws
+# left out and why.
+
+[[question]]
+id = "davinci-deep-sleep-config"
+text = "On TI DaVinci ARM boards, which structure carries the DDR, PLL and deep-sleep register bases that the suspend assembly reads, in an order the assembly depends on?"
+name = "davinci_pm_config"
+source = "draw:378:0"
+accepted = [{ path = "arch/arm/mach-davinci/pm.h", start = 14, end = 41 }]
+
+[[question]]
+id = "highbank-sata-led-sgpio"
+text = "In the Calxeda Highbank SATA driver, which function sends an enclosure LED message by clocking the activity, locate and fault bits out over the SGPIO lines?"
+name = "ecx_transmit_led_message"
+source = "draw:378:1"
+accepted = [{ path = "drivers/ata/sata_highbank.c", start = 128, end = 175 }]
+
+[[question]]
+id = "tc-ematch-compare-params"
+text = "For the traffic-control extended match that compares a masked packet field against a value, which userspace API structure holds the value, mask, offset, alignment and layer?"
+name = "tcf_em_cmp"
+source = "draw:378:3"
+accepted = [{ path = "include/uapi/linux/tc_ematch/tc_em_cmp.h", start = 8, end = 16 }]
+
+[[question]]
+id = "arm-memory-mapped-timer-frame"
+text = "For the ARM architected timer's memory-mapped variant, which structure describes one timer frame: whether it is valid, its base address and size, and its physical and virtual interrupts?"
+name = "arch_timer_mem_frame"
+source = "draw:378:4"
+accepted = [{ path = "include/clocksource/arm_arch_timer.h", start = 73, end = 79 }]
+
+[[question]]
+id = "ipset-target-revision-two"
+text = "Which userspace structure is revision 2 of the netfilter SET target's info, the one that adds flags and a timeout to the add and delete sets?"
+name = "xt_set_info_target_v2"
+source = "draw:378:5"
+accepted = [{ path = "include/uapi/linux/netfilter/xt_set.h", start = 59, end = 64 }]
+
+[[question]]
+id = "sn9c2028-send-six-byte-command"
+text = "In the gspca driver for SN9C2028 webcams, which function sends a six-byte command to the camera with a vendor USB control message?"
+name = "sn9c2028_command"
+source = "draw:378:6"
+accepted = [{ path = "drivers/media/usb/gspca/sn9c2028.c", start = 59, end = 80 }]
+
+[[question]]
+id = "adv7393-register-write"
+text = "In the ADV7393 video encoder driver, which helper writes one byte to a chip register over SMBus?"
+name = "adv7393_write"
+source = "draw:378:8"
+accepted = [{ path = "drivers/media/i2c/adv7393.c", start = 70, end = 75 }]
+
+[[question]]
+id = "mptcp-infinite-mapping-check"
+text = "In Multipath TCP, which helper tells whether a packet's MPTCP extension carries an infinite mapping, the signal of a fallback to plain TCP?"
+name = "mptcp_check_infinite_map"
+source = "draw:378:9"
+accepted = [{ path = "net/mptcp/protocol.h", start = 1276, end = 1285 }]
+
+[[question]]
+id = "atari-mfp-timer-tick"
+text = "On Atari m68k machines, which interrupt handler runs the periodic tick from the MFP's timer C, latching the timer count and advancing the clock?"
+name = "mfp_timer_c_handler"
+source = "draw:378:12"
+accepted = [{ path = "arch/m68k/atari/time.c", start = 44, end = 58 }]
+
+[[question]]
+id = "s390-3270-terminal-geometry"
+text = "On s390, which userspace structure does the 3270 full-screen ioctl that gets the terminal's characteristics fill with the model, rows, columns and PF key count?"
+name = "raw3270_iocb"
+source = "draw:378:14"
+accepted = [{ path = "arch/s390/include/uapi/asm/fs3270.h", start = 16, end = 23 }]
+
+[[question]]
+id = "ahash-tfm-to-instance"
+text = "In the crypto API's internal hash header, which helper goes from an asynchronous hash transform to the template instance it was created from?"
+name = "ahash_alg_instance"
+source = "draw:378:15"
+accepted = [{ path = "include/crypto/internal/hash.h", start = 225, end = 229 }]
+
+[[question]]
+id = "aquantia-a2-firmware-init"
+text = "In the Aquantia Atlantic driver, which function reads the firmware version of an A2 chip, picks the firmware operations for it and runs their init?"
+name = "hw_atl2_utils_initfw"
+source = "draw:378:16"
+accepted = [{ path = "drivers/net/ethernet/aquantia/atlantic/hw_atl2/hw_atl2_utils.c", start = 33, end = 53 }]
+
+[[question]]
+id = "amlogic-efuse-probe"
+text = "Which probe function registers Amlogic Meson eFuse memory as an nvmem device, reading it through the secure monitor firmware?"
+name = "meson_efuse_probe"
+source = "draw:378:17"
+accepted = [{ path = "drivers/nvmem/meson-efuse.c", start = 47, end = 93 }]
+
+[[question]]
+id = "ath5k-report-ring-sizes"
+text = "In the ath5k wireless driver, which mac80211 callback reports the current and maximum transmit and receive ring sizes?"
+name = "ath5k_get_ringparam"
+source = "draw:378:21"
+accepted = [{ path = "drivers/net/wireless/ath/ath5k/mac80211-ops.c", start = 744, end = 753 }]
+
+[[question]]
+id = "max5432-potentiometer-probe"
+text = "Which I2C probe function sets up the IIO device for the Maxim MAX5432 family of digital potentiometers, taking the resistance from the match data?"
+name = "max5432_probe"
+source = "draw:378:22"
+accepted = [{ path = "drivers/iio/potentiometer/max5432.c", start = 88, end = 110 }]
+
+[[question]]
+id = "tc358767-displayport-source-control"
+text = "In the Toshiba TC358767 eDP bridge driver, which function builds the DisplayPort source control register value from the link's scrambling, spread spectrum, lane count and rate?"
+name = "tc_srcctrl"
+source = "draw:378:24"
+accepted = [{ path = "drivers/gpu/drm/bridge/tc358767.c", start = 562, end = 579 }]
+
+[[question]]
+id = "m68k-virt-nmi-dump"
+text = "On the m68k virtual machine platform, which handler answers a non-maskable interrupt by printing a warning and the registers, guarding against re-entry?"
+name = "virt_nmi_handler"
+source = "draw:378:25"
+accepted = [{ path = "arch/m68k/virt/ints.c", start = 90, end = 103 }]
+
+[[question]]
+id = "adau1701-register-widths"
+text = "In the ADAU1701 audio codec driver, which function says how many bytes wide each control register is?"
+name = "adau1701_register_size"
+source = "draw:378:27"
+accepted = [{ path = "sound/soc/codecs/adau1701.c", start = 150, end = 169 }]
+
+[[question]]
+id = "pds-vdpa-virtqueue-state"
+text = "In the AMD/Pensando vDPA driver, which structure holds one virtqueue's state: its ring addresses, length, interrupt, doorbell and callback?"
+name = "pds_vdpa_vq_info"
+source = "draw:378:29"
+accepted = [{ path = "drivers/vdpa/pds/vdpa_dev.h", start = 10, end = 29 }]
+
+[[question]]
+id = "at91-pll-divider-rate"
+text = "For Atmel AT91 clocks, which function sets the PLL divider's rate, allowing only the parent rate or half of it?"
+name = "clk_plldiv_set_rate"
+source = "draw:378:30"
+accepted = [{ path = "drivers/clk/at91/clk-plldiv.c", start = 65, end = 77 }]
+
+[[question]]
+id = "ltc2664-dac-channel-setup"
+text = "In the LTC2664 DAC driver, which function reads the device properties for the manual span mode and each channel's output span, and configures them?"
+name = "ltc2664_channel_config"
+source = "draw:378:31"
+accepted = [{ path = "drivers/iio/dac/ltc2664.c", start = 514, end = 601 }]
+
+[[question]]
+id = "tvaudio-timer-wakes-thread"
+text = "In the tvaudio I2C driver, which timer callback wakes the kernel thread that checks the audio mode after a channel switch?"
+name = "chip_thread_wake"
+source = "draw:378:32"
+accepted = [{ path = "drivers/media/i2c/tvaudio.c", start = 319, end = 323 }]
+
+[[question]]
+id = "ssif-bmc-response-sent"
+text = "In the IPMI SSIF BMC driver, which function marks the response as sent, clearing its length and progress state and waking any waiting readers?"
+name = "complete_response"
+source = "draw:378:35"
+accepted = [{ path = "drivers/char/ipmi/ssif_bmc.c", start = 287, end = 296 }]
+
+[[question]]
+id = "rtc-chardev-exclusive-open"
+text = "Which function opens an RTC character device, refusing a second opener with EBUSY and clearing the pending interrupt data?"
+name = "rtc_dev_open"
+source = "draw:378:37"
+accepted = [{ path = "drivers/rtc/dev.c", start = 23, end = 38 }]
