@@ -1,0 +1,99 @@
+
+### Factor 10
+
+| Corpus | Class | Queries | Complete | Proved | Full | Miss |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| fhir | behaviour | 1 | 0 | 1 | 0 | 0 |
+| fhir | broad-term | 1 | 0 | 1 | 0 | 0 |
+| fhir | exact-symbol | 2 | 0 | 2 | 0 | 0 |
+| fhir | miss | 1 | 1 | 0 | 0 | 0 |
+| fhir | path-filter | 1 | 0 | 1 | 0 | 0 |
+| fhir | rare-term | 1 | 1 | 0 | 0 | 0 |
+| keycloak | ambiguous-symbol | 1 | 0 | 1 | 0 | 0 |
+| keycloak | behaviour | 2 | 0 | 2 | 0 | 0 |
+| keycloak | broad-term | 1 | 0 | 1 | 0 | 0 |
+| keycloak | exact-symbol | 6 | 0 | 6 | 0 | 0 |
+| keycloak | miss | 1 | 1 | 0 | 0 | 0 |
+| keycloak | path-filter | 1 | 0 | 1 | 0 | 0 |
+| keycloak | rare-term | 1 | 0 | 1 | 0 | 0 |
+| kubernetes | ambiguous-symbol | 1 | 0 | 1 | 0 | 0 |
+| kubernetes | behaviour | 1 | 0 | 1 | 0 | 0 |
+| kubernetes | broad-term | 1 | 0 | 1 | 0 | 0 |
+| kubernetes | exact-symbol | 5 | 0 | 5 | 0 | 0 |
+| kubernetes | miss | 1 | 1 | 0 | 0 | 0 |
+| kubernetes | path-filter | 1 | 0 | 1 | 0 | 0 |
+| kubernetes | rare-term | 1 | 1 | 0 | 0 | 0 |
+| linux | ambiguous-symbol | 1 | 0 | 1 | 0 | 0 |
+| linux | behaviour | 2 | 0 | 2 | 0 | 0 |
+| linux | broad-term | 1 | 0 | 1 | 0 | 0 |
+| linux | exact-symbol | 6 | 0 | 6 | 0 | 0 |
+| linux | miss | 1 | 1 | 0 | 0 | 0 |
+| linux | path-filter | 1 | 0 | 1 | 0 | 0 |
+| linux | rare-term | 1 | 1 | 0 | 0 | 0 |
+| all | all | 44 | 7 | 37 | 0 | 0 |
+
+### Factor 20
+
+| Corpus | Class | Queries | Complete | Proved | Full | Miss |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| fhir | behaviour | 1 | 0 | 1 | 0 | 0 |
+| fhir | broad-term | 1 | 0 | 1 | 0 | 0 |
+| fhir | exact-symbol | 2 | 0 | 2 | 0 | 0 |
+| fhir | miss | 1 | 1 | 0 | 0 | 0 |
+| fhir | path-filter | 1 | 0 | 1 | 0 | 0 |
+| fhir | rare-term | 1 | 1 | 0 | 0 | 0 |
+| keycloak | ambiguous-symbol | 1 | 0 | 1 | 0 | 0 |
+| keycloak | behaviour | 2 | 0 | 2 | 0 | 0 |
+| keycloak | broad-term | 1 | 0 | 1 | 0 | 0 |
+| keycloak | exact-symbol | 6 | 0 | 6 | 0 | 0 |
+| keycloak | miss | 1 | 1 | 0 | 0 | 0 |
+| keycloak | path-filter | 1 | 0 | 1 | 0 | 0 |
+| keycloak | rare-term | 1 | 1 | 0 | 0 | 0 |
+| kubernetes | ambiguous-symbol | 1 | 0 | 1 | 0 | 0 |
+| kubernetes | behaviour | 1 | 0 | 1 | 0 | 0 |
+| kubernetes | broad-term | 1 | 0 | 1 | 0 | 0 |
+| kubernetes | exact-symbol | 5 | 0 | 5 | 0 | 0 |
+| kubernetes | miss | 1 | 1 | 0 | 0 | 0 |
+| kubernetes | path-filter | 1 | 0 | 1 | 0 | 0 |
+| kubernetes | rare-term | 1 | 1 | 0 | 0 | 0 |
+| linux | ambiguous-symbol | 1 | 0 | 1 | 0 | 0 |
+| linux | behaviour | 2 | 0 | 2 | 0 | 0 |
+| linux | broad-term | 1 | 0 | 1 | 0 | 0 |
+| linux | exact-symbol | 6 | 0 | 6 | 0 | 0 |
+| linux | miss | 1 | 1 | 0 | 0 | 0 |
+| linux | path-filter | 1 | 0 | 1 | 0 | 0 |
+| linux | rare-term | 1 | 1 | 0 | 0 | 0 |
+| all | all | 44 | 8 | 36 | 0 | 0 |
+
+### Factor 50
+
+| Corpus | Class | Queries | Complete | Proved | Full | Miss |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| fhir | behaviour | 1 | 0 | 1 | 0 | 0 |
+| fhir | broad-term | 1 | 0 | 1 | 0 | 0 |
+| fhir | exact-symbol | 2 | 0 | 2 | 0 | 0 |
+| fhir | miss | 1 | 1 | 0 | 0 | 0 |
+| fhir | path-filter | 1 | 0 | 1 | 0 | 0 |
+| fhir | rare-term | 1 | 1 | 0 | 0 | 0 |
+| keycloak | ambiguous-symbol | 1 | 0 | 1 | 0 | 0 |
+| keycloak | behaviour | 2 | 0 | 2 | 0 | 0 |
+| keycloak | broad-term | 1 | 0 | 1 | 0 | 0 |
+| keycloak | exact-symbol | 6 | 0 | 6 | 0 | 0 |
+| keycloak | miss | 1 | 1 | 0 | 0 | 0 |
+| keycloak | path-filter | 1 | 0 | 1 | 0 | 0 |
+| keycloak | rare-term | 1 | 1 | 0 | 0 | 0 |
+| kubernetes | ambiguous-symbol | 1 | 0 | 1 | 0 | 0 |
+| kubernetes | behaviour | 1 | 0 | 1 | 0 | 0 |
+| kubernetes | broad-term | 1 | 0 | 1 | 0 | 0 |
+| kubernetes | exact-symbol | 5 | 0 | 5 | 0 | 0 |
+| kubernetes | miss | 1 | 1 | 0 | 0 | 0 |
+| kubernetes | path-filter | 1 | 0 | 1 | 0 | 0 |
+| kubernetes | rare-term | 1 | 1 | 0 | 0 | 0 |
+| linux | ambiguous-symbol | 1 | 0 | 1 | 0 | 0 |
+| linux | behaviour | 2 | 0 | 2 | 0 | 0 |
+| linux | broad-term | 1 | 0 | 1 | 0 | 0 |
+| linux | exact-symbol | 6 | 0 | 6 | 0 | 0 |
+| linux | miss | 1 | 1 | 0 | 0 | 0 |
+| linux | path-filter | 1 | 0 | 1 | 0 | 0 |
+| linux | rare-term | 1 | 1 | 0 | 0 | 0 |
+| all | all | 44 | 8 | 36 | 0 | 0 |

@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use codecite_core::{DEFAULT_MAX_AGE_DAYS, RoleGlobs, is_corpus_name};
+use codecite_core::{DEFAULT_MAX_AGE_DAYS, RoleGlobs, escape_controls, is_corpus_name};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -19,7 +19,8 @@ pub const CONFIG_FILE: &str = ".codecite.toml";
 pub enum RepoError {
     /// The directory is not inside a git repository at all.
     #[error(
-        "{path}: not inside a git work tree: run `codecite index` inside a repository, or name a corpus (`codecite index <corpus>`) to read its manifest"
+        "{}: not inside a git work tree: run `codecite index` inside a repository, or name a corpus (`codecite index <corpus>`) to read its manifest",
+        shown(.path)
     )]
     NotARepository {
         /// The directory `codecite index` ran in.
@@ -29,7 +30,8 @@ pub enum RepoError {
     /// The directory is in a repository with no work tree: a bare
     /// repository, or inside a `.git` directory.
     #[error(
-        "{path} has no work tree (a bare repository or a .git directory): run `codecite index` in a checkout"
+        "{} has no work tree (a bare repository or a .git directory): run `codecite index` in a checkout",
+        shown(.path)
     )]
     NoWorkTree {
         /// The directory `codecite index` ran in.
@@ -37,7 +39,7 @@ pub enum RepoError {
     },
 
     /// `.codecite.toml` couldn't be read.
-    #[error("reading {path}: {source}")]
+    #[error("reading {}: {source}", shown(.path))]
     ConfigRead {
         /// The settings file.
         path: PathBuf,
@@ -46,28 +48,31 @@ pub enum RepoError {
     },
 
     /// `.codecite.toml` is a symlink, which could point outside the tree.
-    #[error("{path} is a symlink: a repository's settings file must be a regular file in it")]
+    #[error(
+        "{} is a symlink: a repository's settings file must be a regular file in it",
+        shown(.path)
+    )]
     ConfigSymlink {
         /// The settings file.
         path: PathBuf,
     },
 
     /// `.codecite.toml` is not a regular file (a directory, a FIFO).
-    #[error("{path} is not a regular file")]
+    #[error("{} is not a regular file", shown(.path))]
     ConfigNotFile {
         /// The settings file.
         path: PathBuf,
     },
 
     /// `.codecite.toml` is larger than any real one.
-    #[error("{path} is larger than {MAX_MANIFEST_SIZE} bytes")]
+    #[error("{} is larger than {MAX_MANIFEST_SIZE} bytes", shown(.path))]
     ConfigTooLarge {
         /// The settings file.
         path: PathBuf,
     },
 
     /// `.codecite.toml` is not valid TOML, or has a key codecite doesn't know.
-    #[error("{path}: {message}")]
+    #[error("{}: {}", shown(.path), escape_controls(.message))]
     Config {
         /// The settings file.
         path: PathBuf,
@@ -77,7 +82,8 @@ pub enum RepoError {
 
     /// `.codecite.toml` asks for a SCIP index, which a repository can't do.
     #[error(
-        "{path}: `{key}` is not allowed here: SCIP indexers are turned on in per-user config, never by the repository being indexed"
+        "{}: `{key}` is not allowed here: SCIP indexers are turned on in per-user config, never by the repository being indexed",
+        shown(.path)
     )]
     Scip {
         /// The settings file.
@@ -87,7 +93,11 @@ pub enum RepoError {
     },
 
     /// A `[roles]` glob in `.codecite.toml` doesn't compile.
-    #[error("{path}: bad `{role}` role glob: {message}")]
+    #[error(
+        "{}: bad `{role}` role glob: {}",
+        shown(.path),
+        escape_controls(.message)
+    )]
     RoleGlob {
         /// The settings file.
         path: PathBuf,
@@ -99,7 +109,9 @@ pub enum RepoError {
 
     /// The work tree's directory name can't name a corpus.
     #[error(
-        "{root}: the directory name `{name}` can't name a corpus (use only ASCII letters, digits, `-`, `_` and `.`, not starting with `.`): set `name` in {CONFIG_FILE}"
+        "{}: the directory name `{}` can't name a corpus (use only ASCII letters, digits, `-`, `_` and `.`, not starting with `.`): set `name` in {CONFIG_FILE}",
+        shown(.root),
+        escape_controls(.name)
     )]
     DirName {
         /// The work tree's root.
@@ -110,7 +122,9 @@ pub enum RepoError {
 
     /// `name` in `.codecite.toml` can't name a corpus.
     #[error(
-        "{path}: `name = \"{name}\"` can't name a corpus: use only ASCII letters, digits, `-`, `_` and `.`, not starting with `.`"
+        "{}: `name = \"{}\"` can't name a corpus: use only ASCII letters, digits, `-`, `_` and `.`, not starting with `.`",
+        shown(.path),
+        escape_controls(.name)
     )]
     ConfigName {
         /// The settings file.
@@ -122,6 +136,12 @@ pub enum RepoError {
     /// Running git failed for another reason.
     #[error(transparent)]
     Walk(#[from] WalkError),
+}
+
+/// A path for an error message, with the control and invisible characters
+/// a repository's directory names could hold escaped.
+fn shown(path: &Path) -> String {
+    escape_controls(&path.display().to_string())
 }
 
 /// The canonical root of the git work tree holding `dir`.
@@ -146,9 +166,37 @@ pub fn work_tree_root(dir: &Path) -> Result<PathBuf, RepoError> {
     {
         return Err(RepoError::NoWorkTree { path: dir });
     }
-    let top = git::run(&dir, &["rev-parse", "--show-toplevel"])?;
-    let top = PathBuf::from(String::from_utf8_lossy(&top).trim_end());
+    let top = git::path_line(git::run(&dir, &["rev-parse", "--show-toplevel"])?);
     Ok(git::canonical(&top)?)
+}
+
+/// The main checkout of the repository whose linked worktree is at `root`,
+/// or `None` when `root` is the main checkout itself, or the repository's
+/// main tree is bare.
+pub fn main_checkout(root: &Path) -> Result<Option<PathBuf>, RepoError> {
+    let git_dir = git::path_line(git::run(root, &["rev-parse", "--absolute-git-dir"])?);
+    let common = git::path_line(git::run(root, &["rev-parse", "--git-common-dir"])?);
+    // `--git-common-dir` may print a path relative to `root`.
+    if git::canonical(&git_dir)? == git::canonical(&root.join(common))? {
+        return Ok(None);
+    }
+    // The first entry is always the main tree; `bare` follows it when it
+    // has no work tree.
+    let list = git::run(root, &["worktree", "list", "--porcelain"])?;
+    let mut lines = list.split(|&b| b == b'\n');
+    let main = match lines
+        .next()
+        .and_then(|line| line.strip_prefix(b"worktree "))
+    {
+        // A quoted path (one holding a newline) is not worth decoding: such
+        // a main checkout has no usable name to collide with.
+        Some(path) if !path.starts_with(b"\"") => git::path_line(path.to_vec()),
+        _ => return Ok(None),
+    };
+    let bare = lines
+        .take_while(|line| !line.is_empty())
+        .any(|line| line == b"bare");
+    Ok((!bare).then_some(main))
 }
 
 /// A corpus defined by a git work tree rather than a manifest.
@@ -160,6 +208,8 @@ pub struct RepoCorpus {
     pub config_path: Option<PathBuf>,
     /// The one-source manifest [`index_corpus`](crate::index_corpus) indexes.
     pub manifest: Manifest,
+    /// Where the corpus name came from.
+    pub named_by: NamedBy,
 }
 
 impl RepoCorpus {
@@ -168,13 +218,16 @@ impl RepoCorpus {
     /// the corpus, with no license, no class and no SCIP index.
     ///
     /// The corpus is named by `name` in `.codecite.toml`, or else by the
-    /// root directory's name; either must be a valid corpus name.
+    /// root directory's name; either must be a valid corpus name. A linked
+    /// worktree whose directory has the main checkout's name adds a short
+    /// hash of its root, so worktrees of one repository never share a
+    /// corpus with its main checkout.
     pub fn discover(dir: &Path) -> Result<Self, RepoError> {
         let root = work_tree_root(dir)?;
         let (config, text) = RepoConfig::load(&root)?;
         let config_path = text.is_some().then(|| root.join(CONFIG_FILE));
-        let name = match config.name {
-            Some(name) if is_corpus_name(&name) => name,
+        let (name, named_by) = match config.name {
+            Some(name) if is_corpus_name(&name) => (name, NamedBy::Config),
             Some(name) => {
                 return Err(RepoError::ConfigName {
                     path: root.join(CONFIG_FILE),
@@ -182,14 +235,21 @@ impl RepoCorpus {
                 });
             }
             None => {
-                let name = root
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
+                let name = dir_name(&root);
                 if !is_corpus_name(&name) {
                     return Err(RepoError::DirName { root, name });
                 }
-                name
+                // A linked worktree whose directory has the main checkout's
+                // name would take the main checkout's corpus: it gets its
+                // own, the name plus a short hash of its root, the same on
+                // every run from it.
+                match main_checkout(&root)? {
+                    Some(main) if dir_name(&main) == name => (
+                        format!("{name}-{}", root_hash(&root)),
+                        NamedBy::Worktree { main },
+                    ),
+                    _ => (name, NamedBy::Directory),
+                }
             }
         };
         let manifest = Manifest {
@@ -213,8 +273,43 @@ impl RepoCorpus {
             root,
             config_path,
             manifest,
+            named_by,
         })
     }
+}
+
+/// A directory's own name, lossily as text.
+fn dir_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// The first 8 hex digits of the sha256 of `root`'s bytes.
+fn root_hash(root: &Path) -> String {
+    #[cfg(unix)]
+    let bytes = {
+        use std::os::unix::ffi::OsStrExt as _;
+        root.as_os_str().as_bytes().to_vec()
+    };
+    #[cfg(not(unix))]
+    let bytes = root.to_string_lossy().into_owned().into_bytes();
+    crate::fetch::hex(&Sha256::digest(bytes))[..8].to_owned()
+}
+
+/// Where a work tree's corpus name came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NamedBy {
+    /// The root directory's name.
+    Directory,
+    /// `name` in `.codecite.toml`.
+    Config,
+    /// The root directory's name plus a hash of the root: the tree is a
+    /// linked worktree whose directory has the same name as `main`'s.
+    Worktree {
+        /// The repository's main checkout.
+        main: PathBuf,
+    },
 }
 
 /// The settings `.codecite.toml` may hold; every field is optional.
@@ -311,9 +406,9 @@ impl RepoConfig {
                 return Err(ParseError::Scip(key));
             }
         }
-        let config: Self = table
-            .try_into()
-            .map_err(|e: toml::de::Error| toml_error(text, &e))?;
+        // Parsed again from the text, not the table, so a wrong field or
+        // type error carries its position.
+        let config: Self = toml::from_str(text).map_err(|e| toml_error(text, &e))?;
         crate::manifest::check_roles(&config.roles)
             .map_err(|(role, message)| ParseError::RoleGlob(role, message))?;
         Ok(config)
@@ -322,8 +417,12 @@ impl RepoConfig {
 
 /// A TOML error as its message and position only: toml's own `Display`
 /// quotes the offending line, and the file's text is not ours to print.
+/// Serde's type errors quote a string value (`invalid type: string "…"`),
+/// so double-quoted text is dropped from the message too; a field name
+/// (``unknown field `nmae` ``) is kept, since it says what to fix.
 fn toml_error(text: &str, e: &toml::de::Error) -> ParseError {
-    let message = e.message().trim_end();
+    let message = without_quoted(e.message().trim_end());
+    let message = message.as_str();
     ParseError::Toml(match e.span() {
         Some(span) => {
             let before = &text[..span.start.min(text.len())];
@@ -333,6 +432,32 @@ fn toml_error(text: &str, e: &toml::de::Error) -> ParseError {
         }
         None => message.to_owned(),
     })
+}
+
+/// `message` without its double-quoted strings (as `{:?}` writes them,
+/// with `\"` inside) or the space before each.
+fn without_quoted(message: &str) -> String {
+    let mut out = String::with_capacity(message.len());
+    let mut chars = message.chars();
+    while let Some(c) = chars.next() {
+        if c != '"' {
+            out.push(c);
+            continue;
+        }
+        if out.ends_with(' ') {
+            out.pop();
+        }
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => {
+                    chars.next();
+                }
+                '"' => break,
+                _ => {}
+            }
+        }
+    }
+    out
 }
 
 /// Why `.codecite.toml`'s text doesn't parse; [`RepoConfig::load`] adds
@@ -419,9 +544,27 @@ mod tests {
         assert!(matches!(err, RepoError::NoWorkTree { .. }), "{err}");
     }
 
+    /// Whether `dir` is inside some git repository already, as when the
+    /// system temp dir is inside a checkout; a test that needs a directory
+    /// outside every repository skips then.
+    fn inside_a_repository(dir: &Path) -> bool {
+        Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .arg("rev-parse")
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .output()
+            .is_ok_and(|out| out.status.success())
+    }
+
     #[test]
     fn a_plain_directory_is_not_a_repository() {
         let dir = tempfile::tempdir().unwrap();
+        if inside_a_repository(dir.path()) {
+            eprintln!("skipped: the temp dir is inside a git repository");
+            return;
+        }
         let err = work_tree_root(dir.path()).unwrap_err();
         assert!(matches!(err, RepoError::NotARepository { .. }), "{err}");
         assert!(err.to_string().contains("codecite index <corpus>"), "{err}");
@@ -632,6 +775,7 @@ mod tests {
         let summary = crate::index_corpus(
             &mut store,
             &corpus.manifest,
+            None,
             &crate::WalkOptions::default(),
             &crate::Fetcher::new(dir.path().join("cache")),
             &crate::Clones::new(dir.path().join("repos")),
@@ -648,6 +792,93 @@ mod tests {
             .unwrap();
         assert_eq!(path, "src/lib.rs");
         assert_eq!(class, None);
+    }
+
+    #[test]
+    fn the_main_checkout_of_a_linked_worktree() {
+        let repo = named("mine");
+        assert_eq!(main_checkout(&canon(repo.path())).unwrap(), None);
+        let parent = tempfile::tempdir().unwrap();
+        let linked = parent.path().join("linked");
+        repo.git(&["worktree", "add", "-q", linked.to_str().unwrap()]);
+        assert_eq!(
+            main_checkout(&canon(&linked)).unwrap(),
+            Some(canon(repo.path()))
+        );
+    }
+
+    #[test]
+    fn a_worktree_with_the_main_checkouts_name_gets_its_own_corpus() {
+        let repo = named("mine");
+        let name = dir_name(repo.path());
+        let parent = tempfile::tempdir().unwrap();
+        let linked = parent.path().join(&name);
+        repo.git(&["worktree", "add", "-q", linked.to_str().unwrap()]);
+
+        let main = RepoCorpus::discover(repo.path()).unwrap();
+        assert_eq!(main.manifest.name, name);
+        assert_eq!(main.named_by, NamedBy::Directory);
+
+        let wt = RepoCorpus::discover(&linked).unwrap();
+        let expected = format!("{name}-{}", root_hash(&canon(&linked)));
+        assert_eq!(wt.manifest.name, expected);
+        assert!(is_corpus_name(&wt.manifest.name));
+        assert_eq!(
+            wt.named_by,
+            NamedBy::Worktree {
+                main: canon(repo.path())
+            }
+        );
+        // The same on every run.
+        assert_eq!(
+            RepoCorpus::discover(&linked).unwrap().manifest.name,
+            expected
+        );
+
+        // A worktree with a name of its own keeps it.
+        let other = parent.path().join("other-wt");
+        repo.git(&["worktree", "add", "-q", other.to_str().unwrap()]);
+        let other = RepoCorpus::discover(&other).unwrap();
+        assert_eq!(other.manifest.name, "other-wt");
+        assert_eq!(other.named_by, NamedBy::Directory);
+    }
+
+    #[test]
+    fn repository_text_in_an_error_has_its_controls_escaped() {
+        let repo = named("mine");
+        repo.write(CONFIG_FILE, "name = \"x\\n::error::forged\\u001b[2J\"\n");
+        let err = RepoCorpus::discover(repo.path()).unwrap_err();
+        assert!(matches!(err, RepoError::ConfigName { .. }), "{err}");
+        let msg = err.to_string();
+        assert!(!msg.contains('\n') && !msg.contains('\u{1b}'), "{msg}");
+        assert!(msg.contains("x\\u{a}::error::forged\\u{1b}[2J"), "{msg}");
+
+        let err = load_text("\"\\u001b]0;title\\u0007\" = 1\n").unwrap_err();
+        let msg = err.to_string();
+        assert!(!msg.contains('\u{1b}') && !msg.contains('\u{7}'), "{msg}");
+        assert!(msg.contains("\\u{1b}]0;title\\u{7}"), "{msg}");
+    }
+
+    #[test]
+    fn a_type_error_names_the_place_not_the_value() {
+        let err = load_text("name = \"ok\"\ninclude = \"sk-do-not-print\"\n").unwrap_err();
+        assert!(matches!(err, RepoError::Config { .. }), "{err}");
+        let msg = err.to_string();
+        assert!(!msg.contains("sk-do-not-print"), "{msg}");
+        assert!(msg.contains("line 2, column"), "{msg}");
+        assert!(msg.contains("invalid type: string"), "{msg}");
+    }
+
+    #[test]
+    fn without_quoted_drops_quoted_strings() {
+        assert_eq!(
+            without_quoted(r#"invalid type: string "a \"b\" c", expected a sequence"#),
+            "invalid type: string, expected a sequence"
+        );
+        assert_eq!(
+            without_quoted("unknown field `nmae`, expected `name`"),
+            "unknown field `nmae`, expected `name`"
+        );
     }
 
     #[test]
