@@ -10,13 +10,13 @@ Named manifests (`codecite index <corpus>`) keep working unchanged.
 finds the work tree's root from a directory (`git rev-parse`, through the
 walk's hardened `git::run`), reads `.codecite.toml` into a `RepoConfig`, and
 builds an in-memory `Manifest` holding one `LocalSource`. The CLI's `index`
-then runs the same `index_corpus` path a manifest takes. Before it opens the
-corpus for writing, the CLI refuses a name whose existing corpus belongs to a
-different root (`Store::local_roots`).
+then runs the same `index_corpus` path a manifest takes. After it takes the
+corpus's index lock, the CLI refuses a name whose existing corpus holds
+anything but this tree from an earlier work-tree run.
 
 **Tech stack:** Rust (serde, toml, clap), git subprocesses.
 
-**Decisions** (DEC-025 in the loop's journal):
+**Decisions** (#336):
 
 - A root directory whose name isn't a valid corpus name (a space, a leading
   `.`) is an error saying to set `name` in `.codecite.toml`; codecite never
@@ -24,7 +24,12 @@ different root (`Store::local_roots`).
 - The local source is named after the corpus, so citations read
   `<corpus>@<sha>:path`, as with a manifest whose source name matches.
 - A corpus built without a manifest records no `manifest_path`: a local
-  source pins nothing, so there is nothing for the pins check to read.
+  source pins nothing, so there is nothing for the pins check to read. The
+  run records or clears it in its own transaction (`index_corpus` takes the
+  manifest path), so a corpus never holds a manifest's sources without it.
+- A linked worktree whose directory has the main checkout's name is named
+  `<name>-<8 hex of sha256(root)>`, so worktrees, central to how this repo is
+  worked, never share a corpus with the main checkout.
 - `--manifest` and `--print-hashes` need a corpus (clap `requires`): a
   manifest names its corpus, and a local tree has no documents to hash.
 - The SCIP opt-in lives in per-user config (#236), so `docs/design.md`'s
@@ -49,19 +54,21 @@ Files: `crates/codecite-index/src/repo.rs` (new),
      directory are `RepoError::NoWorkTree`;
    - a plain temporary directory is `RepoError::NotARepository`.
 2. Implement `pub fn work_tree_root(dir: &Path) -> Result<PathBuf,
-   RepoError>`: `git rev-parse --is-bare-repository --is-inside-git-dir
-   --show-toplevel` via `git::run` (make `run` and `canonical`
-   `pub(crate)`). A failed command whose stderr says the directory is not a
-   git repository is `NotARepository`; `true` on either of the first two
-   lines is `NoWorkTree`; otherwise canonicalize the third line.
+   RepoError>` with two `git::run` calls (make `run` and `canonical`
+   `pub(crate)`; `run` sets `LC_ALL=C`). First `git rev-parse
+   --is-bare-repository --is-inside-git-dir`: a failed command whose stderr
+   says the directory is not a git repository is `NotARepository`, and
+   `true` on either line is `NoWorkTree`. Then `git rev-parse
+   --show-toplevel`, whose output `git::path_line` turns into a path (only
+   the trailing newline dropped, raw bytes on Unix), canonicalized.
    - Learn: `thiserror`'s `#[error("...")]` turns each enum variant into a
      `Display` message, so the CLI prints the error as written.
 3. `RepoError` messages say what to do: outside a repository, "not inside a
    git work tree: run `codecite index` inside a repository, or name a corpus
    (`codecite index <corpus>`) to read its manifest"; a bare repository,
    "<path> has no work tree (a bare repository or a .git directory): run
-   `codecite index` in a checkout". Add `Error::Repo(#[from] RepoError)` to
-   `codecite-index`'s error enum.
+   `codecite index` in a checkout". The CLI turns `RepoError` into its error
+   directly; `codecite-index`'s `Error` gets no variant for it.
 4. Commit: `feat(index): find the git work tree to index without a manifest
    (#336)`.
 
@@ -133,6 +140,8 @@ Files: `crates/codecite/src/main.rs`, `crates/codecite-core/src/store/corpora.rs
      already uses;
    - a worktree of the first repository indexes into a corpus named after
      the worktree's directory, and the main checkout's corpus keeps its root;
+     a worktree whose directory has the main checkout's name indexes into
+     `<name>-<hash>`, again on a second run, with a note on stderr;
    - a repository with a submodule: the parent's corpus has no file from the
      submodule, and `codecite index` inside the submodule builds the
      submodule's own corpus;
@@ -145,19 +154,25 @@ Files: `crates/codecite/src/main.rs`, `crates/codecite-core/src/store/corpora.rs
 2. CLI: `corpus: Option<String>`, `--manifest` and `--print-hashes`
    `requires = "corpus"`; help examples add `codecite index` first. Split
    `index` into `index_manifest` (today's body) and `index_repo`, sharing a
-   `run_index(corpus, manifest, manifest_path: Option<&Path>)` that opens the
-   store, runs `index_corpus`, records or clears the manifest path and prints
-   the summary.
+   `run_index(manifest, from: IndexFrom)`, where `enum IndexFrom { Manifest(&Path),
+   WorkTree(&Path) }` says where the run came from. It opens the store under
+   the index lock, runs the collision check for a work tree, runs
+   `index_corpus` with the manifest path (or `None`), and prints the summary.
    - Learn: `Option<String>` on a clap positional makes it optional, and
      `requires` ties a flag to it, so clap writes the error message.
 3. `index_repo`: `RepoCorpus::discover(current_dir)`, `check_corpus_name`,
-   then the collision check: when `<data>/<name>.db` exists, open it
-   read-only and refuse unless its `local_roots()` is exactly the one
-   canonical root. Message: ``corpus `<name>` already holds <other root or
-   "a manifest's sources">; set `name` in <root>/.codecite.toml to index
-   this repository under another name``.
-4. Core: `Store::clear_manifest_path()` (test in `corpora.rs`), called by a
-   run without a manifest, so a corpus never keeps a stale manifest path.
+   a note when the name came from `.codecite.toml` or a worktree hash, then
+   `run_index`. The collision check runs on the store `run_index` opened,
+   under the index lock, and reads `local_roots`, `all_source_names`,
+   `source_count` and `manifest_path`. It passes only an empty corpus, or
+   one holding exactly one source, this root, named after the corpus, with
+   no manifest path. Message: ``corpus `<name>` already holds <what>; set
+   `name` in <root>/.codecite.toml to index this repository under another
+   name``, with repository-chosen text escaped.
+4. Core: `Store::publish_run` takes the manifest path and writes or
+   forgets it in the run's transaction (tests in `run.rs` and `corpora.rs`),
+   so a corpus never keeps a stale manifest path, and a failed run leaves
+   the old one.
 5. Run the real CLI against a scratch repository and this worktree, and one
    adversarial path (a `.codecite.toml` that is a FIFO or a directory).
 6. Commit: `feat(cli): index the current repository without a manifest
