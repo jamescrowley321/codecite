@@ -1,0 +1,186 @@
+"""cli-vs-rg: time codecite, rg, git grep and CodeGraph on one-token lookups (#335).
+
+    uv run cli-vs-rg prepare | validate | measure | summarize | run
+"""
+
+import os
+import sys
+from pathlib import Path
+
+import click
+
+from cli_vs_rg import bench, results
+
+RUN_DIR = click.option(
+    '--run-dir', type=click.Path(file_okay=False, path_type=Path, resolve_path=True),
+    default=bench.default_run_dir, show_default='$XDG_CACHE_HOME/cli-vs-rg',
+    help='Work trees, manifests and indexes.')
+BINARY = click.option(
+    '--binary', type=click.Path(dir_okay=False, path_type=Path, resolve_path=True),
+    default=bench.DEFAULT_BINARY, show_default='target/release/codecite',
+    help='The codecite binary.')
+OUT = click.option(
+    '--results', 'out', type=click.Path(file_okay=False, path_type=Path, resolve_path=True),
+    default=bench.RESULTS, show_default='experiments/cli-vs-rg/results',
+    help='Where results merge, per repository.')
+REPO = click.option('--repo', 'repos', multiple=True, type=click.Choice(bench.REPOS),
+                    help='A repository to run (repeatable; default all).')
+ROUNDS = [
+    click.option('--rounds', default=10, show_default=True, help='Timed warm rounds.'),
+    click.option('--hot-rounds', default=10, show_default=True, help='Timed hot rounds.'),
+    click.option('--cold-rounds', default=5, show_default=True, help='Timed cold rounds.'),
+    click.option('--linux-cold-rounds', default=3, show_default=True,
+                 help="Linux's timed cold rounds (each call evicts ~90k files)."),
+    click.option('--state', 'states', multiple=True, type=click.Choice(bench.STATES),
+                 help='A state to measure (repeatable; default all).'),
+    click.option('--quiet-load', default=3.0, show_default=True,
+                 help='Wait for a 1-minute load under this before each repository.'),
+    click.option('--quiet-seconds', default=180, show_default=True,
+                 help='How long the machine must stay quiet; 0 skips the wait.'),
+    click.option('--quiet-timeout', default=4 * 3600, show_default=True,
+                 help='Give up waiting after this many seconds (recorded as not quiet).'),
+]
+
+
+def rounds_options(func):
+    for option in reversed(ROUNDS):
+        func = option(func)
+    return func
+
+
+def fail(error):
+    raise click.ClickException(str(error)) from error
+
+
+@click.group(help=__doc__)
+def main():
+    pass
+
+
+def do_prepare(run_dir, binary, out, repos, index):
+    bench.own_run_dir(run_dir)
+    tools = bench.resolve_tools(binary) if index else None
+    bench.prepare(run_dir, bench.load_questions(), repos, out=out, tools=tools, index=index)
+
+
+def do_validate(run_dir, binary, out, repos):
+    failures = bench.validate(run_dir, bench.load_questions(), repos, binary, out=out)
+    for failure in failures:
+        bench.eprint(failure)
+    if failures:
+        raise bench.BenchError(f'{len(failures)} question(s) fail their class rule')
+    bench.log(f'every question of {", ".join(repos)} holds its class rule')
+
+
+def do_measure(run_dir, binary, out, repos, rounds, hot_rounds, cold_rounds, linux_cold_rounds,
+               states, quiet_load, quiet_seconds, quiet_timeout):
+    tools = bench.resolve_tools(binary)
+    per_repo = {r: bench.rounds_for(r, rounds, hot_rounds, cold_rounds, linux_cold_rounds)
+                for r in repos}
+    wait = bench.quiet_waiter(quiet_load, quiet_seconds, quiet_timeout)
+    bench.measure(run_dir, bench.load_questions(), repos, tools, per_repo,
+                  list(states) or list(bench.STATES), out=out, wait=wait)
+
+
+@main.command(help='Work trees, manifests and both indexes.')
+@RUN_DIR
+@BINARY
+@OUT
+@REPO
+@click.option('--index/--no-index', default=True, show_default=True,
+              help='Index with codecite and CodeGraph, or only make trees and manifests.')
+def prepare(run_dir, binary, out, repos, index):
+    try:
+        do_prepare(run_dir, binary, out, list(repos) or list(bench.REPOS), index)
+    except bench.BenchError as error:
+        fail(error)
+
+
+@main.command(help="Check every question against its class rule in the prepared trees.")
+@RUN_DIR
+@BINARY
+@OUT
+@REPO
+def validate(run_dir, binary, out, repos):
+    try:
+        do_validate(run_dir, binary, out, list(repos) or list(bench.REPOS))
+    except bench.BenchError as error:
+        fail(error)
+
+
+@main.command(help='Time every tool on every question: warm, hot and cold.')
+@RUN_DIR
+@BINARY
+@OUT
+@REPO
+@rounds_options
+def measure(run_dir, binary, out, repos, **kwargs):
+    try:
+        do_measure(run_dir, binary, out, list(repos) or list(bench.REPOS), **kwargs)
+    except bench.BenchError as error:
+        fail(error)
+
+
+@main.command(help='Write summary.md from the merged calls.')
+@OUT
+def summarize(out):
+    click.echo(f'wrote {results.write_summary(out)}')
+
+
+def detach_process(log_path):
+    """Double-fork into a new session with stdout and stderr appended to `log_path`. Returns
+    the detached process's pid in the caller, None in the detached process."""
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    read_end, write_end = os.pipe()
+    if os.fork() > 0:
+        os.close(write_end)
+        pid = int(os.read(read_end, 32) or 0)
+        os.close(read_end)
+        return pid
+    os.close(read_end)
+    os.setsid()
+    if os.fork() > 0:
+        os._exit(0)
+    os.write(write_end, str(os.getpid()).encode())
+    os.close(write_end)
+    log_fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    null_fd = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null_fd, 0)
+    os.dup2(log_fd, 1)
+    os.dup2(log_fd, 2)
+    sys.stdout.reconfigure(line_buffering=True)
+    sys.stderr.reconfigure(line_buffering=True)
+    return None
+
+
+@main.command(help='prepare, validate, measure each repository, then summarize.')
+@RUN_DIR
+@BINARY
+@OUT
+@REPO
+@click.option('--index/--no-index', default=True, show_default=True,
+              help='Index in prepare, or reuse the run directory\'s indexes.')
+@rounds_options
+@click.option('--detach', is_flag=True,
+              help='Run in the background, in a new session, logging to RUN_DIR/run.log.')
+def run(run_dir, binary, out, repos, index, detach, **kwargs):
+    repos = list(repos) or list(bench.REPOS)
+    try:
+        bench.own_run_dir(run_dir)
+    except bench.BenchError as error:
+        fail(error)
+    if detach:
+        log_path = run_dir / 'run.log'
+        pid = detach_process(log_path)
+        if pid is not None:
+            click.echo(f'cli-vs-rg run detached: pid {pid}, log {log_path}')
+            return
+    try:
+        do_prepare(run_dir, binary, out, repos, index)
+        do_validate(run_dir, binary, out, repos)
+        do_measure(run_dir, binary, out, repos, **kwargs)
+        bench.log(f'wrote {results.write_summary(out)}')
+        bench.log('cli-vs-rg run finished')
+    except bench.BenchError as error:
+        bench.eprint(f'cli-vs-rg run failed: {error}')
+        raise SystemExit(1) from error
