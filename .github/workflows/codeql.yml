@@ -12,6 +12,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a PR cancels its stale run; pushes to main and scheduled
+# runs always finish.
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # The matrix job names, `Analyze (actions)` and `Analyze (rust)`, are
 # required-check contexts in oss-admin terraform/codecite.
 # `Analyze (javascript-typescript)` covers the documentation site's
