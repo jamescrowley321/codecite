@@ -158,6 +158,13 @@ def test_tier_heads_the_scorecard():
     assert scorecard(PANEL).startswith("**Task: `fastapi_middleware`**\n\nGate: ")
 
 
+def test_openrouter_model_with_a_vendor_is_labelled_by_its_openrouter_id():
+    runs = [sample(arm, e, passed=True) for arm in ("baseline", "codecite") for e in range(1, EPOCHS + 1)]
+    _, rows = table(scorecard([log("openrouter/amazon/ergo-1.0", runs)]))
+    assert set(rows) == {("amazon/ergo-1.0", "baseline"), ("amazon/ergo-1.0", "codecite")}
+    assert rows[("amazon/ergo-1.0", "codecite")]["verdict"].endswith("reported, not gated")
+
+
 def test_a_directory_gives_each_model_its_newest_finished_log(tmp_path):
     for name, status, created in (("old", "success", "2026-10-01T00:00:00+00:00"),
                                   ("new", "success", "2026-10-02T00:00:00+00:00"),

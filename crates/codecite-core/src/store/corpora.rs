@@ -132,27 +132,54 @@ pub fn corpus_info(dir: &Path, corpus: &str, pins: Option<PinReader>) -> Result<
 /// sorted by name, in the shape [`corpora`] returns. Each carries the
 /// matched `local_root` and its `source_names`. `path` need not exist: its
 /// longest existing ancestor is resolved through symlinks. A corpus that
-/// can't be opened is left out.
+/// can't be opened is left out; [`corpora_for_skipping`] says which.
 pub fn corpora_for(dir: &Path, path: &Path, pins: Option<PinReader>) -> Result<Corpora> {
+    corpora_for_skipping(dir, path, pins).map(|(found, _)| found)
+}
+
+/// A corpus [`corpora_for_skipping`] couldn't read, so couldn't ask
+/// whether it holds the path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkippedCorpus {
+    /// The corpus's name.
+    pub corpus: String,
+    /// Why it couldn't be read.
+    pub error: String,
+}
+
+/// [`corpora_for`], plus each corpus it couldn't read (a corrupt file, or
+/// a schema this build can't read), sorted by name, so a caller can say
+/// why none matched rather than only that none did.
+pub fn corpora_for_skipping(
+    dir: &Path,
+    path: &Path,
+    pins: Option<PinReader>,
+) -> Result<(Corpora, Vec<SkippedCorpus>)> {
     let path = resolve(path);
     let mut found = Vec::new();
+    let mut skipped = Vec::new();
     for corpus in known_corpora(dir)? {
-        let Ok(store) = Store::open_read_only(&dir.join(format!("{corpus}.db"))) else {
-            continue;
+        let read = Store::open_read_only(&dir.join(format!("{corpus}.db"))).and_then(|store| {
+            let roots = store.local_roots()?;
+            let root = roots
+                .into_iter()
+                .find(|root| path.starts_with(resolve(Path::new(root))));
+            match root {
+                Some(root) => Ok(Some((root, store.all_source_names()?))),
+                None => Ok(None),
+            }
+        });
+        let (root, source_names) = match read {
+            Ok(Some(matched)) => matched,
+            Ok(None) => continue,
+            Err(e) => {
+                skipped.push(SkippedCorpus {
+                    corpus,
+                    error: e.to_string(),
+                });
+                continue;
+            }
         };
-        let Ok(roots) = store.local_roots() else {
-            continue;
-        };
-        let Some(root) = roots
-            .into_iter()
-            .find(|root| path.starts_with(resolve(Path::new(root))))
-        else {
-            continue;
-        };
-        let Ok(source_names) = store.all_source_names() else {
-            continue;
-        };
-        drop(store);
         // A file that vanished since the listing is skipped.
         let Ok(mut info) = describe(dir, corpus, pins) else {
             continue;
@@ -161,7 +188,7 @@ pub fn corpora_for(dir: &Path, path: &Path, pins: Option<PinReader>) -> Result<C
         info.source_names = Some(source_names);
         found.push(info);
     }
-    Ok(Corpora { corpora: found })
+    Ok((Corpora { corpora: found }, skipped))
 }
 
 /// `path` made absolute and resolved through symlinks as far as it exists:
@@ -625,6 +652,21 @@ mod tests {
     }
 
     #[test]
+    fn writing_no_manifest_path_forgets_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_read_write(&dir.path().join("app.db")).unwrap();
+        // Forgetting when nothing is recorded is fine.
+        store.write_manifest_path(None).unwrap();
+        store.write_manifest_path(Some("/m/app.toml")).unwrap();
+        assert_eq!(
+            store.manifest_path().unwrap(),
+            Some(PathBuf::from("/m/app.toml"))
+        );
+        store.write_manifest_path(None).unwrap();
+        assert_eq!(store.manifest_path().unwrap(), None);
+    }
+
+    #[test]
     fn a_corpus_from_before_the_scip_layer_reports_an_error() {
         // Version 13 lacks migration 14, which isn't read-compatible, so
         // `corpora` reports the file as unreadable rather than warning.
@@ -742,6 +784,12 @@ mod tests {
         fs::write(data.join("broken.db"), "not a database at all").unwrap();
         let found = corpora_for(&data, &tmp.join("app/src"), None).unwrap();
         assert_eq!(names(&found), ["app"]);
+        // `corpora_for_skipping` says which it skipped, and why.
+        let (found, skipped) = corpora_for_skipping(&data, &tmp.join("app/src"), None).unwrap();
+        assert_eq!(names(&found), ["app"]);
+        assert_eq!(skipped.len(), 1, "{skipped:?}");
+        assert_eq!(skipped[0].corpus, "broken");
+        assert!(!skipped[0].error.is_empty());
         // A missing data directory holds none.
         assert!(
             corpora_for(&tmp.join("nowhere"), &tmp, None)

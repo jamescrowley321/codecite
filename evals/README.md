@@ -223,7 +223,11 @@ p95 guardrail of 150 ms.
   the same bytes: `prepare.sh` stages the project in `/work/project`, the
   other git sources in `/opt/corpus/<name>` and the current documents in
   `/opt/specs`, and the image indexes the manifest itself, so citations name
-  the pinned commits. The image build resolves every rule's citation with
+  the pinned commits. The frozen `m` and `l` manifests predate codecite's
+  `adapter` key (#191), so `prepare.sh` stages them with `adapter = "spec"` on
+  each document (`codecite_evals/manifest.py`): their spec pages index as
+  sections, as when the task was frozen. A manifest that names an adapter
+  anywhere is staged as written. The image build resolves every rule's citation with
   `codecite read` and fails if one doesn't. `-T corpus=s|m|l` picks the size
   (default `m`), and it must match the staged image, which the sample checks
   before the agent starts; the scorecard names the task `house_rules@<size>`,
@@ -377,8 +381,8 @@ two agents' results are reported apart, a row per model each:
 
 | Tier | OpenRouter panel | Epochs per sample | Use it |
 | --- | --- | --- | --- |
-| `quick` | claude-haiku-5.5, claude-sonnet-5.5, gpt-6.1-sol | 5; spec-questions 1 | the gate run, on a PR that touches indexing, search, ranking or the CLI's output |
-| `full` | all 9 models | 10; spec-questions 3 | the rerun of a pair that lost on `quick`, before it blocks |
+| `quick` | claude-haiku-5.5, claude-sonnet-5.5, gpt-6.1-sol, amazon/ergo-1.0 | 5; spec-questions 1 | the gate run, on a PR that touches indexing, search, ranking or the CLI's output |
+| `full` | all 10 models, amazon/ergo-1.0 among them | 10; spec-questions 3 | the rerun of a pair that lost on `quick`, before it blocks |
 
 A code task has one sample per arm, so its runs per arm are its epochs. The
 spec-question task has one sample per question per arm, so its runs per arm
