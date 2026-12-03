@@ -57,6 +57,8 @@ every cold and warm number: an agent that shells out pays it on every call.
 - **A quiet machine.** Before each repository `measure` waits until no
   `rustc` or `cargo` process runs and the 1-minute load stays under 3 for 3
   minutes, and records the load it started at in `results/metadata.json`.
+  If the machine never goes quiet within `--quiet-timeout` the run stops;
+  `--allow-busy` measures anyway and records the repository as not quiet.
 - **Recorded:** wall ms, stdout (or reply) bytes, exit code, lines, one JSON
   line per call in `results/calls-<repo>.jsonl`; load averages, rounds and
   tool versions per repository in `results/metadata.json`; index timings in

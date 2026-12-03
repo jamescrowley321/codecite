@@ -428,3 +428,27 @@ def test_hot_sessions_close_when_a_later_server_fails(monkeypatch, tmp_path):
     with pytest.raises(bench.mcp.McpError):
         bench.measure_state('fx', 'hot', 1, work, dict(tree=tmp_path), tmp_path, lambda r: None)
     assert closed == ['codecite']
+
+
+def test_make_tree_reports_a_missing_clone(tmp_path):
+    with pytest.raises(bench.BenchError, match='missing; clone it first'):
+        bench.make_tree(tmp_path / 'nope', tmp_path / 'run', 'fx', 'f' * 40)
+
+
+def test_validate_before_prepare_says_so(tmp_path):
+    q = dict(id='q', text='a', **{'class': 'miss'})
+    data = dict(repos=dict(fx=dict(source='local', questions=[q])))
+    with pytest.raises(bench.BenchError, match='run prepare first'):
+        bench.validate(tmp_path, data, ['fx'], tmp_path / 'cc', out=tmp_path)
+
+
+@pytest.mark.parametrize('allow_busy', [False, True])
+def test_a_busy_machine_is_not_measured_unless_allowed(monkeypatch, allow_busy):
+    record = dict(quiet=False, waited_seconds=10, load_at_start=[9.0, 9.0, 9.0])
+    monkeypatch.setattr(bench.quiet, 'wait_quiet', lambda **kwargs: record)
+    wait = bench.quiet_waiter(3.0, 180, 10, allow_busy=allow_busy)
+    if allow_busy:
+        assert wait() is record
+    else:
+        with pytest.raises(bench.BenchError, match='never went quiet'):
+            wait()

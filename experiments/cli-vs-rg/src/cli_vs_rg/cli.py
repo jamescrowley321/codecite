@@ -40,7 +40,9 @@ ROUNDS = [
     click.option('--quiet-seconds', default=180, show_default=True,
                  help='How long the machine must stay quiet; 0 skips the wait.'),
     click.option('--quiet-timeout', default=4 * 3600, show_default=True,
-                 help='Give up waiting after this many seconds (recorded as not quiet).'),
+                 help='Give up waiting after this many seconds: the run stops.'),
+    click.option('--allow-busy', is_flag=True,
+                 help='Measure anyway when the wait times out (recorded as not quiet).'),
 ]
 
 
@@ -81,11 +83,11 @@ def do_validate(run_dir, binary, out, repos):
 
 
 def do_measure(run_dir, binary, out, repos, rounds, hot_rounds, cold_rounds, linux_cold_rounds,
-               states, quiet_load, quiet_seconds, quiet_timeout):
+               states, quiet_load, quiet_seconds, quiet_timeout, allow_busy):
     tools = bench.resolve_tools(binary)
     per_repo = {r: bench.rounds_for(r, rounds, hot_rounds, cold_rounds, linux_cold_rounds)
                 for r in repos}
-    wait = bench.quiet_waiter(quiet_load, quiet_seconds, quiet_timeout)
+    wait = bench.quiet_waiter(quiet_load, quiet_seconds, quiet_timeout, allow_busy)
     bench.measure(run_dir, bench.load_questions(), repos, tools, per_repo,
                   list(states) or list(bench.STATES), out=out, wait=wait)
 

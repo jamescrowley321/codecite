@@ -260,6 +260,8 @@ def make_tree(clone, run, repo, commit):
             raise BenchError(f'{tree} is at {head}, not {commit}; remove it and rerun')
         exclude_codegraph(tree)
         return tree
+    if not Path(clone).is_dir():
+        raise BenchError(f'{clone} is missing; clone it first')
     probe = subprocess.run(['git', 'cat-file', '-e', f'{commit}^{{commit}}'], cwd=clone,
                            capture_output=True)
     if probe.returncode != 0:
@@ -369,6 +371,8 @@ def validate(run, data, repos, binary, out=RESULTS):
     for repo in repos:
         entry = data['repos'][repo]
         tree = tree_dir(run, repo)
+        if not tree.is_dir():
+            raise BenchError(f'{tree} is missing; run prepare first')
         for q in entry['questions']:
             counts = grep_counts(tree, q['text'])
             if entry['source'] == 'history' and q['class'] in SYMBOL_CLASSES:
@@ -551,8 +555,9 @@ def rounds_for(repo, warm, hot, cold, linux_cold):
     return dict(warm=warm, hot=hot, cold=linux_cold if repo == 'linux' else cold)
 
 
-def quiet_waiter(max_load, seconds, timeout):
-    """A wait() for `measure`, or None when waiting is off."""
+def quiet_waiter(max_load, seconds, timeout, allow_busy=False):
+    """A wait() for `measure`, or None when waiting is off. A machine that never goes quiet
+    stops the run, so busy numbers never reach the results, unless `allow_busy`."""
     if seconds <= 0:
         return None
 
@@ -562,6 +567,9 @@ def quiet_waiter(max_load, seconds, timeout):
         record = quiet.wait_quiet(max_load=max_load, seconds=seconds, timeout=timeout)
         log(f"quiet: {record['quiet']} after {record['waited_seconds']} s, "
             f"load {record['load_at_start']}")
+        if not record['quiet'] and not allow_busy:
+            raise BenchError(f"the machine never went quiet in {record['waited_seconds']} s; "
+                             'rerun later, or pass --allow-busy to measure anyway')
         return record
     return wait
 
