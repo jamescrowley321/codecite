@@ -17,7 +17,7 @@ linux@7d0a66e4bb90:fs/smb/server/vfs.c#L355-L406 · function ksmbd_vfs_read · /
 That's codecite searching the Linux kernel. You get back the functions, types
 and doc sections that match, best first, one line each. Each line starts with
 a **citation** (`source@commit:path#lines`), and `codecite read` turns that
-citation back into the exact text. Linux is GPL-2.0, so its index marks it
+citation back into the exact text. Linux is GPL-2.0, so its manifest marks it
 `approach_only`, and every result says what an agent may do with the text.
 
 ## What it's for
@@ -83,8 +83,13 @@ elapsed: 1.38s
 **3. Search it.** Use the words the code would use: names, error text,
 headings.
 
+<!-- example: search-codecite -->
 ```console
-$ codecite search codecite "detect license file"
+$ codecite search codecite "detect license file" --limit 3
+3 results · adapt · indexed 2026-12-03T04:36:11Z
+codecite@18975fee4cce:crates/codecite-index/src/license.rs#L126-L159 · function detect_license · /// Matches the license files at `dir`'s top level. Only regular files
+codecite@18975fee4cce:crates/codecite-index/src/license.rs#L274-L282 · function detect · fn detect(files: &[(&str, &str)]) -> DetectedLicense {
+codecite@18975fee4cce:crates/codecite-index/src/manifest.rs#L219-L227 · function license · /// The license as the manifest writes it, when it gives one.
 ```
 
 **4. Read a result.** Paste the citation from a search hit:

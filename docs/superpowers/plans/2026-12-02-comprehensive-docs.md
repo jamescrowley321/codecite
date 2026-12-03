@@ -78,7 +78,7 @@
 - [ ] **Step 1:** `uv run docs_examples.py build` in the background. Expected: Linux indexes in a few minutes, and the summary names about 1.37M chunks. The experiments recorded 1,369,055 on an older build, so a different count is fine and is what gets recorded.
 - [ ] **Step 2:** `uv run docs_examples.py run`. Expected: every example written, sanitise passes.
 - [ ] **Step 3:** Read every output. `search-vfs-read` must have `fs/read_write.c` first, and `def-probe` must say `ambiguous`. If either doesn't, stop and report; don't swap in another query.
-- [ ] **Step 4:** `grep -rE '/home/|/tmp/|healthcloud|health_cloud' scripts/docs-examples/output website/src/data/examples.json`. Expected: no output.
+- [ ] **Step 4:** grep `scripts/docs-examples/output` and `website/src/data/examples.json` for host paths and for any corpus name other than linux, ripgrep and codecite. Expected: no match.
 - [ ] **Step 5: Commit:** `docs(examples): record Linux, ripgrep and codecite example outputs`.
 
 ### Task 3: How it works

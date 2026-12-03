@@ -49,7 +49,7 @@ CODECITE_PIN = '18975fee4cced56cfe447d0e17db9e29f17baa4f'
 # which must never reach a doc.
 CORPORA = ('linux', 'ripgrep', 'codecite')
 TOOLS = ('codecite', 'rg')
-LEAKS = ('/home/', '/tmp/', '.cache/codecite-docs-examples')
+LEAKS = ('/home/', '/Users/', '/tmp/', '/private/var/', '.cache/codecite-docs-examples')
 MARKER = re.compile(r'^<!-- example: ([a-z0-9-]+) -->$')
 FENCE = re.compile(r'^(`{3,})')
 LATENCY_RUNS, LATENCY_DISCARDED = 20, 2
@@ -80,9 +80,10 @@ def corpus_db(run_dir: Path, corpus: str) -> Path:
 
 
 def env_for(run_dir: Path) -> dict[str, str]:
-    """codecite's environment: data and cache homes in the run directory, and no
-    CODECITE_* setting from the caller's shell."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith('CODECITE_')}
+    """codecite's and rg's environment: data and cache homes in the run directory, and
+    no CODECITE_* setting or ripgrep config from the caller's shell."""
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith('CODECITE_') and k != 'RIPGREP_CONFIG_PATH'}
     env['XDG_DATA_HOME'] = str(data_dir(run_dir))
     env['XDG_CACHE_HOME'] = str(run_dir / 'cache')
     return env
@@ -102,15 +103,38 @@ def find_tool(name: str) -> str:
 
 # Outputs.
 
-def sanitise(text: str, run_dir: Path) -> str:
+def sanitise(text: str, run_dir: Path, extra: list[Path] = ()) -> str:
     """The run directory's data home becomes `~/.local/share`, where codecite keeps
-    corpora by default; any other host path left is an error."""
+    corpora by default; any other host path left is an error: the well-known ones, the
+    home directory, the run directory and any `extra` path, such as the Linux checkout."""
     text = text.replace(str(data_dir(run_dir)), '~/.local/share')
     for leak in LEAKS:
         if leak in text:
             line = next(line for line in text.splitlines() if leak in line)
             raise LeakError(f'output holds a host path ({leak!r}): {line}')
+    for path, needs_child in host_paths(run_dir, extra):
+        end = '(?=/)' if needs_child else r'(?![\w-])(?!\.[\w-])'
+        found = re.search(rf'(?<![\w./~-]){re.escape(path)}{end}', text)
+        if found:
+            line = next(line for line in text.splitlines() if found.group(0) in line)
+            raise LeakError(f'output holds a host path ({path!r}): {line}')
     return text
+
+
+def host_paths(run_dir: Path, extra) -> list[tuple[str, bool]]:
+    """This host's own paths, matched only where a path starts: never `/`, so a root
+    home or a checkout at `/linux` can't flag `include/linux/fs.h`. The home counts only
+    when the run or a checkout is under it, so HOME=/root can't flag kernel source
+    that names "/root". The home matches only with a path under it (`/root/...`),
+    since kernel source can quote a bare `"/root"`. Each is (path, needs_child)."""
+    try:
+        home = Path.home()
+    except RuntimeError:  # HOME unset
+        home = None
+    work = [run_dir, *extra]
+    homes = [home] if home and any(p.is_relative_to(home) for p in work) else []
+    paths = [(str(p), True) for p in homes] + [(str(p), False) for p in work]
+    return [(p, child) for p, child in paths if p.startswith('/') and p.rstrip('/')]
 
 
 def cut(text: str, max_lines: int | None) -> str:
@@ -164,7 +188,14 @@ def load_examples(path: Path) -> list[Example]:
         tool = entry.get('tool', 'codecite')
         if tool not in TOOLS:
             raise click.ClickException(f'{name}: unknown tool {tool!r}')
-        argv = [str(a) for a in entry['argv']]
+        argv = entry.get('argv')
+        if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
+            raise click.ClickException(f'{name}: argv must be a non-empty list of strings')
+        if tool == 'codecite' and len(argv) < (3 if argv[0] == 'graph' else 2):
+            raise click.ClickException(f'{name}: argv {argv!r} names no corpus')
+        max_lines = entry.get('max_lines')
+        if max_lines is not None and (type(max_lines) is not int or max_lines <= 0):
+            raise click.ClickException(f'{name}: max_lines must be a positive integer')
         if tool == 'codecite':
             # `graph callers <corpus>`: the corpus follows the direction.
             named = argv[2] if argv[0] == 'graph' else argv[1]
@@ -176,7 +207,9 @@ def load_examples(path: Path) -> list[Example]:
             if ref not in seen or what != 'first_citation':
                 raise click.ClickException(
                     f'{name}: from {source!r} must name an earlier example and first_citation')
-        examples.append(Example(name, corpus, argv, tool, entry.get('max_lines'), source))
+            if '{citation}' not in argv:
+                raise click.ClickException(f'{name}: a `from` example needs {{citation}} in argv')
+        examples.append(Example(name, corpus, argv, tool, max_lines, source))
         seen.add(name)
     return examples
 
@@ -197,7 +230,11 @@ def parse_markers(doc: str) -> list[tuple[str, str, int]]:
             raise ValueError(f'line {i + 1}: example marker not followed by a fenced block')
         body = []
         for j in range(i + 2, len(lines)):
-            if lines[j].startswith(fence.group(1)) and not lines[j].strip('`'):
+            # CommonMark: a closing fence may be indented up to three spaces.
+            expanded = lines[j].expandtabs(4)
+            indent = len(expanded) - len(expanded.lstrip(' '))
+            closing = lines[j].strip()
+            if indent < 4 and closing.startswith(fence.group(1)) and not closing.strip('`'):
                 break
             body.append(lines[j])
         else:
@@ -248,10 +285,10 @@ def default_docs() -> list[Path]:
 
 # build.
 
-def check_linux(path: Path, pin: str) -> None:
-    """The Linux checkout must be at the pin and clean; it is never changed."""
+def check_checkout(path: Path, pin: str, what: str | None = None) -> None:
+    """A checkout must be at the pin and clean; it is never changed here."""
     if not (path / '.git').exists():
-        raise click.ClickException(f'{path} is not a git checkout of Linux')
+        raise click.ClickException(f'{path} is not a git checkout{f" of {what}" if what else ""}')
     head = subprocess.run(['git', '-C', str(path), 'rev-parse', 'HEAD'],
                           capture_output=True, text=True, check=True).stdout.strip()
     if head != pin:
@@ -263,12 +300,27 @@ def check_linux(path: Path, pin: str) -> None:
         raise click.ClickException(f'{path} is not clean:\n{status[:2000]}')
 
 
+def check_linux(path: Path, pin: str) -> None:
+    """The Linux checkout must be at the pin and clean."""
+    check_checkout(path, pin, 'Linux')
+
+
+def git_or_fail(*args: str) -> None:
+    done = subprocess.run(['git', *args], capture_output=True, text=True)
+    if done.returncode != 0:
+        raise click.ClickException(f'git {" ".join(args)} failed: {done.stderr.strip()}')
+
+
 def clone_at(url: str, dest: Path, pin: str) -> None:
+    """`dest` checked out at `pin`, cloning it or fetching a pin it lacks."""
     if not (dest / '.git').exists():
-        subprocess.run(['git', 'clone', '--quiet', '--no-checkout', url, str(dest)], check=True)
-    subprocess.run(['git', '-C', str(dest), 'checkout', '--quiet', '--force', '--detach', pin],
-                   check=True)
-    check_linux(dest, pin)  # the same at-pin-and-clean check
+        git_or_fail('clone', '--quiet', '--no-checkout', url, str(dest))
+    has_pin = subprocess.run(['git', '-C', str(dest), 'cat-file', '-e', f'{pin}^{{commit}}'],
+                             capture_output=True).returncode == 0
+    if not has_pin:
+        git_or_fail('-C', str(dest), 'fetch', '--quiet', url, pin)
+    git_or_fail('-C', str(dest), 'checkout', '--quiet', '--force', '--detach', pin)
+    check_checkout(dest, pin)
 
 
 def prepare_ripgrep(run_dir: Path) -> None:
@@ -289,9 +341,14 @@ def rust_analyzer(cwd: Path) -> list[str]:
     return [find_tool('rustup'), 'run', 'stable', 'rust-analyzer']
 
 
+def scip_path(run_dir: Path, pin: str) -> Path:
+    """The cached SCIP index for one ripgrep pin, so a new pin never reuses an old one."""
+    return run_dir / f'ripgrep-{pin[:12]}.scip'
+
+
 def ripgrep_scip(run_dir: Path) -> tuple[Path, str]:
     """A SCIP index of the ripgrep clone, kept outside the checkout, and its sha256."""
-    clone, scip = run_dir / 'ripgrep', run_dir / 'ripgrep.scip'
+    clone, scip = run_dir / 'ripgrep', scip_path(run_dir, RIPGREP_PIN)
     if not scip.is_file():
         subprocess.run(['cargo', 'fetch', '--locked'], cwd=clone, check=True)
         subprocess.run([*rust_analyzer(clone), 'scip', '.', '--output', str(scip)],
@@ -300,10 +357,17 @@ def ripgrep_scip(run_dir: Path) -> tuple[Path, str]:
 
 
 def manifest(corpus: str, path: Path, license: str, use: str, scip=None) -> str:
-    lines = [f'name = "{corpus}"', 'max_age_days = 365', '', '[[source]]', 'kind = "local"',
-             f'name = "{corpus}"', f'path = "{path}"', f'license = "{license}"', f'use = "{use}"']
+    def q(value: str) -> str:
+        """A TOML basic string. JSON's escaping is TOML's, once control characters,
+        which JSON leaves raw (DEL) and TOML forbids, are refused."""
+        if any(ord(c) < 0x20 or ord(c) == 0x7f for c in value):
+            raise click.ClickException(f'{value!r} holds a control character')
+        return json.dumps(value, ensure_ascii=False)
+    lines = [f'name = {q(corpus)}', 'max_age_days = 365', '', '[[source]]', 'kind = "local"',
+             f'name = {q(corpus)}', f'path = {q(str(path))}', f'license = {q(license)}',
+             f'use = {q(use)}']
     if scip:
-        lines += [f'scip = "{scip[0]}"', f'scip_sha256 = "{scip[1]}"']
+        lines += [f'scip = {q(str(scip[0]))}', f'scip_sha256 = {q(scip[1])}']
     return '\n'.join(lines) + '\n'
 
 
@@ -405,8 +469,8 @@ def measure(run_dir: Path, linux: Path) -> dict:
             samples.append((time.perf_counter() - start) * 1000)
     numbers['linux_search_p50_ms'] = round(percentile(samples, 50))
     numbers['linux_search_p95_ms'] = round(percentile(samples, 95))
-    rg = subprocess.run([find_tool('rg'), '-n', 'vfs_read'], cwd=linux, capture_output=True,
-                        text=True, check=True)
+    rg = subprocess.run([find_tool('rg'), '-n', 'vfs_read'], cwd=linux, env=env_for(run_dir),
+                        capture_output=True, text=True, check=True)
     numbers['rg_vfs_read_lines'] = len(rg.stdout.splitlines())
     return numbers
 
@@ -418,7 +482,7 @@ def run_all(run_dir: Path, examples: list[Example]) -> None:
     for ex in examples:
         click.echo(f'running {ex.name}', err=True)
         text, raw[ex.name] = run_example(ex, run_dir, linux, raw)
-        texts[ex.name] = sanitise(text, run_dir)
+        texts[ex.name] = sanitise(text, run_dir, extra=[linux])
     numbers = measure(run_dir, linux)
     # Every output is sanitised before any is written.
     OUTPUT.mkdir(exist_ok=True)
