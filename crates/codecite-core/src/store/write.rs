@@ -263,6 +263,40 @@ impl Store {
             .unwrap_or(false))
     }
 
+    /// Records that `adapter` found nothing it reads in the bytes whose
+    /// content hash is `hash` (hex), as chunker version `chunker_version`
+    /// reads them. The answer depends on those two alone, so the next run
+    /// can keep the bytes' generic split without reading them again.
+    pub fn set_adapter_refused(
+        &self,
+        adapter: &str,
+        hash: &str,
+        chunker_version: u32,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+            params![
+                adapter_refused_key(adapter, hash),
+                chunker_version.to_string()
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Whether [`Store::set_adapter_refused`] recorded `adapter` refusing
+    /// the bytes `hash` at `chunker_version`.
+    pub fn adapter_refused(&self, adapter: &str, hash: &str, chunker_version: u32) -> Result<bool> {
+        let version: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = ?1",
+                [adapter_refused_key(adapter, hash)],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(version == Some(chunker_version.to_string()))
+    }
+
     /// Writes a document no chunker split, such as one made by hand, as
     /// [`Store::write_split_document`] does with chunker version 0: the
     /// next index run splits it again.
@@ -437,6 +471,11 @@ impl Store {
         tx.commit()?;
         Ok(())
     }
+}
+
+/// The `meta` key of [`Store::set_adapter_refused`]'s record.
+fn adapter_refused_key(adapter: &str, hash: &str) -> String {
+    format!("adapter_refused:{adapter}:{hash}")
 }
 
 /// Deletes a document's chunks, their full-text rows, its symbols, its
