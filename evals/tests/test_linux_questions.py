@@ -154,3 +154,72 @@ def test_check_against_tree(tmp_path):
     assert any(f.startswith("q2:") and "past" in f for f in repo_questions.check_against_tree([long], repo, commit))
     gone = question(3, name="vfs_read", accepted=[{"path": "fs/none.c", "start": 2, "end": 3}])
     assert any(f.startswith("q3:") and "fs/none.c" in f for f in repo_questions.check_against_tree([gone], repo, commit))
+
+
+# The Inspect task, and prepare.sh's staging of it.
+
+import shutil  # noqa: E402
+
+from codecite_evals import _registry, config  # noqa: E402
+
+TASK_QUESTIONS = repo_questions.load(TASK)
+
+
+def test_is_registered():
+    assert callable(_registry.linux_questions)
+
+
+def test_task_samples():
+    dataset = repo_questions.linux_questions().dataset
+    assert len(dataset) == 2 * len(TASK_QUESTIONS)
+    assert {s.id for s in dataset} == {f"{a}:{q['id']}" for q in TASK_QUESTIONS for a in ("baseline", "codecite")}
+    by_id = {q["id"]: q for q in TASK_QUESTIONS}
+    for s in dataset:
+        arm, _, qid = s.id.partition(":")
+        assert s.metadata == {"arm": arm, "condition": arm, "question": qid}
+        q = by_id[qid]
+        assert q["text"] in s.input
+        assert q["name"] not in s.input
+        assert all(f"{a['path']}:" not in s.input for a in q["accepted"])
+        assert "/work/project" in s.input and "/work/answer.txt" in s.input
+
+
+def test_codecite_note_only_in_codecite_arm():
+    for s in repo_questions.linux_questions().dataset:
+        assert ("codecite search eval" in s.input) == (s.metadata["condition"] == "codecite")
+
+
+def test_tools_arms_refused():
+    with pytest.raises(ValueError, match="codegraph"):
+        repo_questions.linux_questions(arms="tools")
+
+
+def test_prepare_stages_repo_questions(tmp_path):
+    repo, commit = git_tree(tmp_path)
+    root = tmp_path / "root"
+    inspect = root / "evals" / "inspect"
+    inspect.mkdir(parents=True)
+    src = Path(__file__).resolve().parents[1] / "inspect"
+    for name in ("prepare.sh", "Dockerfile", "pi-models.json"):
+        shutil.copy(src / name, inspect / name)
+    task = root / "evals" / "tasks" / "linux-questions"
+    shutil.copytree(TASK, task)
+    spec = json.loads((task / "task.json").read_text())
+    spec["repo"]["commit"] = commit
+    (task / "task.json").write_text(json.dumps(spec))
+    binary = tmp_path / "codecite"
+    binary.write_text("#!/bin/sh\n")
+    out = subprocess.run(
+        ["bash", str(inspect / "prepare.sh"), "linux-questions"],
+        env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "LINUX_REPO": str(repo), "CODECITE": str(binary)},
+        capture_output=True, text=True,
+    )
+    assert out.returncode == 0, out.stderr
+    build = inspect / "build"
+    assert (build / "project" / "fs" / "r.c").is_file()
+    corpus = (build / "corpus.toml").read_text()
+    assert 'url = "/work/project"' in corpus and 'commit = "@COMMIT@"' in corpus and 'name = "linux"' in corpus
+    dockerfile = (build / "Dockerfile").read_text()
+    assert "ARG CODEGRAPH_INDEX=0" in dockerfile and "ARG ONE_COMMIT=1" in dockerfile
+    assert (build / "COMMIT").read_text().strip() == commit
+    assert (build / "warm.sh").read_text() == ""

@@ -1,4 +1,4 @@
-"""Check a repository question set: tasks/linux-questions/questions.toml.
+"""The linux-questions task (#378), and the check of its question set.
 
 Usage: uv run --locked python -m codecite_evals.repo_questions [--repo PATH]
 
@@ -26,7 +26,14 @@ import tomllib
 from collections import Counter
 from pathlib import Path
 
+from inspect_ai import Task, task
+from inspect_ai.dataset import Sample
+from inspect_ai.scorer import Score, Target, accuracy, scorer, stderr
+from inspect_ai.solver import TaskState
+from inspect_ai.util import sandbox, store
+
 from codecite_evals import config
+from codecite_evals.task import coding_agent, condition_to_store, why_stopped
 
 TASK_ID = "linux-questions"
 MIN_QUESTIONS = 24
@@ -39,7 +46,7 @@ def spec(task_dir: Path) -> dict:
 
 
 def load(task_dir: Path) -> list[dict]:
-    return tomllib.loads((task_dir / "questions.toml").read_text())["question"]
+    return tomllib.loads((task_dir / spec(task_dir)["questions"]).read_text())["question"]
 
 
 def malformed(q: dict) -> str | None:
@@ -108,6 +115,94 @@ def check_against_tree(questions: list[dict], repo: Path, commit: str) -> list[s
             if q["name"] not in lines[a["start"] - 1]:
                 failures.append(f"{q['id']}: {a['path']} line {a['start']} doesn't name `{q['name']}`")
     return failures
+
+
+def codecite_note(task_dir: Path) -> str:
+    """The codecite arm's note: what the corpus holds and how a citation
+    maps onto the answer's `location:` line."""
+    tree = spec(task_dir)["tree"]
+    return (
+        f"The `codecite` command is on your PATH. Its corpus `eval` indexes the kernel source in `{tree}`. "
+        '`codecite search eval "<query>"` prints ranked results with citations, and '
+        '`codecite read eval "<citation>"` prints the text a citation points at. '
+        "A citation's path and start line can go on the `location:` line as they are."
+    )
+
+
+def prompt(task_dir: Path, question: dict, arm: str) -> str:
+    s = spec(task_dir)
+    text = (
+        (task_dir / s["prompt"]).read_text()
+        .replace("{tree}", s["tree"])
+        .replace("{answer_file}", s["answer"])
+        .replace("{question}", question["text"])
+    )
+    return f"{text}\n\n{codecite_note(task_dir)}\n" if arm == "codecite" else text
+
+
+@task
+def linux_questions(arms: str = "ab") -> Task:
+    """Where a definition is in the Linux kernel, one question per sample.
+    arms="baseline" keeps only the baseline arm's samples, a calibration;
+    arms="aa" runs two baseline arms. CodeGraph arms are refused: its index
+    of Linux takes about 10 minutes and 10 GB at image build."""
+    if arms not in config.ARMS:
+        raise ValueError(f"arms must be one of {', '.join(config.ARMS)}, not {arms!r}")
+    if any(condition == "codegraph" for _, condition in config.ARMS[arms]):
+        raise ValueError(f"codegraph is not supported for {TASK_ID}: the image builds no CodeGraph index of Linux")
+    task_dir = config.task_dir(TASK_ID)
+    return Task(
+        dataset=[
+            Sample(
+                id=f"{label}:{q['id']}",
+                input=prompt(task_dir, q, condition),
+                metadata={"arm": label, "condition": condition, "question": q["id"]},
+            )
+            for q in load(task_dir)
+            for label, condition in config.ARMS[arms]
+        ],
+        solver=[condition_to_store(), coding_agent()],
+        scorer=location(TASK_ID),
+        sandbox=("docker", str(config.COMPOSE_OFFLINE)),
+    )
+
+
+@scorer(metrics=[accuracy(), stderr()])
+def location(task_id: str):
+    """Correct when the answer file's location is inside an accepted
+    definition (score.py, run in the sandbox). The accepted ranges and
+    score.py reach the sandbox only now, after the agent exits."""
+    task_dir = config.task_dir(task_id)
+    s = spec(task_dir)
+    by_id = {q["id"]: q for q in load(task_dir)}
+
+    async def score(state: TaskState, target: Target) -> Score:
+        sb = sandbox()
+        q = by_id[state.metadata["question"]]
+        await sb.write_file("/score/expected.json", json.dumps({"accepted": q["accepted"]}))
+        await sb.write_file("/score/score.py", (task_dir / s["score"]).read_text())
+        try:
+            result = await sb.exec(["python3", "-I", "/score/score.py", "/score/expected.json", s["answer"]], timeout=60)
+            verdict = json.loads(result.stdout) if result.success else None
+        except (TimeoutError, ValueError):
+            verdict = None
+        if not isinstance(verdict, dict):
+            verdict = {"passed": False, "reason": "scorer crashed", "location": None}
+        stopped, sandbox_error = store().get("stopped"), store().get("sandbox_error")
+        passed = verdict.get("passed") is True and not stopped
+        return Score(
+            value=1 if passed else 0,
+            answer=verdict.get("location"),
+            explanation=f"{why_stopped(stopped, sandbox_error)}{verdict.get('reason')}",
+            metadata={
+                "stopped": stopped,
+                "sandbox_error": sandbox_error,
+                "question": q["id"],
+                "reason": verdict.get("reason"),
+            },
+        )
+
+    return score
 
 
 def main(argv=None):

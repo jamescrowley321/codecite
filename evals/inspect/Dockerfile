@@ -51,7 +51,10 @@ ENV UV_LINK_MODE=copy
 # later history reaches the agent, and a tarball of it the scorer reads as the
 # start (/opt/project-start.tar), before warm.sh (prepare.sh) installs it.
 COPY warm.sh /tmp/warm.sh
-RUN if [ "$LANGUAGE" != none ]; then \
+# ONE_COMMIT=1 (a repo-questions task) makes the same one-commit repository
+# with nothing to install.
+ARG ONE_COMMIT=0
+RUN if [ "$LANGUAGE" != none ] || [ "$ONE_COMMIT" = 1 ]; then \
       git init -q . && git add -A \
       && git -c user.name=eval -c user.email=eval@localhost commit -qm export \
       && git archive -o /opt/project-start.tar HEAD \
@@ -112,10 +115,14 @@ RUN if [ -s /tmp/corpus.toml ]; then \
 # for a replay or size-dial task), else the project and /opt/corpus. Every
 # arm but the codegraph one removes CodeGraph, its settings and every
 # `.codegraph/` at sample time (task.py).
+# CODEGRAPH_INDEX=0 (a repo-questions task, which refuses CodeGraph arms)
+# installs CodeGraph but builds no index.
 ARG CODEGRAPH_VERSION=1.6.4
+ARG CODEGRAPH_INDEX=1
 RUN npm install -g --prefix /opt/codegraph @colbymchenry/codegraph@${CODEGRAPH_VERSION} \
  && /opt/codegraph/bin/codegraph telemetry off \
- && if [ -n "$(ls -A /opt/identity-model)" ]; then set -- /opt/identity-model; else set -- /work/project /opt/corpus/*; fi \
+ && if [ "$CODEGRAPH_INDEX" != 1 ]; then set --; \
+    elif [ -n "$(ls -A /opt/identity-model)" ]; then set -- /opt/identity-model; else set -- /work/project /opt/corpus/*; fi \
  && for d in "$@"; do \
       if [ -d "$d" ] && [ -n "$(ls -A "$d" 2>/dev/null)" ]; then \
         /opt/codegraph/bin/codegraph init -y "$d" >/dev/null || exit 1; \
