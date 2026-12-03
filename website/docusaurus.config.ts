@@ -16,6 +16,7 @@ const DOC_SLUGS: Record<string, string> = {
   'docs/how-it-works.md': '/how-it-works',
   'docs/reference.md': '/reference',
   'docs/specs.md': '/specs',
+  'docs/roadmap.md': '/roadmap',
   'docs/design.md': '/design',
   'evals/README.md': '/evals',
 };
@@ -45,7 +46,7 @@ const config: Config = {
     // The docs live under /docs, and the landing page at /. The published
     // files carry no front matter for the site, so their URLs are set here:
     // /docs, /docs/usage, /docs/how-it-works, /docs/reference, /docs/specs,
-    // /docs/design and /docs/evals.
+    // /docs/roadmap, /docs/design and /docs/evals.
     parseFrontMatter: async (params) => {
       const result = await params.defaultParseFrontMatter(params);
       const relative = path
@@ -113,6 +114,7 @@ const config: Config = {
             'docs/how-it-works.md',
             'docs/reference.md',
             'docs/specs.md',
+            'docs/roadmap.md',
             'docs/design.md',
             'evals/README.md',
           ],
@@ -180,6 +182,7 @@ const config: Config = {
             {label: 'Using codecite', to: '/docs/usage'},
             {label: 'How it works', to: '/docs/how-it-works'},
             {label: 'Reference', to: '/docs/reference'},
+            {label: 'Roadmap', to: '/docs/roadmap'},
             {label: 'Evaluation', to: '/docs/evals'},
             {label: 'Design', to: '/docs/design'},
           ],

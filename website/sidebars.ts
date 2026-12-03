@@ -10,6 +10,7 @@ const sidebars: SidebarsConfig = {
     {type: 'doc', id: 'docs/how-it-works', label: 'How it works'},
     {type: 'doc', id: 'docs/reference', label: 'Reference'},
     {type: 'doc', id: 'docs/specs', label: 'Specs'},
+    {type: 'doc', id: 'docs/roadmap', label: 'Roadmap'},
     {type: 'doc', id: 'evals/README', label: 'Evaluation'},
     {
       type: 'category',
