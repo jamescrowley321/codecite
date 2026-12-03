@@ -62,7 +62,7 @@ RUN if [ "$ONE_COMMIT" = 1 ]; then \
     fi
 RUN if [ "$LANGUAGE" != none ] || [ "$ONE_COMMIT" = 1 ]; then \
       git init -q . && git add -A \
-      && git -c user.name=eval -c user.email=eval@localhost commit -qm export \
+      && git -c gc.auto=0 -c user.name=eval -c user.email=eval@localhost commit -qm export \
       && { [ "$ONE_COMMIT" = 1 ] || git archive -o /opt/project-start.tar HEAD; } \
       && { [ "$ONE_COMMIT" != 1 ] || git gc -q; } \
       && bash /tmp/warm.sh; \

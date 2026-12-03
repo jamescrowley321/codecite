@@ -53,3 +53,13 @@ Draws left out, before the set reached 30 (draws 38 and on were not reached):
 checks every label against the tree at the pin: the file exists, the `def`
 line names the definition, and the range takes in the comment above it and
 ends inside the file. `tests/test_linux_questions.py` covers the scorer.
+
+## The image
+
+`prepare.sh linux-questions` stages the pinned tree in about 5 s, and
+`docker compose -f inspect/compose.yaml build` takes about 8 minutes from a
+cold cache. The sandbox image is 8.1 GB: the one-commit tree, packed by
+`git gc`, plus the toolchain every task's image carries. The export commit
+runs with `gc.auto=0`, because committing ~90k files otherwise starts git's
+background gc, and the explicit `git gc` after it then fails with "gc is
+already running".
