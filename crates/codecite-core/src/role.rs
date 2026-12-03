@@ -38,6 +38,41 @@ const EXAMPLE_DIRS: [&str; 6] = ["example", "examples", "sample", "samples", "de
 const DOCS_EXTENSIONS: [&str; 5] = ["md", "markdown", "rst", "txt", "adoc"];
 
 impl Role {
+    /// Every role. The match below stops compiling when a role is added,
+    /// so it can't be left out of this list, and with it out of
+    /// [`Role::MAX_WEIGHT`].
+    pub const ALL: [Role; 5] = {
+        const fn listed(role: Role) {
+            match role {
+                Role::Source | Role::Test | Role::Example | Role::Docs | Role::Spec => {}
+            }
+        }
+        listed(Role::Source);
+        [
+            Role::Source,
+            Role::Test,
+            Role::Example,
+            Role::Docs,
+            Role::Spec,
+        ]
+    };
+
+    /// The largest [`Role::weight`], worked out from every role at compile
+    /// time. Search's pre-cut proves its answer against it, so it must
+    /// never be smaller than a role's weight.
+    pub const MAX_WEIGHT: f64 = {
+        let mut max = Role::ALL[0].weight();
+        let mut i = 1;
+        while i < Role::ALL.len() {
+            let weight = Role::ALL[i].weight();
+            if weight > max {
+                max = weight;
+            }
+            i += 1;
+        }
+        max
+    };
+
     /// The role of the document at `path` in a source of `source_kind`
     /// (`local`, `git` or `document`).
     ///
@@ -118,7 +153,7 @@ impl Role {
     /// How much a match in a document of this role counts in search, as a
     /// factor on its BM25 score. Docs' 0.8 won the sweep in
     /// `experiments/one-ranking/` (#183).
-    pub fn weight(self) -> f64 {
+    pub const fn weight(self) -> f64 {
         match self {
             Role::Source | Role::Spec => 1.0,
             Role::Docs => 0.8,
@@ -404,5 +439,16 @@ mod tests {
         assert!(Role::Example.weight() < Role::Docs.weight());
         assert!(Role::Docs.weight() < Role::Source.weight());
         assert_eq!(Role::Spec.weight(), Role::Source.weight());
+    }
+
+    /// The search pre-cut's proof rests on no role weighing more than
+    /// [`Role::MAX_WEIGHT`]: a role above it would let the pre-cut leave
+    /// out a match that ranks.
+    #[test]
+    fn no_role_weighs_more_than_the_max() {
+        for role in Role::ALL {
+            assert!(role.weight() <= Role::MAX_WEIGHT, "{role:?}");
+        }
+        assert!(Role::ALL.iter().any(|r| r.weight() == Role::MAX_WEIGHT));
     }
 }

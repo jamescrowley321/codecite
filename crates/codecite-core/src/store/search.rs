@@ -43,13 +43,21 @@ const COLUMN_WEIGHTS: (f64, f64, f64) = (10.0, 5.0, 1.0);
 const NAME_BOOST: f64 = 3.0;
 
 /// The largest factor a document's role puts on a score: the largest
-/// [`Role::weight`]. A manifest's role globs pick a role, never a weight,
-/// so no stored `role_weight` is larger. The pre-cut's proof rests on it.
-const MAX_ROLE_WEIGHT: f64 = 1.0;
+/// [`Role::weight`], derived from every role. A manifest's role globs pick
+/// a role, never a weight, so no stored `role_weight` is larger. The
+/// pre-cut's proof rests on it.
+const MAX_ROLE_WEIGHT: f64 = Role::MAX_WEIGHT;
 
 /// How many matches, per result asked for, phase 1's pre-cut keeps by
 /// their BM25 score alone before reading their chunk rows.
 const PRECUT_FACTOR: u32 = 20;
+
+/// The most boosted names a search can have and still take the pre-cut.
+/// Its boost lookup needs a key for every run of consecutive names, n(n+1)/2
+/// keys of up to n names each, so a query naming hundreds of definitions
+/// would build a lookup cubic in their number. Past this many it scores
+/// every match instead, as it did before the pre-cut.
+const MAX_PRECUT_NAMES: usize = 8;
 
 /// Phase 1's answer: chunk IDs and their scores, best first.
 type Ranked = Vec<(i64, f64)>;
@@ -302,7 +310,8 @@ impl Store {
     /// strictly more than any match left out could. A match left out is
     /// not boosted and its BM25 score is at most the pre-cut's last,
     /// `raw_n`, so it scores at most `raw_n` × [`MAX_ROLE_WEIGHT`].
-    /// Otherwise the full statement runs.
+    /// Otherwise the full statement runs, as it does for a search with more
+    /// than [`MAX_PRECUT_NAMES`] boosted names.
     fn rank(
         &self,
         fts: &str,
@@ -310,6 +319,8 @@ impl Store {
         query: &SearchQuery<'_>,
         precut: Option<u32>,
     ) -> Result<(Ranked, Phase1)> {
+        // Too many names would make the boost lookup's keys too many.
+        let precut = precut.filter(|_| names.len() <= MAX_PRECUT_NAMES);
         // The old delimiter lookup can match a stored name containing the
         // delimiter across two eligible names. Retain it for multi-name
         // searches so even those unusual stored symbols rank identically.
@@ -327,7 +338,12 @@ impl Store {
                     joined.push_str(name);
                     joined.push('\u{1f}');
                 }
-                (RANK_LEGACY, RANK_LEGACY_CUT, joined, boost_keys(names))
+                let keys = if precut.is_some() {
+                    boost_keys(names)
+                } else {
+                    Vec::new()
+                };
+                (RANK_LEGACY, RANK_LEGACY_CUT, joined, keys)
             }
         };
         if let Some(n) = precut
@@ -2033,6 +2049,45 @@ mod tests {
         let how = assert_precut_ranks_as_full(&store, &q, 20);
         assert_eq!(how, Phase1::Empty);
         assert!(store.search(&q).unwrap().is_empty());
+    }
+
+    #[test]
+    fn too_many_boosted_names_skip_the_precut() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+        let app = store.upsert_source(&code_source("app")).unwrap();
+        let names: Vec<String> = (0..=MAX_PRECUT_NAMES).map(|i| format!("frob{i}")).collect();
+        for name in &names {
+            let text = format!("fn {name}() {{}}");
+            let path = format!("src/{name}.rs");
+            let definition = chunk("function", (1, 1), &text, Some(name));
+            store
+                .write_document(app, &file(&path, "rust", false, vec![definition]))
+                .unwrap();
+        }
+        store.set_indexed_at(30).unwrap();
+        let text = names.join(" ");
+        let q = SearchQuery {
+            limit: 1,
+            ..query(&text)
+        };
+        assert_eq!(
+            store.boosted_names(q.text).unwrap().len(),
+            MAX_PRECUT_NAMES + 1
+        );
+        // A pre-cut of 1 leaves matches out, so without the cap it would
+        // look up the boosted chunks; with it the full statement runs.
+        assert_eq!(assert_precut_ranks_as_full(&store, &q, 1), Phase1::Full);
+        // At the cap, the pre-cut still runs and answers.
+        let text = names[..MAX_PRECUT_NAMES].join(" ");
+        let q = SearchQuery {
+            limit: names.len() as u32,
+            ..query(&text)
+        };
+        assert_eq!(
+            assert_precut_ranks_as_full(&store, &q, 20),
+            Phase1::Complete
+        );
     }
 
     #[test]
