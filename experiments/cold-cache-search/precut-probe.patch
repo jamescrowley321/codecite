@@ -1,18 +1,8 @@
 diff --git a/crates/codecite-core/src/store/search.rs b/crates/codecite-core/src/store/search.rs
-index 4f7f376..8ffd93a 100644
+index db7358e..baa8e50 100644
 --- a/crates/codecite-core/src/store/search.rs
 +++ b/crates/codecite-core/src/store/search.rs
-@@ -263,7 +263,8 @@ impl Store {
-         names: &[String],
-         query: &SearchQuery<'_>,
-     ) -> Result<Vec<SearchResult>> {
--        let precut = PRECUT_FACTOR.saturating_mul(query.limit);
-+        let factor = std::env::var("PROBE_FACTOR").ok().and_then(|v| v.parse().ok()).unwrap_or(PRECUT_FACTOR);
-+        let precut = factor.saturating_mul(query.limit);
-         self.ranked_with(fts, names, query, Some(precut))
-     }
- 
-@@ -279,7 +280,8 @@ impl Store {
+@@ -288,7 +288,8 @@ impl Store {
          // One read transaction holds both phases, so an index run that
          // commits between them can't take away a chunk phase 1 chose.
          let snapshot = self.conn.unchecked_transaction()?;
@@ -22,3 +12,13 @@ index 4f7f376..8ffd93a 100644
          let results = ranked
              .into_iter()
              .map(|(id, score)| self.ranked_result(id, score))
+@@ -743,7 +744,8 @@ const PRECUT: &str = "SELECT rowid, -bm25(chunk_fts, ?2, ?3, ?4) AS raw
+ /// FHIR and Kubernetes with the pre-cut.
+ fn precut_size(query: &SearchQuery<'_>) -> Option<u32> {
+     let filtered = query.language.is_some() || query.path.is_some() || query.only.is_some();
+-    (!filtered).then(|| PRECUT_FACTOR.saturating_mul(query.limit))
++    let factor = std::env::var("PROBE_FACTOR").ok().and_then(|v| v.parse().ok()).unwrap_or(PRECUT_FACTOR);
++    (!filtered).then(|| factor.saturating_mul(query.limit))
+ }
+ 
+ /// The chunks of the symbols whose name key is in the JSON array `?1`:

@@ -21,7 +21,7 @@ use crate::{
     LocalTree, MAX_DOCUMENT_SIZE, Manifest, Result, SkipReason, Source, WalkOptions, decode_scip,
     document::split_document, manifest::excluded, read_scip_bytes, split_guidance, walk_local,
 };
-use codecite_spec::{SpecSection, split_spec};
+use codecite_spec::{SpecError, SpecSection, split_spec};
 
 /// What an index run did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -51,6 +51,13 @@ pub struct IndexSummary {
     /// Guidance read from a `path` with no `sha256` pin, whose rules reach
     /// agents whatever the file says now.
     pub unpinned_guidance: Vec<String>,
+    /// Document sources with `adapter = "spec"` whose page the spec reader
+    /// found in no spec layout, so they are generic documents.
+    pub spec_refused: Vec<String>,
+    /// Document sources stored as a spec whose manifest no longer names the
+    /// spec adapter, as one written before the key existed doesn't, so they
+    /// were split as generic documents.
+    pub spec_adapter_dropped: Vec<String>,
     /// What each source's SCIP index added, by source name.
     pub scip: Vec<(String, ScipSummary)>,
     /// Sources whose SCIP index has no `scip_sha256` pin, so its symbols and
@@ -87,10 +94,14 @@ pub struct IndexSummary {
 /// transaction, so queries see the old corpus until the run commits and a
 /// run that fails, or is killed, leaves it as it was. Each run is recorded
 /// in `index_run`, and a published one in `meta.manifest_hash` and each
-/// source's `index_run_id`.
+/// source's `index_run_id`. The published run also records `manifest_path`,
+/// the absolute path of the manifest file it read, for the pins check;
+/// `None` (a manifest built in memory, as for a work tree) forgets an
+/// earlier one.
 pub fn index_corpus(
     store: &mut Store,
     manifest: &Manifest,
+    manifest_path: Option<&Path>,
     options: &WalkOptions,
     fetcher: &Fetcher,
     clones: &Clones,
@@ -108,7 +119,7 @@ pub fn index_corpus(
             removed: summary.removed,
             chunks: summary.chunks,
         };
-        store.publish_run(run, &counts)?;
+        store.publish_run(run, &counts, manifest_path)?;
         Ok(summary)
     });
     published.map_err(
@@ -689,14 +700,44 @@ fn index_document(
         summary.unchanged += 1;
         return Ok(source_id);
     }
+    let hex = crate::fetch::hex(&hash);
+    // Stored generic because the spec reader refused these bytes before:
+    // it would again, so the page isn't read.
+    if wants_spec
+        && stored_as_spec == Some(false)
+        && store.adapter_refused(SPEC_ADAPTER, &hex, CHUNKER_VERSION)?
+    {
+        summary.spec_refused.push(doc.name.clone());
+        summary.unchanged += 1;
+        return Ok(source_id);
+    }
+    if stored_as_spec == Some(true) && !wants_spec {
+        summary.spec_adapter_dropped.push(doc.name.clone());
+    }
 
     let page = std::str::from_utf8(bytes).map_err(|_| Error::DocumentNotUtf8 {
         name: doc.name.clone(),
     })?;
-    // `SpecError` is `#[non_exhaustive]` and `UnknownFormat` its only
-    // variant, so a page the spec reader refuses for any reason is generic.
     let spec = if wants_spec {
-        split_spec(page).ok()
+        #[cfg(test)]
+        SPEC_READS.set(SPEC_READS.get() + 1);
+        match split_spec(page) {
+            Ok(spec) => Some(spec),
+            // The manifest named the adapter, so a page in no layout it
+            // reads is reported, and remembered so the next run needn't
+            // read it to know.
+            Err(SpecError::UnknownFormat) => {
+                store.set_adapter_refused(SPEC_ADAPTER, &hex, CHUNKER_VERSION)?;
+                summary.spec_refused.push(doc.name.clone());
+                None
+            }
+            Err(source) => {
+                return Err(Error::SpecRead {
+                    name: doc.name.clone(),
+                    source,
+                });
+            }
+        }
     } else {
         None
     };
@@ -764,6 +805,17 @@ fn index_document(
     summary.chunks += written;
     summary.written += 1;
     Ok(source_id)
+}
+
+/// The adapter name [`Store::set_adapter_refused`] records the spec
+/// reader's refusals under, as the manifest names it.
+const SPEC_ADAPTER: &str = "spec";
+
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread's index runs read a page with the spec
+    /// reader.
+    static SPEC_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Whether the document at `path` in the source was stored as guidance:
@@ -1051,6 +1103,18 @@ impl fmt::Display for IndexSummary {
                 "scip {name} is not pinned: give it a scip_sha256 so a changed index stops the run until it is reviewed"
             )?;
         }
+        for name in &self.spec_refused {
+            writeln!(
+                f,
+                "document {name} is not in a spec layout the spec adapter reads, so it is a generic document"
+            )?;
+        }
+        for name in &self.spec_adapter_dropped {
+            writeln!(
+                f,
+                "document {name} was read as a spec and is now a generic document: give it adapter = \"spec\" to keep its sections"
+            )?;
+        }
         for name in &self.unpinned_guidance {
             writeln!(
                 f,
@@ -1207,6 +1271,7 @@ mod tests {
             index_corpus(
                 &mut store,
                 manifest,
+                None,
                 &WalkOptions::default(),
                 &fetcher,
                 &clones,
@@ -2992,6 +3057,73 @@ mod tests {
     }
 
     #[test]
+    fn a_page_the_spec_adapter_refuses_is_reported_and_read_once() {
+        let server = Server::start();
+        server.set("/notes.html", PLAIN);
+        let corpus = Corpus::new();
+        let url = server.url("/notes.html");
+        let generic = manifest(vec![generic_document(url.clone(), &sha256(PLAIN))]);
+        let spec = manifest(vec![document(url, &sha256(PLAIN))]);
+
+        // Stored without the adapter first: no refusal to report.
+        let summary = corpus.index(&generic);
+        assert!(summary.spec_refused.is_empty(), "{summary:?}");
+
+        // Naming the adapter reads the page once, finds no spec layout,
+        // leaves the generic split stored and says so.
+        SPEC_READS.set(0);
+        let summary = corpus.index(&spec);
+        assert_eq!(summary.spec_refused, ["rfc9449"]);
+        assert_eq!((summary.unchanged, summary.written), (1, 0));
+        assert_eq!(SPEC_READS.get(), 1);
+        assert!(summary.to_string().contains(
+            "document rfc9449 is not in a spec layout the spec adapter reads, so it is a generic document"
+        ));
+
+        // The next run knows the answer without reading the page again.
+        let again = corpus.index(&spec);
+        assert_eq!(again.spec_refused, ["rfc9449"]);
+        assert_eq!((again.unchanged, again.written), (1, 0));
+        assert_eq!(SPEC_READS.get(), 1);
+
+        // A fresh corpus writes the generic split, reports it, and keeps
+        // the answer too.
+        let fresh = Corpus::new();
+        SPEC_READS.set(0);
+        let summary = fresh.index(&spec);
+        assert_eq!(summary.spec_refused, ["rfc9449"]);
+        assert_eq!((summary.unchanged, summary.written), (0, 1));
+        assert!(generic_rows(&fresh).0.1.is_some());
+        let again = fresh.index(&spec);
+        assert_eq!(again.spec_refused, ["rfc9449"]);
+        assert_eq!((again.unchanged, again.written), (1, 0));
+        assert_eq!(SPEC_READS.get(), 1);
+    }
+
+    #[test]
+    fn a_spec_whose_manifest_drops_the_adapter_is_reported() {
+        let server = Server::start();
+        server.set("/rfc9449.html", SPEC);
+        let corpus = Corpus::new();
+        let url = server.url("/rfc9449.html");
+        let spec = manifest(vec![document(url.clone(), &sha256(SPEC))]);
+        let generic = manifest(vec![generic_document(url, &sha256(SPEC))]);
+
+        let summary = corpus.index(&spec);
+        assert!(summary.spec_adapter_dropped.is_empty(), "{summary:?}");
+        // A manifest from before the adapter existed: the stored spec is
+        // split generic again, and the run says how to keep its sections.
+        let summary = corpus.index(&generic);
+        assert_eq!(summary.spec_adapter_dropped, ["rfc9449"]);
+        assert!(summary.to_string().contains(
+            "document rfc9449 was read as a spec and is now a generic document: give it adapter = \"spec\" to keep its sections"
+        ));
+        // Once it is generic there is nothing more to say.
+        let again = corpus.index(&generic);
+        assert!(again.spec_adapter_dropped.is_empty(), "{again:?}");
+    }
+
+    #[test]
     fn a_markdown_page_is_indexed_as_markdown() {
         let server = Server::start();
         let page = "# Notes\n\nSome text.\n\n## Usage\n\nRun it.\n";
@@ -3114,6 +3246,8 @@ mod tests {
             skipped_sources: vec![("client".into(), "use = \"excluded\"")],
             removed_sources: vec!["old".into()],
             unpinned_guidance: vec!["rules".into()],
+            spec_refused: vec!["notes".into()],
+            spec_adapter_dropped: vec!["rfc6749".into()],
             unpinned_scip: vec!["app".into()],
             scip: vec![(
                 "app".into(),
@@ -3144,6 +3278,8 @@ mod tests {
              scip app: 2 documents, 6 symbols given SCIP IDs, 3 added, 30 occurrences, 12 edges; \
              1 documents the source doesn't have; 2 past the end of their file; 1 IDs already defined by lib\n\
              scip app is not pinned: give it a scip_sha256 so a changed index stops the run until it is reviewed\n\
+             document notes is not in a spec layout the spec adapter reads, so it is a generic document\n\
+             document rfc6749 was read as a spec and is now a generic document: give it adapter = \"spec\" to keep its sections\n\
              guidance rules is not pinned: give it a sha256 so a changed rule stops the run until it is reviewed\n\
              elapsed: 1.25s"
         );
@@ -3249,7 +3385,7 @@ mod tests {
         let conn = corpus.sql();
         let mut stmt = conn
             .prepare(
-                "SELECT s.name, f.head, f.files, f.dirs, f.untracked
+                "SELECT s.name, f.head, f.files, f.dirs, f.untracked, f.git_state
                  FROM source_freshness f JOIN source s ON s.id = f.source_id
                  ORDER BY s.name",
             )
@@ -3257,8 +3393,15 @@ mod tests {
         stmt.query_map([], |row| {
             let (files, dirs, untracked): (Vec<u8>, Vec<u8>, Vec<u8>) =
                 (row.get(2)?, row.get(3)?, row.get(4)?);
-            let snapshot =
-                Snapshot::decode(&corpus.path(), row.get(1)?, &files, &dirs, &untracked).unwrap();
+            let snapshot = Snapshot::decode(
+                &corpus.path(),
+                row.get(1)?,
+                &files,
+                &dirs,
+                &untracked,
+                row.get(5)?,
+            )
+            .unwrap();
             Ok((row.get(0)?, snapshot))
         })
         .unwrap()
