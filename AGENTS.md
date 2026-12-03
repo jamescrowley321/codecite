@@ -13,7 +13,9 @@ results over a CLI, which AI agents also use, and an MCP server. Read `docs/desi
 | What | Where |
 | --- | --- |
 | Why and what: goals, architecture, decisions | `docs/design.md` — living, edited in place |
-| How to use it: manifests, commands, citation forms, MCP | `docs/usage.md` — living, edited in place |
+| How to use it: the everyday guide | `docs/usage.md` — living, edited in place; keep it short |
+| Every manifest field, command option, MCP tool and hook recipe | `docs/reference.md` — living, edited in place |
+| Specs: section citations, `requirements`, `diff`, example corpora | `docs/specs.md` — living, edited in place |
 | Work and status | GitHub milestones and issues — the only place status lives |
 | Design for one open question | `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` |
 | Steps for one issue | `docs/superpowers/plans/YYYY-MM-DD-<topic>.md` |
@@ -21,7 +23,7 @@ results over a CLI, which AI agents also use, and an MCP server. Read `docs/desi
 | Experiments and spikes, with their scripts and results | `experiments/<topic>/` — kept for re-running or scaling up |
 | Autonomous loop over the open issues | `ralph/` (see `ralph/README.md`) |
 | Working issues in Claude Code cloud sessions | `docs/cloud-sessions.md` |
-| Documentation site, published to <https://jamescrowley321.github.io/codecite/> | `website/` — renders `README.md`, `docs/usage.md`, `docs/design.md` and `evals/README.md` in place, so edit those files, never a copy |
+| Documentation site, published to <https://jamescrowley321.github.io/codecite/> | `website/` — renders `README.md`, `docs/usage.md`, `docs/reference.md`, `docs/specs.md`, `docs/design.md` and `evals/README.md` in place, so edit those files, never a copy |
 
 Specs and plans are committed with the PR that implements them and frozen once
 it merges. Do not go back and update them; update `docs/design.md` instead.

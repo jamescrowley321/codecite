@@ -7,77 +7,75 @@ import styles from './index.module.css';
 
 const GITHUB = 'https://github.com/jamescrowley321/codecite';
 
-// The search from the README's quick start, verbatim: the command, its
+// The search at the top of the README, verbatim: the command, its
 // summary line and its three hits. Each hit is split to color it, and its
 // kind and first line go on a second, indented line so nothing runs off the
 // panel; the CLI prints them on one line.
-const QUERY = 'codecite search demo "detect a repository license" --limit 3';
-const SUMMARY = '3 results · adapt · indexed 2026-11-26T16:03:24Z';
+const QUERY = 'codecite search codecite "detect license file" --limit 3';
+const SUMMARY = '3 results · adapt · indexed 2026-12-03T03:25:20Z';
 const HITS: [cite: string, kind: string, first: string][] = [
   [
-    'codecite@7728a43d1da7:crates/codecite-index/src/manifest.rs#L219-L227',
-    'function license',
-    '/// The license as the manifest writes it, when it gives one.',
-  ],
-  [
-    'codecite@7728a43d1da7:crates/codecite-index/src/license.rs#L126-L159',
+    'codecite@18975fee4cce:crates/codecite-index/src/license.rs#L126-L159',
     'function detect_license',
     "/// Matches the license files at `dir`'s top level. Only regular files",
   ],
   [
-    'codecite@7728a43d1da7:crates/codecite-index/src/license.rs#L274-L282',
+    'codecite@18975fee4cce:crates/codecite-index/src/license.rs#L274-L282',
     'function detect',
     'fn detect(files: &[(&str, &str)]) -> DetectedLicense {',
+  ],
+  [
+    'codecite@18975fee4cce:crates/codecite-index/src/manifest.rs#L219-L227',
+    'function license',
+    '/// The license as the manifest writes it, when it gives one.',
   ],
 ];
 
 // The parts of one citation, in order, with what each one pins.
 const CITATION: [part: string, label: string][] = [
   ['codecite', 'repository'],
-  ['@7728a43d1da7', 'pinned commit'],
+  ['@18975fee4cce', 'pinned commit'],
   [':crates/codecite-index/src/license.rs', 'file'],
   ['#L126-L159', 'lines'],
 ];
 
 const POINTS: {title: string; body: ReactNode}[] = [
   {
-    title: 'Code and prose in one ranking',
+    title: 'Find it without knowing its name',
     body: (
       <>
-        One BM25 ranking over code, docs and specs. Identifiers match however
-        they are written: <code>validate token</code> finds{' '}
-        <code>validateToken</code>, <code>validate_token</code> and{' '}
-        <code>validate-token</code>.
+        Code and docs are ranked together, and names match however they are
+        written: <code>validate token</code> finds <code>validateToken</code>,{' '}
+        <code>validate_token</code> and <code>validate-token</code>.
       </>
     ),
   },
   {
-    title: 'Built for agents',
+    title: 'Less context for agents',
     body: (
       <>
-        An MCP server whose tools return the same JSON as the CLI, a Claude
-        Code plugin, and hooks that put codecite&rsquo;s answers next to an
-        agent&rsquo;s own grep.
+        An agent gets a short ranked list, not a wall of grep output, then
+        reads only the lines it needs. It works over the CLI, an MCP server
+        or the Claude Code plugin.
       </>
     ),
   },
   {
-    title: 'Pinned and local',
+    title: 'Local and fast',
     body: (
       <>
-        Git sources are pinned at a commit and documents by sha256. One SQLite
-        file per corpus, no telemetry, and after the first run indexing works
-        offline.
+        One binary and one SQLite file per index. There is no server and no
+        telemetry, and re-indexing only rewrites what changed.
       </>
     ),
   },
   {
-    title: 'Measured, not assumed',
+    title: 'Tested against agents without it',
     body: (
       <>
-        An A/B eval runs the same agent on the same task with and without
-        codecite. A change that makes agents pass less often or run much
-        slower loses the gate.
+        An A/B eval gives the same agent the same task with and without
+        codecite. A change that makes agents fail more often or run much
+        slower doesn&rsquo;t ship.
       </>
     ),
   },
@@ -87,22 +85,22 @@ const DOCS: {to: string; title: string; body: string}[] = [
   {
     to: '/docs',
     title: 'Overview and quick start',
-    body: 'Install, index a first repository and connect an agent.',
+    body: 'What codecite does, how to install it, and a four-step quick start.',
   },
   {
     to: '/docs/usage',
     title: 'Using codecite',
-    body: 'Manifests, indexing, search, citation forms, hooks, the plugin and connecting an agent.',
+    body: 'Index a repository, search it, read what you find and connect an agent.',
   },
   {
     to: '/docs/evals',
     title: 'Evaluation',
-    body: 'The A/B agent eval and the benchmarks that decide whether codecite earns its place.',
+    body: 'How codecite is tested against agents working without it.',
   },
   {
     to: '/docs/design',
     title: 'Design',
-    body: 'Goals, architecture, data model, ranking, licensing and security.',
+    body: 'Goals, architecture and the decisions behind them.',
   },
 ];
 
@@ -137,20 +135,20 @@ function Terminal(): ReactNode {
 export default function Home(): ReactNode {
   return (
     <Layout
-      title="Cited code search for AI agents"
-      description="codecite runs inside a repository, indexes its code and docs into one SQLite file and answers you and your AI coding agents with ranked results, each cited to the exact lines it came from.">
+      title="Search your code and docs, get exact references back"
+      description="codecite searches a repository's code and docs from the terminal and answers with exact file-and-line references that you, or your AI coding agent, can open and check.">
       <main className={styles.page}>
         <header className={styles.hero}>
           <div className={styles.wrap}>
             <h1 className={styles.title}>
-              Ranked, cited answers about your code and docs, for AI coding
-              agents.
+              Search your code and docs. Get exact references back.
             </h1>
             <p className={styles.lede}>
-              codecite is a single Rust binary that indexes your repositories
-              and the documents kept with them into one SQLite file per
-              corpus. Agents query it over a CLI or an MCP server, and every
-              result says exactly where it came from.
+              Ask codecite in plain words and get the matching functions,
+              classes and doc sections, best first. Every hit says exactly
+              which file and lines it came from, so you, or your AI coding
+              agent, can open it and check. It works from a terminal or over
+              MCP, and it all stays local.
             </p>
             <div className={styles.actions}>
               <Link className="button button--primary button--lg" to="/docs">
@@ -192,7 +190,7 @@ export default function Home(): ReactNode {
         <section className={`${styles.section} ${styles.alt}`} aria-labelledby="why">
           <div className={styles.wrap}>
             <h2 id="why" className={styles.h2}>
-              Why agents reach for it
+              Why use it
             </h2>
             <div className={styles.points}>
               {POINTS.map(({title, body}) => (
@@ -223,8 +221,8 @@ export default function Home(): ReactNode {
               <p className={styles.prose}>Then register the MCP server with your agent, for example Claude Code:</p>
               <CodeBlock language="sh">claude mcp add codecite -- codecite mcp</CodeBlock>
               <p className={styles.prose}>
-                The <Link to="/docs">quick start</Link> walks through adding,
-                indexing and searching a first corpus.
+                The <Link to="/docs">quick start</Link> walks through indexing
+                and searching the repository you are in.
               </p>
             </div>
           </div>
