@@ -19,7 +19,7 @@ mod imports;
 pub use imports::{imports, imports_dependency};
 
 mod invisible;
-pub use invisible::is_invisible_format;
+pub use invisible::{escape_controls, is_invisible_format};
 
 mod language;
 pub use language::Language;

@@ -1,0 +1,82 @@
+# The examples the docs show. Each one's output is written to
+# output/<name>.txt; a doc block after `<!-- example: <name> -->` must equal
+# it. See README.md for the fields.
+
+# Indexing, as `build` recorded it from scratch.
+
+[[example]]
+name = "index-linux"
+corpus = "linux"
+argv = ["index", "linux"]
+
+[[example]]
+name = "index-codecite"
+corpus = "codecite"
+argv = ["index", "codecite"]
+
+# Linux: search by name, read the hit, find definitions, grep.
+
+[[example]]
+name = "search-vfs-read"
+corpus = "linux"
+argv = ["search", "linux", "vfs_read", "--limit", "3"]
+
+[[example]]
+name = "read-vfs-read"
+corpus = "linux"
+from = "search-vfs-read:first_citation"
+argv = ["read", "linux", "{citation}", "--max-lines", "6"]
+
+[[example]]
+name = "def-vfs-read"
+corpus = "linux"
+argv = ["def", "linux", "vfs_read"]
+
+# The header and the first five of many definitions.
+[[example]]
+name = "def-probe"
+corpus = "linux"
+argv = ["def", "linux", "probe"]
+max_lines = 6
+
+[[example]]
+name = "grep-preadv2"
+corpus = "linux"
+argv = ["grep", "linux", 'SYSCALL_DEFINE\d\(preadv2']
+
+# rg on the checkout, sorted by path so the head is the same every run.
+[[example]]
+name = "rg-vfs-read-head"
+corpus = "linux"
+tool = "rg"
+argv = ["-n", "--sort", "path", "vfs_read"]
+max_lines = 5
+
+# The README's quick start: codecite's own source.
+
+[[example]]
+name = "search-codecite"
+corpus = "codecite"
+argv = ["search", "codecite", "detect license file", "--limit", "3"]
+
+[[example]]
+name = "read-codecite"
+corpus = "codecite"
+from = "search-codecite:first_citation"
+argv = ["read", "codecite", "{citation}", "--max-lines", "3"]
+
+# The call graph, on ripgrep's rust-analyzer SCIP index: Linux has none.
+# walk_builder (crates/core/flags/hiargs.rs) builds the directory walker. Its
+# name is unique in the corpus, so the graph tools need no SCIP ID, and its
+# four callers are ripgrep's four top-level modes (search, search_parallel,
+# files, files_parallel): enough to show a walk, short enough to print whole.
+
+[[example]]
+name = "graph-callers-ripgrep"
+corpus = "ripgrep"
+argv = ["graph", "callers", "ripgrep", "walk_builder"]
+
+[[example]]
+name = "refs-ripgrep"
+corpus = "ripgrep"
+argv = ["refs", "ripgrep", "walk_builder"]

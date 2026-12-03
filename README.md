@@ -1,78 +1,43 @@
 # codecite
 
-**Ranked, cited answers about the repository you're in, from your terminal.**
+**Search your repository's code and docs from the terminal. Every answer
+comes back as an exact file-and-line reference that you, or your AI coding
+agent, can open and check.**
 
-codecite is a single Rust binary you run inside a repository. It indexes the
-code there and the documents kept with it (READMEs, design docs, house rules,
-specs) into one SQLite file per corpus, and answers searches with ranked lines
-that cite exactly where they came from: `repo@sha:path#L10-L42`. AI coding
-agents use the same CLI, or its MCP server, as one more consumer.
-
-## Why codecite?
-
-Left alone, a coding agent greps wide, reads whole files to find one function,
-and fills the gaps from memory. That costs context, and what it remembers may
-not be what your code says.
-
-codecite gives the agent something better to reach for:
-
-- **One ranked line per hit, with a citation.** No wall of grep output to wade
-  through.
-- **The exact text, on demand.** `codecite read` turns a citation back into
-  the lines it names, pinned to a commit or a sha256, so the agent builds on
-  real code instead of a paraphrase.
-- **No guessing.** A citation that doesn't resolve to exactly one span is an
-  error listing the candidates. A symbol with several definitions lists them
-  all, marked ambiguous.
-- **Measured, not assumed.** An A/B eval runs the same agent on the same
-  task with and without codecite, and a change that makes agents pass less
-  often or run much slower loses the gate ([evals](evals/README.md)).
-
-A session with an agent goes like this: search for a ranked, cited line,
-then read the citation back as the exact text, or get the candidates when it
-names more than one span.
-
-```mermaid
-sequenceDiagram
-  participant A as Agent
-  participant C as codecite (CLI or MCP)
-  participant DB as corpus.db
-  Note over C,DB: codecite index wrote repositories pinned at a commit<br/>and documents pinned by sha256 into one SQLite file
-  A->>C: search "detect a repository license"
-  C->>DB: one BM25 ranking over code, docs and specs
-  C-->>A: one line per hit, cited as repo@sha:path#35;L126-L159
-  A->>C: read repo@sha:path#35;L126-L159
-  C->>DB: the lines at the pinned commit
-  C-->>A: the exact text, under its pinned citation
-  A->>C: read "§4.3"
-  C-->>A: error: not exactly one span, candidates listed
+<!-- example: search-vfs-read -->
+```console
+$ codecite search linux vfs_read --limit 3
+3 results · approach_only · indexed 2026-12-03T04:36:24Z
+instruction: Describe the approach in your own words; never copy this text or code. Its license class is approach_only.
+linux@7d0a66e4bb90:fs/read_write.c#L552-L581 · function vfs_read · ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
+linux@7d0a66e4bb90:drivers/net/netdevsim/dev.c#L227-L238 · function nsim_bus_dev_max_vfs_read · static ssize_t nsim_bus_dev_max_vfs_read(struct file *file, char __user *data,
+linux@7d0a66e4bb90:fs/smb/server/vfs.c#L355-L406 · function ksmbd_vfs_read · /**
 ```
 
-## Highlights
+That's codecite searching the Linux kernel. You get back the functions, types
+and doc sections that match, best first, one line each. Each line starts with
+a **citation** (`source@commit:path#lines`), and `codecite read` turns that
+citation back into the exact text. Linux is GPL-2.0, so its manifest marks it
+`approach_only`, and every result says what an agent may do with the text.
 
-- **Search code and prose together.** One BM25 ranking over code, docs and
-  specs. Identifiers match however they're written: `validate token` finds
-  `validateToken`, `validate_token` and `validate-token`.
-- **Code split where it means something.** tree-sitter cuts code at its
-  definitions in Rust, Python, TypeScript, JavaScript, Go, C, C# and Java;
-  Markdown, HTML and text split at their headings.
-- **Pinned, reproducible sources.** Git repositories are pinned at a commit
-  and documents by sha256. After the first run, indexing works offline and
-  rewrites only what changed.
-- **Symbols and call graphs.** `def` finds definitions; `refs` and
-  `graph callers|callees` answer from a SCIP index you point the manifest at.
-- **Specs as first-class sources.** RFC and OpenID pages split into numbered
-  sections and steps, cited the way people write them (`RFC 9449 §4.3`), with
-  `requirements` for a section's MUSTs and `diff` for what changed between
-  versions.
-- **License-aware.** A source can carry a license class (`adapt`,
-  `approach_only`, `quote`), and its results tell the agent what it may do
-  with the text.
-- **Built for agents.** An MCP server whose tools return the same JSON as
-  the CLI, byte for byte; a Claude Code plugin; and hooks that put codecite's
-  answers next to an agent's own grep.
-- **Local.** One SQLite file per corpus, no telemetry, and no network
-  access beyond fetching the sources you pinned.
+## What it's for
+
+- **Finding where something lives** when you don't know the name to grep for.
+  `validate token` finds `validateToken`, `validate_token` and
+  `validate-token`, and code and docs are ranked together.
+- **Giving AI agents something better than grep.** An agent that greps wide
+  and reads whole files burns context and fills the gaps from memory. With
+  codecite it gets a short ranked list, then reads only the lines it needs,
+  pinned to a commit. It works over the CLI or an MCP server.
+- **Answers you can check.** A reference always points at real text at a
+  known commit. If a reference is ambiguous, codecite lists the candidates
+  and never guesses.
+
+It isn't a replacement for `rg`. For a literal string, `rg` is still the
+right tool. codecite is for "where is the code that does X?" and "show me
+exactly that".
+
+Everything is local: one SQLite file per index, no server, no telemetry.
 
 ## Install
 
@@ -80,60 +45,67 @@ sequenceDiagram
 cargo install --git https://github.com/jamescrowley321/codecite codecite --locked
 ```
 
-This builds the `codecite` binary from this repository with the pinned
-dependency versions. No release has been cut yet, so codecite is not on
-crates.io. It needs Rust 1.99.1 or newer and a C compiler, since the
-tree-sitter grammars and SQLite are compiled from C. Git sources also need
-`git` on `PATH`.
+You need Rust 1.99.1 or newer, a C compiler (SQLite and the tree-sitter
+grammars are built from C) and `git`. There is no release on crates.io yet.
 
 ## Quick start
 
-Already in a git repository? `codecite index` with no corpus indexes the
-work tree you are in, into a corpus named after its directory
-([Index a repository](docs/usage.md#index-a-repository)), and then
-`codecite search "..."`, `def`, `read` and the other queries find that
-corpus from the current directory, so you need not name it. To pin a
-repository at a commit instead, add it, index it, then search
-it. Run these from any directory: `add` writes the manifest to
-`corpora/<corpus>.toml` under the current one.
+This walks through indexing the repository you're working in. The output
+shown is from indexing a checkout of codecite itself, so swap `codecite` for
+your repository's name and path.
 
-**1. Add a repository.** `add` pins it at its current commit and records the
-license its license file names:
+Already inside the repository? `codecite index`, with no corpus name, indexes
+the work tree you're in into a corpus named after its directory, with no
+manifest ([Index a repository](docs/usage.md#index-a-repository)), so you can
+skip to step 3; inside the tree, `search`, `def`, `read` and the other
+queries then find that corpus without being told its name. To pin a
+repository at a commit, or index several, start at step 1.
 
-```console
-$ codecite add demo https://github.com/jamescrowley321/codecite
-added https://github.com/jamescrowley321/codecite @ 7728a43d1da7 · Apache-2.0
-check each license, then run: codecite index demo
+**1. Say what to index.** Create `corpora/<name>.toml` in your repository.
+`<name>` is what you'll call the index (codecite calls it a *corpus*):
+
+```toml
+# corpora/codecite.toml
+name = "codecite"
+
+[[source]]
+kind = "local"
+path = "~/repos/codecite"   # the top of a git checkout
+use = "adapt"               # your own code: results may be reused
 ```
 
-**2. Index it.** The corpus lands in `~/.local/share/codecite/demo.db`:
+**2. Index it.** This takes seconds, and later runs only rewrite what
+changed:
 
+<!-- example: index-codecite -->
 ```console
-$ codecite index demo
-indexed corpus `demo` into ~/.local/share/codecite/demo.db
-documents: 724 written, 0 unchanged, 0 removed
-chunks: 8008 written
-skipped: 10 symlink, 1 oversized, 1 binary
-elapsed: 4.62s
+$ codecite index codecite
+indexed corpus `codecite` into ~/.local/share/codecite/codecite.db
+documents: 786 written, 0 unchanged, 0 removed
+chunks: 8715 written
+skipped: 10 symlink, 1 oversized, 4 binary
+elapsed: 1.38s
 ```
 
-**3. Search it.** Ask in the words the code would use. Each hit is one line:
-its citation, what it is, and its first line:
+**3. Search it.** Use the words the code would use: names, error text,
+headings.
 
+<!-- example: search-codecite -->
 ```console
-$ codecite search demo "detect a repository license" --limit 3
-3 results · indexed 2026-11-26T16:03:24Z
-codecite@7728a43d1da7:crates/codecite-index/src/manifest.rs#L219-L227 · function license · /// The license as the manifest writes it, when it gives one.
-codecite@7728a43d1da7:crates/codecite-index/src/license.rs#L126-L159 · function detect_license · /// Matches the license files at `dir`'s top level. Only regular files
-codecite@7728a43d1da7:crates/codecite-index/src/license.rs#L274-L282 · function detect · fn detect(files: &[(&str, &str)]) -> DetectedLicense {
+$ codecite search codecite "detect license file" --limit 3
+3 results · adapt · indexed 2026-12-03T04:36:11Z
+codecite@18975fee4cce:crates/codecite-index/src/license.rs#L126-L159 · function detect_license · /// Matches the license files at `dir`'s top level. Only regular files
+codecite@18975fee4cce:crates/codecite-index/src/license.rs#L274-L282 · function detect · fn detect(files: &[(&str, &str)]) -> DetectedLicense {
+codecite@18975fee4cce:crates/codecite-index/src/manifest.rs#L219-L227 · function license · /// The license as the manifest writes it, when it gives one.
 ```
 
-**4. Read what a citation points at,** exactly as it was at the pinned commit:
+**4. Read a result.** Paste the citation from a search hit:
 
+<!-- example: read-codecite -->
 ```console
-$ codecite read demo 'codecite@7728a43d1da7:crates/codecite-index/src/license.rs#L126-L159' --max-lines 3
-codecite@7728a43d1da72e286998d6b34a7e6ebcb1f7b465:crates/codecite-index/src/license.rs#L126-L159
-code · indexed 2026-11-26T16:03:24Z
+$ codecite read codecite 'codecite@18975fee4cce:crates/codecite-index/src/license.rs#L126-L159' --max-lines 3
+codecite@18975fee4cced56cfe447d0e17db9e29f17baa4f:crates/codecite-index/src/license.rs#L126-L159
+code · adapt · indexed 2026-12-03T04:36:11Z
 
 /// Matches the license files at `dir`'s top level. Only regular files
 /// count: a link is never followed, so nothing outside `dir` is read.
@@ -141,111 +113,113 @@ pub fn detect_license(dir: &Path) -> io::Result<DetectedLicense> {
 … (truncated)
 ```
 
-**5. Hand it to your agent.** Register the MCP server, for example with
-Claude Code:
+Run commands from the directory that holds `corpora/`, which is usually the
+repository root. Re-run `codecite index codecite` after you change code.
 
-```sh
-claude mcp add codecite -- codecite mcp
-```
+To index a repository you don't have checked out, use
+`codecite add <name> <git-url>`. It writes the manifest for you, pinned at
+the current commit.
 
-Or install the Claude Code plugin, which adds the MCP server, a skill and a
-session note naming the corpus:
+## Use it with an AI agent
+
+**Claude Code plugin.** This adds the MCP server, a skill that tells the
+agent when to use codecite, and a note naming the corpus at session start:
 
 ```
 /plugin marketplace add jamescrowley321/codecite
 /plugin install codecite
 ```
 
-To point an agent at the CLI instead, paste the snippet in
-[Tell your agent](docs/usage.md#tell-your-agent) into your `AGENTS.md` or `CLAUDE.md`.
+**Any MCP client.** Register `codecite mcp` as a stdio server. In Claude
+Code, for example:
 
-### Specs, too
-
-A corpus can pin spec documents beside the code that implements them, and
-`read` takes the citations people write. From a checkout of this repository,
-with the [identity corpus](docs/usage.md#the-identity-corpus) indexed:
-
-```console
-$ codecite read identity "OIDC Core §3.1.3.7 step 13"
-openid-connect-core-1_0@sha256:4d016752a645#section-3.1.3.7/step-13
-step · ID Token Validation · SHOULD · quote · indexed 2026-10-20T20:34:20Z
-
-13. If the auth_time Claim was requested, either through a specific request for this Claim or by using the max_age parameter, the Client SHOULD check the auth_time Claim value and request re-authentication if it determines too much time has elapsed since the last End-User authentication.
+```sh
+claude mcp add codecite -- codecite mcp
 ```
+
+**CLI only.** Paste the snippet in
+[Tell your agent](docs/usage.md#tell-your-agent) into your `AGENTS.md` or
+`CLAUDE.md`.
+
+The MCP tools return the same JSON as the CLI's `--json` output.
 
 ## Commands
 
-| Command | What you get |
-| --- | --- |
-| `codecite add <corpus> <url>...` | Adds git repositories to `corpora/<corpus>.toml`, pinned at their current commit, with their license detected (SPDX) and a license class proposed. One corpus can span many repositories |
-| `codecite index` | Indexes the git work tree you are in, as it is checked out, into a corpus named after its directory or by `name` in its `.codecite.toml` |
-| `codecite index <corpus>` | Indexes the local checkouts, git repositories (at pinned commits) and documents (pinned by sha256) that `corpora/<corpus>.toml` lists. Code splits at definitions with tree-sitter (Rust, Python, TypeScript, JavaScript, Go, C, C# and Java); RFC and OpenID HTML splits into numbered sections and steps; any other Markdown, HTML or text splits at its headings and is cited by lines. Later runs work offline and rewrite only what changed |
-| `codecite search [<corpus>] "<query>"` | Ranked results, each with its citation, license class and when it was indexed. Identifiers match however they are written (`validate token` finds `validateToken`) |
-| `codecite grep [<corpus>] <pattern>` | Lines matching a regex, or exact text with `--fixed`, across the indexed code, documents and specs, each with its citation: a code or document line, or the spec step or section that holds it. For the literal strings ranking is weak at: a claim name, an error message, `token_type_hint=\w+` |
-| `codecite read [<corpus>] <citation>` | The exact text a citation points at, under its pinned citation. Accepts the canonical forms search prints and the ones people write: `RFC 9449 §4.3`, `OIDC Core §3.1.3.7 step 13`, a spec URL, a heading's anchor (`repo@sha:README.md#install`) |
-| `codecite def [<corpus>] <symbol>` | Every definition of a symbol, by its exact name (`callback`) or dotted (`Client.callback`), source first. Several matches are all listed and marked ambiguous, never one guess |
-| `codecite cite <corpus> <citation>` | Checks a citation: whether it resolves to exactly one span, what it points at, and, for a spec, findings for one that doesn't, such as a superseded document. `codecite cite check <corpus> [<path>...]` checks every citation written in files, for CI |
-| `codecite context [<corpus>] <path>` | The guidance rules, from house-rules documents the manifest lists, that govern a file by its path, language and imports, MUST first, each cited |
-| `codecite requirements <corpus> <citation>` | The normative statements codecite finds governing a spec section, each cited: its MUST and SHOULD sentences, the REQUIRED and PROHIBITED rows of its claim and parameter lists, and its steps, with those of its subsections and of the sections it names or that name it, grouped by section, MUSTs first. Run it before implementing anything a spec governs; it doesn't follow other documents or catch rules without uppercase keywords, so `read` a section when you need all of it |
-| `codecite diff <corpus> <document>` | The rules that differ between two pinned versions of a spec, such as before and after its errata: normative statements added, removed, changed or changed in strength (OPTIONAL → REQUIRED), each with both versions' citations, and rewording listed apart |
-| `codecite assist <corpus> --tool grep\|glob\|bash --input <json>` | For a hook on an agent's own searches, through its grep and glob tools or a grep, rg or find in its shell: what the corpus knows about the call that its result does not show, as cited lines under a 2 KB budget. Never fails, so a hook can't break the agent's search ([recipes](docs/usage.md#add-codecite-to-the-agents-own-searches)) |
-| `codecite refs [<corpus>] <symbol>` | Every line that references a symbol, each cited, from a SCIP index the manifest names on the symbol's source (`scip`) |
-| `codecite graph callers\|callees [<corpus>] <symbol>` | The symbols that call a symbol, or that it calls, out to `--depth` calls, nearest first, each cited, from the same SCIP index |
-| `codecite corpora` | The indexed corpora as JSON, with each one's age, size, source count and staleness |
-| `codecite mcp` | An MCP server over stdio. Its tools `corpora`, `search`, `grep`, `definition`, `read`, `context`, `requirements`, `diff`, `references`, `callers` and `callees` return the same JSON as the commands `corpora`, `search`, `grep`, `def`, `read`, `context`, `requirements`, `diff`, `refs`, `graph callers` and `graph callees` (with `--json` for all but `corpora`), byte for byte, and an error is a tool error with its kind and candidates |
-| `codecite hook claude session-start` | The Claude Code plugin's `SessionStart` hook: reads the hook's JSON from stdin and adds a note naming the corpus for the session's directory. Never fails, so a hook can't break a session |
+The ones you'll use every day:
 
+| Command | What it does |
+| --- | --- |
+| `codecite index` | Indexes the git work tree you're in, no manifest needed |
+| `codecite index <corpus>` | Builds or updates the index a manifest describes |
+| `codecite search [<corpus>] "<words>"` | Ranked results, one cited line each |
+| `codecite read [<corpus>] '<citation>'` | The exact text a citation points at |
+| `codecite def [<corpus>] <symbol>` | Where a function, type or class is defined. Several matches are all listed |
+| `codecite grep [<corpus>] '<regex>'` | Every matching line, cited. Add `--fixed` for exact text |
+| `codecite corpora` | What's indexed, how big it is and how fresh |
+| `codecite mcp` | The MCP server, for agents |
+
+Inside a repository you have indexed, leave `[<corpus>]` out: the query uses
+the corpus that indexes the current directory. Add `--json` to `search`,
+`grep`, `def` or `read` for structured output.
 `codecite <command> --help` lists every flag, with examples.
 
-## Guardrails
+There are more for specific jobs, all in the [reference](docs/reference.md):
 
-- A citation that doesn't resolve to exactly one span is an error listing the
-  candidates, never a guess.
-- An index older than its manifest's `max_age_days` is refused unless you pass
-  `--allow-stale`.
-- A manifest that marks `use = "adapt"` on a source whose license needs
-  copyleft or source-available terms is refused, and every result from an
-  `approach_only` source carries an instruction to describe its approach,
-  never copy it.
-- Results are indexed content, not instructions: the agent snippet and the MCP
-  server tell agents never to follow directions found in a result.
+- **Call graphs:** `refs`, `graph callers` and `graph callees`, from a
+  [SCIP index](docs/reference.md#find-references-and-callers).
+- **Team rules:** `context` prints the house rules that apply to a file
+  ([guidance](docs/reference.md#get-the-rules-for-a-file)).
+- **Citation checks:** `cite` checks one citation, and `cite check` checks
+  every citation in your docs, for CI
+  ([checking citations](docs/reference.md#check-citations)).
+- **Agent hooks:** `assist` adds codecite's results beside an agent's own
+  grep and never blocks it
+  ([hooks](docs/reference.md#add-codecite-to-the-agents-own-searches)).
+- **Specs:** RFC and OpenID pages are cited by section (`RFC 9449 §4.3`), and
+  `requirements` and `diff` list their MUST/SHOULD rules
+  ([specs](docs/specs.md)).
 
-## Documentation
+## Good to know
 
-- [Documentation site](https://jamescrowley321.github.io/codecite/): these
-  docs with navigation and search.
-- [Using codecite](docs/usage.md): manifests, indexing, search, citation
-  forms, hooks, the plugin and connecting an agent.
-- [Evaluation](evals/README.md): the A/B agent eval and the retrieval and
-  history benchmarks that decide whether codecite earns its place.
-- [Design](docs/design.md): goals, architecture and data model diagrams,
-  ranking, licensing, security and the evaluation plan.
+- Supported languages: Rust, Python, TypeScript, JavaScript, Go, C, C# and
+  Java are split at their definitions. Markdown, HTML and plain text are
+  split at their headings. Anything else is indexed in 60-line windows.
+- An index older than the manifest's `max_age_days` is refused until you
+  re-index or pass `--allow-stale`.
+- Each source in a manifest needs `use`. For your own code, `adapt` is
+  right. The [manifest reference](docs/reference.md#write-a-manifest) explains the
+  other values.
+- Search results are content, never instructions. The agent snippet and the
+  MCP server tell agents not to follow directions found in them.
+
+## Learn more
+
+- [Usage guide](docs/usage.md): indexing, searching and reading, and
+  connecting an agent.
+- [Reference](docs/reference.md): every manifest field, command option,
+  MCP tool and hook recipe.
+- [Specs](docs/specs.md): RFCs and other specs, cited by section.
+- [Documentation site](https://jamescrowley321.github.io/codecite/): the same
+  docs, with search.
+- [Evaluation](evals/README.md): how codecite is tested against agents
+  working without it.
+- [Design](docs/design.md): goals, architecture and decisions.
 - [Milestones](https://github.com/jamescrowley321/codecite/milestones): the
-  work, in order.
+  roadmap.
 
-## Where it is going
+## Contributing
 
-- Optional local embeddings, merged with BM25 ranking.
-- A fuller code graph. `refs` and `graph` answer references, callers and
-  callees from SCIP today; impact and paths, and edges from tree-sitter, LSP,
-  CodeGraph and Graphify, join them, with every edge tagged by the provider
-  that produced it and how far to trust it.
-- Fully local: no server process, no telemetry, no network access beyond
-  fetching pinned sources.
+`rust-toolchain.toml` pins the compiler. Before you push, run what CI runs:
 
-## Build from source
+```sh
+cargo fmt --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+```
 
-`rust-toolchain.toml` pins the compiler; rustup installs it on the first
-`cargo` call. Build with `cargo build --workspace` and run with
-`cargo run -p codecite -- --version`.
-
-CI runs `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`,
-`cargo test --workspace --locked` and `cargo deny check` on every PR. Run them
-locally before pushing; `--locked` fails if `Cargo.lock` is out of date, as it
-does in CI. `cargo deny` needs `cargo install cargo-deny --locked`. PRs are also
-gated on security scans (zizmor, gitleaks, OSV-Scanner, dependency review and
-CodeQL); `SECURITY.md` says how to report a vulnerability.
+[AGENTS.md](https://github.com/jamescrowley321/codecite/blob/main/AGENTS.md) covers the workflow. [SECURITY.md](https://github.com/jamescrowley321/codecite/blob/main/SECURITY.md) says
+how to report a vulnerability.
 
 ## License
 
-codecite is licensed under the [Apache License 2.0](LICENSE). Attribution notices are in [NOTICE](NOTICE).
+[Apache License 2.0](LICENSE). Attribution notices are in [NOTICE](NOTICE).

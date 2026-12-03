@@ -285,13 +285,17 @@ impl Store {
         Ok(())
     }
 
-    /// Forgets the recorded manifest, for a run that read none: a corpus
-    /// indexed from its work tree pins nothing, so a manifest path left
-    /// from an earlier run would check pins it no longer follows.
-    pub fn clear_manifest_path(&mut self) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM meta WHERE key = 'manifest_path'", [])?;
-        Ok(())
+    /// Records `path` as the manifest the last run read, or forgets the
+    /// record when `path` is `None`.
+    pub(super) fn write_manifest_path(&mut self, path: Option<&Path>) -> Result<()> {
+        match path {
+            Some(path) => self.set_manifest_path(path),
+            None => {
+                self.conn
+                    .execute("DELETE FROM meta WHERE key = 'manifest_path'", [])?;
+                Ok(())
+            }
+        }
     }
 
     /// The manifest the last index run read, when it recorded one.
@@ -643,17 +647,19 @@ mod tests {
     }
 
     #[test]
-    fn clearing_the_manifest_path_forgets_it() {
+    fn writing_no_manifest_path_forgets_it() {
         let dir = tempfile::tempdir().unwrap();
         let mut store = Store::open_read_write(&dir.path().join("app.db")).unwrap();
-        // Clearing when nothing is recorded is fine.
-        store.clear_manifest_path().unwrap();
-        store.set_manifest_path(Path::new("/m/app.toml")).unwrap();
+        // Forgetting when nothing is recorded is fine.
+        store.write_manifest_path(None).unwrap();
+        store
+            .write_manifest_path(Some(Path::new("/m/app.toml")))
+            .unwrap();
         assert_eq!(
             store.manifest_path().unwrap(),
             Some(PathBuf::from("/m/app.toml"))
         );
-        store.clear_manifest_path().unwrap();
+        store.write_manifest_path(None).unwrap();
         assert_eq!(store.manifest_path().unwrap(), None);
     }
 
