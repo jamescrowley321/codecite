@@ -565,7 +565,7 @@ fn parse_source(
 /// Whether `s` is exactly `len` digits of lowercase hex.
 /// Compiles each role's globs on its own, so an error names the role whose
 /// glob is bad.
-fn check_roles(roles: &RoleGlobs) -> Result<(), (&'static str, String)> {
+pub(crate) fn check_roles(roles: &RoleGlobs) -> Result<(), (&'static str, String)> {
     let one = [
         (
             "test",

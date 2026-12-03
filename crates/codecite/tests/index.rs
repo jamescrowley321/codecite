@@ -30,10 +30,17 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(status.success(), "git {args:?}");
 }
 
-/// Runs the binary in `cwd` with its data directory under `home`.
+/// Runs the binary in `cwd` with its data directory under `home`. git
+/// never looks above `home`'s parent for a repository, so a temp dir inside
+/// a checkout still counts as outside every repository.
 fn codecite(cwd: &Path, home: &Path, args: &[&str]) -> Output {
+    let ceiling = home.canonicalize().unwrap();
     Command::new(env!("CARGO_BIN_EXE_codecite"))
         .current_dir(cwd)
+        .env(
+            "GIT_CEILING_DIRECTORIES",
+            ceiling.parent().unwrap_or(&ceiling),
+        )
         .env("HOME", home)
         .env("XDG_DATA_HOME", home.join("data"))
         .env("XDG_CACHE_HOME", home.join("cache"))
@@ -306,4 +313,236 @@ fn documents_are_pinned_by_hash_and_cached() {
             .join(SPEC_SHA256)
             .is_file()
     );
+}
+
+/// A repository at `dir` whose one commit holds `files` (path, text).
+fn repo_with(dir: &Path, files: &[(&str, &str)]) {
+    fs::create_dir_all(dir).unwrap();
+    git(dir, &["init", "-q"]);
+    for (path, text) in files {
+        let path = dir.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    git(dir, &["add", "."]);
+    git(dir, &["commit", "-q", "-m", "init"]);
+}
+
+/// The stderr of a run that must fail.
+fn stderr(output: &Output) -> String {
+    assert!(!output.status.success(), "succeeded unexpectedly");
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+#[test]
+fn index_without_a_corpus_indexes_the_work_tree() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let repo = tmp.path().join("app");
+    repo_with(&repo, &[("src/lib.rs", "pub fn validate_token() {}\n")]);
+
+    // From a subdirectory: the corpus is the whole tree, named after it.
+    let first = stdout(&codecite(&repo.join("src"), home, &["index"]));
+    let db = home.join("data/codecite/app.db");
+    assert!(
+        first.contains(&format!("indexed corpus `app` into {}", db.display())),
+        "{first}"
+    );
+    assert!(first.contains("documents: 1 written"), "{first}");
+    assert!(db.is_file());
+    let found = stdout(&codecite(home, home, &["search", "app", "validate_token"]));
+    assert!(found.contains("src/lib.rs"), "{found}");
+
+    // Again from the root: the same tree reindexes the same corpus.
+    let again = stdout(&codecite(&repo, home, &["index"]));
+    assert!(
+        again.contains("documents: 0 written, 1 unchanged, 0 removed"),
+        "{again}"
+    );
+
+    // Another tree whose root has the same name is refused, and the first
+    // corpus is left alone.
+    let other = tmp.path().join("elsewhere/app");
+    repo_with(&other, &[("main.rs", "fn other_tree() {}\n")]);
+    let refused = stderr(&codecite(&other, home, &["index"]));
+    let root = repo.canonicalize().unwrap();
+    assert!(
+        refused.contains(&format!("corpus `app` already holds {}", root.display())),
+        "{refused}"
+    );
+    assert!(refused.contains("set `name` in"), "{refused}");
+    assert!(refused.contains(".codecite.toml"), "{refused}");
+    let kept = stdout(&codecite(home, home, &["search", "app", "validate_token"]));
+    assert!(kept.contains("src/lib.rs"), "{kept}");
+
+    // So is a name a manifest's corpus already uses.
+    let work = tmp.path().join("work");
+    fs::create_dir_all(work.join("corpora")).unwrap();
+    fs::write(
+        work.join("corpora/demo.toml"),
+        format!(
+            "name = \"demo\"\n\n[[source]]\nkind = \"local\"\npath = {:?}\n",
+            repo.to_str().unwrap()
+        ),
+    )
+    .unwrap();
+    stdout(&codecite(&work, home, &["index", "demo"]));
+    let demo = tmp.path().join("other/demo");
+    repo_with(&demo, &[("lib.rs", "fn demo_tree() {}\n")]);
+    let refused = stderr(&codecite(&demo, home, &["index"]));
+    let manifest = work.join("corpora/demo.toml").canonicalize().unwrap();
+    assert!(
+        refused.contains(&format!(
+            "corpus `demo` already holds the sources of manifest {}",
+            manifest.display()
+        )),
+        "{refused}"
+    );
+
+    // Even from the very tree the manifest lists: a work-tree run would
+    // drop the manifest's settings and its other sources.
+    let listed = tmp.path().join("listed/shared");
+    repo_with(&listed, &[("lib.rs", "fn shared_tree() {}\n")]);
+    fs::write(
+        work.join("corpora/shared.toml"),
+        format!(
+            "name = \"shared\"\n\n[[source]]\nkind = \"local\"\nname = \"kept\"\npath = {:?}\n",
+            listed.to_str().unwrap()
+        ),
+    )
+    .unwrap();
+    stdout(&codecite(&work, home, &["index", "shared"]));
+    let refused = stderr(&codecite(&listed, home, &["index"]));
+    assert!(
+        refused.contains("corpus `shared` already holds the sources of manifest"),
+        "{refused}"
+    );
+
+    // A linked worktree is its own tree, with its own corpus.
+    git(&repo, &["worktree", "add", "-q", "../app-wt"]);
+    let wt = stdout(&codecite(&tmp.path().join("app-wt"), home, &["index"]));
+    assert!(wt.contains("indexed corpus `app-wt`"), "{wt}");
+    let main = stdout(&codecite(&repo, home, &["index"]));
+    assert!(main.contains("0 written, 1 unchanged"), "{main}");
+
+    // So is a worktree whose directory has the main checkout's name: its
+    // corpus adds a hash of its root, and both reindex as themselves.
+    git(&repo, &["worktree", "add", "-q", "../wt/app"]);
+    let same = codecite(&tmp.path().join("wt/app"), home, &["index"]);
+    let out = stdout(&same);
+    let named = out.split('`').nth(1).expect("a corpus name").to_owned();
+    assert!(
+        named.starts_with("app-") && named.len() == "app-".len() + 8,
+        "{out}"
+    );
+    let note = String::from_utf8_lossy(&same.stderr);
+    assert!(note.contains("is a worktree of"), "{note}");
+    let again = stdout(&codecite(&tmp.path().join("wt/app"), home, &["index"]));
+    assert!(
+        again.contains(&format!("indexed corpus `{named}`")),
+        "{again}"
+    );
+    assert!(again.contains("0 written, 1 unchanged"), "{again}");
+    let main = stdout(&codecite(&repo, home, &["index"]));
+    assert!(main.contains("indexed corpus `app`"), "{main}");
+    assert!(main.contains("0 written, 1 unchanged"), "{main}");
+}
+
+#[test]
+fn codecite_toml_names_the_corpus_and_filters_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let repo = tmp.path().join("app");
+    repo_with(
+        &repo,
+        &[
+            (
+                ".codecite.toml",
+                "name = \"named\"\nexclude = [\"skip/**\"]\n",
+            ),
+            ("keep.rs", "fn kept_marker() {}\n"),
+            ("skip/gone.rs", "fn skipped_marker() {}\n"),
+        ],
+    );
+    let run = codecite(&repo, home, &["index"]);
+    let out = stdout(&run);
+    assert!(out.contains("indexed corpus `named`"), "{out}");
+    // A name the directory doesn't give is pointed out.
+    let note = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        note.contains(".codecite.toml names this corpus `named`"),
+        "{note}"
+    );
+    let kept = stdout(&codecite(home, home, &["search", "named", "kept_marker"]));
+    assert!(kept.contains("keep.rs"), "{kept}");
+    let skipped = stdout(&codecite(
+        home,
+        home,
+        &["search", "named", "skipped_marker"],
+    ));
+    assert!(!skipped.contains("gone.rs"), "{skipped}");
+
+    fs::write(repo.join(".codecite.toml"), "colour = \"blue\"\n").unwrap();
+    let unknown = stderr(&codecite(&repo, home, &["index"]));
+    assert!(unknown.contains("colour"), "{unknown}");
+
+    fs::write(repo.join(".codecite.toml"), "scip = \"index.scip\"\n").unwrap();
+    let scip = stderr(&codecite(&repo, home, &["index"]));
+    assert!(scip.contains("per-user config"), "{scip}");
+}
+
+#[test]
+fn a_submodule_is_its_own_corpus() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let lib = tmp.path().join("lib");
+    repo_with(&lib, &[("lib.rs", "pub fn submodule_marker() {}\n")]);
+    let parent = tmp.path().join("parent");
+    repo_with(&parent, &[("main.rs", "fn parent_marker() {}\n")]);
+    git(
+        &parent,
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "-q",
+            lib.to_str().unwrap(),
+            "vendor/lib",
+        ],
+    );
+    git(&parent, &["commit", "-q", "-m", "add lib"]);
+
+    stdout(&codecite(&parent, home, &["index"]));
+    let none = stdout(&codecite(
+        home,
+        home,
+        &["search", "parent", "submodule_marker"],
+    ));
+    assert!(!none.contains("lib.rs"), "{none}");
+
+    let sub = stdout(&codecite(&parent.join("vendor/lib"), home, &["index"]));
+    assert!(sub.contains("indexed corpus `lib`"), "{sub}");
+    let found = stdout(&codecite(
+        home,
+        home,
+        &["search", "lib", "submodule_marker"],
+    ));
+    assert!(found.contains("lib.rs"), "{found}");
+}
+
+#[test]
+fn index_without_a_corpus_needs_a_work_tree() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let bare = tmp.path().join("bare.git");
+    fs::create_dir_all(&bare).unwrap();
+    git(&bare, &["init", "-q", "--bare"]);
+    let err = stderr(&codecite(&bare, home, &["index"]));
+    assert!(err.contains("has no work tree"), "{err}");
+
+    let plain = tmp.path().join("plain");
+    fs::create_dir_all(&plain).unwrap();
+    let err = stderr(&codecite(&plain, home, &["index"]));
+    assert!(err.contains("not inside a git work tree"), "{err}");
 }

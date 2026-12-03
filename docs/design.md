@@ -21,7 +21,7 @@ Every source is handled the same way. Code splits at its definitions, any docume
 - In any git repository, one command makes codecite ready, with no manifest to write, and commands run inside the repository find its corpus from the current directory without being told.
 - The index stays fresh without thought: a query prints a `stale` line when the working tree has moved on, and a git hook running `codecite index --if-stale` keeps it current.
 - Measured, published speed against `rg`, `git grep` and CodeGraph on small and large repositories, warm and cold, so it is clear when codecite is the better tool and when `rg` is.
-- `callers`, `callees`, `impact` and `path` answer on every corpus: from tree-sitter at inferred confidence, and exactly from SCIP where a repository opts in to running its indexer during `codecite index`.
+- `callers`, `callees`, `impact` and `path` answer on every corpus: from tree-sitter at inferred confidence, and exactly from SCIP where the user opts a repository in to running its indexer during `codecite index`.
 - Core is chunk, search, grep, def, read and graph. Spec handling lives in its own crate behind `adapter = "spec"` (#191).
 - Agents use the same CLI; the Claude Code hooks only add context.
 - Every result is real code or document text, never paraphrased memory, citing repo, commit, path and line range.
@@ -94,7 +94,7 @@ The crates depend on core and never on each other; only the binary sees them all
 
 ```mermaid
 flowchart TD
-  bin["codecite<br/>CLI: clap subcommands"] --> index["codecite-index<br/>manifest · fetch · clone · walk · chunk · spec · guidance · scip"]
+  bin["codecite<br/>CLI: clap subcommands"] --> index["codecite-index<br/>manifest · repo · fetch · clone · walk · chunk · spec · guidance · scip"]
   bin --> mcp["codecite-mcp<br/>rmcp server on stdio"]
   bin --> lsp["codecite-lsp<br/>live provider"]
   bin --> core
@@ -104,7 +104,7 @@ flowchart TD
   core --> sqlite[("rusqlite<br/>bundled SQLite + FTS5")]
 ```
 
-An index run takes the corpus's lock, reads the manifest, fetches every pinned input before it writes anything, then chunks and writes every document in one transaction, which publishes the run when it commits.
+An index run takes the corpus's lock, reads the manifest (or, run with no corpus inside a git work tree, has the `repo` module build a one-source manifest for that tree from its optional `.codecite.toml`), fetches every pinned input before it writes anything, then chunks and writes every document in one transaction, which publishes the run when it commits.
 
 ```mermaid
 flowchart TD
@@ -680,8 +680,8 @@ Nineteen decisions are made; one question remains open. Each open question becom
 | Corpus per repository | One corpus per git repository, named after its root and found from the current directory; many repositories are a later phase, by fan-out and rank fusion | The owner works in one repository at a time, and a global index over `~/repos` is an anti-goal | Searching across repositories becomes daily use |
 | Hooks | A hook only adds context beside the tool's own result; it never denies, blocks or rewrites Grep, Glob or `rg` | Intercepting an agent's search breaks its basic searches | Never |
 | License classes | `use` and `license` are optional. A source without `use` has no class; `approach_only` and `quote` behave as today | License compliance is out of scope; a license ACL is a layer above codecite, and keeping the class leaves it the signal | That layer needs more than the class |
-| SCIP indexers | Run during `codecite index` only for a repository that opts in through `.codecite.toml` | Indexers run build scripts, so a repository never runs one by default | A cloned repository's opt-in proves unsafe |
-| `.codecite.toml` | Optional; it may be committed or kept out of the tree, and committing it is recommended | Settings travel with the repository, but nobody is forced to add a file | Per-user settings need to override a committed file |
+| SCIP indexers | Run during `codecite index` only for a repository the user opts in through per-user config; `.codecite.toml` can't set `scip` (#236) | Indexers run build scripts, so a repository never runs one by default, and a cloned repository can't turn one on | Per-user opt-in proves too much friction |
+| `.codecite.toml` | Optional, at the work tree's root: `name`, `include`, `exclude` and `[roles]`; it may be committed or kept out of the tree, and committing it is recommended; a symlinked one is refused, and a corpus a manifest built is never replaced by a work-tree run; a linked worktree whose directory has the main checkout's name adds a hash of its root to the name, so worktrees never share a corpus | Settings travel with the repository, but nobody is forced to add a file | Per-user settings need to override a committed file |
 | How changes are judged | A CLI change merges with no loss on the CLI benchmark and the retrieval benchmarks (history and retrieval). A change to search, ranking or the CLI's output still takes the `eval` label for the agent A/B eval (Evaluation plan), per AGENTS.md | The benchmarks judge the CLI directly and run on every PR; the A/B eval still checks what agents see | The benchmarks miss a loss the A/B eval catches |
 | Freshness of a local corpus | A query never refuses on age; it prints a `stale` line when HEAD or the dirty set changed since indexing. `codecite index --if-stale` serves git hooks; there is no watcher | A query stays read-only and bounded, and a watcher is a daemon, an anti-goal | The stale line is ignored in practice |
 

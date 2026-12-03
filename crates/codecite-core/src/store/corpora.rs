@@ -258,6 +258,19 @@ impl Store {
         Ok(())
     }
 
+    /// Records `path` as the manifest the last run read, or forgets the
+    /// record when `path` is `None`.
+    pub(super) fn write_manifest_path(&mut self, path: Option<&Path>) -> Result<()> {
+        match path {
+            Some(path) => self.set_manifest_path(path),
+            None => {
+                self.conn
+                    .execute("DELETE FROM meta WHERE key = 'manifest_path'", [])?;
+                Ok(())
+            }
+        }
+    }
+
     /// The manifest the last index run read, when it recorded one.
     pub fn manifest_path(&self) -> Result<Option<PathBuf>> {
         let value: Option<String> = self
@@ -604,6 +617,23 @@ mod tests {
                 "stored": ["0123456789abcdef0123456789abcdef01234567"],
             }])
         );
+    }
+
+    #[test]
+    fn writing_no_manifest_path_forgets_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("app.db")).unwrap();
+        // Forgetting when nothing is recorded is fine.
+        store.write_manifest_path(None).unwrap();
+        store
+            .write_manifest_path(Some(Path::new("/m/app.toml")))
+            .unwrap();
+        assert_eq!(
+            store.manifest_path().unwrap(),
+            Some(PathBuf::from("/m/app.toml"))
+        );
+        store.write_manifest_path(None).unwrap();
+        assert_eq!(store.manifest_path().unwrap(), None);
     }
 
     #[test]

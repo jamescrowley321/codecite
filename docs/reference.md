@@ -187,7 +187,9 @@ codecite index mywork                      # reads corpora/mywork.toml
 codecite index mywork --manifest ~/m.toml  # or any manifest file
 ```
 
-Run it from a checkout of the repository that holds the manifest. The first run
+With a corpus named, `index` reads its manifest; run it from a checkout of
+the repository that holds the manifest (without one, see
+[Index a work tree without a manifest](#index-a-work-tree-without-a-manifest)). The first run
 downloads documents and clones git sources into `~/.cache/codecite`; later runs
 work offline and rewrite only the files whose content changed. A document whose
 bytes no longer match its pin, or a commit the repository doesn't have, stops
@@ -235,6 +237,67 @@ elapsed: 2.12s
 
 Skipped files are never indexed: what git ignores, deny-listed secrets (`.env*`,
 keys and certificates), symlinks, binaries and files over 1 MiB.
+
+### Index a work tree without a manifest
+
+```sh
+cd ~/repos/myservice
+codecite index
+```
+
+With no corpus named, `codecite index` indexes the git work tree that holds
+the current directory, from its root, as one local source: what is checked
+out plus uncommitted changes, skipping what git ignores. The corpus is named
+after the root directory, so `codecite search myservice "..."` queries it.
+Later runs rewrite only the files that changed.
+
+- **The name.** A directory name a corpus can't take (one with a space, or
+  starting with `.`) stops the run and asks for `name` in `.codecite.toml`.
+  So does a corpus of that name that already holds another tree or was
+  built from a manifest, even one listing this very tree: two separate
+  clones both called `app` need different names. A `name` set in
+  `.codecite.toml` that differs from the directory's is printed as a note,
+  so a cloned repository can't claim a corpus name unnoticed.
+- **Worktrees and submodules.** A linked worktree and a submodule each have
+  their own root, so running inside one indexes that tree, never the
+  checkout it hangs off, into a corpus of its own. A worktree is named after
+  its directory, like any tree. One whose directory has the same name as the
+  main checkout's (`git worktree add ../wt/app` from `app`) gets that name
+  plus 8 hex digits of a hash of its root, such as `app-3f9a2c1d`, the same
+  on every run from it, and a note says so. A bare repository or a `.git`
+  directory has no work tree and is refused.
+- **The settings file.** A `.codecite.toml` that is a symlink is refused, so
+  a cloned repository can't point codecite at a file outside it.
+- **No pins.** A work tree pins nothing, so `--manifest` and
+  `--print-hashes` need a corpus name, and no license class is set: results
+  carry no `license_class` and no `instruction`.
+
+An optional `.codecite.toml` at the repository's root holds settings for it.
+Every key is optional, unknown keys are errors, and committing the file is
+recommended so the settings travel with the repository:
+
+```toml
+name = "myservice-main"     # the corpus name; else the root directory's name
+include = ["src/**"]        # index only these paths; everything when empty
+exclude = ["vendor/**"]     # skip these paths
+
+[roles]                     # as a manifest source's roles (see the manifest's `[source.roles]`)
+test = ["spec/**"]
+```
+
+| Key | What it does |
+| --- | --- |
+| `name` | The corpus name. ASCII letters, digits, `-`, `_` and `.`, not starting with `.` |
+| `include` | Globs of paths to index, from the root; all files when empty |
+| `exclude` | Globs of paths to skip |
+| `[roles]` | `test`, `example` and `docs` globs that replace the path conventions |
+
+`scip` and `scip_sha256` are refused here. A SCIP indexer runs project code,
+so a repository you cloned must never be able to turn one on for you: that
+opt-in lives in per-user config (#236).
+
+To pin git repositories and documents, or to put several sources in one
+corpus, write a manifest instead.
 
 ### List corpora
 

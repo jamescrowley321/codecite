@@ -46,6 +46,11 @@ pub use manifest::{
     Source,
 };
 
+mod repo;
+pub use repo::{
+    CONFIG_FILE, NamedBy, RepoConfig, RepoCorpus, RepoError, main_checkout, work_tree_root,
+};
+
 #[cfg(test)]
 mod test_repo;
 

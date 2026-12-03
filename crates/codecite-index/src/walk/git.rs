@@ -21,7 +21,7 @@ use super::WalkError;
 /// no transport at all and overrides any `protocol.*.allow` in the config,
 /// so a missing object fails the command instead. `GIT_NO_LAZY_FETCH`
 /// says the same thing to git 2.44 and later.
-pub(super) fn run(root: &Path, args: &[&str]) -> Result<Vec<u8>, WalkError> {
+pub(crate) fn run(root: &Path, args: &[&str]) -> Result<Vec<u8>, WalkError> {
     let output = Command::new("git")
         .arg("-C")
         .arg(root)
@@ -31,6 +31,9 @@ pub(super) fn run(root: &Path, args: &[&str]) -> Result<Vec<u8>, WalkError> {
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_ALLOW_PROTOCOL", "")
         .env("GIT_NO_LAZY_FETCH", "1")
+        // Callers match git's English stderr ("not a git repository"), so
+        // a localized git must not translate it.
+        .env("LC_ALL", "C")
         // `-C` picks the repository; an inherited GIT_DIR would override it.
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
@@ -51,7 +54,7 @@ pub(super) fn run(root: &Path, args: &[&str]) -> Result<Vec<u8>, WalkError> {
 pub(super) fn head(root: &Path) -> Result<String, WalkError> {
     let root = canonical(root)?;
     let toplevel = match run(&root, &["rev-parse", "--show-toplevel"]) {
-        Ok(out) => PathBuf::from(String::from_utf8_lossy(&out).trim_end()),
+        Ok(out) => path_line(out),
         Err(WalkError::Git { .. }) => return Err(WalkError::NotAGitRepo { path: root }),
         Err(e) => return Err(e),
     };
@@ -71,8 +74,26 @@ pub(super) fn head(root: &Path) -> Result<String, WalkError> {
     }
 }
 
+/// The path git printed as one line of output: only the newline git adds
+/// is dropped, so a name ending in a space or tab keeps it, and on Unix
+/// the bytes are taken as they are, so a name that isn't UTF-8 survives.
+pub(crate) fn path_line(mut out: Vec<u8>) -> PathBuf {
+    if out.last() == Some(&b'\n') {
+        out.pop();
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt as _;
+        PathBuf::from(std::ffi::OsString::from_vec(out))
+    }
+    #[cfg(not(unix))]
+    {
+        PathBuf::from(String::from_utf8_lossy(&out).into_owned())
+    }
+}
+
 /// `path` with symlinks resolved, so `/var/…` and `/private/var/…` compare equal.
-pub(super) fn canonical(path: &Path) -> Result<PathBuf, WalkError> {
+pub(crate) fn canonical(path: &Path) -> Result<PathBuf, WalkError> {
     fs::canonicalize(path).map_err(|source| WalkError::Io {
         path: path.to_owned(),
         source,
@@ -180,6 +201,23 @@ pub(super) fn split_paths(out: &[u8]) -> impl Iterator<Item = Result<String, Str
 mod tests {
     use super::*;
     use crate::test_repo::Repo;
+
+    #[test]
+    fn path_line_drops_only_the_newline() {
+        assert_eq!(
+            path_line(b"/src/app \t\n".to_vec()),
+            Path::new("/src/app \t")
+        );
+        assert_eq!(path_line(b"/src/app".to_vec()), Path::new("/src/app"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn path_line_keeps_bytes_that_are_not_utf8() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let path = path_line(b"/src/a\xffb\n".to_vec());
+        assert_eq!(path.as_os_str().as_bytes(), b"/src/a\xffb");
+    }
 
     fn strings(paths: Vec<Result<String, String>>) -> Vec<String> {
         paths.into_iter().map(Result::unwrap).collect()

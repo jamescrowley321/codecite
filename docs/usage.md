@@ -11,7 +11,7 @@ in the [reference](reference.md), and RFCs and other specs have
 
 | I want to… | Run |
 | --- | --- |
-| Index my repository | [`codecite index <corpus>`](#index-a-repository) |
+| Index my repository | [`codecite index`](#index-a-repository) |
 | Find code or docs by what they do | [`codecite search <corpus> "<words>"`](#search) |
 | Find an exact string or pattern | [`codecite grep <corpus> '<regex>'`](#grep) |
 | See the text a citation points at | [`codecite read <corpus> '<citation>'`](#read) |
@@ -35,7 +35,22 @@ in the [reference](reference.md), and RFCs and other specs have
 
 ## Index a repository
 
-Create `corpora/<corpus>.toml` in your repository:
+Inside the repository, with no manifest:
+
+```console
+$ cd ~/repos/myservice
+$ codecite index
+indexed corpus `myservice` into ~/.local/share/codecite/myservice.db
+```
+
+The corpus is named after the repository's directory, so
+`codecite search myservice "..."` queries it. An optional `.codecite.toml` at
+the root sets its name and which paths to index
+([reference](reference.md#index-a-work-tree-without-a-manifest)).
+
+To pin git repositories and documents, or to put several sources in one
+corpus, write a manifest instead. Create `corpora/<corpus>.toml` in your
+repository:
 
 ```toml
 name = "myrepo"

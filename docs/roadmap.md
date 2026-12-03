@@ -55,7 +55,7 @@ than a wide grep.
 Call graphs on every corpus. Approximate call and import edges from
 tree-sitter come first (#237), so `graph callers` answers on any repository,
 at a confidence that says they are inferred. Then codecite runs a SCIP
-indexer during `codecite index` for a repository that opts in (#236), so
+indexer during `codecite index` for a repository the user opts in (#236), so
 exact edges no longer need a separate step. Then per-source symbols (#243),
 and the `impact` and `path` tools (#235).
 

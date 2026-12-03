@@ -47,6 +47,22 @@ pub fn is_invisible_format(c: char) -> bool {
     )
 }
 
+/// `text` with each control character but a tab, and each character
+/// [`is_invisible_format`] accepts, written as `\u{..}`, so text a
+/// repository chose can't move a terminal's cursor, start a CI workflow
+/// command on a line of its own, or hide in an error message.
+pub fn escape_controls(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if (c.is_control() && c != '\t') || is_invisible_format(c) {
+                c.escape_unicode().to_string()
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -80,5 +96,13 @@ mod tests {
         for c in ['a', 'é', ' ', '\t', '\u{2014}'] {
             assert!(!is_invisible_format(c), "{c:?}");
         }
+    }
+
+    #[test]
+    fn escape_controls_escapes_controls_and_invisibles_but_tabs() {
+        assert_eq!(
+            escape_controls("a\n::error::x\u{1b}[2J\u{200b}\tb"),
+            "a\\u{a}::error::x\\u{1b}[2J\\u{200b}\tb"
+        );
     }
 }
