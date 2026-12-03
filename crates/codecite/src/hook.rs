@@ -4,12 +4,18 @@
 
 use std::io::{IsTerminal as _, Read as _, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
 
 use clap::ValueEnum;
 use codecite_core::{CorpusInfo, Store};
 
 /// The most hook input read from stdin.
 const MAX_INPUT_BYTES: u64 = 1 << 20;
+
+/// Held while the reply is written, so the deadline never cuts a reply in
+/// half.
+static WRITING: Mutex<()> = Mutex::new(());
 
 /// Source names listed in a note before "and N more".
 const MAX_NAMED_SOURCES: usize = 8;
@@ -197,9 +203,30 @@ pub fn session_note(resolved: &Resolved) -> Option<String> {
     }
 }
 
+impl Event {
+    /// How long the hook may run before it gives up: two seconds under the
+    /// `timeout` `plugins/codecite/hooks/hooks.json` gives it, so Claude
+    /// Code never has to kill it.
+    fn deadline(self) -> Duration {
+        match self {
+            Self::SessionStart => Duration::from_secs(3),
+            Self::PostToolUse | Self::PreToolUse => Duration::from_secs(8),
+        }
+    }
+}
+
 /// `codecite hook claude <EVENT>`: reads the hook input from stdin and
-/// prints the hook's JSON output. Never fails.
+/// prints the hook's JSON output. Never fails: a hook still running at its
+/// deadline exits 0 having printed nothing.
 pub fn run(event: Event) {
+    let deadline = event.deadline();
+    std::thread::spawn(move || {
+        std::thread::sleep(deadline);
+        // Wait out a reply being written, then stop. A poisoned lock only
+        // means the writer panicked; stopping is still right.
+        let _guard = WRITING.lock();
+        std::process::exit(0);
+    });
     if let Err(e) = try_run(event)
         && std::env::var_os("CODECITE_HOOK_DEBUG").is_some()
     {
@@ -446,6 +473,7 @@ fn try_run(event: Event) -> anyhow::Result<()> {
         }
     };
     if let Some(line) = out {
+        let _guard = WRITING.lock();
         let mut stdout = std::io::stdout().lock();
         writeln!(stdout, "{line}")?;
     }
