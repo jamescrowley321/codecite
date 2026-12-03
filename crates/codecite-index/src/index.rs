@@ -484,6 +484,12 @@ fn open_regular(path: &Path) -> Option<std::fs::File> {
     if !std::fs::metadata(path).ok()?.is_file() {
         return None;
     }
+    open_checked(path)
+}
+
+/// The open and the check on the handle that [`open_regular`] makes after
+/// its path check: what a FIFO swapped in after that check meets.
+fn open_checked(path: &Path) -> Option<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -2362,10 +2368,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let fifo = dir.path().join("fifo.toml");
         mkfifo(&fifo);
-        // The opener itself: a plain `File::open` of a FIFO waits for a
-        // writer that never comes.
+        // The open after the path check, as a FIFO swapped in after that
+        // check meets it: a plain `File::open` of a FIFO waits for a writer
+        // that never comes.
         let path = fifo.clone();
-        assert!(within_five_seconds(move || open_regular(&path).is_none()));
+        assert!(within_five_seconds(move || open_checked(&path).is_none()));
         let path = fifo.clone();
         assert_eq!(within_five_seconds(move || manifest_pins(&path)), None);
     }

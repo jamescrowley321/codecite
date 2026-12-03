@@ -185,9 +185,10 @@ fn a_git_source_is_cloned_once_and_cited_at_its_commit() {
     // A FIFO in the manifest's place (a writer that never comes) neither
     // hangs `corpora` nor gives a pin verdict: the manifest can't be read.
     // This FIFO is in place before the call, so the path pre-check turns it
-    // away; the unit tests `manifest_pins_never_waits_on_a_fifo` and
-    // `manifest_pins_never_opens_a_fifo` in codecite-index guard the open
-    // itself.
+    // away. The unit tests in codecite-index guard the rest:
+    // `manifest_pins_never_opens_a_fifo` (no open at all) and
+    // `manifest_pins_never_waits_on_a_fifo` (the open after the check, which
+    // a FIFO swapped in meets).
     let manifest = work.join("corpora/demo.toml");
     fs::remove_file(&manifest).unwrap();
     let made = Command::new("mkfifo").arg(&manifest).status().unwrap();
