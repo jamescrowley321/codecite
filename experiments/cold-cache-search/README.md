@@ -28,8 +28,9 @@ pre-cutting phase 1 to the best raw scores does on top (#342).
   query once with a probe binary built from `precut-probe.patch` (not part of
   the product: it reads the factor from `PROBE_FACTOR` and prints how phase 1
   ended) and tables, per corpus and class, how many cuts held every match
-  (`Complete`), were proved (`Proved`) or fell back to the full statement
-  (`Full`).
+  (`Complete`), were proved (`Proved`), had no match (`Empty`) or ran the
+  full statement (`Full`: the cut could not be proved, or a filter or more
+  than 8 boosted names skipped it).
 
 Run the indexer as a `systemd-run --user` unit with `--setenv=PATH="$PATH"`
 (the unit's own PATH has no `sqlite3`).
@@ -122,9 +123,14 @@ raw score times the largest role weight; otherwise the full statement runs,
 so the results never change. Base is `feat/skip-minified-generated`
 (#250); both binaries build the same index, byte for byte in size.
 
-**Fallback rate** (`results/precut-rate.md`, all 44 queries, before filtered
-searches skipped the cut): no query fell back at factor 10, 20 or 50. 36 or 37
-cuts were proved and 7 or 8 held every match (rare terms and misses).
+**Fallback rate** (`results/precut-rate.md`, all 44 queries with their path
+filters, probe patch on the final `search.rs`): no proof failed at factor 10,
+20 or 50. 32 or 33 cuts were proved, 3 or 4 held every match (rare terms), the
+4 misses matched nothing (`Empty`), and the 4 path-filter searches skipped the
+cut (`Full`). The first run (`results/precut-rate-unfiltered-cut.md`), before
+filtered searches skipped the cut and before `Empty`, ran the path-filter
+queries without their filter; it proved 36 or 37 cuts and counted misses as
+complete.
 
 **Page reads** (`results/precut-reads.md`, `results/profile-precut-*.json`,
 one cold search each):
@@ -148,7 +154,9 @@ and re-read the phrase's doclists once per candidate. A unary `+` in front of
 the column keeps it a filter on one MATCH walk, and a plan test asserts it.
 
 **Cold** (`results/precut-summary.md`, `--cold`, base then branch, ranked
-citations identical for all 44 queries): exact-symbol `cli-cold` p95 falls
+citations identical for all 44 queries; its warm `cli` and `mcp` rows come
+from `compare.py`'s batch runs, which don't alternate base and branch, and
+`warm_ab.py` below supersedes them, as it did for #308): exact-symbol `cli-cold` p95 falls
 from 4,324 to 1,154 ms on Linux and from 834 to 195 ms on FHIR, and every
 class that scores candidates falls 64–78% at p50 cold. A first run that cut
 filtered searches too (`results/precut-summary-unfiltered-cut.md`) had warm
@@ -174,6 +182,11 @@ lookup. Rerun with it: every row within +7.1% at p50 (FHIR `mcp` rare-term,
 1.7 → 1.9 ms, the pre-cut's own full-text walk), FHIR `mcp` miss 14% faster,
 and ranked citations identical on every call. The 30-round run predates
 `c82d2cc`, which touches only searches with fewer than `20 × limit` matches.
+
+**Retrieval benchmark** (`results/retrieval-bench-precut.md`,
+`codecite-bench` on the retrieval benchmark's corpus, after `c82d2cc`): the
+base's and the branch's outputs are byte for byte the same, ranks of every
+query that isn't first included. CI reruns it on every PR's head.
 
 **Covering table: not built.** The plan kept a narrower table of the ranking
 columns in reserve for the fallback. With no fallback on any of the 44
