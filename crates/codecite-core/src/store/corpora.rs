@@ -65,10 +65,17 @@ pub struct CorpusInfo {
     /// The manifest's `max_age_days` at that run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_age_days: Option<u32>,
-    /// Whether the index is older than its maximum age, so that queries
-    /// refuse it without `allow_stale`.
+    /// Whether any source is stale by its own rule: a git or document
+    /// source when the index is older than its maximum age, which queries
+    /// refuse without `allow_stale`; a local source when its checkout
+    /// changed since the index run, which queries only report
+    /// ([`Store::staleness`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stale: Option<bool>,
+    /// Why the corpus is stale, when it is: the index's age, or the first
+    /// changed local source and its change (`app: src/lib.rs changed`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stale_reason: Option<String>,
     /// Whether the manifest the corpus was last indexed from pins a
     /// revision the corpus doesn't hold, so it needs indexing again. Left
     /// out when that manifest can't be read. Queries still answer.
@@ -217,6 +224,7 @@ fn describe(dir: &Path, corpus: String, pins: Option<PinReader>) -> Result<Corpu
         age_days: None,
         max_age_days: None,
         stale: None,
+        stale_reason: None,
         pins_stale: None,
         stale_pins: None,
         warning: None,
@@ -232,14 +240,16 @@ fn describe(dir: &Path, corpus: String, pins: Option<PinReader>) -> Result<Corpu
         };
         Ok((
             store.freshness()?,
+            store.staleness()?,
             store.source_count()?,
             stale_pins,
             store.schema_warning().map(str::to_owned),
         ))
     });
     match described {
-        Ok((freshness, sources, stale_pins, warning)) => {
-            info.stale = Some(freshness.is_stale());
+        Ok((freshness, staleness, sources, stale_pins, warning)) => {
+            info.stale = Some(staleness.stale);
+            info.stale_reason = staleness.reason;
             info.age_days = Some((freshness.age_days * 100.0).round() / 100.0);
             info.max_age_days = Some(freshness.max_age_days);
             info.indexed_at = Some(freshness.indexed_at);
@@ -382,10 +392,11 @@ mod tests {
     use crate::SourceRecord;
     use std::fs;
 
+    /// A git source `name`, judged by the index's age.
     fn source(name: &str) -> SourceRecord<'_> {
         SourceRecord {
             name,
-            kind: "local",
+            kind: "git",
             url: "/src/app",
             revision: "0123456789abcdef0123456789abcdef01234567",
             license_spdx: Some("MIT"),
@@ -501,6 +512,7 @@ mod tests {
             age_days: None,
             max_age_days: None,
             stale: None,
+            stale_reason: None,
             pins_stale: None,
             stale_pins: None,
             warning: None,
@@ -520,6 +532,7 @@ mod tests {
             age_days: Some(1.25),
             max_age_days: Some(30),
             stale: Some(false),
+            stale_reason: None,
             pins_stale: None,
             stale_pins: None,
             warning: None,
@@ -699,6 +712,7 @@ mod tests {
         let mut store = Store::open_read_write(&data.join(format!("{name}.db"))).unwrap();
         store
             .upsert_source(&SourceRecord {
+                kind: "local",
                 url: &canon(root.to_path_buf()),
                 ..source(name)
             })

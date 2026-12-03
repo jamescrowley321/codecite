@@ -173,7 +173,7 @@ fn cite(home: &Path, citation: &str) -> Value {
     let stdout = String::from_utf8(output.stdout).unwrap();
     let store = Store::open_corpus(&home.join("codecite"), "demo").unwrap();
     let direct = store.cite(citation, &CiteOptions::default()).unwrap();
-    let direct = serde_json::to_value(direct).unwrap();
+    let direct = serde_json::to_value(store.answer(direct).unwrap()).unwrap();
     // Compact, with sorted keys, as `read --json` prints.
     assert_eq!(stdout, format!("{direct}\n"), "{citation}");
     direct

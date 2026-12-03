@@ -8,6 +8,7 @@ use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use codecite_core::freshness::Snapshot;
 use codecite_core::{
     ChunkRecord, DocumentRecord, IndexRun, ManifestPin, RoleGlobs, RuleScope, RunCounts,
     ScipDocument, ScipSummary, SourceRecord, SpecAliases, Store, SymbolRecord,
@@ -249,8 +250,16 @@ fn index_sources(
     for (source, scip) in manifest.sources.iter().zip(&scip) {
         let walked = match source {
             Source::Local(local) if !excluded(local.license_class) => {
+                // Taken before the walk, so a file edited during the run
+                // makes the source stale rather than fresh. A checkout git
+                // can't read fails the walk with the clearer error, so the
+                // snapshot's own error is raised only after it.
+                let snapshot = std::fs::canonicalize(&local.path)
+                    .map_err(Error::from)
+                    .and_then(|root| Snapshot::take(&root).map_err(Error::from));
                 let tree = walk_local(local, options)?;
                 Walked {
+                    snapshot: Some(snapshot?),
                     name: source_name(local, &tree),
                     kind: "local",
                     url: tree.root.to_string_lossy().into_owned(),
@@ -264,6 +273,7 @@ fn index_sources(
             Source::Git(git) if !excluded(git.license_class) => {
                 let (tree, checkout) = walk_git(clones, git, options)?;
                 Walked {
+                    snapshot: None,
                     name: git_name(git),
                     kind: "git",
                     url: git.url.clone(),
@@ -309,6 +319,7 @@ fn index_sources(
             return Err(Error::DuplicateSource { name: walked.name });
         }
         let source_id = index_tree(store, &mut chunker, &walked, &mut summary)?;
+        store.set_freshness(source_id, walked.snapshot.as_ref())?;
         // After the source's documents, so SCIP definitions find the
         // tree-sitter symbols they replace; a source without an index has
         // the last run's SCIP layer undone.
@@ -506,6 +517,10 @@ struct Walked<'a> {
     license_class: Option<LicenseClass>,
     /// The source's role globs, which replace the path conventions.
     roles: &'a RoleGlobs,
+    /// A local source's snapshot, taken before the walk, which queries
+    /// check the checkout against; `None` for a git source, whose pinned
+    /// commit can't change under it.
+    snapshot: Option<Snapshot>,
     /// The walk. Its HEAD is the commit results cite: a local checkout's
     /// HEAD, or a git source's pinned commit.
     tree: LocalTree,
@@ -3096,5 +3111,100 @@ mod tests {
                 .unwrap()
                 .contains("iat, and exp Claims")
         );
+    }
+
+    /// Each stored freshness record as (source name, the snapshot read back).
+    fn freshness(corpus: &Corpus) -> Vec<(String, Snapshot)> {
+        let conn = corpus.sql();
+        let mut stmt = conn
+            .prepare(
+                "SELECT s.name, f.head, f.files, f.dirs, f.untracked, f.git_state
+                 FROM source_freshness f JOIN source s ON s.id = f.source_id
+                 ORDER BY s.name",
+            )
+            .unwrap();
+        stmt.query_map([], |row| {
+            let (files, dirs, untracked): (Vec<u8>, Vec<u8>, Vec<u8>) =
+                (row.get(2)?, row.get(3)?, row.get(4)?);
+            let snapshot = Snapshot::decode(
+                &corpus.path(),
+                row.get(1)?,
+                &files,
+                &dirs,
+                &untracked,
+                row.get(5)?,
+            )
+            .unwrap();
+            Ok((row.get(0)?, snapshot))
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+    }
+
+    #[test]
+    fn an_index_run_records_a_snapshot_of_each_local_source_only() {
+        let (repo, _server, _rules, mut manifest) = every_kind();
+        let other = fixture();
+        let remote = Remote::new();
+        let commit = other.push(&remote, "main");
+        manifest.sources.push(git(&remote, &commit));
+        let corpus = Corpus::new();
+        corpus.index(&manifest);
+
+        let records = freshness(&corpus);
+        assert_eq!(records.len(), 1, "{records:?}");
+        let (name, snapshot) = &records[0];
+        assert_eq!(name, "app");
+        let root = repo.path().canonicalize().unwrap();
+        assert_eq!(
+            snapshot.head,
+            codecite_core::freshness::head(&root).unwrap()
+        );
+        let paths: Vec<&str> = snapshot.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["README.md", "notes.txt", "src/lib.rs"]);
+        // Nothing changed since the run.
+        assert_eq!(snapshot.check(&root).unwrap(), None);
+    }
+
+    #[test]
+    fn reindexing_replaces_the_record_and_removing_the_source_drops_it() {
+        let repo = fixture();
+        let corpus = Corpus::new();
+        corpus.index(&manifest(vec![local(&repo, Some("app"))]));
+        let before = freshness(&corpus);
+
+        repo.write("src/lib.rs", "pub fn renamed() {}\n");
+        repo.commit_all(&["src/lib.rs"]);
+        corpus.index(&manifest(vec![local(&repo, Some("app"))]));
+        let after = freshness(&corpus);
+        assert_eq!(after.len(), 1);
+        assert_ne!(after[0].1.head, before[0].1.head);
+        let root = repo.path().canonicalize().unwrap();
+        assert_eq!(after[0].1.check(&root).unwrap(), None);
+
+        let mut excluded = local(&repo, Some("app"));
+        if let Source::Local(l) = &mut excluded {
+            l.license_class = Some(LicenseClass::Excluded);
+        }
+        corpus.index(&manifest(vec![excluded]));
+        assert!(freshness(&corpus).is_empty());
+    }
+
+    #[test]
+    fn a_local_source_that_becomes_a_git_source_loses_its_record() {
+        let repo = fixture();
+        let corpus = Corpus::new();
+        corpus.index(&manifest(vec![local(&repo, Some("app"))]));
+        assert_eq!(freshness(&corpus).len(), 1);
+
+        let remote = Remote::new();
+        let commit = repo.push(&remote, "main");
+        let mut git = git(&remote, &commit);
+        if let Source::Git(g) = &mut git {
+            g.name = Some("app".into());
+        }
+        corpus.index(&manifest(vec![git]));
+        assert!(freshness(&corpus).is_empty());
     }
 }

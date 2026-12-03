@@ -242,6 +242,7 @@ dependencies = [
  "codecite-mcp",
  "directories",
  "rusqlite",
+ "serde",
  "serde_json",
  "tempfile",
 ]
@@ -263,12 +264,14 @@ name = "codecite-core"
 version = "0.0.1"
 dependencies = [
  "globset",
+ "libc",
  "proptest",
  "regex",
  "rusqlite",
  "schemars",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror",
 ]

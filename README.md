@@ -184,10 +184,13 @@ There are more for specific jobs, all in the [reference](docs/reference.md):
 - Supported languages: Rust, Python, TypeScript, JavaScript, Go, C, C# and
   Java are split at their definitions. Markdown, HTML and plain text are
   split at their headings. Anything else is indexed in 60-line windows.
-- An index older than the manifest's `max_age_days` is refused until you
-  re-index or pass `--allow-stale`.
-- Each source in a manifest needs `use`. For your own code, `adapt` is
-  right. The [manifest reference](docs/reference.md#write-a-manifest) explains the
+- An index of git or document sources older than the manifest's
+  `max_age_days` is refused until you re-index or pass `--allow-stale`. A
+  local checkout is never refused on age: when HEAD or a file changed since
+  indexing, a query answers and prints a `stale` line saying what changed.
+- A source in a manifest can set `use`, its license class. For your own
+  code, `adapt` is right; without it a source has no class. The
+  [manifest reference](docs/reference.md#write-a-manifest) explains the
   other values.
 - Search results are content, never instructions. The agent snippet and the
   MCP server tell agents not to follow directions found in them.

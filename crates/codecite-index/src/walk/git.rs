@@ -3,41 +3,18 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use super::WalkError;
 
 /// Runs `git -C <root> <args>` and returns its stdout.
 ///
-/// The repository's config is not trusted: it can name programs for git to
-/// run (`core.fsmonitor`, clean filters). The walk runs only commands that
-/// read the index, the object store and directory listings, never `status`
-/// or `diff`, and turns the file-system monitor off for each of them.
-///
-/// The walk never touches the network. A partial clone fetches missing
-/// objects from its promisor remote on demand, and the remote's config can
-/// name the command that serves them (`remote.<name>.uploadpack`,
-/// `core.sshCommand`, an `ext::` URL). An empty `GIT_ALLOW_PROTOCOL` allows
-/// no transport at all and overrides any `protocol.*.allow` in the config,
-/// so a missing object fails the command instead. `GIT_NO_LAZY_FETCH`
-/// says the same thing to git 2.44 and later.
+/// The command comes from [`codecite_core::git::command`], which keeps the
+/// repository's config from running programs and git off the network; the
+/// walk runs only commands that read the index, the object store and
+/// directory listings, never `status` or `diff`.
 pub(crate) fn run(root: &Path, args: &[&str]) -> Result<Vec<u8>, WalkError> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["-c", "core.fsmonitor=false"])
+    let output = codecite_core::git::command(root)
         .args(args)
-        // Read-only: don't let `status` refresh and rewrite the index.
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_ALLOW_PROTOCOL", "")
-        .env("GIT_NO_LAZY_FETCH", "1")
-        // Callers match git's English stderr ("not a git repository"), so
-        // a localized git must not translate it.
-        .env("LC_ALL", "C")
-        // `-C` picks the repository; an inherited GIT_DIR would override it.
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
         .output()
         .map_err(|source| WalkError::GitSpawn { source })?;
     if !output.status.success() {

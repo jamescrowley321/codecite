@@ -114,6 +114,17 @@ pub enum Error {
         max_age_days: u32,
     },
 
+    /// A read-only git command against a local source failed.
+    #[error("`{command}` failed in {}: {stderr}", root.display())]
+    Git {
+        /// The checkout git ran in.
+        root: PathBuf,
+        /// The command, as `git <args>`.
+        command: String,
+        /// What git wrote on stderr.
+        stderr: String,
+    },
+
     /// The query has no letter or digit to search for.
     #[error("the query has no words to search for")]
     EmptyQuery,
@@ -342,6 +353,7 @@ impl Error {
             Error::UnknownCorpus { .. } => "unknown_corpus",
             Error::NoCorpusNamed { .. } => "no_corpus_named",
             Error::StaleIndex { .. } => "stale_index",
+            Error::Git { .. } => "git",
             Error::EmptyQuery => "empty_query",
             Error::BadPattern { .. } => "bad_pattern",
             Error::NotACitation { .. } => "not_a_citation",

@@ -252,11 +252,12 @@ fn the_human_form_counts_hits_whose_provenance_differs() {
 #[test]
 fn a_stale_index_is_refused_unless_allowed() {
     let demo = Demo::new();
+    // Age refuses only a corpus with a git (or document) source.
     rusqlite::Connection::open(demo.db())
         .unwrap()
-        .execute(
-            "UPDATE meta SET value = '2026-01-01T00:00:00Z' WHERE key = 'indexed_at'",
-            [],
+        .execute_batch(
+            "UPDATE meta SET value = '2026-01-01T00:00:00Z' WHERE key = 'indexed_at';
+             UPDATE source SET kind = 'git';",
         )
         .unwrap();
     let output = demo.run(&["search", "demo", "validate"]);

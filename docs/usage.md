@@ -77,7 +77,8 @@ elapsed: 4.76s
 
 - A local source is indexed as its `HEAD` plus your uncommitted changes.
   Re-run `codecite index` after you edit. Later runs only rewrite what
-  changed.
+  changed. Until then a query still answers, and prints a `stale` line
+  saying what changed ([reference](reference.md#a-stale-local-checkout)).
 - What git ignores, secrets (`.env*`, keys, certificates), symlinks,
   binaries and files over 1 MiB are never indexed.
 - `codecite corpora` lists what's indexed, with its size and age.

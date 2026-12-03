@@ -669,9 +669,10 @@ mod tests {
         let (dir, store) = fixture();
         rusqlite::Connection::open(dir.path().join("demo.db"))
             .unwrap()
-            .execute(
-                "UPDATE meta SET value = '2026-01-01T00:00:00Z' WHERE key = 'indexed_at'",
-                [],
+            // Age decides only for a git (or document) source.
+            .execute_batch(
+                "UPDATE meta SET value = '2026-01-01T00:00:00Z' WHERE key = 'indexed_at';
+                 UPDATE source SET kind = 'git';",
             )
             .unwrap();
         let err = store.definition("Client", false).unwrap_err();

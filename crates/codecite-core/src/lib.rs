@@ -15,6 +15,9 @@ pub use citation::{
 mod error;
 pub use error::{Error, Result};
 
+pub mod freshness;
+pub mod git;
+
 mod imports;
 pub use imports::{imports, imports_dependency};
 
@@ -37,7 +40,7 @@ pub use role::{Role, RoleGlobs, RoleRules};
 
 mod store;
 pub use store::{
-    APPROACH_ONLY_INSTRUCTION, ChunkRecord, CiteOptions, CiteResult, ColumnUnit, Context,
+    APPROACH_ONLY_INSTRUCTION, Answer, ChunkRecord, CiteOptions, CiteResult, ColumnUnit, Context,
     ContextQuery, ContextTarget, Corpora, CorpusInfo, DEFAULT_MAX_AGE_DAYS, DEFAULT_MAX_LINES,
     DEFAULT_SEARCH_LIMIT, Definition, Definitions, DiffOptions, DiffResult, Direction,
     DocumentRecord, FTS_TOKENIZER, Finding, Freshness, Graph, GraphNode, GraphQuery, GrepMatch,
@@ -47,9 +50,9 @@ pub use store::{
     ROLE_DEFINITION, ReadOptions, ReadResult, Reference, References, Requirement,
     RequirementSection, Requirements, RequirementsOptions, Rule, RuleScope, RunCounts,
     SCHEMA_VERSION, SCIP_CONFIDENCE, ScipDefinition, ScipDocument, ScipOccurrence, ScipSummary,
-    Scope, SearchQuery, SearchResult, SearchResults, SkippedCorpus, SourceRecord, StalePin, Store,
-    StoredDocument, SymbolRecord, VersionChange, corpora, corpora_for, corpora_for_skipping,
-    corpus_info, defuse_instruction, is_corpus_name, symbol_name,
+    Scope, SearchQuery, SearchResult, SearchResults, SkippedCorpus, SourceRecord, StalePin,
+    Staleness, Store, StoredDocument, SymbolRecord, VersionChange, corpora, corpora_for,
+    corpora_for_skipping, corpus_info, defuse_instruction, is_corpus_name, symbol_name,
 };
 pub use store::{CheckOptions, CitationChecker, CitationProblem, Problem, TextCheck};
 

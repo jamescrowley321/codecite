@@ -62,6 +62,9 @@ pub use search::{
     MAX_SNIPPET_LINES, Scope, SearchQuery, SearchResult, SearchResults,
 };
 
+mod staleness;
+pub use staleness::{Answer, Staleness};
+
 mod run;
 pub use run::{FTS_TOKENIZER, IndexRun, RunCounts};
 
@@ -183,6 +186,13 @@ const MIGRATIONS: &[Migration] = &[
     // holds is still valid, and queries read the column the same way.
     Migration {
         sql: include_str!("../migrations/0017_optional_license_class.sql"),
+        read_compatible: true,
+    },
+    // Adds each local source's freshness record. A query that finds no
+    // table treats every local source as having no record, which it
+    // reports as stale, never as an error.
+    Migration {
+        sql: include_str!("../migrations/0018_source_freshness.sql"),
         read_compatible: true,
     },
 ];
