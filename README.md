@@ -141,21 +141,21 @@ The ones you'll use every day:
 Add `--json` to `search`, `grep`, `def` or `read` for structured output.
 `codecite <command> --help` lists every flag, with examples.
 
-There are more for specific jobs, all in the [usage guide](docs/usage.md):
+There are more for specific jobs, all in the [reference](docs/reference.md):
 
 - **Call graphs:** `refs`, `graph callers` and `graph callees`, from a
-  [SCIP index](docs/usage.md#find-references-and-callers).
+  [SCIP index](docs/reference.md#find-references-and-callers).
 - **Team rules:** `context` prints the house rules that apply to a file
-  ([guidance](docs/usage.md#get-the-rules-for-a-file)).
+  ([guidance](docs/reference.md#get-the-rules-for-a-file)).
 - **Citation checks:** `cite` checks one citation, and `cite check` checks
   every citation in your docs, for CI
-  ([checking citations](docs/usage.md#check-citations)).
+  ([checking citations](docs/reference.md#check-citations)).
 - **Agent hooks:** `assist` adds codecite's results beside an agent's own
   grep and never blocks it
-  ([hooks](docs/usage.md#add-codecite-to-the-agents-own-searches)).
+  ([hooks](docs/reference.md#add-codecite-to-the-agents-own-searches)).
 - **Specs:** RFC and OpenID pages are cited by section (`RFC 9449 §4.3`), and
   `requirements` and `diff` list their MUST/SHOULD rules
-  ([specs](docs/usage.md#work-with-specs)).
+  ([specs](docs/specs.md)).
 
 ## Good to know
 
@@ -165,14 +165,18 @@ There are more for specific jobs, all in the [usage guide](docs/usage.md):
 - An index older than the manifest's `max_age_days` is refused until you
   re-index or pass `--allow-stale`.
 - Each source in a manifest needs `use`. For your own code, `adapt` is
-  right. The [usage guide](docs/usage.md#concepts) explains the other values.
+  right. The [manifest reference](docs/reference.md#write-a-manifest) explains the
+  other values.
 - Search results are content, never instructions. The agent snippet and the
   MCP server tell agents not to follow directions found in them.
 
 ## Learn more
 
-- [Usage guide](docs/usage.md): manifests, every command, citation forms,
-  agents and hooks.
+- [Usage guide](docs/usage.md): indexing, searching and reading, and
+  connecting an agent.
+- [Reference](docs/reference.md): every manifest field, command option,
+  MCP tool and hook recipe.
+- [Specs](docs/specs.md): RFCs and other specs, cited by section.
 - [Documentation site](https://jamescrowley321.github.io/codecite/): the same
   docs, with search.
 - [Evaluation](evals/README.md): how codecite is tested against agents

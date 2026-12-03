@@ -90,7 +90,7 @@ const DOCS: {to: string; title: string; body: string}[] = [
   {
     to: '/docs/usage',
     title: 'Using codecite',
-    body: 'Every command, by the job you want done, plus manifests and agent setup.',
+    body: 'Index a repository, search it, read what you find and connect an agent.',
   },
   {
     to: '/docs/evals',
