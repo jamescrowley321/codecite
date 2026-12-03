@@ -157,7 +157,6 @@ impl Store {
         manifest_path: Option<&Path>,
     ) -> Result<()> {
         let count = |n: usize| i64::try_from(n).unwrap_or(i64::MAX);
-        self.write_manifest_path(manifest_path)?;
         self.conn
             .execute("UPDATE source SET index_run_id = ?1", [run_id])?;
         self.conn.execute(
@@ -166,6 +165,7 @@ impl Store {
              ON CONFLICT (key) DO UPDATE SET value = excluded.value",
             [run_id],
         )?;
+        self.write_manifest_path(manifest_path.and_then(Path::to_str))?;
         self.conn.execute(
             "UPDATE index_run SET status = 'succeeded',
                finished_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
@@ -651,6 +651,58 @@ mod tests {
         );
         assert_eq!(err.kind(), "rerun_marker");
         assert!(err.to_string().contains(&*marker.to_string_lossy()));
+    }
+
+    #[test]
+    fn publish_writes_the_manifest_path_with_the_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_for_index(&dir.path().join("corpus.db")).unwrap();
+        let run = store.start_run(&RUN).unwrap();
+        store.begin_publish().unwrap();
+        store
+            .publish_run(run, &RunCounts::default(), Some(Path::new("/m/app.toml")))
+            .unwrap();
+        assert_eq!(
+            store.manifest_path().unwrap().as_deref(),
+            Some(Path::new("/m/app.toml"))
+        );
+        // A run that read no manifest, such as a work tree's, forgets it.
+        let run = store.start_run(&RUN).unwrap();
+        store.begin_publish().unwrap();
+        store.publish_run(run, &RunCounts::default(), None).unwrap();
+        assert_eq!(store.manifest_path().unwrap(), None);
+    }
+
+    #[test]
+    fn a_failed_publish_keeps_the_old_manifest_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_for_index(&dir.path().join("corpus.db")).unwrap();
+        let run = store.start_run(&RUN).unwrap();
+        store.begin_publish().unwrap();
+        store
+            .publish_run(run, &RunCounts::default(), Some(Path::new("/m/old.toml")))
+            .unwrap();
+
+        // Marking the run `succeeded` fails, after the path was written.
+        store
+            .conn
+            .execute_batch(
+                "CREATE TEMP TRIGGER no_success BEFORE UPDATE OF status ON index_run
+                 WHEN NEW.status = 'succeeded'
+                 BEGIN SELECT RAISE(ABORT, 'no success'); END",
+            )
+            .unwrap();
+        let run = store.start_run(&RUN).unwrap();
+        store.begin_publish().unwrap();
+        let published =
+            store.publish_run(run, &RunCounts::default(), Some(Path::new("/m/new.toml")));
+        assert!(published.is_err());
+        store.fail_run(run, "no success").unwrap();
+        assert_eq!(
+            store.manifest_path().unwrap().as_deref(),
+            Some(Path::new("/m/old.toml"))
+        );
+        assert_eq!(run_row(&store, run).0, "failed");
     }
 
     #[test]

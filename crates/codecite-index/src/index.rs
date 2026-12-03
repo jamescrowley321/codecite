@@ -455,17 +455,16 @@ pub const MAX_MANIFEST_SIZE: u64 = 1024 * 1024;
 /// The path comes from the corpus file, which may not be the user's own,
 /// so it must be absolute and name a regular file (never a FIFO or device
 /// that would block or never end) of at most [`MAX_MANIFEST_SIZE`], and the
-/// read itself stops past that.
+/// read itself stops past that. A path that names no regular file is never
+/// opened; the open is non-blocking and the opened handle is checked again,
+/// so a FIFO swapped in after the first check can't hang the caller.
 pub fn manifest_pins(path: &Path) -> Option<Vec<ManifestPin>> {
     use std::io::Read as _;
 
-    if !path.is_absolute() || !std::fs::metadata(path).ok()?.is_file() {
+    if !path.is_absolute() {
         return None;
     }
-    let file = std::fs::File::open(path).ok()?;
-    if !file.metadata().ok()?.is_file() {
-        return None;
-    }
+    let file = open_regular(path)?;
     let mut text = String::new();
     file.take(MAX_MANIFEST_SIZE + 1)
         .read_to_string(&mut text)
@@ -474,6 +473,38 @@ pub fn manifest_pins(path: &Path) -> Option<Vec<ManifestPin>> {
         return None;
     }
     Manifest::parse(&text).ok().map(|manifest| pins(&manifest))
+}
+
+/// Opens `path` for reading when it names a regular file, else `None`.
+///
+/// Opening can act on what the path names: it releases a writer waiting on
+/// a FIFO, can make a tty the caller's controlling terminal, rewinds a
+/// tape. So a path whose metadata is not a regular file's is never opened.
+/// That check and the open are two steps, so the open handle is checked
+/// again, and that is the check that decides; the open is `O_NONBLOCK` and
+/// `O_NOCTTY` on Unix, so a FIFO or tty swapped in between can neither
+/// block the open nor become the controlling terminal. Symlinks are
+/// followed, as for any manifest path a user gives. A regular file reads
+/// the same either way.
+fn open_regular(path: &Path) -> Option<std::fs::File> {
+    if !std::fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
+    open_checked(path)
+}
+
+/// The open and the check on the handle that [`open_regular`] makes after
+/// its path check: what a FIFO swapped in after that check meets.
+fn open_checked(path: &Path) -> Option<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY);
+    }
+    let file = options.open(path).ok()?;
+    file.metadata().ok()?.is_file().then_some(file)
 }
 
 /// The manifest's `name`, else the URL's last path segment without `.git`:
@@ -2365,16 +2396,85 @@ mod tests {
         assert_eq!(manifest_pins(dir.path()), None);
         assert_eq!(manifest_pins(Path::new("/dev/zero")), None);
         let fifo = dir.path().join("fifo.toml");
-        let made = std::process::Command::new("mkfifo")
-            .arg(&fifo)
-            .status()
-            .unwrap();
-        assert!(made.success());
+        mkfifo(&fifo);
         assert_eq!(manifest_pins(&fifo), None);
         let big = dir.path().join("big.toml");
         let padding = "#".repeat(MAX_MANIFEST_SIZE as usize);
         std::fs::write(&big, format!("{text}{padding}\n")).unwrap();
         assert_eq!(manifest_pins(&big), None);
+    }
+
+    /// Makes a FIFO with no writer at `path`.
+    fn mkfifo(path: &Path) {
+        let made = std::process::Command::new("mkfifo")
+            .arg(path)
+            .status()
+            .unwrap();
+        assert!(made.success());
+    }
+
+    /// Runs `f` on its own thread and fails the test if it takes over five
+    /// seconds: a blocked `open(2)` would otherwise hang the test run.
+    fn within_five_seconds<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        let (send, recv) = std::sync::mpsc::channel();
+        std::thread::spawn(move || send.send(f()));
+        recv.recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the call blocked")
+    }
+
+    #[test]
+    fn manifest_pins_never_waits_on_a_fifo() {
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("fifo.toml");
+        mkfifo(&fifo);
+        // The open after the path check, as a FIFO swapped in after that
+        // check meets it: a plain `File::open` of a FIFO waits for a writer
+        // that never comes.
+        let path = fifo.clone();
+        assert!(within_five_seconds(move || open_checked(&path).is_none()));
+        let path = fifo.clone();
+        assert_eq!(within_five_seconds(move || manifest_pins(&path)), None);
+    }
+
+    #[test]
+    fn manifest_pins_never_opens_a_fifo() {
+        use std::os::unix::fs::OpenOptionsExt as _;
+
+        // Opening has side effects even when the read is refused: opening a
+        // FIFO releases a writer waiting on it (as opening a tty or a tape
+        // device acts on the device). A path that names no regular file is
+        // turned away before any open.
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("fifo.toml");
+        mkfifo(&fifo);
+        let (opened, writer_opened) = std::sync::mpsc::channel();
+        let path = fifo.clone();
+        let writer = std::thread::spawn(move || {
+            // Blocks until something opens the FIFO for reading.
+            let file = std::fs::OpenOptions::new().write(true).open(&path);
+            opened.send(()).unwrap();
+            drop(file);
+        });
+
+        let path = fifo.clone();
+        assert_eq!(within_five_seconds(move || manifest_pins(&path)), None);
+        assert!(
+            writer_opened
+                .recv_timeout(std::time::Duration::from_millis(500))
+                .is_err(),
+            "manifest_pins opened the FIFO"
+        );
+
+        // Release the writer: open the FIFO for reading ourselves.
+        let _reader = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(&fifo)
+            .unwrap();
+        writer_opened
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        writer.join().unwrap();
     }
 
     #[test]

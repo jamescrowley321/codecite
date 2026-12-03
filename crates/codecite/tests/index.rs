@@ -34,19 +34,7 @@ fn git(dir: &Path, args: &[&str]) {
 /// never looks above `home`'s parent for a repository, so a temp dir inside
 /// a checkout still counts as outside every repository.
 fn codecite(cwd: &Path, home: &Path, args: &[&str]) -> Output {
-    let ceiling = home.canonicalize().unwrap();
-    Command::new(env!("CARGO_BIN_EXE_codecite"))
-        .current_dir(cwd)
-        .env(
-            "GIT_CEILING_DIRECTORIES",
-            ceiling.parent().unwrap_or(&ceiling),
-        )
-        .env("HOME", home)
-        .env("XDG_DATA_HOME", home.join("data"))
-        .env("XDG_CACHE_HOME", home.join("cache"))
-        .args(args)
-        .output()
-        .unwrap()
+    codecite_command(cwd, home, args).output().unwrap()
 }
 
 fn stdout(output: &Output) -> String {
@@ -195,6 +183,58 @@ fn a_git_source_is_cloned_once_and_cited_at_its_commit() {
         offline.contains("documents: 0 written, 1 unchanged, 0 removed"),
         "{offline}"
     );
+
+    // A FIFO in the manifest's place (a writer that never comes) neither
+    // hangs `corpora` nor gives a pin verdict: the manifest can't be read.
+    // This FIFO is in place before the call, so the path pre-check turns it
+    // away. The unit tests in codecite-index guard the rest:
+    // `manifest_pins_never_opens_a_fifo` (no open at all) and
+    // `manifest_pins_never_waits_on_a_fifo` (the open after the check, which
+    // a FIFO swapped in meets).
+    let manifest = work.join("corpora/demo.toml");
+    fs::remove_file(&manifest).unwrap();
+    let made = Command::new("mkfifo").arg(&manifest).status().unwrap();
+    assert!(made.success());
+    let listed: serde_json::Value = serde_json::from_str(&stdout(&within_ten_seconds(
+        codecite_command(tmp.path(), tmp.path(), &["corpora"]),
+    )))
+    .unwrap();
+    let corpus = &listed["corpora"][0];
+    assert_eq!(corpus.get("pins_stale"), None, "{corpus}");
+}
+
+/// [`codecite`]'s command, not yet run.
+fn codecite_command(cwd: &Path, home: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_codecite"));
+    command
+        .current_dir(cwd)
+        .env("HOME", home)
+        .env("XDG_DATA_HOME", home.join("data"))
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .args(args);
+    command
+}
+
+/// Runs `command` to the end, killing it and failing the test if it takes
+/// over ten seconds.
+fn within_ten_seconds(mut command: Command) -> Output {
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let start = Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if start.elapsed() > Duration::from_secs(10) {
+            child.kill().unwrap();
+            panic!("codecite hung");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    child.wait_with_output().unwrap()
 }
 
 #[test]
