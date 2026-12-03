@@ -377,8 +377,8 @@ two agents' results are reported apart, a row per model each:
 
 | Tier | OpenRouter panel | Epochs per sample | Use it |
 | --- | --- | --- | --- |
-| `quick` | claude-haiku-5.5, claude-sonnet-5.5, gpt-6.1-sol | 5; spec-questions 1 | the gate run, on a PR that touches indexing, search, ranking or the CLI's output |
-| `full` | all 9 models | 10; spec-questions 3 | the rerun of a pair that lost on `quick`, before it blocks |
+| `quick` | claude-haiku-5.5, claude-sonnet-5.5, gpt-6.1-sol, amazon/ergo-1.0 | 5; spec-questions 1 | the gate run, on a PR that touches indexing, search, ranking or the CLI's output |
+| `full` | all 10 models, amazon/ergo-1.0 among them | 10; spec-questions 3 | the rerun of a pair that lost on `quick`, before it blocks |
 
 A code task has one sample per arm, so its runs per arm are its epochs. The
 spec-question task has one sample per question per arm, so its runs per arm
