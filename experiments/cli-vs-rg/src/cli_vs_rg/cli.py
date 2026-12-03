@@ -3,13 +3,15 @@
     uv run cli-vs-rg prepare | validate | measure | summarize | run
 """
 
+import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
 import click
 
-from cli_vs_rg import bench, results
+from cli_vs_rg import bench, mcp, results
 
 RUN_DIR = click.option(
     '--run-dir', type=click.Path(file_okay=False, path_type=Path, resolve_path=True),
@@ -48,6 +50,11 @@ def rounds_options(func):
     return func
 
 
+# What a run can fail with besides a bug: a reported error, a git command, an MCP server or
+# its reply. Each becomes one error line instead of a traceback.
+FAILURES = (bench.BenchError, subprocess.CalledProcessError, mcp.McpError, json.JSONDecodeError)
+
+
 def fail(error):
     raise click.ClickException(str(error)) from error
 
@@ -64,6 +71,7 @@ def do_prepare(run_dir, binary, out, repos, index):
 
 
 def do_validate(run_dir, binary, out, repos):
+    bench.check_binary(binary)
     failures = bench.validate(run_dir, bench.load_questions(), repos, binary, out=out)
     for failure in failures:
         bench.eprint(failure)
@@ -92,7 +100,7 @@ def do_measure(run_dir, binary, out, repos, rounds, hot_rounds, cold_rounds, lin
 def prepare(run_dir, binary, out, repos, index):
     try:
         do_prepare(run_dir, binary, out, list(repos) or list(bench.REPOS), index)
-    except bench.BenchError as error:
+    except FAILURES as error:
         fail(error)
 
 
@@ -104,7 +112,7 @@ def prepare(run_dir, binary, out, repos, index):
 def validate(run_dir, binary, out, repos):
     try:
         do_validate(run_dir, binary, out, list(repos) or list(bench.REPOS))
-    except bench.BenchError as error:
+    except FAILURES as error:
         fail(error)
 
 
@@ -117,7 +125,7 @@ def validate(run_dir, binary, out, repos):
 def measure(run_dir, binary, out, repos, **kwargs):
     try:
         do_measure(run_dir, binary, out, list(repos) or list(bench.REPOS), **kwargs)
-    except bench.BenchError as error:
+    except FAILURES as error:
         fail(error)
 
 
@@ -167,11 +175,13 @@ def run(run_dir, binary, out, repos, index, detach, **kwargs):
     repos = list(repos) or list(bench.REPOS)
     try:
         bench.own_run_dir(run_dir)
-    except bench.BenchError as error:
+    except FAILURES as error:
         fail(error)
     if detach:
         log_path = run_dir / 'run.log'
         pid = detach_process(log_path)
+        if pid == 0:
+            fail(bench.BenchError(f'the detached run did not start; see {log_path}'))
         if pid is not None:
             click.echo(f'cli-vs-rg run detached: pid {pid}, log {log_path}')
             return
@@ -181,6 +191,6 @@ def run(run_dir, binary, out, repos, index, detach, **kwargs):
         do_measure(run_dir, binary, out, repos, **kwargs)
         bench.log(f'wrote {results.write_summary(out)}')
         bench.log('cli-vs-rg run finished')
-    except bench.BenchError as error:
+    except FAILURES as error:
         bench.eprint(f'cli-vs-rg run failed: {error}')
         raise SystemExit(1) from error

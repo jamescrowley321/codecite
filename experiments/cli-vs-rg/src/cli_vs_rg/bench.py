@@ -80,12 +80,17 @@ def find_tool(name, scripts=None):
     raise BenchError(f'{name} is not installed (looked in {scripts} and on PATH)')
 
 
-def resolve_tools(binary):
-    """Absolute paths of every executable the benchmark runs."""
+def check_binary(binary):
     binary = Path(binary)
     if not os.access(binary, os.X_OK):
         raise BenchError(f'missing {binary}; cargo build --release --locked -p codecite')
-    return dict(binary=str(binary.resolve()), rg=find_tool('rg'), git=find_tool('git'),
+    return binary
+
+
+def resolve_tools(binary):
+    """Absolute paths of every executable the benchmark runs."""
+    return dict(binary=str(check_binary(binary).resolve()), rg=find_tool('rg'),
+                git=find_tool('git'),
                 codegraph=find_tool('codegraph'))
 
 
@@ -247,9 +252,13 @@ def make_tree(clone, run, repo, commit):
     .codegraph/ and the cold runs' evictions never touch a primary checkout. Reused if present."""
     tree = tree_dir(run, repo)
     if tree.exists():
-        head = git('rev-parse', 'HEAD', cwd=tree)
+        head = subprocess.run(['git', 'rev-parse', '--verify', '-q', 'HEAD'], cwd=tree,
+                              capture_output=True, text=True).stdout.strip()
+        if not head or tree.resolve() != Path(git('rev-parse', '--show-toplevel', cwd=tree)):
+            raise BenchError(f'{tree} is not a finished work tree; remove it and rerun')
         if head != commit:
             raise BenchError(f'{tree} is at {head}, not {commit}; remove it and rerun')
+        exclude_codegraph(tree)
         return tree
     probe = subprocess.run(['git', 'cat-file', '-e', f'{commit}^{{commit}}'], cwd=clone,
                            capture_output=True)
@@ -258,10 +267,18 @@ def make_tree(clone, run, repo, commit):
     tree.parent.mkdir(parents=True, exist_ok=True)
     git('clone', '-q', '--shared', '--no-checkout', str(clone), str(tree), cwd=tree.parent)
     git('checkout', '-q', '--detach', commit, cwd=tree)
-    # CodeGraph writes .codegraph/ into the tree; keep it out of git's view (and codecite's).
-    with (tree / '.git' / 'info' / 'exclude').open('a') as stream:
-        stream.write('.codegraph/\n')
+    exclude_codegraph(tree)
     return tree
+
+
+def exclude_codegraph(tree):
+    """CodeGraph writes .codegraph/ into the tree; keep it out of git's view (and codecite's).
+    Checked on reuse too, so a tree interrupted before this line still gets it."""
+    exclude = tree / '.git' / 'info' / 'exclude'
+    exclude.parent.mkdir(parents=True, exist_ok=True)
+    if '.codegraph/' not in (exclude.read_text().splitlines() if exclude.exists() else []):
+        with exclude.open('a') as stream:
+            stream.write('.codegraph/\n')
 
 
 def write_manifest(run, repo, tree, use):
@@ -463,15 +480,17 @@ def measure_state(repo, state, rounds, work, ctx, run, emit):
     tree = ctx['tree']
     sessions = {}
     runtimes = {}
-    if state == 'hot':
-        servers = sorted({HOT_TOOLS[tool][0] for _q, tool in work})
-        for server in servers:
-            env = codecite_env(run) if server == 'codecite' else codegraph_env(run)
-            stderr = Path(run) / 'logs' / f'{repo}-{server}-mcp.log'
-            sessions[server] = mcp.Session(server_argv(server, ctx), cwd=tree, env=env,
-                                           stderr=stderr)
-    files = list(tree_files(tree)) if state == 'cold' else []
+    # The tree's own files once; .codegraph/ per call, since CodeGraph may add files (its WAL)
+    # after a round starts.
+    files = [p for p in tree_files(tree) if '.codegraph' not in p.relative_to(tree).parts[:1]] \
+        if state == 'cold' else []
     try:
+        if state == 'hot':
+            for server in sorted({HOT_TOOLS[tool][0] for _q, tool in work}):
+                env = codecite_env(run) if server == 'codecite' else codegraph_env(run)
+                stderr = Path(run) / 'logs' / f'{repo}-{server}-mcp.log'
+                sessions[server] = mcp.Session(server_argv(server, ctx), cwd=tree, env=env,
+                                               stderr=stderr)
         for rnd in range(rounds + 1):
             log(f'{repo}: {state} round {rnd}/{rounds}')
             for q, tool in round_order(work, repo, state, rnd):
@@ -489,8 +508,9 @@ def measure_state(repo, state, rounds, work, ctx, run, emit):
                     if state == 'cold':
                         if tool not in runtimes:
                             runtimes[tool] = runtime_files(argv(tool, q, ctx)[0])
-                        call_files = files + db_files(db_path(run, repo)) + runtimes[tool]
-                        evict = lambda call_files=call_files: evict_files(call_files)  # noqa: E731
+                        evict = lambda tool=tool: evict_files(  # noqa: E731
+                            files + list(tree_files(tree / '.codegraph'))
+                            + db_files(db_path(run, repo)) + runtimes[tool])
                     got = run_call(argv(tool, q, ctx), tree, env_for(tool, run), evict)
                     error = call_error(tool, q['class'], got['exit'], got.pop('stderr'))
                     row.update(got)
