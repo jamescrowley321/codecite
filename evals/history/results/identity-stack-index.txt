@@ -1,1 +1,1 @@
-chunks: 3919 written · elapsed: 1.21s
+chunks: 3919 written · elapsed: 0.79s

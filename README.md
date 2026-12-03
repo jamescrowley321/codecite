@@ -57,8 +57,9 @@ your repository's name and path.
 Already inside the repository? `codecite index`, with no corpus name, indexes
 the work tree you're in into a corpus named after its directory, with no
 manifest ([Index a repository](docs/usage.md#index-a-repository)), so you can
-skip to step 3. To pin a repository at a commit, or index several, start at
-step 1.
+skip to step 3; inside the tree, `search`, `def`, `read` and the other
+queries then find that corpus without being told its name. To pin a
+repository at a commit, or index several, start at step 1.
 
 **1. Say what to index.** Create `corpora/<name>.toml` in your repository.
 `<name>` is what you'll call the index (codecite calls it a *corpus*):
@@ -150,14 +151,16 @@ The ones you'll use every day:
 | --- | --- |
 | `codecite index` | Indexes the git work tree you're in, no manifest needed |
 | `codecite index <corpus>` | Builds or updates the index a manifest describes |
-| `codecite search <corpus> "<words>"` | Ranked results, one cited line each |
-| `codecite read <corpus> '<citation>'` | The exact text a citation points at |
-| `codecite def <corpus> <symbol>` | Where a function, type or class is defined. Several matches are all listed |
-| `codecite grep <corpus> '<regex>'` | Every matching line, cited. Add `--fixed` for exact text |
+| `codecite search [<corpus>] "<words>"` | Ranked results, one cited line each |
+| `codecite read [<corpus>] '<citation>'` | The exact text a citation points at |
+| `codecite def [<corpus>] <symbol>` | Where a function, type or class is defined. Several matches are all listed |
+| `codecite grep [<corpus>] '<regex>'` | Every matching line, cited. Add `--fixed` for exact text |
 | `codecite corpora` | What's indexed, how big it is and how fresh |
 | `codecite mcp` | The MCP server, for agents |
 
-Add `--json` to `search`, `grep`, `def` or `read` for structured output.
+Inside a repository you have indexed, leave `[<corpus>]` out: the query uses
+the corpus that indexes the current directory. Add `--json` to `search`,
+`grep`, `def` or `read` for structured output.
 `codecite <command> --help` lists every flag, with examples.
 
 There are more for specific jobs, all in the [reference](docs/reference.md):

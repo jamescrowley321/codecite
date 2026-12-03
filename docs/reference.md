@@ -330,6 +330,34 @@ queries print the same warning on stderr; `codecite index` upgrades it.
 
 ## Commands
 
+### Leave the corpus out
+
+Inside a repository you have indexed, leave the corpus out:
+
+```sh
+cd ~/repos/myservice/src
+codecite search "verify proof"
+codecite def validate
+codecite read "myservice@9458d60:src/dpop/proof.rs#L207-L212"
+```
+
+`search`, `grep`, `def`, `read`, `refs`, `graph callers|callees` and
+`context` find the corpus from the current directory: the one whose local
+source holds it, as `codecite corpora --for .` lists them. With none, the
+command stops and says to run `codecite index` there or name a corpus. With
+several, it lists them and asks you to name one. Naming the corpus first
+always works, from anywhere. `def`, `read`, `refs`, `graph` and `context`
+take one query word, so two positionals are a corpus and the query. `search`
+and `grep` join their words into one query (`codecite search verify proof`
+searches `verify proof`), unless the first word names a corpus that exists,
+which is then the corpus: quote a query whose first word is a corpus name, or
+name the corpus too. A first word that could be a corpus name but names none
+joins the query with a note on stderr, so a misspelt corpus, or one not
+indexed yet, never silently searches the directory's corpus instead; outside
+every corpus the command stops, saying the word is not a corpus and listing
+the ones that exist. A corpus file that can't be read is named in the error
+when no corpus matches the directory, and in a note when one does.
+
 ### Search
 
 ```sh

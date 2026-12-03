@@ -43,8 +43,11 @@ $ codecite index
 indexed corpus `myservice` into ~/.local/share/codecite/myservice.db
 ```
 
-The corpus is named after the repository's directory, so
-`codecite search myservice "..."` queries it. An optional `.codecite.toml` at
+The corpus is named after the repository's directory. Inside the tree, leave
+it out: `codecite search "..."`, `def`, `read` and the other queries use the
+corpus that indexes the current directory
+([reference](reference.md#leave-the-corpus-out)); from anywhere else, name
+it: `codecite search myservice "..."`. An optional `.codecite.toml` at
 the root sets its name and which paths to index
 ([reference](reference.md#index-a-work-tree-without-a-manifest)).
 
