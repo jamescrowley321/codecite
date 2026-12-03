@@ -8,7 +8,8 @@ cli:
 event_loop:
   prompt_file: "PROMPT.md"
   completion_promise: "CODECITE_QUEUE_EMPTY"
-  # Matched anywhere in the output text, so it must be a word no phase writes by accident.
+  # Ends the loop only as the output's last non-empty line, exactly (ralph's
+  # EventParser::contains_promise); wrapped in <promise> tags it never matches.
   # About 9 phases per issue; 7 issues in General purpose plus CI and review retries.
   max_iterations: 400
   max_consecutive_failures: 5
