@@ -30,7 +30,9 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(status.success(), "git {args:?}");
 }
 
-/// Runs the binary in `cwd` with its data directory under `home`.
+/// Runs the binary in `cwd` with its data directory under `home`. git
+/// never looks above `home`'s parent for a repository, so a temp dir inside
+/// a checkout still counts as outside every repository.
 fn codecite(cwd: &Path, home: &Path, args: &[&str]) -> Output {
     codecite_command(cwd, home, args).output().unwrap()
 }
@@ -184,6 +186,11 @@ fn a_git_source_is_cloned_once_and_cited_at_its_commit() {
 
     // A FIFO in the manifest's place (a writer that never comes) neither
     // hangs `corpora` nor gives a pin verdict: the manifest can't be read.
+    // This FIFO is in place before the call, so the path pre-check turns it
+    // away. The unit tests in codecite-index guard the rest:
+    // `manifest_pins_never_opens_a_fifo` (no open at all) and
+    // `manifest_pins_never_waits_on_a_fifo` (the open after the check, which
+    // a FIFO swapped in meets).
     let manifest = work.join("corpora/demo.toml");
     fs::remove_file(&manifest).unwrap();
     let made = Command::new("mkfifo").arg(&manifest).status().unwrap();
@@ -457,6 +464,28 @@ fn index_without_a_corpus_indexes_the_work_tree() {
     assert!(wt.contains("indexed corpus `app-wt`"), "{wt}");
     let main = stdout(&codecite(&repo, home, &["index"]));
     assert!(main.contains("0 written, 1 unchanged"), "{main}");
+
+    // So is a worktree whose directory has the main checkout's name: its
+    // corpus adds a hash of its root, and both reindex as themselves.
+    git(&repo, &["worktree", "add", "-q", "../wt/app"]);
+    let same = codecite(&tmp.path().join("wt/app"), home, &["index"]);
+    let out = stdout(&same);
+    let named = out.split('`').nth(1).expect("a corpus name").to_owned();
+    assert!(
+        named.starts_with("app-") && named.len() == "app-".len() + 8,
+        "{out}"
+    );
+    let note = String::from_utf8_lossy(&same.stderr);
+    assert!(note.contains("is a worktree of"), "{note}");
+    let again = stdout(&codecite(&tmp.path().join("wt/app"), home, &["index"]));
+    assert!(
+        again.contains(&format!("indexed corpus `{named}`")),
+        "{again}"
+    );
+    assert!(again.contains("0 written, 1 unchanged"), "{again}");
+    let main = stdout(&codecite(&repo, home, &["index"]));
+    assert!(main.contains("indexed corpus `app`"), "{main}");
+    assert!(main.contains("0 written, 1 unchanged"), "{main}");
 }
 
 #[test]
@@ -475,8 +504,15 @@ fn codecite_toml_names_the_corpus_and_filters_it() {
             ("skip/gone.rs", "fn skipped_marker() {}\n"),
         ],
     );
-    let out = stdout(&codecite(&repo, home, &["index"]));
+    let run = codecite(&repo, home, &["index"]);
+    let out = stdout(&run);
     assert!(out.contains("indexed corpus `named`"), "{out}");
+    // A name the directory doesn't give is pointed out.
+    let note = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        note.contains(".codecite.toml names this corpus `named`"),
+        "{note}"
+    );
     let kept = stdout(&codecite(home, home, &["search", "named", "kept_marker"]));
     assert!(kept.contains("keep.rs"), "{kept}");
     let skipped = stdout(&codecite(

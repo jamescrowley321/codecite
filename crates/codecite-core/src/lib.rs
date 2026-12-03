@@ -25,7 +25,7 @@ mod imports;
 pub use imports::{imports, imports_dependency};
 
 mod invisible;
-pub use invisible::is_invisible_format;
+pub use invisible::{escape_controls, is_invisible_format};
 
 mod language;
 pub use language::Language;
@@ -50,9 +50,10 @@ pub use store::{
     ManifestPin, PinReader, QUOTE_INSTRUCTION, QUOTE_TRUNCATED_INSTRUCTION, ROLE_DEFINITION,
     ReadOptions, ReadResult, Reference, References, Rule, RuleScope, RunCounts, SCHEMA_VERSION,
     SCIP_CONFIDENCE, ScipDefinition, ScipDocument, ScipOccurrence, ScipSummary, Scope, SearchQuery,
-    SearchResult, SearchResults, SourceRecord, StalePin, Staleness, Store, StoredDocument,
-    SymbolRecord, VersionChunk, byte_prefix, corpora, corpora_for, corpus_info, defuse_instruction,
-    instruction, is_corpus_name, symbol_name, write_class,
+    SearchResult, SearchResults, SkippedCorpus, SourceRecord, StalePin, Staleness, Store,
+    StoredDocument, SymbolRecord, VersionChunk, byte_prefix, corpora, corpora_for,
+    corpora_for_skipping, corpus_info, defuse_instruction, instruction, is_corpus_name,
+    symbol_name, write_class,
 };
 pub use store::{CheckOptions, CitationChecker, CitationProblem, CiteFn, Problem, TextCheck};
 

@@ -508,6 +508,25 @@ mod tests {
     }
 
     #[test]
+    fn rollback_failed_escapes_controls_in_the_reopen_chain() {
+        // The reopen error's causes may hold a path from a manifest; a
+        // newline or escape in it must not reach the terminal raw.
+        let err = Error::RollbackFailed {
+            source: rusqlite::Error::InvalidQuery,
+            reopen: Box::new(Error::from(io::Error::other(
+                "open /corpora/a\nfake: line\x1b[2J.db",
+            ))),
+        };
+        let message = err.to_string();
+        assert_eq!(
+            message,
+            "could not roll back the index run, and reopening the corpus failed too: \
+             I/O error: open /corpora/a\\u{a}fake: line\\u{1b}[2J.db"
+        );
+        assert!(!message.chars().any(|c| c.is_control()), "{message:?}");
+    }
+
+    #[test]
     fn io_display_omits_source() {
         let err = Error::from(io::Error::other("disk on fire"));
         assert_eq!(err.to_string(), "I/O error");

@@ -19,7 +19,8 @@
 # source as files at its pinned commit (the project, task.json
 # corpus.project, as the project; every other under corpus/<name>, cut to its
 # `include` directories), each current document's name and hash in specs.tsv,
-# the manifest itself as corpus.toml (the image indexes it at the pinned
+# the manifest itself as corpus.toml, with `adapter = "spec"` on its documents
+# when it predates the key (the image indexes it at the pinned
 # commits, so its citations name them), the size in corpus/.size, and the
 # citations of the task's rules (rules.toml) in citations.txt, which the image
 # build resolves with `codecite read`. Git sources are fetched once into
@@ -53,6 +54,11 @@ size = size or task["corpus"]["default"]
 if size not in task["corpus"]["sizes"]:
     sys.exit(f"prepare: CORPUS must be one of {', '.join(task['corpus']['sizes'])}, not {size!r}")
 manifest_text = (task_dir / task["corpus"]["sizes"][size]).read_text()
+# A manifest from before codecite's `adapter` key gets `adapter = "spec"` on
+# its documents, the reading they had then (codecite_evals/manifest.py).
+sys.path.insert(0, str(task_dir.parents[1] / "src"))
+from codecite_evals.manifest import with_spec_adapter
+manifest_text = with_spec_adapter(manifest_text)
 manifest = tomllib.loads(manifest_text)
 
 

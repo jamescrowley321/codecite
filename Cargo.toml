@@ -40,6 +40,7 @@ toml = "1"
 globset = "0.4"
 regex = "1"
 sha2 = "0.11"
+libc = "0.2"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 tree-sitter = "0.27"
 tree-sitter-rust = "0.24"
@@ -61,5 +62,4 @@ rmcp = { version = "3.12", default-features = false, features = ["server", "macr
 tokio = { version = "1", features = ["rt"] }
 jsonschema = { version = "0.61", default-features = false }
 spdx = { version = "0.13", default-features = false, features = ["detection"] }
-libc = "0.2"
 prost = { version = "0.14", default-features = false, features = ["derive", "std"] }

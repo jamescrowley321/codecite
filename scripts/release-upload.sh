@@ -13,20 +13,38 @@
 #   included, and the missing ones go up only when all of them match. That
 #   holds for "Re-run failed jobs" while the build artifacts last (90 days).
 #   Rebuilt archives are not byte-identical, so after that the job refuses
-#   and the fix is a new version.
+#   and the fix is a new version. An asset an interrupted upload left in a
+#   state other than `uploaded` was never served; it counts as missing, and
+#   is deleted before the missing ones go up.
+# Only "release not found" from `gh release view` means there is no release;
+# any other failure (auth, rate limit, network) stops the job.
 set -euo pipefail
 
 : "${TAG:?}" "${VERSION:?}" "${GITHUB_REPOSITORY:?}"
 repo=(--repo "$GITHUB_REPOSITORY")
 
 shopt -s nullglob
-files=(dist/*)
+# Only the files the release job builds, never a stray file in dist/.
+files=(dist/*.tar.gz dist/*.spdx.json)
 if ((${#files[@]} == 0)); then
   echo "::error::No files in dist/ to release"
   exit 1
 fi
+if [[ ! -f dist/SHA256SUMS ]]; then
+  echo "::error::No dist/SHA256SUMS to release"
+  exit 1
+fi
+files+=(dist/SHA256SUMS)
 
-if ! existing="$(gh release view "$TAG" "${repo[@]}" --json isDraft,assets 2>/dev/null)"; then
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+view_err="$tmp/view.err"
+if ! existing="$(gh release view "$TAG" "${repo[@]}" --json isDraft,assets 2>"$view_err")"; then
+  if [[ "$(cat "$view_err")" != "release not found" ]]; then
+    echo "::error::Could not read release $TAG: $(tr '\n' ' ' <"$view_err")"
+    exit 1
+  fi
   flags=()
   if [[ "$GITHUB_REPOSITORY" != jamescrowley321/codecite ]]; then
     flags+=(--draft)
@@ -48,13 +66,18 @@ if [[ "$(jq -r '.isDraft' <<<"$existing")" == true ]]; then
   exit 0
 fi
 
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
 missing=()
+incomplete=()
 differing=()
 for file in "${files[@]}"; do
   name="$(basename "$file")"
-  if ! jq -e --arg n "$name" 'any(.assets[]; .name == $n)' <<<"$existing" >/dev/null; then
+  state="$(jq -r --arg n "$name" 'first(.assets[] | select(.name == $n) | .state) // ""' <<<"$existing")"
+  if [[ -z "$state" ]]; then
+    missing+=("$file")
+    continue
+  fi
+  if [[ "$state" != uploaded ]]; then
+    incomplete+=("$name")
     missing+=("$file")
     continue
   fi
@@ -72,5 +95,9 @@ if ((${#missing[@]} == 0)); then
   echo "Release $TAG is published with every asset; nothing to do"
   exit 0
 fi
+for name in "${incomplete[@]}"; do
+  echo "Deleting $name, left incomplete by an interrupted upload"
+  gh release delete-asset "$TAG" "$name" "${repo[@]}" --yes
+done
 echo "Release $TAG is published and its assets match this run; uploading the missing ones: ${missing[*]}"
 gh release upload "$TAG" "${missing[@]}" "${repo[@]}"
