@@ -12,4 +12,7 @@ event_loop:
   # EventParser::contains_promise); wrapped in <promise> tags it never matches.
   # About 9 phases per issue; 7 issues in General purpose plus CI and review retries.
   max_iterations: 400
+  # Ralph's default stops the run after 4 hours; one Per-repo CLI issue takes
+  # about an hour, so a 16-issue queue needs most of a day.
+  max_runtime_seconds: 86400
   max_consecutive_failures: 5
