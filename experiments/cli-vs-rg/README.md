@@ -1,121 +1,135 @@
 # codecite against rg, git grep and CodeGraph (#335)
 
 What one lexical lookup costs an agent with each tool it might reach for, on
-small and large repositories, with a warm and a cold page cache. Process start
-is included in every number: an agent pays it on every call.
+small and large repositories, cold, warm and hot. Process start is included in
+every cold and warm number: an agent that shells out pays it on every call.
 
 ## What is measured
 
 - **Tools.** `rg -n -w -F -- T`, `rg -l -w -F -- T`, `git grep -n -w -F -- T`,
   `codecite search <corpus> T`, `codecite grep <corpus> -F T`,
-  `codecite def <corpus> T` and `codegraph query T -p <tree>` (CodeGraph
-  1.6.0), human output, default limits, each run at the work tree's root.
-  `codecite def` runs only on symbol and miss questions.
+  `codecite def <corpus> T`, `codegraph query T -p <tree>` and
+  `codegraph explore T -p <tree>` (CodeGraph 1.6.0), human output, default
+  limits, each run at the work tree's root. `codecite def` runs only on
+  symbol and miss questions.
 - **Questions** (`questions.json`) are single tokens, so every tool can take
   the same one: exact symbols, an ambiguous symbol, a rare term, a broad term
   and a miss. Keycloak, Kubernetes and Linux reuse the one-token labels of
   `../fts-tuning/queries.json` at its pins. The five history repositories
   (blind-peer-review, codecite, identity-model, identity-stack,
   terraform-provider-descope) get seven hand-picked questions each at the pins
-  in `evals/history/`. `bench.py validate` checks every class's rule with
-  `git grep` before a run and refuses the file if one fails. Two frozen
-  fts-tuning texts are re-cased to their source spelling, `totpAppFreeOTPName`
-  (Keycloak) and `RunKubelet` (Kubernetes): the fts-tuning labels are
-  lowercase FTS tokens, and `rg`/`git grep` here are case-sensitive.
+  in `evals/history/`. `validate` checks every class's rule with `git grep`
+  before a run and refuses the file if one fails. Two frozen fts-tuning texts
+  are re-cased to their source spelling, `totpAppFreeOTPName` (Keycloak) and
+  `RunKubelet` (Kubernetes): the fts-tuning labels are lowercase FTS tokens,
+  and `rg`/`git grep` here are case-sensitive.
 - **Work trees.** Each repository is a private detached clone at its pin
   under the run directory, indexed by codecite (as a `local` source, into the
   run's own `XDG_DATA_HOME`) and by `codegraph init`.
-- **Warm:** one untimed sweep, then 10 timed rounds. **Cold:** before every
-  call, `posix_fadvise(DONTNEED)` on every file in the work tree (`.git/` and
-  `.codegraph/` included), on the corpus database with its `-wal`/`-shm`, and
-  on the tool's binary; 5 timed rounds (3 on Linux). Within a round the
-  (question, tool) order is shuffled with a fixed seed.
-- **Recorded:** wall ms, stdout bytes, exit code, lines, one JSON line per call
-  in `results/calls-<repo>.jsonl`; load averages and tool versions in
-  `results/metadata.json`; index timings in `results/index.jsonl`.
-  `results/summary.md` has the p50/p95 table for every repository.
+- **Cold:** before every call, `posix_fadvise(DONTNEED)` on every file in the
+  work tree (`.git/` and `.codegraph/` included), on the corpus database with
+  whichever of its `-wal`/`-shm` exist at that call, and on the tool's runtime:
+  its binary, or for CodeGraph's npm launcher the Node interpreter that runs
+  it and every file of the npm package, its vendored Node runtime and modules
+  included (1,124 files). Shared system libraries such as libc are not
+  evicted. 5 timed rounds (3 on Linux) after an untimed one.
+- **Warm:** a new process per call with the page cache loaded: one untimed
+  sweep, then 10 timed rounds.
+- **Hot:** one long-lived MCP server per repository, started once, its
+  connection and caches loaded by an untimed round, then 10 timed rounds of
+  `tools/call` round trips over stdio: `codecite mcp` (`search`, `grep` with
+  `fixed`, `definition`) and `codegraph serve --mcp --no-watch`
+  (`codegraph_explore`, the only tool its server has). CodeGraph's server runs
+  as one process (`CODEGRAPH_NO_DAEMON=1`, not the shared daemon behind a
+  proxy) and with its per-session explore dedup off
+  (`CODEGRAPH_EXPLORE_DEDUP=0`), so every round answers in full. MCP replies
+  are JSON, so hot bytes are not comparable with the human output of the
+  other states. `rg`, `git grep` and `codegraph query` have no server: their
+  warm number is their best case, and the summary holds a hot codecite p50 to
+  it.
+- Within a round the (question, tool) order is shuffled with a fixed seed.
+- **Exit codes.** `rg` and `git grep` exit 1 on no match. `codecite def` exits
+  1 on every error, so its exit 1 counts as a clean miss only when stderr says
+  the corpus defines no symbol and the question is a miss; the hot
+  `definition` tool likewise only with a `no_such_symbol` error on a miss. Any
+  other failure aborts the run instead of recording a fast failure as a fast
+  answer.
+- **A quiet machine.** Before each repository `measure` waits until no
+  `rustc` or `cargo` process runs and the 1-minute load stays under 3 for 3
+  minutes, and records the load it started at in `results/metadata.json`.
+- **Recorded:** wall ms, stdout (or reply) bytes, exit code, lines, one JSON
+  line per call in `results/calls-<repo>.jsonl`; load averages, rounds and
+  tool versions per repository in `results/metadata.json`; index timings in
+  `results/index.jsonl`; the question check in `results/questions-check.json`.
+  `results/summary.md` has the p50/p95 table for every repository and a
+  per-class p50 table for each large one.
 
 ## Rerun
 
 ```sh
 cargo build --release --locked -p codecite
-systemd-run --user --unit=cli-vs-rg --setenv=PATH="$PATH" --setenv=RG="$RG" \
-  --working-directory="$PWD" experiments/cli-vs-rg/run.sh /var/tmp/cli-vs-rg
-python3 -m unittest experiments/cli-vs-rg/test_bench.py
+cd experiments/cli-vs-rg
+uv run cli-vs-rg run --detach      # prints the pid and the log path
+uv run pytest && uv run ruff check
 ```
 
+`run` is `prepare`, `validate`, `measure` and `summarize` in turn; each is
+also its own subcommand (`uv run cli-vs-rg --help`). `--repo linux` (repeatable)
+runs a subset, and results merge per repository: each step replaces only the
+rows of the repositories it ran in `results/`, and `summary.md` is regenerated
+from the merged calls. `--state hot` (repeatable) remeasures one state and
+keeps the others' rows. `--no-index` reuses the run directory's indexes and
+keeps their committed index timings. The run directory defaults to
+`$XDG_CACHE_HOME/cli-vs-rg` (else `~/.cache/cli-vs-rg`), created private to
+you; `--run-dir` picks another, and one another user owns is refused. `rg`
+comes from the `ripgrep` wheel in the project's environment, `git` and
+`codegraph` from `PATH`, all resolved by Python.
+
 The history clones come from `evals/history/run.sh`; Keycloak, Kubernetes and
-Linux from `~/repos/<name>`. The full matrix took about 30 minutes to measure
-here, after about 15 minutes of indexing (Linux: codecite 228 s, CodeGraph
-507 s). `INDEX=0` reuses a run directory's trees and indexes.
+Linux from `~/repos/<name>`.
 
 ## Results
 
-Run on 2026-11-28, codecite at this branch, ripgrep 15.1.0, git 2.34.1. Load
-averages (1 min) were 1.1 to 2.1 for the small repositories, 1.8 to 4.6 for
-Keycloak, 4.6 to 8.2 for Kubernetes and 8.2 to 8.4 for Linux, so the large
-repositories' numbers carry the host's ±50% swing.
+Measured 2026-12-03 on one machine, each repository after a quiet wait
+(`results/metadata.json`); the tables are in `results/summary.md`. The claim
+is narrow: **codecite answers exact-symbol lookups and misses faster than
+`rg` and `git grep`, by the most on large repositories cold.** It is not a
+faster grep, and full-text search on a cold large repository is slower than
+`rg`.
 
-p50 wall ms (p95 in `results/summary.md`):
+**Exact symbols: `codecite def`.** p50 ms:
 
-| repository | state | rg -n | rg -l | git grep | codecite search | codecite grep | codecite def | codegraph |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| small (range of five) | warm | 5.3–8.1 | 5.3–7.9 | 3.7–5.4 | 3.8–4.9 | 4.6–9.7 | 2.7–2.8 | 138–142 |
-| small (range of five) | cold | 17–24 | 17–24 | 11–15 | 23–40 | 30–86 | 17–18 | 146–175 |
-| keycloak | warm | 23 | 23 | 47 | 23 | 47 | 3.2 | 272 |
-| keycloak | cold | 143 | 143 | 104 | 337 | 799 | 21 | 648 |
-| kubernetes | warm | 49 | 46 | 135 | 35 | 33 | 3.9 | 330 |
-| kubernetes | cold | 313 | 307 | 262 | 480 | 1,199 | 30 | 680 |
-| linux | warm | 116 | 112 | 347 | 67 | 277 | 3.5 | 722 |
-| linux | cold | 1,070 | 1,106 | 813 | 1,919 | 4,892 | 29 | 993 |
+| repository | def warm | def hot | def cold | rg -n warm | rg -n cold | git grep cold |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Keycloak | 3.5 | 1.1 | 19.9 | 21.9 | 136.8 | 99.6 |
+| Kubernetes | 4.2 | 1.3 | 30.4 | 39.8 | 302.4 | 252.6 |
+| Linux | 3.5 | 1.2 | 28.0 | 96.3 | 1,030.5 | 788.1 |
 
-Output size differs by orders of magnitude on large repositories: on
-Kubernetes `rg -n` prints a median 673 KB per question, `codecite search`
-765 bytes; on Keycloak 36 KB against 937 bytes.
+On Linux cold that is 28 ms against `rg`'s 1,031 ms. On the five small
+history repositories `def` is 3.1–3.2 ms warm and 17–18 ms cold against
+`rg -n` at 6–9 ms warm and 17–23 ms cold: no meaningful difference at that
+size. An ambiguous symbol (several definitions) costs `def` more cold on the
+large ones (187 ms Keycloak, 266 ms Kubernetes, 50 ms Linux).
 
-### Do small repositories lose cold to rg?
+**Misses.** A token the repository doesn't have: `codecite search` and `def`
+answer from the index at 1–4 ms warm or hot and 18–29 ms cold on every
+repository; `rg` scans the tree (Linux 95 ms warm, 1,034 ms cold).
 
-Yes, on the full-text commands. With a cold cache, `git grep` (11–15 ms) beats
-every codecite command on every question class in all five small
-repositories, and `rg` (17–24 ms) beats `codecite search` (23–40 ms) and
-`codecite grep` (30–86 ms). `codecite def` (17–18 ms) ties `rg` on symbols
-and misses but still loses to `git grep` by 4–6 ms. Warm, codecite is level
-or ahead: `codecite def` at 2.7 ms and `codecite search` at 3.8–4.9 ms against
-`rg` at 5–8 ms and `git grep` at 4–5 ms. On a small repository every tool
-answers in tens of milliseconds, so the cold loss costs an agent little.
+**Where codecite loses.**
 
-### Every case where rg or git grep wins
+- `codecite grep` is a full scan of the index's text and is slower than `rg`
+  everywhere it has to scan: Linux miss 1,782 ms warm against `rg` 95 ms,
+  13.6 s cold against 1.0 s; Linux exact symbol 396 ms warm against 96 ms.
+  #351 is the fix.
+- `codecite search` cold on a large repository is slower than `rg` for exact
+  and broad terms (Linux exact symbol 2,742 ms against 1,031 ms; broad term
+  1,837 ms against 1,041 ms). Warm or hot it is at or below `rg` on Keycloak
+  and Kubernetes and on most Linux classes, except exact symbols on Linux
+  (106 ms against 96 ms).
+- Cold, `rg` or `git grep` beats every codecite command for broad terms on
+  all three large repositories and for rare terms on Keycloak and Kubernetes
+  (`summary.md` lists each case).
 
-A (class, state) where `rg -n`, `rg -l` or `git grep -n` has a lower p50
-than every codecite command that ran on that class (`results/summary.md`):
-
-- **blind-peer-review, codecite, identity-model, identity-stack,
-  terraform-provider-descope — cold:** every class (exact-symbol,
-  ambiguous-symbol, rare-term, broad-term, miss), `git grep` always, `rg` on
-  some.
-- **identity-stack — warm, broad-term:** `git grep` 4.1 ms against
-  `codecite search` 4.1 ms, a tie at the rounding.
-- **keycloak — warm, rare-term:** `rg` 23–24 ms against `codecite search`
-  31 ms.
-- **keycloak — cold:** ambiguous-symbol (`git grep` 106 ms against
-  `codecite def` 196 ms), rare-term (103 ms against `codecite search` 504 ms),
-  broad-term (112 ms against 271 ms).
-- **kubernetes — cold:** ambiguous-symbol (`git grep` 265 ms against
-  `codecite def` 268 ms), rare-term (252 ms against 588 ms), broad-term
-  (274 ms against 476 ms).
-- **linux — cold:** broad-term only (`git grep` 842 ms against
-  `codecite search` 1,917 ms).
-
-Everywhere else codecite wins: warm on every large repository class but
-Keycloak's rare term, and cold on exact symbols and misses on all three large
-repositories, where `codecite def` answers in 21–30 ms p50 against 0.1–1.1 s
-for `rg` and `git grep`. CodeGraph's `query` is the slowest tool warm on every
-repository (138–722 ms) and beats `rg` cold only on Linux.
-
-### What it means for Search speed
-
-The cold full-text path is where codecite loses: `codecite search` and
-`codecite grep` take 1.8 to 6 times as long as `git grep` on a cold cache,
-and `codecite grep` is the slower of the two (4.9 s p50 on Linux cold). Symbol
-lookups through `codecite def` already win everywhere warm and on large
-repositories cold.
+**CodeGraph.** `codegraph query` is 260–670 ms warm on the large
+repositories, and `codegraph explore`, which returns source, 1.3–13 s warm
+and 4–32 s cold; its MCP server saves 4–26% hot.

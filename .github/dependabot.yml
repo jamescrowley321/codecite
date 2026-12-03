@@ -66,3 +66,19 @@ updates:
       website-minor-patch:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+
+  # The eval harness (evals/), locked with uv. Its lockfile is scanned by
+  # OSV-Scanner and dependency review too.
+  - package-ecosystem: "uv"
+    directory: "/evals"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "fix(deps)"
+    groups:
+      evals-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
