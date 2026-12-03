@@ -10,14 +10,14 @@ turns a command's positionals into `(corpus, query)`. The split itself is a
 pure function that takes two closures, "is this word a corpus?" and "which
 corpus indexes the current directory?", so its rules are unit-tested without
 a corpus file. The real closures check `<data dir>/<word>.db` and call
-`codecite_core::corpora_for(data_dir, cwd, None)`. Each query command's
+`codecite_core::corpora_for_skipping(data_dir, cwd, None)`. Each query command's
 `corpus` and query fields become one `Vec` of positionals that clap fills;
 `main` (and `graph.rs`) resolve it before opening the store.
 
 **Tech stack:** Rust (clap derive), the existing `codecite-core` corpora
 listing.
 
-**Decisions** (DEC-026 in the loop's journal):
+**Decisions** (#337):
 
 - Only `search` and `grep` join several positionals into one query, as the
   issue's acceptance criteria ask: when the first of two or more isn't a
@@ -63,19 +63,22 @@ Files: `crates/codecite/src/corpus_arg.rs` (new), `crates/codecite/src/main.rs`
 
    ```rust
    pub(crate) enum Words { Join, One }
+   pub(crate) struct Split<T> { corpus: String, words: Vec<T>, joined: Option<String> }
    pub(crate) fn split<T>(
        words: Vec<T>,
-       words_kind: Words,
-       is_corpus: impl Fn(&T) -> Option<String>,
-       for_dir: impl FnOnce(Option<&T>) -> anyhow::Result<String>,
-   ) -> anyhow::Result<(String, Vec<T>)>
+       kind: Words,
+       name: impl Fn(&T) -> Option<&str>,
+       known: impl Fn(&str) -> bool,
+       for_dir: impl FnOnce(Option<&str>) -> anyhow::Result<String>,
+   ) -> anyhow::Result<Split<T>>
    ```
 
    The generic `T` lets `context` keep its `PathBuf` (a path need not be
    UTF-8) while the other commands pass `String`. `for_dir` gets the first
    word when it was tried as a corpus and wasn't one, so its error can say
-   so. Callers join the returned words with `" "` (search, grep) or take
-   the single one.
+   so. `joined` is that word when it could name a corpus, so the caller
+   prints a note that it joined the query. Callers join the returned words
+   with `" "` (search, grep) or take the single one.
    - Learn: `impl Fn(&T) -> Option<String>` in argument position is a
      generic parameter written inline; each call site's closure gets its
      own monomorphized copy, so the test closures cost nothing at run time.
@@ -87,11 +90,13 @@ Files: `crates/codecite/src/corpus_arg.rs` (new), `crates/codecite/src/main.rs`
 Files: `crates/codecite/src/corpus_arg.rs`.
 
 1. Tests first: `for_dir`'s message builder (a pure function taking the
-   matching corpus names, the directory and the command name):
+   matching corpus names, the ones that couldn't be read, every corpus's
+   name, the directory, the command name and the tried word):
    - no match → `no corpus indexes <dir>: run \`codecite index\` here to
      index this repository, or name a corpus (\`codecite corpora\` lists
      them)`; when a first word was tried, prefix ``\`<word>\` is not a
-     corpus, and `` so a misspelt corpus reads clearly;
+     corpus (known corpora: …), and `` so a misspelt corpus reads clearly;
+     corpora that couldn't be read are named (`; could not read a (why)`);
    - several → `several corpora index <dir>: a, b; name one, as in
      \`codecite <command> a ...\``;
    - one → that name.
@@ -100,7 +105,8 @@ Files: `crates/codecite/src/corpus_arg.rs`.
    Vec<T>)>`, which reads `project_dirs()` and `std::env::current_dir()`,
    checks `is_corpus_name(word) && data_dir.join(format!("{word}.db"))
    .is_file()` for a known corpus, and lists matches with
-   `codecite_core::corpora_for(data_dir, &cwd, None)`.
+   `codecite_core::corpora_for_skipping(data_dir, &cwd, None)`, which
+   also returns the corpora it couldn't read.
    - Learn: `Option::filter` and `then_some` keep the known-corpus check a
      single expression without an `if`.
 
@@ -122,7 +128,8 @@ Files: `crates/codecite/src/main.rs`, `crates/codecite/src/graph.rs`,
      index" error, not a corpus error);
    - outside any indexed tree, `codecite search foo` fails naming
      `codecite index`; `codecite search nosuch foo` there says `nosuch` is
-     not a corpus;
+     not a corpus; inside an indexed tree it searches `nosuch foo` in the
+     tree's corpus with a note on stderr;
    - with the parent tree and its submodule each indexed (as
      `a_submodule_is_its_own_corpus` builds), both roots contain the
      submodule's directory, so `codecite search foo` run there fails

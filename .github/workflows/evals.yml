@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       tier:
-        description: quick (the gate run, 3 Claude models, 5 epochs) or full (the rerun of a losing pair, 3 Claude models, 10 epochs); OpenRouter adds 3 or 9 models, reported only
+        description: quick (the gate run, 3 Claude models, 5 epochs) or full (the rerun of a losing pair, 3 Claude models, 10 epochs); OpenRouter adds 4 or 10 models, reported only
         type: choice
         options: [quick, full]
         default: quick

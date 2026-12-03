@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Tests for scripts/release-upload.sh with a stub `gh` on PATH. The stub
 # serves a release from a fixture directory instead of GitHub: `view` lists
-# its files, `download` copies one, and `create` and `upload` log their
-# arguments.
+# its files, `download` copies one, and `create`, `upload` and `delete-asset`
+# log their arguments.
 # Each case's checks are a single-quoted string that `expect` evals after the
 # run, so they expand late (SC2016) and call the helpers indirectly (SC2329).
 # shellcheck disable=SC2016,SC2329
@@ -16,17 +16,25 @@ trap 'rm -rf "$stub"' EXIT
 cat >"$stub/gh" <<'STUB'
 #!/usr/bin/env bash
 # $RELEASE is the release's asset directory; it holds .draft for a draft and
-# is missing when there is no release. Every call is logged to $GH_LOG.
+# is missing when there is no release. A marker .partial-<name> leaves asset
+# <name> in the `starter` state an interrupted upload leaves. $VIEW_ERROR,
+# when set, makes `view` fail with that message. Every call is logged to
+# $GH_LOG.
 set -euo pipefail
 echo "$*" >>"$GH_LOG"
 [[ "$1" == release ]] || exit 2
 case "$2" in
   view)
+    if [[ -n "${VIEW_ERROR:-}" ]]; then echo "$VIEW_ERROR" >&2; exit 1; fi
     [[ -d "$RELEASE" ]] || { echo "release not found" >&2; exit 1; }
     draft=false
     [[ -e "$RELEASE/.draft" ]] && draft=true
-    find "$RELEASE" -maxdepth 1 -type f ! -name .draft -printf '%f\n' |
-      jq -R . | jq -s --argjson d "$draft" '{isDraft: $d, assets: map({name: .})}'
+    find "$RELEASE" -maxdepth 1 -type f ! -name '.*' -printf '%f\n' |
+      while read -r name; do
+        state=uploaded
+        [[ -e "$RELEASE/.partial-$name" ]] && state=starter
+        jq -n --arg n "$name" --arg s "$state" '{name: $n, state: $s}'
+      done | jq -s --argjson d "$draft" '{isDraft: $d, assets: .}'
     ;;
   download)
     shift 2
@@ -40,7 +48,7 @@ case "$2" in
     done
     cp "$RELEASE/$pattern" "$dir/"
     ;;
-  upload | create) ;;
+  upload | create | delete-asset) ;;
   *) exit 2 ;;
 esac
 STUB
@@ -75,6 +83,7 @@ run() {
   status=0
   out="$(cd "$case_dir" && PATH="$stub:$PATH" RELEASE="$release" GH_LOG="$case_dir/gh.log" \
     TAG="v$1" VERSION="$1" GITHUB_REPOSITORY="${2:-jamescrowley321/codecite}" \
+    VIEW_ERROR="${view_error:-}" \
     "$script" 2>&1)" || status=$?
   calls="$(cat "$case_dir/gh.log")"
 }
@@ -148,5 +157,40 @@ setup empty
 run 1.0.0
 expect "published, no assets: upload every file" eval '[[ $status == 0 ]] &&
   all_files upload && lacks "--clobber"'
+
+view_error="HTTP 401: Bad credentials (https://api.github.com/graphql)"
+setup none
+run 1.0.0
+view_error=""
+expect "view fails for another reason: abort, create nothing" eval '[[ $status == 1 ]] &&
+  lacks "^release (upload|create)" && says "::error::" && says "Bad credentials"'
+
+setup published
+echo "truncat" >"$release/$archive"
+touch "$release/.partial-$archive"
+run 1.0.0
+expect "published, archive upload interrupted: replace only it" eval '[[ $status == 0 ]] &&
+  has "^release delete-asset v1.0.0 $archive --repo .* --yes" &&
+  has "^release upload v1.0.0 dist/$archive --repo" && lacks "--pattern $archive" &&
+  lacks "SHA256SUMS --repo" && lacks "--clobber"'
+
+setup published
+touch "$release/.partial-$archive"
+echo "other sums" >"$case_dir/dist/SHA256SUMS"
+run 1.0.0
+expect "published, archive interrupted but SHA256SUMS differs: refuse, delete nothing" eval '[[ $status == 1 ]] &&
+  lacks "^release (upload|create|delete-asset)" && says "SHA256SUMS"'
+
+setup none
+echo "stray" >"$case_dir/dist/notes.txt"
+run 1.0.0
+expect "a stray file in dist/ is never released" eval '[[ $status == 0 ]] &&
+  all_files create && lacks "notes.txt"'
+
+setup none
+rm "$case_dir/dist/SHA256SUMS"
+run 1.0.0
+expect "no SHA256SUMS in dist/: refuse" eval '[[ $status == 1 ]] &&
+  lacks "^release" && says "SHA256SUMS"'
 
 exit "$fail"

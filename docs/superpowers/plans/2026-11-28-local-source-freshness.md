@@ -26,11 +26,19 @@ So the common path spawns nothing:
 2. **Every file, by stat.** The index run records, for every path git
    lists in the source (`git ls-files --cached --others --exclude-standard`,
    the walk's own list), its size and mtime in nanoseconds, or that it is
-   missing; and the mtime of every directory holding one. A query lstats
-   each. Any file whose size or mtime differs, or that appeared or
-   vanished, makes the source stale. This covers the issue's fingerprint
-   of the dirty set (each dirty or untracked file's path, size and mtime)
-   and also a clean file edited after the run.
+   missing; and the mtime of every directory git doesn't ignore and of
+   every directory holding a listed file. One `git ls-files -t` call gives
+   both the files and the untracked list; directories are statted before
+   it and files after. A query lstats each. Any file whose size or mtime
+   differs, or that appeared or vanished, makes the source stale. This
+   covers the issue's fingerprint of the dirty set (each dirty or
+   untracked file's path, size and mtime) and also a clean file edited
+   after the run. A file whose mtime is within 2 s of the snapshot's time
+   is racy, as in git: its content's SHA-256 is recorded too and compared
+   whenever its stat still matches; a racy directory is recorded with no
+   mtime, so the check always asks git. Only a regular file's content is
+   hashed (opened with `O_NOFOLLOW`, streamed, at most 8 MiB, a larger one
+   counting as changed); a symlink's digest is its target's text.
 3. **Directories, confirmed by git.** A directory's mtime changes when an
    entry is added or removed, which is how a new untracked file shows. A
    build writing ignored files changes it too, so a directory mismatch
@@ -40,7 +48,9 @@ So the common path spawns nothing:
 
 A source is stale with one reason, the first found in this order:
 `no_record` (indexed before this change), `head_moved`, `files_changed`
-(naming the first path in sort order), `untracked_added`. A git source past
+(naming the first path in sort order), `untracked_added`,
+`listing_changed` (git's index or `info/exclude` moved and its listing
+differs: `git add -f`, `git rm --cached`). A git source past
 `max_age_days` is `too_old`. The record is taken **before** the walk, so a
 file edited during the run makes the corpus stale rather than fresh: the
 check can be wrong only towards `stale`.
@@ -64,15 +74,15 @@ check can be wrong only towards `stale`.
 
 ### Task 2 — `codecite_core::freshness`: take and check a snapshot
 
-- `Snapshot { head: String, files: Vec<FileStat>, dirs: Vec<DirStat>, untracked: Vec<String> }`
+- `Snapshot { head: String, files: Vec<FileStat>, dirs: Vec<DirStat>, untracked: Vec<String>, git_state: String }`
   with `Snapshot::take(root) -> Result<Snapshot>` and
   `Snapshot::check(&self, root) -> Result<Option<Change>>`, where `Change`
   is an enum (`HeadMoved { from, to }`, `FileChanged { path }`,
-  `UntrackedAdded`) with a `Display` giving the reason text and a
+  `UntrackedAdded`, `ListingChanged`) with a `Display` giving the reason text and a
   `kind()` giving `head_moved` and so on.
 - `head(root)` reads HEAD in process as above, falling back to
   `git rev-parse HEAD`.
-- Encode `files`, `dirs` and `untracked` as compact blobs (`path\0size\0mtime_ns\n`,
+- Encode `files`, `dirs` and `untracked` as compact blobs (`path\0size\0mtime_ns\0digest\0`,
   sorted by path) so an 80,000-file checkout reads back fast; decode
   rejects a malformed blob as `InvalidCorpus`.
 - Tests (fixtures through `codecite-index`'s `test_repo` pattern, or a
@@ -103,9 +113,9 @@ check can be wrong only towards `stale`.
 ### Task 4 — judge the corpus
 
 - `Store::staleness() -> Result<Staleness>`: per source, local by its
-  snapshot (`no_record` when absent), git by age; `Staleness { stale, reason, refuse }`,
-  `refuse` true only when a git source is past `max_age_days`.
-- `check_fresh(allow_stale)` refuses with `StaleIndex` only when `refuse`;
+  snapshot (`no_record` when absent), git by age; `Staleness { stale, reason }`.
+- `check_fresh(allow_stale)` refuses with `StaleIndex` only when a source
+  judged by age is past `max_age_days`;
   a local-only corpus older than `max_age_days` answers. The local check
   runs only on demand (Task 5), so `check_fresh` stays cheap for corpora
   with no git source.
@@ -144,6 +154,7 @@ check can be wrong only towards `stale`.
   `codecite search` with the base and the new binary, alternating per
   call, on the five history repositories and on Linux, and a README with
   the medians and the overhead. The acceptance bar is at most 10% on the
-  history repositories; Linux is reported.
+  history repositories, judged on the warm CLI tier (the owner's ruling on
+  #356; the hot MCP tier is out of scope for now); Linux is reported.
 - Rerun the history benchmark (`evals/history/run.sh`) and commit
   `evals/history/results/`; compare with the base's scorecard.

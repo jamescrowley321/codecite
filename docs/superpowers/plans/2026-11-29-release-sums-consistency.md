@@ -36,6 +36,14 @@ asset is replaced. No design question is open.
      next one. Exit 1 with nothing uploaded.
   4. Otherwise upload only the missing files, as today.
 
+  An asset whose `state` is not `uploaded`, left by an interrupted upload,
+  was never served: it is not downloaded, counts as missing, and is deleted
+  (`gh release delete-asset`) just before the missing files go up, so a
+  refusal still changes nothing. Only "release not found" from `gh release
+  view` takes the create path; any other error (auth, rate limit, network)
+  fails with `::error::`. The script releases only `dist/*.tar.gz`,
+  `dist/*.spdx.json` and `dist/SHA256SUMS`, never a stray file in `dist/`.
+
   Comparing whole files covers both failure modes in the issue: a new
   `SHA256SUMS` next to the original archives differs from the published
   `SHA256SUMS`; a rebuilt archive next to the original `SHA256SUMS` makes

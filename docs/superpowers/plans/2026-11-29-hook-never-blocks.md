@@ -42,14 +42,16 @@ question is open: this issue is tests plus a sharper decision row.
     (two corpora over one checkout);
   - an unwritable state directory for `pre-tool-use` (`XDG_RUNTIME_DIR` a
     file).
-- **A timeout.** The hook adds no timer of its own: the plugin's
-  `hooks.json` gives each hook a `timeout`, and Claude Code kills a hook
-  that runs past it and carries on with the call. The test that pins our
-  side: a hook whose stdin is held open (Claude Code never closing the
-  pipe) is killed, as Claude Code's timeout would, and it has printed
-  nothing on stdout, so no partial reply can be read as a decision, and it
-  did not exit 2. `plugin.rs` asserts every hook in `hooks.json` has a
-  `timeout` of at most 10 seconds.
+- **A timeout.** The plugin's `hooks.json` gives each hook a `timeout`,
+  and Claude Code kills a hook that runs past it. A killed process has no
+  exit code, so a kill test can't show the hook avoids exit 2. Instead the
+  hook keeps its own deadline two seconds under the plugin's timeout (3 s
+  for `session-start`, 8 s for the tool hooks): a watchdog thread waits
+  out any reply being written, then exits 0. The test: a hook whose stdin
+  is held open (Claude Code never closing the pipe) exits on its own before
+  the plugin's timeout, with code 0, empty stdout and empty stderr.
+  `plugin.rs` asserts every hook in `hooks.json` has a `timeout` of at most
+  10 seconds.
 - **A unit test in `hook.rs`** that `reply()` builds only the two keys, so
   the rule fails fast at the function every reply goes through.
 
@@ -89,16 +91,20 @@ question is open: this issue is tests plus a sharper decision row.
 
 ### Task 3: the timeout
 
-- Add `a_hook_killed_mid_read_has_printed_nothing` in `tests/hook.rs`:
+- In `src/hook.rs`, add `Event::deadline` and a watchdog thread in `run`
+  that sleeps the deadline, takes the `WRITING` lock the reply is written
+  under, and exits 0.
+- Add `a_stuck_hook_gives_up_before_its_timeout` in `tests/hook.rs`:
   spawn each event with `Stdio::piped()` stdin, write a partial JSON
-  object and keep the pipe open, wait 300 ms, `child.kill()`, then
-  `wait_with_output()`: stdout is empty and `status.code() != Some(2)`.
+  object and keep the pipe open, poll `try_wait` until the event's timeout
+  from `hooks.json`, then `wait_with_output()`: code 0, stdout and stderr
+  empty.
 - In `tests/plugin.rs`, add `every_hook_has_a_short_timeout`: every
   command hook in `hooks.json` has a numeric `timeout` between 1 and 10.
 - Learn: dropping a `ChildStdin` closes the pipe, so keep it bound to a
   variable (`let stdin = child.stdin.take()`) for as long as the pipe must
   stay open; `ExitStatus::code()` is `None` when a signal killed the
-  process.
+  process, which is why the test waits for the hook to exit by itself.
 - Run the tests. Commit `test(hook): a killed hook prints nothing and every
   hook has a timeout (#341)`.
 
@@ -106,7 +112,7 @@ question is open: this issue is tests plus a sharper decision row.
 
 - `docs/design.md` Decisions, row "Hooks": state the rule for every event:
   a codecite hook only adds context (`additionalContext`); for every event,
-  including a missing corpus, a timeout and malformed input, it exits 0 and
+  including a missing corpus and malformed input, it exits 0 and
   never prints a `permissionDecision`, a `decision`, `continue: false` or
   an `updatedInput`, so it never denies, asks about, blocks or rewrites a
   tool call; pinned by `crates/codecite/tests/hook.rs`. Keep the Anti-goals
