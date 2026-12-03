@@ -88,3 +88,27 @@ def test_session_reports_a_dead_server(tmp_path):
     with pytest.raises(mcp.McpError, match='closed'):
         mcp.Session([sys.executable, '-c', 'pass'], cwd=tmp_path, env=None,
                     stderr=tmp_path / 'server.log')
+
+
+def test_session_kills_a_server_that_fails_initialize(tmp_path):
+    refuse = textwrap.dedent('''
+        import json, sys
+        for line in sys.stdin:
+            m = json.loads(line)
+            print(json.dumps({'jsonrpc': '2.0', 'id': m['id'], 'error': {'code': 1}}), flush=True)
+    ''')
+    started = []
+    real = mcp.subprocess.Popen
+
+    def popen(*args, **kwargs):
+        started.append(real(*args, **kwargs))
+        return started[-1]
+
+    mcp.subprocess.Popen = popen
+    try:
+        with pytest.raises(mcp.McpError, match='initialize failed'):
+            mcp.Session([sys.executable, '-c', refuse], cwd=tmp_path, env=None,
+                        stderr=tmp_path / 'server.log')
+    finally:
+        mcp.subprocess.Popen = real
+    assert started[0].poll() is not None

@@ -50,12 +50,17 @@ class Session:
         self.proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=self.stderr)
         self.reader = LineReader(self.proc.stdout.fileno())
-        reply, _size, _ms = self.request('initialize', dict(
-            protocolVersion=PROTOCOL, capabilities={},
-            clientInfo=dict(name='cli-vs-rg', version='0')))
-        if 'error' in reply:
-            raise McpError(f"initialize failed: {reply['error']}")
-        self.send(dict(jsonrpc='2.0', method='notifications/initialized'))
+        try:
+            reply, _size, _ms = self.request('initialize', dict(
+                protocolVersion=PROTOCOL, capabilities={},
+                clientInfo=dict(name='cli-vs-rg', version='0')))
+            if 'error' in reply:
+                raise McpError(f"initialize failed: {reply['error']}")
+            self.send(dict(jsonrpc='2.0', method='notifications/initialized'))
+        except BaseException:
+            self.proc.kill()
+            self.close()
+            raise
 
     def send(self, message):
         self.proc.stdin.write(json.dumps(message).encode() + b'\n')

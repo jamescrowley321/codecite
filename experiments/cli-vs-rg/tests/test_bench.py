@@ -362,3 +362,93 @@ def test_codegraph_env_one_process_no_dedup():
     assert env['HOME'] == '/r/home'
     assert env['CODEGRAPH_NO_DAEMON'] == '1'
     assert env['CODEGRAPH_EXPLORE_DEDUP'] == '0'
+
+
+def test_make_tree_refuses_a_half_made_tree(clone, tmp_path):
+    clone, first = clone
+    run = tmp_path / 'run'
+    (run / 'trees' / 'fx').mkdir(parents=True)
+    with pytest.raises(bench.BenchError, match='not a finished work tree'):
+        bench.make_tree(clone, run, 'fx', first)
+
+
+def test_make_tree_restores_a_missing_exclude(clone, tmp_path):
+    clone, first = clone
+    run = tmp_path / 'run'
+    tree = bench.make_tree(clone, run, 'fx', first)
+    (tree / '.git' / 'info' / 'exclude').write_text('')
+    bench.make_tree(clone, run, 'fx', first)
+    assert '.codegraph/' in (tree / '.git' / 'info' / 'exclude').read_text().splitlines()
+
+
+def test_cold_rounds_evict_the_tree_the_db_and_late_codegraph_files(monkeypatch, tmp_path):
+    tree = tmp_path / 'tree'
+    (tree / '.codegraph').mkdir(parents=True)
+    (tree / 'lib.rs').write_text('fn a() {}\n')
+    run = tmp_path / 'run'
+    db = bench.db_path(run, 'fx')
+    db.parent.mkdir(parents=True)
+    db.write_text('')
+    evicted = []
+    monkeypatch.setattr(bench, 'evict_files', lambda paths: evicted.append(set(paths)))
+    monkeypatch.setattr(bench, 'runtime_files', lambda exe: [Path(exe)])
+
+    def call(cmd, cwd, env, evict):
+        evict()
+        # CodeGraph creates its WAL during the first call.
+        (tree / '.codegraph' / 'codegraph.db-wal').write_text('')
+        return dict(ms=1.0, bytes=0, lines=0, exit=0, stderr='')
+
+    monkeypatch.setattr(bench, 'run_call', call)
+    q = dict(id='q', text='a', **{'class': 'exact-symbol'})
+    ctx = dict(tree=tree, tools=dict(rg='/bin/rg', git='/bin/git', binary='/bin/cc',
+                                     codegraph='/bin/cg'), corpus='fx')
+    monkeypatch.setattr(bench, 'argv', lambda tool, q, ctx: ['/bin/rg', q['text']])
+    bench.measure_state('fx', 'cold', 1, [(q, 'rg-n')], ctx, run, lambda row: None)
+    assert tree / 'lib.rs' in evicted[0] and db in evicted[0] and Path('/bin/rg') in evicted[0]
+    assert tree / '.codegraph' / 'codegraph.db-wal' in evicted[1]
+
+
+def test_hot_sessions_close_when_a_later_server_fails(monkeypatch, tmp_path):
+    closed = []
+
+    class Session:
+        def __init__(self, argv, cwd, env, stderr):
+            if argv[0] == 'codegraph':
+                raise bench.mcp.McpError('initialize failed')
+            self.argv = argv
+
+        def close(self):
+            closed.append(self.argv[0])
+
+    monkeypatch.setattr(bench.mcp, 'Session', Session)
+    monkeypatch.setattr(bench, 'server_argv', lambda server, ctx: [server])
+    q = dict(id='q', text='a', **{'class': 'exact-symbol'})
+    work = [(q, 'codecite-search'), (q, 'codegraph-explore')]
+    with pytest.raises(bench.mcp.McpError):
+        bench.measure_state('fx', 'hot', 1, work, dict(tree=tmp_path), tmp_path, lambda r: None)
+    assert closed == ['codecite']
+
+
+def test_make_tree_reports_a_missing_clone(tmp_path):
+    with pytest.raises(bench.BenchError, match='missing; clone it first'):
+        bench.make_tree(tmp_path / 'nope', tmp_path / 'run', 'fx', 'f' * 40)
+
+
+def test_validate_before_prepare_says_so(tmp_path):
+    q = dict(id='q', text='a', **{'class': 'miss'})
+    data = dict(repos=dict(fx=dict(source='local', questions=[q])))
+    with pytest.raises(bench.BenchError, match='run prepare first'):
+        bench.validate(tmp_path, data, ['fx'], tmp_path / 'cc', out=tmp_path)
+
+
+@pytest.mark.parametrize('allow_busy', [False, True])
+def test_a_busy_machine_is_not_measured_unless_allowed(monkeypatch, allow_busy):
+    record = dict(quiet=False, waited_seconds=10, load_at_start=[9.0, 9.0, 9.0])
+    monkeypatch.setattr(bench.quiet, 'wait_quiet', lambda **kwargs: record)
+    wait = bench.quiet_waiter(3.0, 180, 10, allow_busy=allow_busy)
+    if allow_busy:
+        assert wait() is record
+    else:
+        with pytest.raises(bench.BenchError, match='never went quiet'):
+            wait()
