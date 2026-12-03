@@ -1,0 +1,34 @@
+[project]
+name = "cli-vs-rg"
+version = "0"
+description = "What one lexical lookup costs an agent with codecite, rg, git grep and CodeGraph (#335)"
+requires-python = ">=3.13"
+dependencies = [
+    "click==8.5.1",
+    # The rg the benchmark times: the PyPI wheel puts ripgrep 15.1.0 in this
+    # project's own environment, so no shell function or PATH decides it.
+    "ripgrep==15.1.0",
+]
+
+[project.scripts]
+cli-vs-rg = "cli_vs_rg.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.11,<0.13"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "ruff==0.17.6"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-p", "no:cacheprovider"]
+
+[tool.ruff]
+line-length = 99
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "B"]
+
+[tool.ruff.format]
+quote-style = "single"
