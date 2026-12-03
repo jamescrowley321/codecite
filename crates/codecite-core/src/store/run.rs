@@ -141,11 +141,23 @@ impl Store {
     }
 
     /// Stamps every source with the run, writes `meta.manifest_hash`,
-    /// marks the run `succeeded` with `counts`, and commits the run's
-    /// transaction. On an error the transaction is still open, for
-    /// [`Store::fail_run`] to roll back.
-    pub fn publish_run(&mut self, run_id: i64, counts: &RunCounts) -> Result<()> {
+    /// records the manifest the run read (`manifest_path`, absolute; `None`
+    /// for a run that read none, which forgets an earlier one), marks the
+    /// run `succeeded` with `counts`, and commits the run's transaction. On
+    /// an error the transaction is still open, for [`Store::fail_run`] to
+    /// roll back.
+    ///
+    /// The manifest path is written in the same transaction as the sources,
+    /// so a corpus never holds a manifest's sources without the record of
+    /// where they came from.
+    pub fn publish_run(
+        &mut self,
+        run_id: i64,
+        counts: &RunCounts,
+        manifest_path: Option<&Path>,
+    ) -> Result<()> {
         let count = |n: usize| i64::try_from(n).unwrap_or(i64::MAX);
+        self.write_manifest_path(manifest_path)?;
         self.conn
             .execute("UPDATE source SET index_run_id = ?1", [run_id])?;
         self.conn.execute(
@@ -438,7 +450,7 @@ mod tests {
             removed: 0,
             chunks: 9,
         };
-        store.publish_run(run, &counts).unwrap();
+        store.publish_run(run, &counts, None).unwrap();
         assert!(store.conn.is_autocommit(), "the run committed");
 
         assert_eq!(
@@ -471,6 +483,44 @@ mod tests {
             )
             .unwrap();
         assert_eq!(hash, "ab12");
+    }
+
+    fn counts() -> RunCounts {
+        RunCounts {
+            written: 1,
+            unchanged: 0,
+            removed: 0,
+            chunks: 1,
+        }
+    }
+
+    #[test]
+    fn a_published_run_records_its_manifest_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_for_index(&dir.path().join("corpus.db")).unwrap();
+        let manifest = Path::new("/m/app.toml");
+
+        let run = store.start_run(&RUN).unwrap();
+        store.begin_publish().unwrap();
+        store.upsert_source(&source("app")).unwrap();
+        store.publish_run(run, &counts(), Some(manifest)).unwrap();
+        assert_eq!(store.manifest_path().unwrap().as_deref(), Some(manifest));
+
+        // A failed run leaves the record as the last published run left it.
+        let failed = store.start_run(&RUN).unwrap();
+        store.begin_publish().unwrap();
+        store
+            .conn
+            .execute("DELETE FROM meta WHERE key = 'manifest_path'", [])
+            .unwrap();
+        store.fail_run(failed, "boom").unwrap();
+        assert_eq!(store.manifest_path().unwrap().as_deref(), Some(manifest));
+
+        // A run that read no manifest forgets it.
+        let run = store.start_run(&RUN).unwrap();
+        store.begin_publish().unwrap();
+        store.publish_run(run, &counts(), None).unwrap();
+        assert_eq!(store.manifest_path().unwrap(), None);
     }
 
     #[test]
@@ -577,7 +627,7 @@ mod tests {
         assert_eq!(store.manifest_hash().unwrap(), None);
         let run = store.start_run(&RUN).unwrap();
         store.begin_publish().unwrap();
-        store.publish_run(run, &RunCounts::default()).unwrap();
+        store.publish_run(run, &RunCounts::default(), None).unwrap();
         assert_eq!(store.manifest_hash().unwrap().as_deref(), Some("ab12"));
     }
 

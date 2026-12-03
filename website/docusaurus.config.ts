@@ -13,13 +13,17 @@ const GITHUB = 'https://github.com/jamescrowley321/codecite';
 const DOC_SLUGS: Record<string, string> = {
   'README.md': '/',
   'docs/usage.md': '/usage',
+  'docs/how-it-works.md': '/how-it-works',
+  'docs/reference.md': '/reference',
+  'docs/specs.md': '/specs',
+  'docs/roadmap.md': '/roadmap',
   'docs/design.md': '/design',
   'evals/README.md': '/evals',
 };
 
 const config: Config = {
   title: 'codecite',
-  tagline: 'Ranked, cited answers about the repository you are in, from your terminal',
+  tagline: 'Search your code and docs from the terminal, and get exact file-and-line references back',
   favicon: 'img/favicon.svg',
 
   url: 'https://jamescrowley321.github.io',
@@ -41,7 +45,8 @@ const config: Config = {
     },
     // The docs live under /docs, and the landing page at /. The published
     // files carry no front matter for the site, so their URLs are set here:
-    // /docs, /docs/usage, /docs/design and /docs/evals.
+    // /docs, /docs/usage, /docs/how-it-works, /docs/reference, /docs/specs,
+    // /docs/roadmap, /docs/design and /docs/evals.
     parseFrontMatter: async (params) => {
       const result = await params.defaultParseFrontMatter(params);
       const relative = path
@@ -106,6 +111,10 @@ const config: Config = {
           include: [
             'README.md',
             'docs/usage.md',
+            'docs/how-it-works.md',
+            'docs/reference.md',
+            'docs/specs.md',
+            'docs/roadmap.md',
             'docs/design.md',
             'evals/README.md',
           ],
@@ -152,6 +161,12 @@ const config: Config = {
         // doc item lights up for every page in its sidebar.
         {to: '/docs', label: 'Docs', position: 'left', activeBaseRegex: '/docs/?$'},
         {to: '/docs/usage', label: 'Usage', position: 'left', activeBaseRegex: '/docs/usage/?$'},
+        {
+          to: '/docs/how-it-works',
+          label: 'How it works',
+          position: 'left',
+          activeBaseRegex: '/docs/how-it-works/?$',
+        },
         {to: '/docs/evals', label: 'Evaluation', position: 'left', activeBaseRegex: '/docs/evals/?$'},
         {to: '/docs/design', label: 'Design', position: 'left', activeBaseRegex: '/docs/design/?$'},
         {href: GITHUB, label: 'GitHub', position: 'right'},
@@ -165,6 +180,9 @@ const config: Config = {
           items: [
             {label: 'Overview', to: '/docs'},
             {label: 'Using codecite', to: '/docs/usage'},
+            {label: 'How it works', to: '/docs/how-it-works'},
+            {label: 'Reference', to: '/docs/reference'},
+            {label: 'Roadmap', to: '/docs/roadmap'},
             {label: 'Evaluation', to: '/docs/evals'},
             {label: 'Design', to: '/docs/design'},
           ],

@@ -150,12 +150,27 @@ const MINIFIED_MEAN_MIN_SIZE: usize = 1024;
 /// The mean line length, in bytes, past which a file is minified.
 const MINIFIED_MEAN: usize = 300;
 
-/// The extensions of prose, which is never minified: an unwrapped
-/// paragraph splits into sections or windows with no nesting.
-const PROSE_EXTENSIONS: [&str; 5] = ["md", "markdown", "rst", "txt", "adoc"];
+/// The extensions of prose formats, which are never minified: an unwrapped
+/// paragraph splits into sections or windows with no nesting, and nobody
+/// minifies these formats.
+const PROSE_EXTENSIONS: [&str; 8] = ["md", "markdown", "rst", "txt", "adoc", "tex", "org", "mdx"];
+
+/// Text with at least one space in this many bytes reads as prose, not
+/// minified output. Minified JavaScript, CSS and HTML run at 1 to 9 per
+/// cent spaces; English runs at about 15.
+const PROSE_SPACE_EVERY: usize = 10;
+
+/// Whether `text` reads as prose: at least one byte in
+/// [`PROSE_SPACE_EVERY`] a space.
+fn reads_as_prose(text: &[u8]) -> bool {
+    text.iter().filter(|&&b| b == b' ').count() * PROSE_SPACE_EVERY >= text.len()
+}
 
 /// Whether a file's contents look minified: any line over 4 KiB, or over
-/// 1 KiB in all with a mean line over 300 bytes. Prose is exempt.
+/// 1 KiB in all with a mean line over 300 bytes, unless that text reads as
+/// prose. Prose formats are exempt whatever their lines, so an unwrapped
+/// paragraph in HTML, or JSON that holds sentences, is kept, while
+/// minified HTML, CSS or JSON is not.
 pub(crate) fn is_minified(path: &str, bytes: &[u8]) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
     let prose = name.rsplit_once('.').is_some_and(|(_, ext)| {
@@ -169,12 +184,14 @@ pub(crate) fn is_minified(path: &str, bytes: &[u8]) -> bool {
     let body = bytes.strip_suffix(b"\n").unwrap_or(bytes);
     let mut lines = 0;
     for line in body.split(|&b| b == b'\n') {
-        if line.len() > MINIFIED_LINE {
+        if line.len() > MINIFIED_LINE && !reads_as_prose(line) {
             return true;
         }
         lines += 1;
     }
-    bytes.len() > MINIFIED_MEAN_MIN_SIZE && bytes.len() / lines > MINIFIED_MEAN
+    bytes.len() > MINIFIED_MEAN_MIN_SIZE
+        && bytes.len() / lines > MINIFIED_MEAN
+        && !reads_as_prose(bytes)
 }
 
 /// Whether a file's leading bytes look binary: a NUL byte, git's rule.
@@ -613,10 +630,51 @@ mod tests {
         assert!(!is_minified("src/main.rs", code.as_bytes()));
         let mixed = format!("{}{}\n", "let a = 1;\n".repeat(100), line(2000));
         assert!(!is_minified("mixed.js", mixed.as_bytes()));
-        // Prose is exempt: an unwrapped paragraph is not minified code.
-        for path in ["README.md", "docs/a.MARKDOWN", "b.rst", "c.txt", "d.adoc"] {
+        // Prose formats are exempt: an unwrapped paragraph is not minified
+        // code, even one with no spaces in it.
+        for path in [
+            "README.md",
+            "docs/a.MARKDOWN",
+            "b.rst",
+            "c.txt",
+            "d.adoc",
+            "e.tex",
+            "f.org",
+            "g.mdx",
+        ] {
             assert!(!is_minified(path, line(5 * 1024).as_bytes()), "{path}");
         }
+        // In any other file, text that reads as prose, one byte in ten or
+        // more a space, is not minified: an unwrapped paragraph of HTML.
+        let sentence = "The server answers a search with cited results. ";
+        let paragraph = format!("<p>{}</p>\n", sentence.repeat(120));
+        assert!(paragraph.len() > MINIFIED_LINE);
+        let page = format!("<html>\n<body>\n<h1>Search</h1>\n{paragraph}</body>\n</html>\n");
+        assert!(!is_minified("docs/search.html", page.as_bytes()));
+        assert!(!is_minified(
+            "docs/search.htm",
+            paragraph.repeat(3).as_bytes()
+        ));
+        // Minified HTML is still minified: tags with hardly a space.
+        let tags = "<div class=\"card\"><a href=\"/docs/item\">Item</a><span>new</span></div>";
+        let minified = format!(
+            "<!doctype html><html><body>{}</body></html>",
+            tags.repeat(80)
+        );
+        assert!(minified.len() > MINIFIED_LINE);
+        assert!(is_minified("site/index.html", minified.as_bytes()));
+        // And so is dense data on long lines, while data that reads as prose
+        // is kept.
+        let dense = format!("[{}]", "{\"id\":1,\"code\":\"a\"},".repeat(400));
+        assert!(is_minified("fixtures/codes.json", dense.as_bytes()));
+        let described = format!("[{}]", format!("{{\"text\": \"{sentence}\"}},").repeat(100));
+        assert!(!is_minified("fixtures/notes.json", described.as_bytes()));
+        // The mean-line rule reads the same way: short prose lines of HTML
+        // are kept, short minified ones are not.
+        let prose_lines = format!("<p>{}</p>\n", sentence.repeat(8)).repeat(4);
+        assert!(!is_minified("notes.html", prose_lines.as_bytes()));
+        let tag_lines = format!("{}\n", tags.repeat(5)).repeat(4);
+        assert!(is_minified("cards.html", tag_lines.as_bytes()));
         assert!(!is_minified("empty.js", b""));
     }
 
