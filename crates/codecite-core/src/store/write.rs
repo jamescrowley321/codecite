@@ -263,6 +263,40 @@ impl Store {
             .unwrap_or(false))
     }
 
+    /// Records that `adapter` found nothing it reads in the bytes whose
+    /// content hash is `hash` (hex), as chunker version `chunker_version`
+    /// reads them. The answer depends on those two alone, so the next run
+    /// can keep the bytes' generic split without reading them again.
+    pub fn set_adapter_refused(
+        &self,
+        adapter: &str,
+        hash: &str,
+        chunker_version: u32,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+            params![
+                adapter_refused_key(adapter, hash),
+                chunker_version.to_string()
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Whether [`Store::set_adapter_refused`] recorded `adapter` refusing
+    /// the bytes `hash` at `chunker_version`.
+    pub fn adapter_refused(&self, adapter: &str, hash: &str, chunker_version: u32) -> Result<bool> {
+        let version: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = ?1",
+                [adapter_refused_key(adapter, hash)],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(version == Some(chunker_version.to_string()))
+    }
+
     /// Writes a document no chunker split, such as one made by hand, as
     /// [`Store::write_split_document`] does with chunker version 0: the
     /// next index run splits it again.
@@ -389,14 +423,16 @@ impl Store {
     pub fn set_freshness(&mut self, source_id: i64, snapshot: Option<&Snapshot>) -> Result<()> {
         match snapshot {
             Some(snapshot) => self.conn.execute(
-                "INSERT OR REPLACE INTO source_freshness (source_id, head, files, dirs, untracked)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT OR REPLACE INTO source_freshness
+                     (source_id, head, files, dirs, untracked, git_state)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![
                     source_id,
                     snapshot.head,
                     snapshot.files_blob(),
                     snapshot.dirs_blob(),
                     snapshot.untracked_blob(),
+                    snapshot.git_state,
                 ],
             )?,
             None => self.conn.execute(
@@ -437,6 +473,11 @@ impl Store {
         tx.commit()?;
         Ok(())
     }
+}
+
+/// The `meta` key of [`Store::set_adapter_refused`]'s record.
+fn adapter_refused_key(adapter: &str, hash: &str) -> String {
+    format!("adapter_refused:{adapter}:{hash}")
 }
 
 /// Deletes a document's chunks, their full-text rows, its symbols, its
@@ -1127,9 +1168,11 @@ mod tests {
                     size: 3,
                     mtime_ns: 7,
                 }),
+                digest: None,
             }],
             dirs: Vec::new(),
             untracked: vec!["new.rs".into()],
+            git_state: String::new(),
         };
         let rows = |store: &Store| count(store, "SELECT count(*) FROM source_freshness");
         let app = store.upsert_source(&source("app")).unwrap();

@@ -37,10 +37,11 @@ issue names, `include_generated = true`, keeps them.
   (`evals/src/codecite_evals/history.py`) is a subset, so no history answer
   file is skipped.
 - **Minified.** A file is minified when any line is over 4 KiB, or it is over
-  1 KiB and its mean line length is over 300 bytes. Prose (the docs
-  extensions `md`, `markdown`, `rst`, `txt`, `adoc`) is exempt: an unwrapped
-  paragraph is not minified code and splits into sections or windows with no
-  nesting. Checked in `index_tree` right after the read, before the content
+  1 KiB and its mean line length is over 300 bytes, unless that text reads
+  as prose (one byte in ten a space; minified JavaScript, CSS and HTML run at
+  1 to 9 per cent). Prose formats (`md`, `markdown`, `rst`, `txt`, `adoc`,
+  `tex`, `org`, `mdx`) are exempt outright: an unwrapped paragraph is not
+  minified code and splits into sections or windows with no nesting. Checked in `index_tree` right after the read, before the content
   hash short-circuit, so a stored file that becomes minified is removed like
   any newly skipped file. A file `.gitattributes` exempts is never checked.
 - **`include_generated`.** A boolean on `GitSource`, `LocalSource` and
@@ -105,7 +106,8 @@ Files: `walk.rs` (pure `is_minified(path, bytes) -> bool`), `index.rs`.
 
 1. Tests first: unit tests for `is_minified` (one 5 KiB line; 46 lines of
    9 KiB; 2 KiB on 4 lines; a 600-byte one-liner is not; an `.md` with long
-   lines is not). An `index.rs` test: `assets/app.min.js` of one 5 KiB line is
+   lines is not; an HTML page with an unwrapped paragraph and JSON holding
+   sentences are not, while minified HTML and dense JSON are). An `index.rs` test: `assets/app.min.js` of one 5 KiB line is
    skipped as `Minified` and counted in the summary; a stored file rewritten
    minified is removed on reindex; with `exempt` (via `include_generated`) it
    is indexed.

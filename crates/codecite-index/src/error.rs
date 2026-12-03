@@ -85,6 +85,17 @@ pub enum Error {
         name: String,
     },
 
+    /// The spec reader failed on a document source with `adapter = "spec"`
+    /// for a reason other than finding no spec layout.
+    #[error("document `{name}` could not be read as a spec")]
+    SpecRead {
+        /// The document's name.
+        name: String,
+        /// Why the spec reader failed.
+        #[source]
+        source: codecite_spec::SpecError,
+    },
+
     /// A guidance document can't be split into rules, or a rule's scope
     /// comment is invalid.
     #[error("guidance `{name}` can't be split into rules")]
