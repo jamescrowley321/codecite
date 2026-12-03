@@ -1,6 +1,6 @@
 Self-referential implementation loop for codecite. Execute ONE phase of ONE issue per iteration, then end. Fresh context each iteration: persist all state to files.
 
-The word `CODECITE_QUEUE_EMPTY` ends the whole run, wherever it appears in your output. Write it only in the two cases below that call for it. Ending a phase needs no marker: finish your summary and stop.
+The word `CODECITE_QUEUE_EMPTY` ends the whole run, but only when it is the last non-empty line of your output, alone, with no tags, quotes or text around it and nothing after it. Write it only in the two cases below that call for it. Ending a phase needs no marker: finish your summary and stop.
 
 ## Context
 
@@ -20,7 +20,7 @@ GitHub issues are the only queue and the only status. No status words in files.
 
 1. Scope: the open issues listed in `ORDER`, in any milestone, taken in this order: `ORDER = 334 335 340 336 337 338 339 341 250 342 191 244 245 265 266 267`. Read each with `gh issue view <N> --json number,title,body,state,milestone,labels`. An issue not in `ORDER` is out of scope until the owner adds it here.
 2. A candidate is an in-scope issue without the `blocked` label, not in the stack ledger and not in the parked list, whose every `Depends on #N` (from its body) is closed or in the ledger. Take the first candidate in `ORDER`. An issue that depends on a parked issue is never a candidate.
-3. No candidate → output `<promise>CODECITE_QUEUE_EMPTY</promise>`. There is no cap on the stack's depth.
+3. No candidate → end your output with `CODECITE_QUEUE_EMPTY` as its last line. There is no cap on the stack's depth.
 
 ## Stacked PRs
 
@@ -41,7 +41,7 @@ Park, don't block, for a design question the issue and `docs/design.md` cannot s
 Read the task state.
 
 - **Does not exist** → read and execute `restack.md`. If it ends without blocking, pick the next issue (Queue), write the task state below, and execute `setup.md`.
-- **phase is `blocked`** → do nothing; output `<promise>CODECITE_QUEUE_EMPTY</promise>`. The owner answers `## Blocked` and resets the phase.
+- **phase is `blocked`** → do nothing; end your output with `CODECITE_QUEUE_EMPTY` as its last line. The owner answers `## Blocked` and resets the phase.
 - **Any other phase** → read and execute ONLY that phase file.
 
 Phase order: `setup → plan → implement → pr → ci → review → review-fix → complete`. review-fix loops back to `ci` for each re-review.
