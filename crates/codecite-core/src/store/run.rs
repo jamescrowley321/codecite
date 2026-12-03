@@ -192,7 +192,10 @@ impl Store {
     /// itself fails, the connection is closed, which rolls the transaction
     /// back and frees SQLite's write lock, and the file is opened again.
     /// The run is marked `failed` whether or not the rollback needed that,
-    /// and the first error of the two steps is returned.
+    /// and the first error of the two steps is returned. When reopening
+    /// fails as well, that error is [`Error::RollbackFailed`]: the
+    /// `ROLLBACK` error is its source and the reopen error is in its
+    /// message.
     pub fn fail_run(&mut self, run_id: i64, error: &str) -> Result<()> {
         self.fail_run_with(run_id, error, |conn| conn.execute_batch("ROLLBACK"))
     }
@@ -208,9 +211,12 @@ impl Store {
         let rolled_back = if self.conn.is_autocommit() {
             Ok(())
         } else {
-            rollback(&self.conn).or_else(|e| {
-                self.reopen()?;
-                Err(e.into())
+            rollback(&self.conn).map_err(|source| match self.reopen() {
+                Ok(()) => source.into(),
+                Err(reopen) => Error::RollbackFailed {
+                    source,
+                    reopen: Box::new(reopen),
+                },
             })
         };
         let recorded = self
@@ -550,6 +556,34 @@ mod tests {
         let row = run_row(&store, run);
         assert_eq!((row.0.as_str(), row.1.as_deref()), ("failed", Some("boom")));
         store.upsert_source(&source("app")).unwrap();
+    }
+
+    #[test]
+    fn a_failed_reopen_keeps_the_rollback_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("corpus.db");
+        let mut store = Store::open_for_index(&path).unwrap();
+        let run = store.start_run(&RUN).unwrap();
+        store.begin_publish().unwrap();
+        store.upsert_source(&source("app")).unwrap();
+        // Reopening fails: the corpus's directory doesn't exist.
+        store.path = dir.path().join("gone").join("corpus.db");
+
+        let err = store
+            .fail_run_with(run, "boom", |_| {
+                Err(rusqlite::Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_IOERR),
+                    Some("rollback refused".into()),
+                ))
+            })
+            .unwrap_err();
+        assert!(matches!(err, Error::RollbackFailed { .. }), "{err:?}");
+        assert_eq!(err.kind(), "rollback_failed");
+        let source = std::error::Error::source(&err).expect("the rollback error is the source");
+        assert!(source.to_string().contains("rollback refused"), "{source}");
+        let message = err.to_string();
+        assert!(message.contains("reopening the corpus"), "{message}");
+        assert!(message.contains("unable to open"), "{message}");
     }
 
     #[test]

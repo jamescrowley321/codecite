@@ -25,6 +25,19 @@ pub enum Error {
     #[error("SQLite error")]
     Sqlite(#[from] rusqlite::Error),
 
+    /// Rolling back a failed index run's transaction failed, and reopening
+    /// the corpus to drop the transaction failed too.
+    #[error(
+        "could not roll back the index run, and reopening the corpus failed too: {}",
+        chain(reopen.as_ref())
+    )]
+    RollbackFailed {
+        /// Why `ROLLBACK` failed: the error's source.
+        source: rusqlite::Error,
+        /// Why reopening the corpus failed.
+        reopen: Box<Error>,
+    },
+
     /// Another index run holds the corpus's lock file.
     #[error(
         "another codecite index run is writing this corpus (it holds {}); wait for it to finish",
@@ -359,6 +372,7 @@ impl Error {
             Error::LockFileUnusable { .. } => "lock_file_unusable",
             Error::RerunMarker { .. } => "rerun_marker",
             Error::Sqlite(_) => "sqlite",
+            Error::RollbackFailed { .. } => "rollback_failed",
             Error::SchemaTooNew { .. } => "schema_too_new",
             Error::InvalidCorpusName { .. } => "invalid_corpus_name",
             Error::UnknownCorpus { .. } => "unknown_corpus",
@@ -417,6 +431,18 @@ fn list_of(label: &str, list: &[String]) -> String {
     }
     let escaped: Vec<String> = list.iter().map(|c| escape_controls(c)).collect();
     format!("{label}: {}", escaped.join(", "))
+}
+
+/// `error`'s message followed by each of its causes', joined by `": "`,
+/// with control characters escaped: a path in one may come from a manifest.
+fn chain(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut parts = vec![escape_controls(&error.to_string())];
+    let mut cause = error.source();
+    while let Some(e) = cause {
+        parts.push(escape_controls(&e.to_string()));
+        cause = e.source();
+    }
+    parts.join(": ")
 }
 
 /// `text` with each control character but a tab written as `\u{..}`.
@@ -479,6 +505,25 @@ mod tests {
     #[test]
     fn io_error_converts_with_question_mark() {
         assert!(matches!(read_missing(), Err(Error::Io(_))));
+    }
+
+    #[test]
+    fn rollback_failed_escapes_controls_in_the_reopen_chain() {
+        // The reopen error's causes may hold a path from a manifest; a
+        // newline or escape in it must not reach the terminal raw.
+        let err = Error::RollbackFailed {
+            source: rusqlite::Error::InvalidQuery,
+            reopen: Box::new(Error::from(io::Error::other(
+                "open /corpora/a\nfake: line\x1b[2J.db",
+            ))),
+        };
+        let message = err.to_string();
+        assert_eq!(
+            message,
+            "could not roll back the index run, and reopening the corpus failed too: \
+             I/O error: open /corpora/a\\u{a}fake: line\\u{1b}[2J.db"
+        );
+        assert!(!message.chars().any(|c| c.is_control()), "{message:?}");
     }
 
     #[test]
