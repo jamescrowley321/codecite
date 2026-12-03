@@ -11,4 +11,7 @@ event_loop:
   # Matched anywhere in the output text, so it must be a word no phase writes by accident.
   # About 9 phases per issue; 7 issues in General purpose plus CI and review retries.
   max_iterations: 400
+  # Ralph's default stops the run after 4 hours; one Per-repo CLI issue takes
+  # about an hour, so a 16-issue queue needs most of a day.
+  max_runtime_seconds: 86400
   max_consecutive_failures: 5
