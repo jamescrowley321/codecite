@@ -1,19 +1,19 @@
 {
   "codecite": {
     "median_bytes": 731,
-    "median_ms": 12.736932500000002,
-    "p90_ms": 16.2215141
+    "median_ms": 10.4298895,
+    "p90_ms": 13.775355000000001
   },
   "engine": "cost",
   "queries": 48,
   "rg_files": {
     "median_bytes": 16160,
-    "median_ms": 8.998744,
-    "p90_ms": 14.714193
+    "median_ms": 8.9156175,
+    "p90_ms": 14.309455900000001
   },
   "rg_lines": {
     "median_bytes": 346853,
-    "median_ms": 9.83526,
-    "p90_ms": 30.9427365
+    "median_ms": 9.258651,
+    "p90_ms": 28.6823418
   }
 }

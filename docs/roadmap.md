@@ -40,7 +40,9 @@ repository at a time, from a terminal, with nothing to set up.
 Search and grep latency, driven by that benchmark. On Linux, a search by
 name takes about 150 ms with the corpus in the page cache and several
 seconds without it ([How it works](how-it-works.md#the-text-index)). This milestone
-cuts the per-match reads that dominate a search over many matches, and adds
+cuts the per-match reads that dominate a search over many matches (the
+proved pre-cut, #342; a covering table for the ranking columns only if the
+cut's fallback turns common), and adds
 a trigram index for grep (#256) only if the benchmark shows `codecite grep`
 losing to `rg` at scale.
 

@@ -63,6 +63,34 @@ impl Demo {
         )
         .unwrap();
 
+        Self::indexed(tmp, &repo)
+    }
+
+    /// A corpus `demo` of 40 files that each say `gizmo` a different
+    /// number of times, half of them tests: more matches than a search's
+    /// pre-cut keeps for a few results.
+    fn many_matches() -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("app");
+        fs::create_dir_all(repo.join("src")).unwrap();
+        fs::create_dir_all(repo.join("tests")).unwrap();
+        git(&repo, &["init", "-q"]);
+        for i in 0..40 {
+            let dir = if i % 2 == 0 { "src" } else { "tests" };
+            let body = format!(
+                "pub fn part{i}() {{\n    {}\n    {}\n}}\n",
+                "gizmo();".repeat(1 + i % 7),
+                "spacer();".repeat(i % 5)
+            );
+            fs::write(repo.join(format!("{dir}/part{i}.rs")), body).unwrap();
+        }
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-q", "-m", "init"]);
+        Self::indexed(tmp, &repo)
+    }
+
+    /// Indexes the checkout `repo` as the corpus `demo`.
+    fn indexed(tmp: tempfile::TempDir, repo: &Path) -> Self {
         let work = tmp.path().join("work");
         fs::create_dir_all(work.join("corpora")).unwrap();
         fs::write(
@@ -135,6 +163,24 @@ fn search_prints_cited_results_as_json() {
     assert!(citation.starts_with("app@"), "{citation}");
     assert!(citation.ends_with(":src/lib.rs#L1-L3"), "{citation}");
     assert_eq!(results[1]["dirty"], false);
+}
+
+#[test]
+fn a_short_search_ranks_as_a_long_one() {
+    // A search reads the chunk rows of only its best matches by BM25 when
+    // it can prove no other match ranks; with 40 matches and a limit of 1,
+    // 2 or 3 most are left out, and the results must still be the first
+    // rows of a 50-result search.
+    let demo = Demo::many_matches();
+    let all = demo.json(&["gizmo", "--limit", "50"]);
+    assert_eq!(all.len(), 40, "{all:#?}");
+    for limit in ["1", "2", "3", "5"] {
+        let some = demo.json(&["gizmo", "--limit", limit]);
+        let n: usize = limit.parse().unwrap();
+        assert_eq!(some, all[..n], "--limit {limit}");
+    }
+    let named = demo.json(&["part3", "--limit", "1"]);
+    assert_eq!(named[0]["symbol"], "part3", "{named:#?}");
 }
 
 #[test]
