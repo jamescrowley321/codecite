@@ -3,50 +3,97 @@ import Link from '@docusaurus/Link';
 import Layout from '@theme/Layout';
 import CodeBlock from '@theme/CodeBlock';
 
+import data from '../data/examples.json';
 import styles from './index.module.css';
 
 const GITHUB = 'https://github.com/jamescrowley321/codecite';
 
-// The search at the top of the README, verbatim: the command, its
-// summary line and its three hits. Each hit is split to color it, and its
-// kind and first line go on a second, indented line so nothing runs off the
-// panel; the CLI prints them on one line.
-const QUERY = 'codecite search codecite "detect license file" --limit 3';
-const SUMMARY = '3 results · adapt · indexed 2026-12-03T03:25:20Z';
-const HITS: [cite: string, kind: string, first: string][] = [
-  [
-    'codecite@18975fee4cce:crates/codecite-index/src/license.rs#L126-L159',
-    'function detect_license',
-    "/// Matches the license files at `dir`'s top level. Only regular files",
-  ],
-  [
-    'codecite@18975fee4cce:crates/codecite-index/src/license.rs#L274-L282',
-    'function detect',
-    'fn detect(files: &[(&str, &str)]) -> DetectedLicense {',
-  ],
-  [
-    'codecite@18975fee4cce:crates/codecite-index/src/manifest.rs#L219-L227',
-    'function license',
-    '/// The license as the manifest writes it, when it gives one.',
-  ],
-];
+// Every example on this page is real output, written by
+// scripts/docs-examples (`uv run docs_examples.py run`) from an index of the
+// Linux kernel at 7d0a66e4bb90 and of ripgrep 16.0.0. Nothing here is typed
+// by hand: regenerate the JSON to change an example.
+const EX = data.examples;
+const N = data.numbers;
+
+const fmt = (n: number) => n.toLocaleString('en-US');
+const millions = (n: number) => `${(n / 1_000_000).toFixed(1)} million`;
+const minutes = Math.round(N.linux_index_seconds / 60);
+
+// A result line: a citation, then ` · ` and what it is. A graph result
+// starts with its distance (`1 · `).
+const CITE_LINE = /^((?:\d+ · )?)(\S+@[0-9a-f]{7,}\S*)( · .*)?$/;
+// An rg line: path:line:text.
+const RG_LINE = /^([^\s:]+:\d+:)(.*)$/;
+
+// One line of command output, colored by what it is.
+function OutputLine({line}: {line: string}): ReactNode {
+  if (line.startsWith('$ ')) {
+    return (
+      <span className={styles.line}>
+        <span className={styles.prompt} aria-hidden="true">
+          ${' '}
+        </span>
+        <span className={styles.command}>{line.slice(2)}</span>
+      </span>
+    );
+  }
+  if (line.startsWith('instruction:') || line.startsWith('…') || /· indexed \d{4}-/.test(line)) {
+    return <span className={`${styles.line} ${styles.dim}`}>{line}</span>;
+  }
+  const cite = CITE_LINE.exec(line);
+  if (cite) {
+    return (
+      <span className={styles.line}>
+        {cite[1] && <span className={styles.dim}>{cite[1]}</span>}
+        <span className={styles.cite}>{cite[2]}</span>
+        {cite[3] && <span className={styles.detail}>{cite[3].replace(/^ · /, '')}</span>}
+      </span>
+    );
+  }
+  const rg = RG_LINE.exec(line);
+  if (rg) {
+    return (
+      <span className={styles.line}>
+        <span className={styles.rgPath}>{rg[1]}</span>
+        {rg[2]}
+      </span>
+    );
+  }
+  return <span className={styles.line}>{line === '' ? ' ' : line}</span>;
+}
+
+// A terminal panel holding one or more examples' output, in order.
+function Terminal({names, label}: {names: (keyof typeof EX)[]; label: string}): ReactNode {
+  const lines = names.flatMap((name, i) => [...(i > 0 ? [''] : []), ...EX[name].replace(/\n$/, '').split('\n')]);
+  return (
+    <figure className={styles.terminal} aria-label={label}>
+      <pre className={styles.terminalBody} tabIndex={0}>
+        <code>
+          {lines.map((line, i) => (
+            <OutputLine key={i} line={line} />
+          ))}
+        </code>
+      </pre>
+    </figure>
+  );
+}
 
 // The parts of one citation, in order, with what each one pins.
 const CITATION: [part: string, label: string][] = [
-  ['codecite', 'repository'],
-  ['@18975fee4cce', 'pinned commit'],
-  [':crates/codecite-index/src/license.rs', 'file'],
-  ['#L126-L159', 'lines'],
+  ['linux', 'source'],
+  ['@7d0a66e4bb90', 'pinned commit'],
+  [':fs/read_write.c', 'file'],
+  ['#L552-L581', 'lines'],
 ];
 
 const POINTS: {title: string; body: ReactNode}[] = [
   {
-    title: 'Find it without knowing its name',
+    title: 'The definition, not every mention',
     body: (
       <>
-        Code and docs are ranked together, and names match however they are
-        written: <code>validate token</code> finds <code>validateToken</code>,{' '}
-        <code>validate_token</code> and <code>validate-token</code>.
+        Code is split at its definitions, and a name that matches a
+        definition ranks it first. <code>validate token</code> also finds{' '}
+        <code>validateToken</code> and <code>validate_token</code>.
       </>
     ),
   },
@@ -54,18 +101,20 @@ const POINTS: {title: string; body: ReactNode}[] = [
     title: 'Less context for agents',
     body: (
       <>
-        An agent gets a short ranked list, not a wall of grep output, then
-        reads only the lines it needs. It works over the CLI, an MCP server
-        or the Claude Code plugin.
+        An agent gets a short ranked list instead of a wall of grep output,
+        then reads only the lines it needs. It works over the CLI, an MCP
+        server or the Claude Code plugin.
       </>
     ),
   },
   {
-    title: 'Local and fast',
+    title: 'Local, and it scales',
     body: (
       <>
-        One binary and one SQLite file per index. There is no server and no
-        telemetry, and re-indexing only rewrites what changed.
+        One binary and one SQLite file per index, no server and no
+        telemetry. The Linux kernel ({fmt(N.linux_files)} files,{' '}
+        {millions(N.linux_chunks)} chunks) indexes in about {minutes} minutes,
+        and a search there answers in about {N.linux_search_p50_ms} ms.
       </>
     ),
   },
@@ -93,6 +142,16 @@ const DOCS: {to: string; title: string; body: string}[] = [
     body: 'Index a repository, search it, read what you find and connect an agent.',
   },
   {
+    to: '/docs/how-it-works',
+    title: 'How it works',
+    body: 'What each index is, what it answers, what it costs on Linux, and its limits.',
+  },
+  {
+    to: '/docs/roadmap',
+    title: 'Roadmap',
+    body: 'Where codecite is going, in what order, and why.',
+  },
+  {
     to: '/docs/evals',
     title: 'Evaluation',
     body: 'How codecite is tested against agents working without it.',
@@ -104,39 +163,11 @@ const DOCS: {to: string; title: string; body: string}[] = [
   },
 ];
 
-function Terminal(): ReactNode {
-  return (
-    <figure className={styles.terminal} aria-label="An example codecite search">
-      <pre className={styles.terminalBody} tabIndex={0}>
-        <code>
-          <span className={styles.line}>
-            <span className={styles.prompt} aria-hidden="true">
-              ${' '}
-            </span>
-            {QUERY}
-          </span>
-          <span className={`${styles.line} ${styles.dim}`}>{SUMMARY}</span>
-          {HITS.map(([cite, kind, first]) => (
-            <span key={cite} className={styles.line}>
-              <span className={styles.cite}>{cite}</span>
-              <span className={styles.detail}>
-                <span className={styles.kind}>{kind}</span>
-                <span className={styles.dim}> · </span>
-                {first}
-              </span>
-            </span>
-          ))}
-        </code>
-      </pre>
-    </figure>
-  );
-}
-
 export default function Home(): ReactNode {
   return (
     <Layout
       title="Search your code and docs, get exact references back"
-      description="codecite searches a repository's code and docs from the terminal and answers with exact file-and-line references that you, or your AI coding agent, can open and check.">
+      description="codecite indexes a repository's code and docs and answers you, or your AI coding agent, with ranked results cited to the exact file, commit and lines.">
       <main className={styles.page}>
         <header className={styles.hero}>
           <div className={styles.wrap}>
@@ -144,11 +175,11 @@ export default function Home(): ReactNode {
               Search your code and docs. Get exact references back.
             </h1>
             <p className={styles.lede}>
-              Ask codecite in plain words and get the matching functions,
-              classes and doc sections, best first. Every hit says exactly
-              which file and lines it came from, so you, or your AI coding
-              agent, can open it and check. It works from a terminal or over
-              MCP, and it all stays local.
+              codecite indexes a repository and answers with the functions,
+              types and doc sections that match, best first. Every hit cites
+              its file, commit and lines, and <code>read</code> turns that
+              citation back into the exact text. Below, it searches the Linux
+              kernel.
             </p>
             <div className={styles.actions}>
               <Link className="button button--primary button--lg" to="/docs">
@@ -160,9 +191,47 @@ export default function Home(): ReactNode {
             </div>
           </div>
           <div className={`${styles.wrap} ${styles.terminalWrap}`}>
-            <Terminal />
+            <Terminal
+              names={['search-vfs-read', 'read-vfs-read']}
+              label="codecite searching the Linux kernel for vfs_read, then reading its definition"
+            />
+            <p className={styles.caption}>
+              Linux is GPL-2.0, so its index marks it <code>approach_only</code>,
+              and every result says what an agent may do with the text.
+            </p>
           </div>
         </header>
+
+        <section className={styles.section} aria-labelledby="grep">
+          <div className={styles.wrap}>
+            <h2 id="grep" className={styles.h2}>
+              The definition first, not every mention
+            </h2>
+            <p className={styles.prose}>
+              <code>rg</code> finds {N.rg_vfs_read_lines} lines in the kernel
+              that mention <code>vfs_read</code>, in path order, starting in the
+              docs. codecite knows which one defines it.
+            </p>
+            <div className={styles.pair}>
+              <Terminal names={['rg-vfs-read-head']} label="rg listing lines that mention vfs_read" />
+              <Terminal names={['def-vfs-read']} label="codecite def finding the one definition of vfs_read" />
+            </div>
+          </div>
+        </section>
+
+        <section className={`${styles.section} ${styles.alt}`} aria-labelledby="guess">
+          <div className={styles.wrap}>
+            <h2 id="guess" className={styles.h2}>
+              No guessing
+            </h2>
+            <p className={styles.prose}>
+              When a name has several definitions, codecite lists every one
+              and says so, rather than picking one. A citation that doesn&rsquo;t
+              name exactly one span is an error listing the candidates.
+            </p>
+            <Terminal names={['def-probe']} label="codecite def listing the definitions of probe, marked ambiguous" />
+          </div>
+        </section>
 
         <section className={styles.section} aria-labelledby="citations">
           <div className={styles.wrap}>
@@ -178,16 +247,31 @@ export default function Home(): ReactNode {
               ))}
             </p>
             <p className={styles.prose}>
-              <code>codecite read</code> turns a citation back into the lines
-              it names, exactly as they were at that commit, so an agent
-              builds on real code instead of a paraphrase. A citation that
-              doesn&rsquo;t resolve to exactly one span is an error listing
-              the candidates, never a guess.
+              A citation names the commit, so it means the same lines tomorrow
+              as today. An agent builds on that text instead of a paraphrase,
+              and a reviewer can check it.
             </p>
           </div>
         </section>
 
-        <section className={`${styles.section} ${styles.alt}`} aria-labelledby="why">
+        <section className={`${styles.section} ${styles.alt}`} aria-labelledby="graph">
+          <div className={styles.wrap}>
+            <h2 id="graph" className={styles.h2}>
+              Who calls it
+            </h2>
+            <p className={styles.prose}>
+              With a SCIP index from a precise indexer, here{' '}
+              <code>rust-analyzer</code> on ripgrep, <code>refs</code> and{' '}
+              <code>graph</code> answer where a symbol is used and what calls
+              it, each call site cited.{' '}
+              <Link to="/docs/how-it-works#the-call-graph">How it works</Link>{' '}
+              says where the graph comes from and where it doesn&rsquo;t reach yet.
+            </p>
+            <Terminal names={['graph-callers-ripgrep']} label="codecite graph callers listing the four callers of walk_builder in ripgrep" />
+          </div>
+        </section>
+
+        <section className={styles.section} aria-labelledby="why">
           <div className={styles.wrap}>
             <h2 id="why" className={styles.h2}>
               Why use it
@@ -203,7 +287,7 @@ export default function Home(): ReactNode {
           </div>
         </section>
 
-        <section className={styles.section} aria-labelledby="install">
+        <section className={`${styles.section} ${styles.alt}`} aria-labelledby="install">
           <div className={`${styles.wrap} ${styles.install}`}>
             <div>
               <h2 id="install" className={styles.h2}>
@@ -228,7 +312,7 @@ export default function Home(): ReactNode {
           </div>
         </section>
 
-        <section className={`${styles.section} ${styles.alt}`} aria-labelledby="docs">
+        <section className={styles.section} aria-labelledby="docs">
           <div className={styles.wrap}>
             <h2 id="docs" className={styles.h2}>
               Look something up
