@@ -92,7 +92,8 @@ enum Command {
   codecite index
   codecite index myrepo
   codecite index myrepo --manifest ~/m.toml
-  codecite index myrepo --print-hashes")]
+  codecite index myrepo --print-hashes
+  codecite index --if-stale")]
     Index {
         /// The corpus to index, as named in its manifest. Without one,
         /// indexes the git work tree holding the current directory, into a
@@ -107,6 +108,12 @@ enum Command {
         /// checking it against the manifest or indexing anything.
         #[arg(long, requires = "corpus")]
         print_hashes: bool,
+        /// Index only when the corpus is stale: missing, built from another
+        /// manifest, or with a source changed since its last run. Another
+        /// run holding the lock is not an error: this one asks it to check
+        /// again when it finishes, and exits 0. For git hooks.
+        #[arg(long, conflicts_with = "print_hashes")]
+        if_stale: bool,
     },
     /// Search a corpus and print ranked, cited results.
     #[command(
@@ -528,9 +535,10 @@ fn main() -> anyhow::Result<()> {
             corpus,
             manifest,
             print_hashes,
+            if_stale,
         } => match corpus {
-            Some(corpus) => index_manifest(&corpus, manifest, print_hashes),
-            None => index_repo(),
+            Some(corpus) => index_manifest(&corpus, manifest, print_hashes, if_stale),
+            None => index_repo(if_stale),
         },
         Command::Search {
             words,
@@ -702,11 +710,13 @@ fn main() -> anyhow::Result<()> {
 
 /// `codecite index <corpus>`: reads the manifest, indexes it into the
 /// corpus file in the user's data directory, and prints a summary. With
-/// `print_hashes`, it prints each document's hash instead.
+/// `print_hashes`, it prints each document's hash instead; with `if_stale`,
+/// it indexes only a stale corpus.
 fn index_manifest(
     corpus: &str,
     manifest: Option<PathBuf>,
     print_hashes: bool,
+    if_stale: bool,
 ) -> anyhow::Result<()> {
     check_corpus_name(corpus)?;
     let manifest_path =
@@ -730,13 +740,13 @@ fn index_manifest(
         let fetcher = Fetcher::new(dirs.cache_dir().join("documents"));
         return print_document_hashes(&manifest, &fetcher);
     }
-    run_index(&manifest, IndexFrom::Manifest(&manifest_path))
+    run_index(&manifest, IndexFrom::Manifest(&manifest_path), if_stale)
 }
 
 /// `codecite index` with no corpus: indexes the git work tree holding the
 /// current directory as one local source, configured by its optional
-/// `.codecite.toml`.
-fn index_repo() -> anyhow::Result<()> {
+/// `.codecite.toml`. With `if_stale`, it indexes only a stale corpus.
+fn index_repo(if_stale: bool) -> anyhow::Result<()> {
     let cwd = std::env::current_dir().context("reading the current directory")?;
     let repo = RepoCorpus::discover(&cwd)?;
     // `discover` checks the name; checking again keeps the file name safe
@@ -759,10 +769,11 @@ fn index_repo() -> anyhow::Result<()> {
         ),
         _ => {}
     }
-    run_index(&repo.manifest, IndexFrom::WorkTree(&repo.root))
+    run_index(&repo.manifest, IndexFrom::WorkTree(&repo.root), if_stale)
 }
 
 /// Where an index run's manifest came from.
+#[derive(Clone, Copy)]
 enum IndexFrom<'a> {
     /// A manifest file, at this canonical path.
     Manifest(&'a Path),
@@ -772,18 +783,32 @@ enum IndexFrom<'a> {
 
 /// Opens (or creates) the corpus file for `manifest` under the index lock,
 /// indexes it, records where it came from, and prints the summary.
-fn run_index(manifest: &Manifest, from: IndexFrom<'_>) -> anyhow::Result<()> {
+///
+/// With `if_stale`, a corpus [`needs_index`] finds fresh is left as it is,
+/// and a lock another run holds ends this run with a note and success,
+/// after leaving the rerun marker that asks the holder to check again.
+fn run_index(manifest: &Manifest, from: IndexFrom<'_>, if_stale: bool) -> anyhow::Result<()> {
     let corpus = manifest.name.as_str();
     let dirs = project_dirs()?;
     let path = dirs.data_dir().join(format!("{corpus}.db"));
+    if if_stale && !needs_index(&path, manifest) {
+        eprintln!("codecite: {corpus} is up to date");
+        return Ok(());
+    }
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
     // The lock comes first, so a second run fails on it rather than on
     // this one's migrations, and so the collision check below sees the
     // corpus no other run is changing.
-    let mut store = Store::open_for_index(&path)
-        .with_context(|| format!("opening corpus file {}", path.display()))?;
+    let Some(mut store) = open_for_index(&path, if_stale)
+        .with_context(|| format!("opening corpus file {}", path.display()))?
+    else {
+        eprintln!(
+            "codecite: another run is indexing {corpus}; it will index again when it finishes"
+        );
+        return Ok(());
+    };
     if let Some(err) = store.vacuum_error() {
         eprintln!(
             "warning: could not vacuum {} after upgrading it ({err}); its freed space stays until the next index run",
@@ -807,25 +832,135 @@ fn run_index(manifest: &Manifest, from: IndexFrom<'_>) -> anyhow::Result<()> {
     }
     let fetcher = Fetcher::new(dirs.cache_dir().join("documents"));
     let clones = Clones::new(dirs.cache_dir().join("repos"));
-    // Where the run came from is recorded in the run's own transaction, so
-    // a corpus never holds a manifest's sources without its path.
-    let manifest_path = match from {
-        IndexFrom::Manifest(manifest_path) => Some(manifest_path),
-        // A work tree pins nothing, so no manifest's pins may be checked.
-        IndexFrom::WorkTree(_) => None,
-    };
-    let summary = index_corpus(
+    index_until_settled(
         &mut store,
-        manifest,
-        manifest_path,
-        &WalkOptions::default(),
-        &fetcher,
-        &clones,
+        if_stale,
+        manifest.clone(),
+        || reload(corpus, from),
+        |store, manifest| Ok(is_stale(store, manifest)),
+        |store, manifest| {
+            // Where the run came from is recorded in the run's own
+            // transaction, so a corpus never holds a manifest's sources
+            // without its path.
+            let manifest_path = match from {
+                IndexFrom::Manifest(manifest_path) => Some(manifest_path),
+                // A work tree pins nothing, so no manifest's pins may be
+                // checked.
+                IndexFrom::WorkTree(_) => None,
+            };
+            let summary = index_corpus(
+                store,
+                manifest,
+                manifest_path,
+                &WalkOptions::default(),
+                &fetcher,
+                &clones,
+            )
+            .with_context(|| format!("indexing corpus `{corpus}`"))?;
+            println!("indexed corpus `{corpus}` into {}", path.display());
+            println!("{summary}");
+            Ok(())
+        },
     )
-    .with_context(|| format!("indexing corpus `{corpus}`"))?;
-    println!("indexed corpus `{corpus}` into {}", path.display());
-    println!("{summary}");
-    Ok(())
+}
+
+/// Indexes the corpus `store` holds the lock on from `manifest`, then
+/// indexes it again for as long as another run leaves the rerun marker and
+/// `stale` says the corpus needs it, so a change made during a run is
+/// never left out.
+///
+/// A marker already there when the lock was taken is dropped, since this
+/// run is about to index anyway. With `check_first`, as for `--if-stale`,
+/// the first pass also runs only when `stale`: the run this one raced may
+/// have just published. The marker is removed before each recheck, so one
+/// left during a recheck or a pass asks for one more. Each recheck first
+/// reads the manifest again with `reload`, so an edit to it (a corpus's
+/// manifest file, a work tree's `.codecite.toml`) made during a pass is
+/// both what the recheck compares against and what the next pass indexes.
+fn index_until_settled<M>(
+    store: &mut Store,
+    check_first: bool,
+    mut manifest: M,
+    mut reload: impl FnMut() -> anyhow::Result<M>,
+    mut stale: impl FnMut(&Store, &M) -> anyhow::Result<bool>,
+    mut index: impl FnMut(&mut Store, &M) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    store.take_rerun()?;
+    let mut due = !check_first || stale(store, &manifest)?;
+    loop {
+        if due {
+            index(store, &manifest)?;
+        }
+        if !store.take_rerun()? {
+            return Ok(());
+        }
+        manifest = reload()?;
+        due = stale(store, &manifest)?;
+    }
+}
+
+/// The manifest of corpus `corpus` read again from where this run first
+/// read it: the manifest file, or the work tree's `.codecite.toml`.
+///
+/// # Errors
+///
+/// When it can't be read, or now names another corpus, whose file this run
+/// doesn't hold.
+fn reload(corpus: &str, from: IndexFrom<'_>) -> anyhow::Result<Manifest> {
+    let (manifest, path) = match from {
+        IndexFrom::Manifest(path) => (
+            Manifest::load(path).with_context(|| format!("reading manifest {}", path.display()))?,
+            path.to_owned(),
+        ),
+        IndexFrom::WorkTree(root) => (RepoCorpus::discover(root)?.manifest, root.join(CONFIG_FILE)),
+    };
+    if manifest.name != corpus {
+        bail!(
+            "{} now names corpus `{}`, not `{corpus}`; run codecite index again to index it",
+            path.display(),
+            manifest.name
+        );
+    }
+    Ok(manifest)
+}
+
+/// Whether an `--if-stale` run must index the corpus file at `path`: it is
+/// missing or can't be read, holds no published run, was last built from
+/// another manifest (a work tree's is its `.codecite.toml`), or a source
+/// is stale by [`Store::staleness`]. Any error reading it counts as stale,
+/// so the index run that follows reports it.
+fn needs_index(path: &Path, manifest: &Manifest) -> bool {
+    match Store::open_read_only(path) {
+        Ok(store) => is_stale(&store, manifest),
+        Err(_) => true,
+    }
+}
+
+/// Whether `store` must be indexed again from `manifest`: see
+/// [`needs_index`].
+fn is_stale(store: &Store, manifest: &Manifest) -> bool {
+    match store.manifest_hash() {
+        Ok(Some(hash)) if hash == manifest.sha256 => {}
+        _ => return true,
+    }
+    store.staleness().map_or(true, |s| s.stale)
+}
+
+/// Takes the index lock on the corpus file at `path` and opens it. With
+/// `if_stale`, a lock another run holds leaves the rerun marker, and the
+/// lock is tried once more, since the holder may have finished before it
+/// could see the marker; `None` when it is still held.
+fn open_for_index(path: &Path, if_stale: bool) -> codecite_core::Result<Option<Store>> {
+    match Store::open_for_index(path) {
+        Err(codecite_core::Error::CorpusLocked { .. }) if if_stale => {
+            Store::mark_rerun(path)?;
+            match Store::open_for_index(path) {
+                Err(codecite_core::Error::CorpusLocked { .. }) => Ok(None),
+                other => other.map(Some),
+            }
+        }
+        other => other.map(Some),
+    }
 }
 
 /// What an existing corpus holds, as [`collision`] reads it.
@@ -1878,6 +2013,7 @@ mod tests {
             corpus,
             manifest,
             print_hashes,
+            ..
         } = cli.command
         else {
             panic!("not index");
@@ -1901,6 +2037,7 @@ mod tests {
             corpus,
             manifest,
             print_hashes,
+            ..
         } = cli.command
         else {
             panic!("not index");
@@ -1913,6 +2050,305 @@ mod tests {
             panic!("not index");
         };
         assert!(print_hashes);
+    }
+
+    /// A store holding the lock on a fresh corpus file in a temp dir.
+    fn locked_store() -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_for_index(&dir.path().join("app.db")).unwrap();
+        (dir, store)
+    }
+
+    #[test]
+    fn without_a_marker_the_holder_indexes_once() {
+        let (dir, mut store) = locked_store();
+        let (mut checks, mut runs) = (0, 0);
+        index_until_settled(
+            &mut store,
+            false,
+            (),
+            || Ok(()),
+            |_, ()| {
+                checks += 1;
+                Ok(true)
+            },
+            |_, ()| {
+                runs += 1;
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!((checks, runs), (0, 1));
+        assert!(!dir.path().join("app.db.rerun").exists());
+    }
+
+    #[test]
+    fn a_marker_left_during_a_run_makes_the_holder_check_again() {
+        let (dir, mut store) = locked_store();
+        let path = dir.path().join("app.db");
+        // A run that found the lock held while the first pass indexed.
+        let (mut checks, mut runs) = (0, 0);
+        index_until_settled(
+            &mut store,
+            false,
+            (),
+            || Ok(()),
+            |_, ()| {
+                checks += 1;
+                Ok(true)
+            },
+            |_, ()| {
+                runs += 1;
+                if runs == 1 {
+                    Store::mark_rerun(&path).unwrap();
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!((checks, runs), (1, 2));
+        assert!(!dir.path().join("app.db.rerun").exists());
+
+        // The same, but the first pass already indexed the change.
+        let (mut checks, mut runs) = (0, 0);
+        index_until_settled(
+            &mut store,
+            false,
+            (),
+            || Ok(()),
+            |_, ()| {
+                checks += 1;
+                Ok(false)
+            },
+            |_, ()| {
+                runs += 1;
+                Store::mark_rerun(&path).unwrap();
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!((checks, runs), (1, 1));
+        assert!(!dir.path().join("app.db.rerun").exists());
+    }
+
+    #[test]
+    fn a_holder_drops_a_leftover_marker_and_checks_first_when_asked() {
+        let (dir, mut store) = locked_store();
+        let path = dir.path().join("app.db");
+        // A marker from a run that raced one which has since finished.
+        Store::mark_rerun(&path).unwrap();
+        let (mut checks, mut runs) = (0, 0);
+        index_until_settled(
+            &mut store,
+            true,
+            (),
+            || Ok(()),
+            |_, ()| {
+                checks += 1;
+                Ok(false)
+            },
+            |_, ()| {
+                runs += 1;
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!((checks, runs), (1, 0));
+        assert!(!path.with_extension("db.rerun").exists());
+    }
+
+    #[test]
+    fn a_commit_made_during_an_index_is_indexed_before_the_holder_lets_go() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("app");
+        fs::create_dir_all(&repo).unwrap();
+        let git = |args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args([
+                    "-c",
+                    "user.name=codecite",
+                    "-c",
+                    "user.email=codecite@example.com",
+                ])
+                .args(["-c", "commit.gpgsign=false"])
+                .args(args)
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_WORK_TREE")
+                .env_remove("GIT_INDEX_FILE")
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        fs::write(repo.join("README.md"), "# App\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "readme"]);
+        let corpus = RepoCorpus::discover(&repo).unwrap();
+        let path = tmp.path().join("app.db");
+        let mut store = Store::open_for_index(&path).unwrap();
+        let fetcher = Fetcher::new(tmp.path().join("documents"));
+        let clones = Clones::new(tmp.path().join("repos"));
+        let mut runs = 0;
+        index_until_settled(
+            &mut store,
+            false,
+            corpus.manifest.clone(),
+            || Ok(RepoCorpus::discover(&repo)?.manifest),
+            |store, manifest| Ok(is_stale(store, manifest)),
+            |store, manifest| {
+                index_corpus(
+                    store,
+                    manifest,
+                    None,
+                    &WalkOptions::default(),
+                    &fetcher,
+                    &clones,
+                )?;
+                runs += 1;
+                if runs == 1 {
+                    // A commit lands after the walk, and its hook finds
+                    // the lock held.
+                    fs::write(
+                        repo.join("retry.rs"),
+                        "/// Waits longer after each failure.\npub fn backoff_jitter() {}\n",
+                    )
+                    .unwrap();
+                    git(&["add", "."]);
+                    git(&["commit", "-q", "-m", "retry"]);
+                    Store::mark_rerun(&path).unwrap();
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(runs, 2);
+        assert!(!store.staleness().unwrap().stale);
+        let hits = store
+            .search(&SearchQuery {
+                text: "backoff_jitter",
+                language: None,
+                path: None,
+                only: None,
+                limit: 10,
+                allow_stale: false,
+            })
+            .unwrap();
+        assert!(
+            hits.iter().any(|hit| hit.citation.contains("retry.rs")),
+            "{hits:?}"
+        );
+    }
+
+    #[test]
+    fn a_config_edit_made_during_an_index_is_indexed_before_the_holder_lets_go() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("app");
+        fs::create_dir_all(&repo).unwrap();
+        let git = |args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args([
+                    "-c",
+                    "user.name=codecite",
+                    "-c",
+                    "user.email=codecite@example.com",
+                ])
+                .args(["-c", "commit.gpgsign=false"])
+                .args(args)
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_WORK_TREE")
+                .env_remove("GIT_INDEX_FILE")
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        // An ignored `.codecite.toml`: editing it moves neither HEAD nor
+        // any listed file, so only the manifest's hash shows the edit.
+        fs::write(repo.join(".git/info/exclude"), ".codecite.toml\n").unwrap();
+        fs::write(repo.join("README.md"), "# App\n").unwrap();
+        fs::write(repo.join("notes.md"), "# Notes\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "docs"]);
+        let first = RepoCorpus::discover(&repo).unwrap().manifest;
+        let path = tmp.path().join("app.db");
+        let mut store = Store::open_for_index(&path).unwrap();
+        let fetcher = Fetcher::new(tmp.path().join("documents"));
+        let clones = Clones::new(tmp.path().join("repos"));
+        let mut indexed = Vec::new();
+        index_until_settled(
+            &mut store,
+            false,
+            first.clone(),
+            || reload("app", IndexFrom::WorkTree(&repo)),
+            |store, manifest| Ok(is_stale(store, manifest)),
+            |store, manifest| {
+                index_corpus(
+                    store,
+                    manifest,
+                    None,
+                    &WalkOptions::default(),
+                    &fetcher,
+                    &clones,
+                )?;
+                indexed.push(manifest.sha256.clone());
+                if indexed.len() == 1 {
+                    // The config is edited after the walk, and a hook run
+                    // finds the lock held.
+                    fs::write(repo.join(".codecite.toml"), "exclude = [\"notes.md\"]\n").unwrap();
+                    Store::mark_rerun(&path).unwrap();
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+        let edited = RepoCorpus::discover(&repo).unwrap().manifest;
+        assert_ne!(edited.sha256, first.sha256);
+        assert_eq!(indexed, [first.sha256.clone(), edited.sha256.clone()]);
+        assert_eq!(store.manifest_hash().unwrap(), Some(edited.sha256.clone()));
+        assert!(!is_stale(&store, &edited));
+    }
+
+    #[test]
+    fn a_reload_that_names_another_corpus_fails() {
+        let tmp = tempfile::tempdir().unwrap();
+        let manifest = tmp.path().join("app.toml");
+        fs::write(&manifest, "name = \"other\"\n").unwrap();
+        let err = reload("app", IndexFrom::Manifest(&manifest)).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("now names corpus `other`, not `app`"),
+            "{err:#}"
+        );
+    }
+
+    #[test]
+    fn index_if_stale_takes_an_optional_corpus() {
+        for args in [
+            &["codecite", "index", "--if-stale"][..],
+            &["codecite", "index", "app", "--if-stale"],
+        ] {
+            let cli = Cli::try_parse_from(args).unwrap();
+            let Command::Index { if_stale, .. } = cli.command else {
+                panic!("not index");
+            };
+            assert!(if_stale, "{args:?}");
+        }
+        let cli = Cli::try_parse_from(["codecite", "index"]).unwrap();
+        let Command::Index { if_stale, .. } = cli.command else {
+            panic!("not index");
+        };
+        assert!(!if_stale);
+        // Printing hashes indexes nothing, so there is no run to skip.
+        let Err(err) =
+            Cli::try_parse_from(["codecite", "index", "app", "--if-stale", "--print-hashes"])
+        else {
+            panic!("--if-stale parsed with --print-hashes");
+        };
+        assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict);
     }
 
     #[test]

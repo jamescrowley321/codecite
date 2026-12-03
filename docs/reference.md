@@ -198,7 +198,10 @@ the run before anything is written.
 A run publishes all at once: queries see the previous index until it finishes,
 and a run that fails or is interrupted leaves the corpus as it was. Only one
 run at a time may write a corpus; a second one fails within seconds, naming the
-lock file `<corpus>.db.lock` beside the corpus.
+lock file `<corpus>.db.lock` beside the corpus. With `--if-stale` (see
+[Keep it current from git hooks](#keep-it-current-from-git-hooks)) the
+second run instead leaves the rerun marker `<corpus>.db.rerun`, exits 0, and
+the run holding the lock indexes again when it finishes.
 
 Every pin is checked before the run writes anything; then one transaction
 walks, chunks and writes each source:
@@ -298,6 +301,42 @@ opt-in lives in per-user config (#236).
 
 To pin git repositories and documents, or to put several sources in one
 corpus, write a manifest instead.
+
+### Keep it current from git hooks
+
+`codecite index --if-stale` indexes only when the corpus needs it: the
+corpus file is missing, the last run was built from another manifest (for a
+work tree, another `.codecite.toml`), or a source changed since its last
+run (see [A stale local checkout](#a-stale-local-checkout) for what counts). Otherwise it writes nothing, prints
+`codecite: myservice is up to date` on stderr and exits 0. It takes a corpus
+name too, as `codecite index mywork --if-stale`.
+
+Run it from the hooks that change the checkout, in the background so git
+never waits for it:
+
+```sh
+#!/bin/sh
+# .git/hooks/post-commit
+codecite index --if-stale >/dev/null 2>&1 &
+```
+
+```sh
+chmod +x .git/hooks/post-commit
+ln -s post-commit .git/hooks/post-checkout
+ln -s post-commit .git/hooks/post-merge
+```
+
+- **A run already going.** When another run holds the lock, `--if-stale`
+  leaves a rerun marker, `<corpus>.db.rerun` beside the corpus, prints
+  `codecite: another run is indexing myservice; it will index again when it
+  finishes` and exits 0. Every run that holds the lock, with or without
+  `--if-stale`, checks for the marker when it finishes and indexes again
+  while it is there and the corpus is stale, so a commit made during a run
+  is in the corpus once that run ends. It reads the manifest (or
+  `.codecite.toml`) again before each recheck, so an edit to it made during
+  a run is in the corpus too.
+- **No SCIP.** A hook-driven run never starts a SCIP indexer; only a
+  repository trusted in per-user config may (#236).
 
 ### List corpora
 

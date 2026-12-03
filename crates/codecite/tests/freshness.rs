@@ -1,7 +1,8 @@
 //! A local source is judged by its changes, not its age (#338): a query
 //! on a corpus whose checkout changed since `codecite index` answers, says
 //! `stale` on stderr and carries `stale_reason` in its JSON; indexing again
-//! clears both. Linux only, since other platforms ignore `XDG_DATA_HOME`.
+//! clears both. `codecite index --if-stale` (#339) indexes only then.
+//! Linux only, since other platforms ignore `XDG_DATA_HOME`.
 #![cfg(target_os = "linux")]
 
 use std::fs;
@@ -303,4 +304,114 @@ fn the_stale_line_escapes_control_characters_in_a_path() {
         stderr.contains("app: src/\\u{1b}]52;c;aGk=\\u{7}\\u{a}codecite: forged.rs changed"),
         "{stderr:?}"
     );
+}
+
+/// How many index runs the corpus records.
+fn runs(app: &App) -> i64 {
+    app.db()
+        .query_row("SELECT count(*) FROM index_run", [], |r| r.get(0))
+        .unwrap()
+}
+
+#[test]
+fn if_stale_leaves_a_fresh_corpus_alone() {
+    let app = App::indexed();
+    let before = runs(&app);
+    let (stdout, stderr) = ok(&codecite(&app.repo(), app.home(), &["index", "--if-stale"]));
+    assert_eq!(stdout, "");
+    assert!(stderr.contains("codecite: app is up to date"), "{stderr}");
+    assert_eq!(runs(&app), before);
+}
+
+#[test]
+fn if_stale_indexes_a_changed_checkout() {
+    let app = App::indexed();
+    let before = runs(&app);
+    git(
+        &app.repo(),
+        &["commit", "-q", "--allow-empty", "-m", "more"],
+    );
+    let (stdout, _) = ok(&codecite(&app.repo(), app.home(), &["index", "--if-stale"]));
+    assert!(stdout.contains("indexed corpus `app`"), "{stdout}");
+    assert_eq!(runs(&app), before + 1);
+    assert_eq!(app.stale_reason(), None);
+}
+
+#[test]
+fn if_stale_indexes_a_corpus_never_indexed() {
+    let app = App::indexed();
+    fs::remove_file(app.home().join("data/codecite/app.db")).unwrap();
+    let (stdout, _) = ok(&codecite(&app.repo(), app.home(), &["index", "--if-stale"]));
+    assert!(stdout.contains("indexed corpus `app`"), "{stdout}");
+    assert_eq!(runs(&app), 1);
+}
+
+#[test]
+fn if_stale_indexes_a_source_with_no_freshness_record() {
+    let app = App::indexed();
+    let before = runs(&app);
+    app.db()
+        .execute("DELETE FROM source_freshness", [])
+        .unwrap();
+    let (stdout, _) = ok(&codecite(&app.repo(), app.home(), &["index", "--if-stale"]));
+    assert!(stdout.contains("indexed corpus `app`"), "{stdout}");
+    assert_eq!(runs(&app), before + 1);
+    let records: i64 = app
+        .db()
+        .query_row("SELECT count(*) FROM source_freshness", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(records, 1);
+}
+
+#[test]
+fn if_stale_indexes_after_the_config_changes() {
+    let app = App::indexed();
+    let before = runs(&app);
+    // An ignored config leaves every source fresh, so only the manifest's
+    // hash, which a work tree takes from its `.codecite.toml`, can tell.
+    fs::write(app.repo().join(".git/info/exclude"), ".codecite.toml\n").unwrap();
+    fs::write(app.repo().join(".codecite.toml"), "name = \"app\"\n").unwrap();
+    assert_eq!(app.stale_reason(), None);
+    let (stdout, _) = ok(&codecite(&app.repo(), app.home(), &["index", "--if-stale"]));
+    assert!(stdout.contains("indexed corpus `app`"), "{stdout}");
+    assert_eq!(runs(&app), before + 1);
+}
+
+#[test]
+fn if_stale_leaves_a_rerun_marker_when_another_run_holds_the_lock() {
+    let app = App::indexed();
+    let lock_path = app.home().join("data/codecite/app.db.lock");
+    let marker = app.home().join("data/codecite/app.db.rerun");
+    let lock = fs::OpenOptions::new().write(true).open(&lock_path).unwrap();
+    lock.lock().unwrap();
+    git(
+        &app.repo(),
+        &["commit", "-q", "--allow-empty", "-m", "more"],
+    );
+    let before = runs(&app);
+
+    let (stdout, stderr) = ok(&codecite(&app.repo(), app.home(), &["index", "--if-stale"]));
+    assert_eq!(stdout, "");
+    assert!(
+        stderr.contains(
+            "codecite: another run is indexing app; it will index again when it finishes"
+        ),
+        "{stderr}"
+    );
+    assert!(marker.exists());
+    assert_eq!(runs(&app), before);
+
+    // Without --if-stale a held lock is still an error.
+    let output = codecite(&app.repo(), app.home(), &["index"]);
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("another codecite index run"),
+        "{output:?}"
+    );
+
+    // The next run to hold the lock takes the marker.
+    drop(lock);
+    app.index();
+    assert!(!marker.exists());
+    assert_eq!(app.stale_reason(), None);
 }

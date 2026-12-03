@@ -165,6 +165,9 @@ the corpus that indexes the current directory. Add `--json` to `search`,
 
 There are more for specific jobs, all in the [reference](docs/reference.md):
 
+- **Git hooks:** `index --if-stale` re-indexes only when the corpus is
+  stale, for a post-commit hook
+  ([recipe](docs/reference.md#keep-it-current-from-git-hooks)).
 - **Call graphs:** `refs`, `graph callers` and `graph callees`, from a
   [SCIP index](docs/reference.md#find-references-and-callers).
 - **Team rules:** `context` prints the house rules that apply to a file

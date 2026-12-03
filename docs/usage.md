@@ -79,6 +79,8 @@ elapsed: 4.76s
   Re-run `codecite index` after you edit. Later runs only rewrite what
   changed. Until then a query still answers, and prints a `stale` line
   saying what changed ([reference](reference.md#a-stale-local-checkout)).
+  `codecite index --if-stale` from a git hook keeps it current
+  ([recipe](reference.md#keep-it-current-from-git-hooks)).
 - What git ignores, secrets (`.env*`, keys, certificates), symlinks,
   binaries and files over 1 MiB are never indexed.
 - `codecite corpora` lists what's indexed, with its size and age.
