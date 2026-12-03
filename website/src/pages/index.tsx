@@ -196,7 +196,7 @@ export default function Home(): ReactNode {
               label="codecite searching the Linux kernel for vfs_read, then reading its definition"
             />
             <p className={styles.caption}>
-              Linux is GPL-2.0, so its index marks it <code>approach_only</code>,
+              Linux is GPL-2.0, so its manifest marks it <code>approach_only</code>,
               and every result says what an agent may do with the text.
             </p>
           </div>

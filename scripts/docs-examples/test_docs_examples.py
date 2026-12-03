@@ -231,3 +231,106 @@ def test_find_tool_keeps_a_proxy_symlink(tmp_path, monkeypatch):
     (tmp_path / 'rust-analyzer').symlink_to(target)
     monkeypatch.setattr(de.sysconfig, 'get_path', lambda _: str(tmp_path))
     assert de.find_tool('rust-analyzer') == str(tmp_path / 'rust-analyzer')
+
+
+def test_sanitise_rejects_a_custom_run_dir_and_home(tmp_path, monkeypatch):
+    run = tmp_path / 'elsewhere' / 'run'
+    with pytest.raises(de.LeakError):
+        de.sanitise(f'log at {run}/index/linux.err', run)
+    monkeypatch.setattr(de.Path, 'home', lambda: Path('/srv/alice'))
+    with pytest.raises(de.LeakError):
+        de.sanitise('cloned into /srv/alice/src/x', run)
+
+
+def test_sanitise_rejects_extra_paths_and_macos_paths(tmp_path):
+    run = tmp_path / 'run'
+    with pytest.raises(de.LeakError):
+        de.sanitise('kernel at /opt/kernels/linux/fs', run, extra=[Path('/opt/kernels/linux')])
+    for text in ('cloned into /Users/someone/x', 'see /private/var/folders/a'):
+        with pytest.raises(de.LeakError):
+            de.sanitise(text, run)
+
+
+def test_env_drops_ripgrep_config(tmp_path, monkeypatch):
+    monkeypatch.setenv('RIPGREP_CONFIG_PATH', '/somewhere/rgrc')
+    assert 'RIPGREP_CONFIG_PATH' not in de.env_for(tmp_path)
+
+
+def test_scip_cache_is_named_by_pin(tmp_path):
+    assert de.scip_path(tmp_path, 'abc123') != de.scip_path(tmp_path, 'def456')
+
+
+def test_clone_at_fetches_a_moved_pin(tmp_path):
+    origin = tmp_path / 'origin'
+    origin.mkdir()
+    git(origin, 'init', '-q')
+    (origin / 'a').write_text('1\n')
+    git(origin, 'add', 'a')
+    git(origin, 'commit', '-q', '-m', 'one')
+    first = git(origin, 'rev-parse', 'HEAD')
+    dest = tmp_path / 'clone'
+    de.clone_at(str(origin), dest, first)
+    (origin / 'a').write_text('2\n')
+    git(origin, 'commit', '-q', '-am', 'two')
+    second = git(origin, 'rev-parse', 'HEAD')
+    de.clone_at(str(origin), dest, second)
+    assert git(dest, 'rev-parse', 'HEAD') == second
+
+
+def test_clone_at_unknown_pin_is_a_clean_error(tmp_path):
+    origin = tmp_path / 'origin'
+    origin.mkdir()
+    git(origin, 'init', '-q')
+    (origin / 'a').write_text('1\n')
+    git(origin, 'add', 'a')
+    git(origin, 'commit', '-q', '-m', 'one')
+    with pytest.raises(click.ClickException, match='f' * 40):
+        de.clone_at(str(origin), tmp_path / 'clone', 'f' * 40)
+
+
+def test_checkout_errors_name_the_checkout_not_linux(tmp_path):
+    with pytest.raises(click.ClickException) as raised:
+        de.check_checkout(tmp_path / 'ripgrep', 'a' * 40)
+    assert 'Linux' not in raised.value.message
+
+
+@pytest.mark.parametrize('entry, match', [
+    ('name = "x"\ncorpus = "linux"', 'argv'),
+    ('name = "x"\ncorpus = "linux"\nargv = []', 'argv'),
+    ('name = "x"\ncorpus = "linux"\nargv = ["graph", "callers"]', 'argv'),
+    ('name = "x"\ncorpus = "linux"\nargv = ["search", "linux", "y"]\nmax_lines = 0', 'max_lines'),
+    ('name = "x"\ncorpus = "linux"\nargv = ["search", "linux", "y"]\nmax_lines = "3"', 'max_lines'),
+])
+def test_rejects_malformed_entries(tmp_path, entry, match):
+    path = write_examples(tmp_path / 'examples.toml', f'[[example]]\n{entry}\n')
+    with pytest.raises(click.ClickException, match=match):
+        de.load_examples(path)
+
+
+def test_from_entry_needs_a_citation_slot(tmp_path):
+    path = write_examples(tmp_path / 'examples.toml', '''
+[[example]]
+name = "a"
+corpus = "linux"
+argv = ["search", "linux", "y"]
+
+[[example]]
+name = "b"
+corpus = "linux"
+argv = ["read", "linux", "nothing-here"]
+from = "a:first_citation"
+''')
+    with pytest.raises(click.ClickException, match='citation'):
+        de.load_examples(path)
+
+
+def test_parse_markers_accepts_indented_or_spaced_closing_fence():
+    doc = '<!-- example: one -->\n```console\n$ x\n  ```  \nafter\n'
+    assert de.parse_markers(doc) == [('one', '$ x', 1)]
+
+
+def test_manifest_escapes_strings(tmp_path):
+    import tomllib
+    odd = tmp_path / 'we"ird\\path'
+    parsed = tomllib.loads(de.manifest('linux', odd, 'GPL-2.0-only', 'approach_only'))
+    assert parsed['source'][0]['path'] == str(odd)

@@ -578,7 +578,7 @@ Every result has the same shape:
 
 codecite has no network listener by default and makes no outbound calls except fetching pinned sources, which keeps its attack surface close to that of a grep binary.
 
-- **Network:** no telemetry. Outbound traffic is limited to `git` fetches and document downloads listed in a manifest, and a one-time embedding model download verified against a pinned hash.
+- **Network:** no telemetry. Outbound traffic is limited to `git` fetches and document downloads listed in a manifest. No embedding model is downloaded: vectors are not built (#95).
 - **Transport:** MCP over stdio by default. A remote MCP endpoint comes later behind the OIDC gateway, following the MCP authorization spec (OAuth 2.1, protected-resource metadata per RFC 9728).
 - **Data boundary:** never index PHI, customer data or secrets. A deny-list skips files by name before opening them: `.env*`, keys and certificates (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.crt`, `*.cer`, `*.der`, `*.jks`, `*.keystore`) and SSH keys (`id_rsa`, `id_ed25519.pub`; not `id_token.rs`),. A content scan for high-entropy credentials is not part of indexing.
 - **Untrusted code:** language servers and some SCIP indexers execute project code (rust-analyzer runs build scripts and proc macros, for example). They run only on sources marked trusted, with timeouts. Third-party reference corpora default to tree-sitter only. codecite reads a SCIP index someone produced and runs no indexer itself yet (#236); the file is bounded at 256 MiB and decoded with `prost`'s recursion limit on.

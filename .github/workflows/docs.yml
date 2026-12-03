@@ -32,6 +32,17 @@ jobs:
         with:
           persist-credentials: false
 
+      # The docs' marked example blocks and the site's examples.json must match
+      # scripts/docs-examples/output. The check only compares files: it needs no
+      # corpus, so it runs here on every PR, docs-only ones included.
+      - name: Install uv
+        run: pipx install uv==0.12.5
+      - name: Check the docs' examples
+        working-directory: scripts/docs-examples
+        run: |
+          uv run --locked pytest -q
+          uv run --locked docs_examples.py check
+
       # No setup-node cache: this job's output is deployed, and a restored
       # cache could poison it.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
