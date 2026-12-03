@@ -82,7 +82,9 @@ elapsed: 4.76s
   `codecite index --if-stale` from a git hook keeps it current
   ([recipe](reference.md#keep-it-current-from-git-hooks)).
 - What git ignores, secrets (`.env*`, keys, certificates), symlinks,
-  binaries and files over 1 MiB are never indexed.
+  binaries and files over 1 MiB are never indexed, and by default neither
+  are lockfiles and generated, vendored or minified files
+  ([reference](reference.md#index)).
 - `codecite corpora` lists what's indexed, with its size and age.
 - To index a repository you don't have checked out, run
   `codecite add <corpus> <git-url>`. It adds the repository to the manifest,

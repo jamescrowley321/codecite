@@ -492,6 +492,75 @@ fn codecite_toml_names_the_corpus_and_filters_it() {
 }
 
 #[test]
+fn generated_vendored_lockfiles_and_minified_are_skipped_by_default() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let repo = tmp.path().join("app");
+    // One line of over 4 KiB: a bundler's output.
+    let bundle = format!(
+        "var minified_marker=1;{}\n",
+        "function a(b){return b+1};".repeat(200)
+    );
+    repo_with(
+        &repo,
+        &[
+            // Odd spacing (tabs, runs of spaces) and a pattern that matches
+            // a path with spaces in it.
+            (
+                ".gitattributes",
+                "gen/**   linguist-generated\n\
+                 \tvendor/**\t\tlinguist-vendored  \n\
+                 odd?dir/**  \t linguist-generated=true\n",
+            ),
+            ("src/lib.rs", "pub fn kept_marker() {}\n"),
+            ("gen/api.rs", "pub fn generated_marker() {}\n"),
+            ("odd dir/made by tool.rs", "pub fn spaced_marker() {}\n"),
+            ("vendor/dep.rs", "pub fn vendored_marker() {}\n"),
+            (
+                "Cargo.lock",
+                "[[package]]\nname = \"lockfile_marker\"\nversion = \"1.0.0\"\n",
+            ),
+            ("dist/app.js", &bundle),
+        ],
+    );
+    let out = stdout(&codecite(&repo, home, &["index"]));
+    for count in ["2 generated", "1 vendored", "1 lockfile", "1 minified"] {
+        assert!(out.contains(count), "{count}: {out}");
+    }
+    let search = |query: &str| stdout(&codecite(home, home, &["search", "app", query]));
+    assert!(search("kept_marker").contains("src/lib.rs"));
+    for (marker, path) in [
+        ("generated_marker", "gen/api.rs"),
+        ("spaced_marker", "made by tool.rs"),
+        ("vendored_marker", "vendor/dep.rs"),
+        ("lockfile_marker", "Cargo.lock"),
+        ("minified_marker", "dist/app.js"),
+    ] {
+        let hits = search(marker);
+        assert!(!hits.contains(path), "{marker}: {hits}");
+    }
+
+    // `include_generated = true` keeps every one of them.
+    fs::write(repo.join(".codecite.toml"), "include_generated = true\n").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "include generated"]);
+    let out = stdout(&codecite(&repo, home, &["index"]));
+    for reason in ["generated", "vendored", "lockfile", "minified"] {
+        assert!(!out.contains(reason), "{reason}: {out}");
+    }
+    for (marker, path) in [
+        ("generated_marker", "gen/api.rs"),
+        ("spaced_marker", "made by tool.rs"),
+        ("vendored_marker", "vendor/dep.rs"),
+        ("lockfile_marker", "Cargo.lock"),
+        ("minified_marker", "dist/app.js"),
+    ] {
+        let hits = search(marker);
+        assert!(hits.contains(path), "{marker}: {hits}");
+    }
+}
+
+#[test]
 fn a_submodule_is_its_own_corpus() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path();

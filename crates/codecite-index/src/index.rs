@@ -16,7 +16,7 @@ use codecite_core::{
 use sha2::{Digest, Sha256};
 
 use crate::{
-    CHUNKER_VERSION, Checkout, Chunker, Clones, DocumentSource, Error, Fetcher, GitSource,
+    CHUNKER_VERSION, Checkout, Chunker, Chunks, Clones, DocumentSource, Error, Fetcher, GitSource,
     GuidanceError, GuidanceRule, GuidanceSource, Language, LicenseClass, LocalSource, LocalTree,
     MAX_DOCUMENT_SIZE, Manifest, Result, SkipReason, Source, SpecError, SpecSection, WalkOptions,
     decode_scip, document::split_document, manifest::excluded, read_scip_bytes, split_guidance,
@@ -40,6 +40,10 @@ pub struct IndexSummary {
     pub cached: usize,
     /// Files not indexed, counted by reason.
     pub skipped: BTreeMap<SkipReason, usize>,
+    /// Code files whose nested definitions were partly left inside their
+    /// parent because their chunks reached the chunk-byte cap
+    /// ([`crate::CHUNK_BYTES_FACTOR`] times the file's size).
+    pub flattened: usize,
     /// Manifest sources not indexed, with the reason.
     pub skipped_sources: Vec<(String, &'static str)>,
     /// Sources deleted from the store because the run did not index them.
@@ -496,6 +500,7 @@ fn walk_git(
         scip: None,
         scip_sha256: None,
         roles: git.roles.clone(),
+        include_generated: git.include_generated,
     };
     let mut tree = walk_local(&checkout, options)?;
     for file in &mut tree.files {
@@ -565,6 +570,12 @@ fn index_tree(
                 continue;
             }
         };
+        // Checked before the hash, so a stored file that became minified
+        // is removed like any other newly skipped file.
+        if !file.exempt && crate::walk::is_minified(&file.path, &bytes) {
+            *summary.skipped.entry(SkipReason::Minified).or_default() += 1;
+            continue;
+        }
         let hash = Sha256::digest(&bytes);
         if stored
             .get(&file.path)
@@ -582,7 +593,8 @@ fn index_tree(
                 .or_default() += 1;
             continue;
         };
-        let chunks = chunker.chunk(&file.path, &text);
+        let Chunks { chunks, flattened } = chunker.chunk_file(&file.path, &text);
+        summary.flattened += usize::from(flattened);
         let symbol_ids: Vec<Option<String>> = chunks
             .iter()
             .map(|c| c.symbol.as_ref().map(|s| s.scip_id(name, &file.path)))
@@ -969,6 +981,13 @@ impl fmt::Display for IndexSummary {
                 .collect();
             writeln!(f, "skipped: {}", parts.join(", "))?;
         }
+        if self.flattened > 0 {
+            writeln!(
+                f,
+                "flattened: {} files past the chunk-byte cap",
+                self.flattened
+            )?;
+        }
         for (name, reason) in &self.skipped_sources {
             writeln!(f, "source {name} not indexed: {reason}")?;
         }
@@ -1052,6 +1071,7 @@ mod tests {
             scip: None,
             scip_sha256: None,
             roles: Default::default(),
+            include_generated: false,
         })
     }
 
@@ -1101,6 +1121,7 @@ mod tests {
             scip: None,
             scip_sha256: None,
             roles: Default::default(),
+            include_generated: false,
         })
     }
 
@@ -1956,6 +1977,38 @@ mod tests {
             corpus.chunk_ids().keys().collect::<Vec<_>>(),
             ["README.md", "src/lib.rs"]
         );
+    }
+
+    #[test]
+    fn a_minified_file_is_skipped_unless_include_generated() {
+        let repo = fixture();
+        let minified = format!("var a={};\n", "1+".repeat(3000));
+        repo.write("assets/app.min.js", minified.as_str());
+        repo.commit_all(&["."]);
+        let corpus = Corpus::new();
+        let summary = corpus.index(&manifest(vec![local(&repo, Some("app"))]));
+        assert_eq!(summary.skipped[&SkipReason::Minified], 1);
+        assert!(!corpus.chunk_ids().contains_key("assets/app.min.js"));
+        assert!(summary.to_string().contains("1 minified"), "{summary}");
+
+        // A stored file rewritten minified is removed.
+        repo.write("src/lib.rs", minified.as_str());
+        let summary = corpus.index(&manifest(vec![local(&repo, Some("app"))]));
+        assert_eq!(summary.skipped[&SkipReason::Minified], 2);
+        assert_eq!(summary.removed, 1);
+        assert!(!corpus.chunk_ids().contains_key("src/lib.rs"));
+
+        let mut source = local(&repo, Some("app"));
+        if let Source::Local(local) = &mut source {
+            local.include_generated = true;
+        }
+        let summary = corpus.index(&manifest(vec![source]));
+        assert!(
+            !summary.skipped.contains_key(&SkipReason::Minified),
+            "{summary:?}"
+        );
+        assert!(corpus.chunk_ids().contains_key("assets/app.min.js"));
+        assert!(corpus.chunk_ids().contains_key("src/lib.rs"));
     }
 
     #[test]
@@ -2981,6 +3034,7 @@ mod tests {
             downloaded: 1,
             cached: 2,
             skipped: BTreeMap::from([(SkipReason::Ignored, 3), (SkipReason::Binary, 1)]),
+            flattened: 2,
             skipped_sources: vec![("client".into(), "use = \"excluded\"")],
             removed_sources: vec!["old".into()],
             unpinned_guidance: vec!["rules".into()],
@@ -3008,6 +3062,7 @@ mod tests {
              chunks: 9 written\n\
              fetched: 1 downloaded, 2 from the cache\n\
              skipped: 3 ignored, 1 binary\n\
+             flattened: 2 files past the chunk-byte cap\n\
              source client not indexed: use = \"excluded\"\n\
              source old removed: the run no longer indexes it\n\
              scip app: 2 documents, 6 symbols given SCIP IDs, 3 added, 30 occurrences, 12 edges; \

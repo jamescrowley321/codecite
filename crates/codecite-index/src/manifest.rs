@@ -69,6 +69,10 @@ pub struct GitSource {
     /// example and docs roles (`[source.roles]`); the default keeps them.
     #[serde(default)]
     pub roles: RoleGlobs,
+    /// Index lockfiles, minified files and files `.gitattributes` marks
+    /// generated or vendored, which are skipped by default.
+    #[serde(default)]
+    pub include_generated: bool,
 }
 
 /// A working tree indexed in place, without fetching.
@@ -101,6 +105,10 @@ pub struct LocalSource {
     /// example and docs roles (`[source.roles]`); the default keeps them.
     #[serde(default)]
     pub roles: RoleGlobs,
+    /// Index lockfiles, minified files and files `.gitattributes` marks
+    /// generated or vendored, which are skipped by default.
+    #[serde(default)]
+    pub include_generated: bool,
 }
 
 /// A document (a spec, an RFC) fetched by URL and pinned by its hash.
@@ -959,6 +967,30 @@ updated_by = "openid-connect-core-1_0-errata2"
             "[[source]]\nkind = \"document\"\nname = \"{name}\"\nurl = \"u\"\n\
              sha256 = \"{sha256}\"\nuse = \"quote\"\n{current}"
         )
+    }
+
+    #[test]
+    fn include_generated_defaults_off_and_parses() {
+        let generated = |m: &Manifest| match &m.sources[..] {
+            [Source::Git(g), Source::Local(l)] => (g.include_generated, l.include_generated),
+            other => panic!("{other:?}"),
+        };
+        let both = |extra: &str| {
+            Manifest::parse(&format!(
+                "name = \"p\"\n[[source]]\nurl = \"u\"\ncommit = \"{COMMIT}\"\n{extra}\
+                 [[source]]\nkind = \"local\"\npath = \"/a\"\n{extra}"
+            ))
+        };
+        assert_eq!(generated(&both("").unwrap()), (false, false));
+        assert_eq!(
+            generated(&both("include_generated = true\n").unwrap()),
+            (true, true)
+        );
+        let err = both("include_generate = true\n").unwrap_err();
+        assert!(
+            err.to_string().contains("unknown field `include_generate`"),
+            "{err}"
+        );
     }
 
     #[test]

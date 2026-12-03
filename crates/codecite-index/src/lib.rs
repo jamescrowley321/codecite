@@ -16,8 +16,8 @@ pub use add::{Added, add_sources};
 
 mod chunk;
 pub use chunk::{
-    CHUNKER_VERSION, Chunk, ChunkKind, Chunker, ChunkerError, Language, Symbol, SymbolKind,
-    WINDOW_LINES,
+    CHUNK_BYTES_FACTOR, CHUNKER_VERSION, Chunk, ChunkKind, Chunker, ChunkerError, Chunks, Language,
+    Symbol, SymbolKind, WINDOW_LINES,
 };
 
 mod clone;

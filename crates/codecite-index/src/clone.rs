@@ -371,6 +371,7 @@ mod tests {
             scip: None,
             scip_sha256: None,
             roles: Default::default(),
+            include_generated: false,
         }
     }
 

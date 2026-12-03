@@ -1,31 +1,31 @@
 {
   "all": {
-    "mrr": 0.36614906832298144,
+    "mrr": 0.3758022774327122,
     "queries": 46,
     "recall_at_1": 0.2608695652173913,
-    "recall_at_10": 0.6304347826086957
+    "recall_at_10": 0.6739130434782609
   },
   "classes": {
     "history-issue": {
-      "mrr": 0.40357142857142864,
+      "mrr": 0.40079365079365087,
       "queries": 12,
       "recall_at_1": 0.3333333333333333,
       "recall_at_10": 0.5833333333333334
     },
     "history-title": {
-      "mrr": 0.35294117647058826,
+      "mrr": 0.36698179271708686,
       "queries": 34,
       "recall_at_1": 0.23529411764705882,
-      "recall_at_10": 0.6470588235294118
+      "recall_at_10": 0.7058823529411765
     }
   },
   "engine": "codecite",
   "groups": {
     "history": {
-      "mrr": 0.36614906832298144,
+      "mrr": 0.3758022774327122,
       "queries": 46,
       "recall_at_1": 0.2608695652173913,
-      "recall_at_10": 0.6304347826086957
+      "recall_at_10": 0.6739130434782609
     }
   },
   "outcomes": [
@@ -46,7 +46,7 @@
     {
       "class": "history-title",
       "id": "identity-stack-pr473-title",
-      "rank": 8,
+      "rank": 7,
       "text": "End-to-end Ory validation with a real provider-signed JWT, and canonical-model RBAC for providers without authorization claims",
       "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:infra/ory/modules/ory-oidc-app/main.tf#L1-L60"
     },
@@ -179,7 +179,7 @@
     {
       "class": "history-issue",
       "id": "identity-stack-pr450-issue",
-      "rank": 5,
+      "rank": 6,
       "text": "security: an admin can mint a never-expiring access key carrying roles they do not hold\n\nFound in a fresh-context review of #425 (auth/authz lens). Not caused by that PR — pre-existing, and worth fixing now that bare-project-id session tokens authenticate (#425 makes access-key tokens a live credential path).",
       "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:infra/ory/modules/ory-oidc-app/main.tf#L1-L60"
     },
@@ -214,9 +214,9 @@
     {
       "class": "history-title",
       "id": "identity-stack-pr423-title",
-      "rank": 5,
+      "rank": 4,
       "text": "feat(infra): non-empty guardrails for Descope project id + mgmt key (TFCENV-3)",
-      "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:infra/outputs.tf#L1-L29"
+      "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:infra/ory/versions.tf#L1-L14"
     },
     {
       "class": "history-issue",
@@ -242,7 +242,7 @@
     {
       "class": "history-title",
       "id": "identity-stack-pr421-title",
-      "rank": 6,
+      "rank": 5,
       "text": "feat(infra): tag-based TFC workspace selection for Descope root (TFCENV-1)",
       "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:infra/ory/versions.tf#L1-L14"
     },
@@ -270,7 +270,7 @@
     {
       "class": "history-title",
       "id": "identity-stack-pr431-title",
-      "rank": null,
+      "rank": 7,
       "text": "fix(infra): track the Descope root's Terraform lock file",
       "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:infra/ory/.gitignore#L1-L20"
     },
@@ -298,7 +298,7 @@
     {
       "class": "history-title",
       "id": "identity-stack-pr396-title",
-      "rank": null,
+      "rank": 10,
       "text": "test(ci): make a missing credential fail both suites instead of skipping",
       "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:scripts/test-integration-standalone.sh#L121-L176"
     },
@@ -340,7 +340,7 @@
     {
       "class": "history-title",
       "id": "identity-stack-pr372-title",
-      "rank": 5,
+      "rank": 3,
       "text": "Ory canonical wiring + JIT provisioning + /api/identity (Epic 3)",
       "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:infra/ory/README.md#L25-L39"
     },

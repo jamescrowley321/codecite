@@ -109,6 +109,91 @@ fn is_ssh_key_name(name: &str) -> bool {
         .is_some_and(|rest| !rest.is_empty() && !rest.contains('.'))
 }
 
+/// Lockfile names, matched exactly: package managers write them, and their
+/// pinned versions and hashes are nothing an agent searches for.
+const LOCKFILES: [&str; 21] = [
+    "Cargo.lock",
+    "uv.lock",
+    "poetry.lock",
+    "Pipfile.lock",
+    "pdm.lock",
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "bun.lock",
+    "deno.lock",
+    "composer.lock",
+    "Gemfile.lock",
+    "go.sum",
+    "flake.lock",
+    "Podfile.lock",
+    "pubspec.lock",
+    "mix.lock",
+    "packages.lock.json",
+    "gradle.lockfile",
+    "Package.resolved",
+];
+
+/// Whether a file name is a known lockfile.
+fn is_lockfile(name: &str) -> bool {
+    LOCKFILES.contains(&name)
+}
+
+/// A line longer than this many bytes makes a file minified.
+const MINIFIED_LINE: usize = 4 * 1024;
+
+/// A file larger than this many bytes is minified when its mean line is
+/// longer than [`MINIFIED_MEAN`].
+const MINIFIED_MEAN_MIN_SIZE: usize = 1024;
+
+/// The mean line length, in bytes, past which a file is minified.
+const MINIFIED_MEAN: usize = 300;
+
+/// The extensions of prose formats, which are never minified: an unwrapped
+/// paragraph splits into sections or windows with no nesting, and nobody
+/// minifies these formats.
+const PROSE_EXTENSIONS: [&str; 8] = ["md", "markdown", "rst", "txt", "adoc", "tex", "org", "mdx"];
+
+/// Text with at least one space in this many bytes reads as prose, not
+/// minified output. Minified JavaScript, CSS and HTML run at 1 to 9 per
+/// cent spaces; English runs at about 15.
+const PROSE_SPACE_EVERY: usize = 10;
+
+/// Whether `text` reads as prose: at least one byte in
+/// [`PROSE_SPACE_EVERY`] a space.
+fn reads_as_prose(text: &[u8]) -> bool {
+    text.iter().filter(|&&b| b == b' ').count() * PROSE_SPACE_EVERY >= text.len()
+}
+
+/// Whether a file's contents look minified: any line over 4 KiB, or over
+/// 1 KiB in all with a mean line over 300 bytes, unless that text reads as
+/// prose. Prose formats are exempt whatever their lines, so an unwrapped
+/// paragraph in HTML, or JSON that holds sentences, is kept, while
+/// minified HTML, CSS or JSON is not.
+pub(crate) fn is_minified(path: &str, bytes: &[u8]) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let prose = name.rsplit_once('.').is_some_and(|(_, ext)| {
+        PROSE_EXTENSIONS
+            .iter()
+            .any(|prose| prose.eq_ignore_ascii_case(ext))
+    });
+    if prose {
+        return false;
+    }
+    let body = bytes.strip_suffix(b"\n").unwrap_or(bytes);
+    let mut lines = 0;
+    for line in body.split(|&b| b == b'\n') {
+        if line.len() > MINIFIED_LINE && !reads_as_prose(line) {
+            return true;
+        }
+        lines += 1;
+    }
+    bytes.len() > MINIFIED_MEAN_MIN_SIZE
+        && bytes.len() / lines > MINIFIED_MEAN
+        && !reads_as_prose(bytes)
+}
+
 /// Whether a file's leading bytes look binary: a NUL byte, git's rule.
 fn looks_binary(prefix: &[u8]) -> bool {
     prefix.contains(&0)
@@ -199,6 +284,9 @@ pub struct LocalFile {
     pub size: u64,
     /// Whether the file differs from HEAD (modified, staged or untracked).
     pub dirty: bool,
+    /// Whether the minified check is off for it: `include_generated` is
+    /// set, or `.gitattributes` unsets a Linguist attribute on it.
+    pub exempt: bool,
 }
 
 /// A path the walk did not index.
@@ -235,6 +323,15 @@ pub enum SkipReason {
     /// The contents are not valid UTF-8. Found when indexing reads the
     /// whole file, never by the walk.
     NonUtf8Content,
+    /// `.gitattributes` marks it `linguist-generated`.
+    Generated,
+    /// `.gitattributes` marks it `linguist-vendored`.
+    Vendored,
+    /// A package manager's lockfile, such as `Cargo.lock` or `yarn.lock`.
+    Lockfile,
+    /// Minified: a line over 4 KiB, or long lines throughout. Found when
+    /// indexing reads the whole file, never by the walk.
+    Minified,
 }
 
 impl SkipReason {
@@ -251,6 +348,10 @@ impl SkipReason {
             Self::Binary => "binary",
             Self::NonUtf8Path => "non-UTF-8 path",
             Self::NonUtf8Content => "non-UTF-8 content",
+            Self::Generated => "generated",
+            Self::Vendored => "vendored",
+            Self::Lockfile => "lockfile",
+            Self::Minified => "minified",
         }
     }
 }
@@ -292,9 +393,13 @@ pub fn walk_local(source: &LocalSource, options: &WalkOptions) -> Result<LocalTr
                 path,
                 size,
                 dirty: true,
+                exempt: source.include_generated,
             }),
             Check::Skip(reason) => skipped.push(SkippedFile { path, reason }),
         }
+    }
+    if !source.include_generated {
+        skip_generated(&root, &mut files, &mut skipped)?;
     }
     mark_dirty(&root, &mut files)?;
     for path in git::ignored(&root)? {
@@ -310,6 +415,44 @@ pub fn walk_local(source: &LocalSource, options: &WalkOptions) -> Result<LocalTr
         files,
         skipped,
     })
+}
+
+/// Moves the files `.gitattributes` marks generated or vendored, and
+/// lockfiles it doesn't exempt, from `files` to `skipped`, and sets
+/// `exempt` on the files it exempts. `skipped` stays in path order.
+fn skip_generated(
+    root: &Path,
+    files: &mut Vec<LocalFile>,
+    skipped: &mut Vec<SkippedFile>,
+) -> Result<(), WalkError> {
+    let paths: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
+    let attrs = git::attributes(root, &paths)?;
+    let before = skipped.len();
+    files.retain_mut(|file| {
+        let reason = match attrs.get(&file.path) {
+            Some(git::Linguist::Generated) => SkipReason::Generated,
+            Some(git::Linguist::Vendored) => SkipReason::Vendored,
+            Some(git::Linguist::Exempt) => {
+                file.exempt = true;
+                return true;
+            }
+            None if is_lockfile(file.path.rsplit('/').next().unwrap_or(&file.path)) => {
+                SkipReason::Lockfile
+            }
+            None => return true,
+        };
+        skipped.push(SkippedFile {
+            path: std::mem::take(&mut file.path),
+            reason,
+        });
+        false
+    });
+    if skipped.len() > before {
+        // Listed paths come before ignored ones, so sorting all of them
+        // by path keeps the documented order.
+        skipped.sort_by(|a, b| a.path.cmp(&b.path));
+    }
+    Ok(())
 }
 
 /// Sets `dirty` on each kept file: false only when HEAD has the file and both
@@ -469,6 +612,72 @@ mod tests {
         assert!(looks_binary(b"text then \0"));
     }
 
+    #[test]
+    fn minified_files() {
+        let line = |n: usize| "x".repeat(n);
+        // One line over 4 KiB.
+        assert!(is_minified("assets/app.min.js", line(5 * 1024).as_bytes()));
+        // A bundle: 46 lines of 9 KiB.
+        let bundle = vec![line(9 * 1024); 46].join("\n");
+        assert!(is_minified("vendor/bundle.js", bundle.as_bytes()));
+        // 2 KiB on 4 lines: the mean line is 512 bytes.
+        let dense = vec![line(511); 4].join("\n") + "\n";
+        assert!(is_minified("dense.css", dense.as_bytes()));
+        // A short one-liner is too small to judge by its mean.
+        assert!(!is_minified("one.js", line(600).as_bytes()));
+        // Ordinary code, and a long file with a few long lines.
+        let code = "fn main() {\n    println!(\"hi\");\n}\n".repeat(200);
+        assert!(!is_minified("src/main.rs", code.as_bytes()));
+        let mixed = format!("{}{}\n", "let a = 1;\n".repeat(100), line(2000));
+        assert!(!is_minified("mixed.js", mixed.as_bytes()));
+        // Prose formats are exempt: an unwrapped paragraph is not minified
+        // code, even one with no spaces in it.
+        for path in [
+            "README.md",
+            "docs/a.MARKDOWN",
+            "b.rst",
+            "c.txt",
+            "d.adoc",
+            "e.tex",
+            "f.org",
+            "g.mdx",
+        ] {
+            assert!(!is_minified(path, line(5 * 1024).as_bytes()), "{path}");
+        }
+        // In any other file, text that reads as prose, one byte in ten or
+        // more a space, is not minified: an unwrapped paragraph of HTML.
+        let sentence = "The server answers a search with cited results. ";
+        let paragraph = format!("<p>{}</p>\n", sentence.repeat(120));
+        assert!(paragraph.len() > MINIFIED_LINE);
+        let page = format!("<html>\n<body>\n<h1>Search</h1>\n{paragraph}</body>\n</html>\n");
+        assert!(!is_minified("docs/search.html", page.as_bytes()));
+        assert!(!is_minified(
+            "docs/search.htm",
+            paragraph.repeat(3).as_bytes()
+        ));
+        // Minified HTML is still minified: tags with hardly a space.
+        let tags = "<div class=\"card\"><a href=\"/docs/item\">Item</a><span>new</span></div>";
+        let minified = format!(
+            "<!doctype html><html><body>{}</body></html>",
+            tags.repeat(80)
+        );
+        assert!(minified.len() > MINIFIED_LINE);
+        assert!(is_minified("site/index.html", minified.as_bytes()));
+        // And so is dense data on long lines, while data that reads as prose
+        // is kept.
+        let dense = format!("[{}]", "{\"id\":1,\"code\":\"a\"},".repeat(400));
+        assert!(is_minified("fixtures/codes.json", dense.as_bytes()));
+        let described = format!("[{}]", format!("{{\"text\": \"{sentence}\"}},").repeat(100));
+        assert!(!is_minified("fixtures/notes.json", described.as_bytes()));
+        // The mean-line rule reads the same way: short prose lines of HTML
+        // are kept, short minified ones are not.
+        let prose_lines = format!("<p>{}</p>\n", sentence.repeat(8)).repeat(4);
+        assert!(!is_minified("notes.html", prose_lines.as_bytes()));
+        let tag_lines = format!("{}\n", tags.repeat(5)).repeat(4);
+        assert!(is_minified("cards.html", tag_lines.as_bytes()));
+        assert!(!is_minified("empty.js", b""));
+    }
+
     fn filter(include: &[&str], exclude: &[&str]) -> PathFilter {
         let owned = |globs: &[&str]| globs.iter().map(|g| g.to_string()).collect::<Vec<_>>();
         PathFilter::new(&owned(include), &owned(exclude)).unwrap()
@@ -514,6 +723,7 @@ mod tests {
             scip: None,
             scip_sha256: None,
             roles: Default::default(),
+            include_generated: false,
         }
     }
 
@@ -746,6 +956,101 @@ mod tests {
             !marker.exists(),
             "git fetched from the promisor remote and ran its upload-pack"
         );
+    }
+
+    #[test]
+    fn walk_skips_lockfiles_unless_include_generated() {
+        let repo = Repo::new();
+        repo.write("Cargo.lock", "# lock\n");
+        repo.write("web/yarn.lock", "# lock\n");
+        // Only the exact name is a lockfile.
+        repo.write("docs/Cargo.lock.md", "# about the lockfile\n");
+        repo.write("src/lib.rs", "pub fn lib() {}\n");
+        repo.commit_all(&["."]);
+
+        let tree = walk_local(&local(&repo), &WalkOptions::default()).unwrap();
+        assert_eq!(
+            paths(&tree),
+            [("docs/Cargo.lock.md", false), ("src/lib.rs", false)]
+        );
+        assert_eq!(
+            tree.skipped,
+            [
+                SkippedFile {
+                    path: "Cargo.lock".into(),
+                    reason: SkipReason::Lockfile
+                },
+                SkippedFile {
+                    path: "web/yarn.lock".into(),
+                    reason: SkipReason::Lockfile
+                },
+            ]
+        );
+        assert_eq!(SkipReason::Lockfile.label(), "lockfile");
+
+        let mut source = local(&repo);
+        source.include_generated = true;
+        let tree = walk_local(&source, &WalkOptions::default()).unwrap();
+        assert_eq!(tree.files.len(), 4, "{:?}", tree.files);
+        assert!(tree.skipped.is_empty(), "{:?}", tree.skipped);
+    }
+
+    #[test]
+    fn walk_skips_what_gitattributes_marks_generated_or_vendored() {
+        let repo = Repo::new();
+        repo.write(
+            ".gitattributes",
+            "dist/** linguist-generated\n\
+             third_party/**   linguist-vendored=true\n\
+             both.js linguist-generated linguist-vendored\n\
+             Cargo.lock -linguist-generated\n\
+             src/keep.min.js linguist-vendored=false\n",
+        );
+        repo.write("dist/app.js", "var a = 1;\n");
+        repo.write("dist/with space.js", "var b = 2;\n");
+        repo.write("third_party/x.c", "int x;\n");
+        repo.write("both.js", "var c;\n");
+        repo.write("Cargo.lock", "# lock\n");
+        repo.write("src/keep.min.js", "var d;\n");
+        repo.write("src/lib.rs", "pub fn lib() {}\n");
+        repo.commit_all(&["."]);
+
+        let tree = walk_local(&local(&repo), &WalkOptions::default()).unwrap();
+        let kept: Vec<(&str, bool)> = tree
+            .files
+            .iter()
+            .map(|f| (f.path.as_str(), f.exempt))
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                (".gitattributes", false),
+                ("Cargo.lock", true),
+                ("src/keep.min.js", true),
+                ("src/lib.rs", false),
+            ]
+        );
+        let skipped: Vec<(&str, SkipReason)> = tree
+            .skipped
+            .iter()
+            .map(|s| (s.path.as_str(), s.reason))
+            .collect();
+        assert_eq!(
+            skipped,
+            [
+                ("both.js", SkipReason::Generated),
+                ("dist/app.js", SkipReason::Generated),
+                ("dist/with space.js", SkipReason::Generated),
+                ("third_party/x.c", SkipReason::Vendored),
+            ]
+        );
+
+        let mut source = local(&repo);
+        source.include_generated = true;
+        let tree = walk_local(&source, &WalkOptions::default()).unwrap();
+        assert_eq!(tree.files.len(), 8, "{:?}", tree.files);
+        assert!(tree.files.iter().all(|f| f.exempt), "{:?}", tree.files);
+        assert!(tree.skipped.is_empty(), "{:?}", tree.skipped);
     }
 
     #[test]
