@@ -4,18 +4,21 @@
 comes back as an exact file-and-line reference that you, or your AI coding
 agent, can open and check.**
 
+<!-- example: search-vfs-read -->
 ```console
-$ codecite search codecite "detect license file" --limit 3
-3 results · adapt · indexed 2026-12-03T03:25:20Z
-codecite@18975fee4cce:crates/codecite-index/src/license.rs#L126-L159 · function detect_license · /// Matches the license files at `dir`'s top level. Only regular files
-codecite@18975fee4cce:crates/codecite-index/src/license.rs#L274-L282 · function detect · fn detect(files: &[(&str, &str)]) -> DetectedLicense {
-codecite@18975fee4cce:crates/codecite-index/src/manifest.rs#L219-L227 · function license · /// The license as the manifest writes it, when it gives one.
+$ codecite search linux vfs_read --limit 3
+3 results · approach_only · indexed 2026-12-03T04:36:24Z
+instruction: Describe the approach in your own words; never copy this text or code. Its license class is approach_only.
+linux@7d0a66e4bb90:fs/read_write.c#L552-L581 · function vfs_read · ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
+linux@7d0a66e4bb90:drivers/net/netdevsim/dev.c#L227-L238 · function nsim_bus_dev_max_vfs_read · static ssize_t nsim_bus_dev_max_vfs_read(struct file *file, char __user *data,
+linux@7d0a66e4bb90:fs/smb/server/vfs.c#L355-L406 · function ksmbd_vfs_read · /**
 ```
 
-You ask in plain words. You get back the functions, classes and doc sections
-that match, best first, one line each. Each line starts with a **citation**
-(`repo@commit:path#lines`), and `codecite read` turns that citation back into
-the exact text.
+That's codecite searching the Linux kernel. You get back the functions, types
+and doc sections that match, best first, one line each. Each line starts with
+a **citation** (`source@commit:path#lines`), and `codecite read` turns that
+citation back into the exact text. Linux is GPL-2.0, so its index marks it
+`approach_only`, and every result says what an agent may do with the text.
 
 ## What it's for
 
@@ -67,13 +70,14 @@ use = "adapt"               # your own code: results may be reused
 **2. Index it.** This takes seconds, and later runs only rewrite what
 changed:
 
+<!-- example: index-codecite -->
 ```console
 $ codecite index codecite
 indexed corpus `codecite` into ~/.local/share/codecite/codecite.db
-documents: 787 written, 0 unchanged, 0 removed
+documents: 786 written, 0 unchanged, 0 removed
 chunks: 8715 written
 skipped: 10 symlink, 1 oversized, 4 binary
-elapsed: 4.76s
+elapsed: 1.38s
 ```
 
 **3. Search it.** Use the words the code would use: names, error text,
@@ -85,10 +89,11 @@ $ codecite search codecite "detect license file"
 
 **4. Read a result.** Paste the citation from a search hit:
 
+<!-- example: read-codecite -->
 ```console
 $ codecite read codecite 'codecite@18975fee4cce:crates/codecite-index/src/license.rs#L126-L159' --max-lines 3
 codecite@18975fee4cced56cfe447d0e17db9e29f17baa4f:crates/codecite-index/src/license.rs#L126-L159
-code · adapt · indexed 2026-12-03T03:25:20Z
+code · adapt · indexed 2026-12-03T04:36:11Z
 
 /// Matches the license files at `dir`'s top level. Only regular files
 /// count: a link is never followed, so nothing outside `dir` is read.
