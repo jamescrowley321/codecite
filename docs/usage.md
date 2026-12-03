@@ -1,39 +1,50 @@
 # Using codecite
 
-This guide covers what to type: how to build a corpus, query it, check its
-citations and hand it to an agent. [The design](design.md) explains why
-codecite works the way it does.
+This guide is the reference for every command. If you haven't used codecite
+yet, start with the [README's quick start](../README.md#quick-start): it
+indexes a repository and searches it in four steps.
 
-New here? The [README's quick start](../README.md) indexes a repository in
-three commands. This guide goes from there, in the order you'll meet things:
+## I want to…
 
-1. **Concepts**: the four words the rest of the guide leans on.
-2. **Build a corpus**: manifests, guidance, `add`, `index` and `corpora`.
-3. **Find and read**: `search`, `grep`, `read`, `def`, `refs`, `graph`
-   and `context`.
-4. **Check citations**: `cite`, and `cite check` in CI.
-5. **Work with specs**: `requirements` and `diff`.
-6. **Hand it to an agent**: the MCP server, the agent snippet, hooks and
-   the Claude Code plugin.
-7. **Releases**: checking a release binary's provenance.
-8. **Example corpora**: the identity and fhir manifests in `corpora/`.
+| I want to… | Run | Read |
+| --- | --- | --- |
+| Index my repository | `codecite index <corpus>` | [Write a manifest](#write-a-manifest), [Index](#index) |
+| Index a repository I don't have checked out | `codecite add <corpus> <git-url>` | [Add repositories](#add-repositories) |
+| Find code or docs by what they do | `codecite search <corpus> "<words>"` | [Search](#search) |
+| Find an exact string or pattern | `codecite grep <corpus> '<regex>'` | [Grep](#grep) |
+| See the text a citation points at | `codecite read <corpus> '<citation>'` | [Read](#read) |
+| Find where a symbol is defined | `codecite def <corpus> <symbol>` | [Find a definition](#find-a-definition) |
+| Find what calls a function | `codecite graph callers <corpus> <symbol>` | [Find references and callers](#find-references-and-callers) |
+| Connect Claude Code or another agent | `codecite mcp`, or the plugin | [Hand it to an agent](#hand-it-to-an-agent) |
+| Add codecite's results beside an agent's grep | `codecite assist` in a hook | [Add codecite to the agent's own searches](#add-codecite-to-the-agents-own-searches) |
+| Show the house rules for a file | `codecite context <corpus> <path>` | [Get the rules for a file](#get-the-rules-for-a-file) |
+| Fail CI when a doc cites code that moved | `codecite cite check <corpus>` | [Check every citation in CI](#check-every-citation-in-ci) |
+| Work with RFCs and other specs | `codecite requirements`, `codecite diff` | [Work with specs](#work-with-specs) |
 
 Every command also explains itself: `codecite <command> --help` lists its
-flags, with examples.
+flags, with examples. [The design](design.md) explains why codecite works the
+way it does.
 
 ## Concepts
 
-- **Corpus:** a named set of sources indexed together into one SQLite file,
-  `~/.local/share/codecite/<corpus>.db` on Linux (`$XDG_DATA_HOME` moves it).
-- **Manifest:** the committed TOML file, `corpora/<corpus>.toml`, that lists a
-  corpus's sources, each pinned to a commit or a sha256, with its license class.
-- **Citation:** the string that names one span. Every result carries one, and
-  `read` turns one back into the exact text. Code and documents are cited by
-  lines (`repo@sha:path#L10-L42`, `notes@sha256:1a2b3c4d5e6f#L3-L9`), specs by
-  section (`rfc9449@sha256:2d8657f07291#section-4.3`).
-- **License class:** how an agent may use a source: `adapt` (adapt the code
-  with attribution), `approach_only` (describe the approach, never copy),
-  `quote` (normative spec text: quote exactly) or `excluded` (not indexed).
+Four words come up throughout this guide:
+
+- **Corpus:** one index. It has a name you choose, such as `myrepo`, and it
+  lives in one SQLite file, `~/.local/share/codecite/<corpus>.db` on Linux
+  (`$XDG_DATA_HOME` moves it). Every command takes the corpus name first.
+- **Manifest:** the TOML file, `corpora/<corpus>.toml`, that says what goes
+  into a corpus: a checkout on disk, git repositories pinned at a commit, or
+  documents pinned by their sha256. Commit it with your repository.
+- **Citation:** the reference at the start of every result, naming exactly
+  which text it came from. Code and documents are cited by lines
+  (`repo@sha:path#L10-L42`, `notes@sha256:1a2b3c4d5e6f#L3-L9`) and specs by
+  section (`rfc9449@sha256:2d8657f07291#section-4.3`). `read` turns a
+  citation back into the text.
+- **Use:** every source in a manifest says how its text may be used, and each
+  result repeats it. For your own code, write `adapt`. The other values exist
+  for code and specs that aren't yours: `approach_only` (describe the
+  approach, never copy it), `quote` (quote it exactly, as for spec text) and
+  `excluded` (don't index it).
 
 ```mermaid
 flowchart LR
@@ -49,7 +60,23 @@ Describe the sources, pin them, index them, and see what is indexed.
 
 ### Write a manifest
 
-A manifest names the corpus and lists its sources. `kind` is `git` when left out.
+A manifest names the corpus and lists its sources. The smallest useful one
+indexes a single checkout:
+
+```toml
+name = "myrepo"
+
+[[source]]
+kind = "local"
+path = "~/repos/myrepo"   # the top of a git checkout
+use = "adapt"
+```
+
+A local source is indexed as its `HEAD` plus your uncommitted changes, so
+re-run `codecite index` after you edit.
+
+The full example below shows every kind of source. `kind` is `git` when left
+out.
 
 ```toml
 name = "mywork"

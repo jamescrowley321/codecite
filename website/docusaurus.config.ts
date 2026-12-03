@@ -19,7 +19,7 @@ const DOC_SLUGS: Record<string, string> = {
 
 const config: Config = {
   title: 'codecite',
-  tagline: 'Ranked, cited answers about the repository you are in, from your terminal',
+  tagline: 'Search your code and docs from the terminal, and get exact file-and-line references back',
   favicon: 'img/favicon.svg',
 
   url: 'https://jamescrowley321.github.io',
