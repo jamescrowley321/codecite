@@ -1,0 +1,317 @@
+# How it works
+
+`codecite index` reads a repository once and writes everything it learns
+into one SQLite file, the corpus. Every other command opens that file
+read-only, answers and exits. Nothing runs between commands: no server, no
+watcher, no background job.
+
+```mermaid
+flowchart LR
+  S[Sources:<br/>checkouts, git repos,<br/>pinned documents] --> W[Walk]
+  W --> C[Chunk]
+  C --> T[Text index]
+  C --> Y[Symbols]
+  X[SCIP index,<br/>optional] --> G[Call graph]
+  Y --> G
+  T & Y & G --> DB[(corpus.db)]
+  DB --> Q[search · grep · read · def<br/>refs · graph · cite]
+```
+
+This page goes through what the corpus holds, one index at a time: what it
+is, when it is built, which commands read it, what it costs and where it
+stops. The examples and numbers come from indexing the Linux kernel at
+commit `7d0a66e4bb90`, which is large enough to show where each index
+helps. The commands and their output are real; `scripts/docs-examples/`
+regenerates them.
+
+```toml
+# corpora/linux.toml
+name = "linux"
+
+[[source]]
+kind = "local"
+path = "~/repos/linux"
+license = "GPL-2.0-only"
+use = "approach_only"
+```
+
+<!-- example: index-linux -->
+```console
+$ codecite index linux
+indexed corpus `linux` into ~/.local/share/codecite/linux.db
+documents: 90971 written, 0 unchanged, 0 removed
+chunks: 1693456 written
+skipped: 1 ignored, 2 deny-listed, 85 symlink, 102 oversized, 4 binary, 2 non-UTF-8 content
+elapsed: 231.61s
+```
+
+On Linux that is 90,971 files in about four minutes (236 s wall), into a
+2.6 GB file. A second run rewrites only the files that changed.
+
+## Files and citations
+
+**What it is.** The list of files in the corpus, each stored with the
+commit it came from and the hash of its contents. Every result codecite
+prints starts with a citation built from it: source, commit, path and lines.
+
+**When it is built.** At the start of `codecite index`. A `local` source is
+read as its `HEAD` plus your uncommitted changes, and a file that differs
+from `HEAD` is marked `dirty`. A `git` source is checked out at the commit
+the manifest pins, and a fetched document is pinned by the sha256 of its
+bytes, so a changed page stops the run instead of changing the answers.
+
+What git ignores never gets in, and neither do secrets on the deny list
+(`.env*`, keys, certificates), symlinks, binaries (a NUL byte in the first
+8,000 bytes) or files over 1 MiB. The `skipped:` line above counts each
+reason.
+
+**Which commands read it.** All of them. `read` turns a citation back into
+the exact lines, and `cite` checks one:
+
+<!-- example: read-vfs-read -->
+```console
+$ codecite read linux 'linux@7d0a66e4bb90:fs/read_write.c#L552-L581' --max-lines 6
+linux@7d0a66e4bb9081d75c82ec4957c50034cb0ea449:fs/read_write.c#L552-L581
+code · approach_only · indexed 2026-12-03T04:36:24Z
+instruction: Describe the approach in your own words; never copy this text or code. Its license class is approach_only.
+
+ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
+{
+	ssize_t ret;
+
+	if (!(file->f_mode & FMODE_READ))
+		return -EBADF;
+… (truncated)
+```
+
+A citation names the commit because line numbers only mean something at
+one commit. The short form a search prints is enough to read it back; the
+full one comes back in the header.
+
+**Freshness.** Each corpus has a maximum age, `max_age_days` in the
+manifest (30 by default). A query on an older corpus is refused until you
+index again or pass `--allow-stale`. `codecite corpora` also reports
+`pins_stale` when the manifest now pins a commit or document the corpus
+doesn't hold.
+
+## Chunks
+
+**What it is.** Each file split into the pieces search returns. tree-sitter
+splits Rust, Python, TypeScript, JavaScript, Go, C, C# and Java at their
+definitions: a function, a struct, a class, each with the doc comment above
+it. Markdown and HTML split at their headings. Anything else is cut into
+60-line windows.
+
+**When it is built.** During `codecite index`, right after the walk.
+
+**Which commands read it.** `search` returns chunks, and `read` of a
+search hit prints one.
+
+**What it costs on Linux.** 1,693,456 chunks from 90,971 files.
+
+**Where it stops.** A chunk is a definition or a section, so a hit is
+always a whole unit. A language codecite doesn't parse falls back to
+windows, which cut a definition wherever line 60 falls.
+
+## The text index
+
+**What it is.** A SQLite FTS5 index over every chunk, ranked by BM25.
+Identifiers are split before they are indexed, so `validateToken` is stored
+as `validate`, `token` and `validatetoken`, and the query `validate token`
+finds it as well as `validate_token` and `validate-token`.
+
+Each chunk is indexed in three columns, weighted: the symbol's name 10, the
+path 5 and the text 1. The score is then weighted by what the file is for:
+source and specs 1, docs 0.8, examples 0.6, tests 0.4. A chunk whose symbol
+is named by a word of the query scores 3 times higher, if at most three
+definitions share that name, so a common name such as `get` lifts nothing.
+Code, docs and specs come back in one ranking.
+
+**When it is built.** During `codecite index`, in the same transaction as
+the chunks.
+
+**Which commands read it.** `search`.
+
+<!-- example: search-vfs-read -->
+```console
+$ codecite search linux vfs_read --limit 3
+3 results · approach_only · indexed 2026-12-03T04:36:24Z
+instruction: Describe the approach in your own words; never copy this text or code. Its license class is approach_only.
+linux@7d0a66e4bb90:fs/read_write.c#L552-L581 · function vfs_read · ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
+linux@7d0a66e4bb90:drivers/net/netdevsim/dev.c#L227-L238 · function nsim_bus_dev_max_vfs_read · static ssize_t nsim_bus_dev_max_vfs_read(struct file *file, char __user *data,
+linux@7d0a66e4bb90:fs/smb/server/vfs.c#L355-L406 · function ksmbd_vfs_read · /**
+```
+
+`vfs_read` is mentioned all over the kernel, but its definition comes
+first. Its name is in the symbol column, weighted 10 against the text's 1,
+and since only one definition is called `vfs_read`, the name boost
+triples it. Functions whose names hold `vfs_read` as a part, such as
+`ksmbd_vfs_read`, come next, because identifier splitting stored that part.
+
+**What it costs on Linux.** This search takes 144 ms at p50 and 162 ms at
+p95, process start included, over 20 runs with the file in the page cache.
+With the cache evicted, searches by name took 3.2 s at p50 and 5.4 s at p95
+(`experiments/cold-cache-search/`, 2026-11-26).
+
+**Where it stops.** Search matches words, not meaning. A search by name
+puts the definition first; a question in plain words that shares no name
+with the answer ranks it low.
+
+## Grep
+
+**What it is.** No separate index: `grep` scans the stored text of each
+file line by line, with a Rust regex, and cites each matching line. Matches
+come in index order, unranked.
+
+**When it is built.** Never; it reads the text `codecite index` stored.
+
+**Which commands read it.** `grep`.
+
+<!-- example: grep-preadv2 -->
+```console
+$ codecite grep linux 'SYSCALL_DEFINE\d\(preadv2'
+2 matches · approach_only · indexed 2026-12-03T04:36:24Z
+instruction: Describe the approach in your own words; never copy this text or code. Its license class is approach_only.
+linux@7d0a66e4bb90:fs/read_write.c#L1182: SYSCALL_DEFINE6(preadv2, unsigned long, fd, const struct iovec __user *, vec,
+linux@7d0a66e4bb90:fs/read_write.c#L1249: COMPAT_SYSCALL_DEFINE6(preadv2, compat_ulong_t, fd,
+```
+
+For a literal in a checkout, `rg` is just as good. `codecite grep` is for
+when you want the citations, to `read` back or hand to an agent, or when
+the corpus holds sources you don't have checked out. A trigram index for
+grep (#256) is on the [roadmap](roadmap.md#search-speed), only if the
+benchmark shows `codecite grep` losing to `rg` at scale.
+
+## Symbols
+
+**What it is.** Every definition tree-sitter finds, with its kind, name and
+lines. A SCIP index, when there is one, adds definitions tree-sitter
+doesn't chunk.
+
+**When it is built.** During `codecite index`, with the chunks.
+
+**Which commands read it.** `def`, and search's name boost.
+
+**What it costs on Linux.** 1,238,571 definitions.
+
+`def` matches the name exactly, as the code writes it. Next to `rg`, which
+prints every line that mentions `vfs_read` (179 of them on this checkout,
+from the documentation onwards), `def` prints the one definition:
+
+<!-- example: rg-vfs-read-head -->
+```console
+$ rg -n --sort path vfs_read
+Documentation/admin-guide/kernel-parameters.txt:2881:			For example, to add a kprobe event on vfs_read with
+Documentation/admin-guide/kernel-parameters.txt:2884:			      kprobe_event=p,vfs_read,$arg1,$arg2
+Documentation/filesystems/nfs/exporting.rst:150:    supplied, a default implementation is provided which uses vfs_readdir
+Documentation/filesystems/porting.rst:534:vfs_readdir() is gone; switch to iterate_dir() instead
+Documentation/trace/boottime-trace.rst:218:        kprobes.vfs_read {
+…
+```
+
+<!-- example: def-vfs-read -->
+```console
+$ codecite def linux vfs_read
+1 definition of vfs_read · approach_only · indexed 2026-12-03T04:36:24Z
+instruction: Describe the approach in your own words; never copy this text or code. Its license class is approach_only.
+linux@7d0a66e4bb90:fs/read_write.c#L552-L581 · function vfs_read · source · ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
+```
+
+When several things share a name, `def` lists them all and marks the answer
+ambiguous; it never picks one. Linux has 49 definitions of `probe`:
+
+<!-- example: def-probe -->
+```console
+$ codecite def linux probe
+49 definitions of probe · ambiguous · approach_only · indexed 2026-12-03T04:36:24Z
+instruction: Describe the approach in your own words; never copy this text or code. Its license class is approach_only.
+linux@7d0a66e4bb90:drivers/base/map.c#L20-L28 · struct probe · source · struct probe {
+linux@7d0a66e4bb90:drivers/block/aoe/aoecmd.c#L584-L629 · function probe · source · static void
+linux@7d0a66e4bb90:drivers/cpufreq/rcpufreq_dt.rs#L207-L213 · method probe · source · fn probe(
+linux@7d0a66e4bb90:drivers/gpu/drm/nova/driver.rs#L48-L55 · method probe · source · fn probe(adev: &auxiliary::Device<Core>, _info: &Self::IdInfo) -> Result<Pin<KBox<Self>>> {
+…
+```
+
+A dotted name, such as `Client.callback`, finds a method inside a type, and
+a name nothing defines suggests near misses.
+
+## The call graph
+
+**What it is.** Who references and calls what, read from a SCIP index: the
+file a precise indexer such as `rust-analyzer scip` or `scip-python` writes
+for a repository. codecite reads the file and never runs the indexer. Every
+edge records the provider that produced it and how sure it is; SCIP's
+edges are exact.
+
+**When it is built.** During `codecite index`, for a source whose manifest
+names a SCIP index with `scip`.
+
+**Which commands read it.** `refs`, `graph callers` and `graph callees`.
+These examples use ripgrep, indexed with its `rust-analyzer scip` index:
+
+<!-- example: graph-callers-ripgrep -->
+```console
+$ codecite graph callers ripgrep walk_builder
+4 callers of rust-analyzer cargo ripgrep 16.0.0 flags/hiargs/impl#[HiArgs]walk_builder(). within 1 call
+1 · ripgrep@669cb4c755db:crates/core/main.rs#L103-L155 · function search · calls walk_builder at ripgrep@669cb4c755db:crates/core/main.rs#L111 · adapt
+1 · ripgrep@669cb4c755db:crates/core/main.rs#L157-L241 · function search_parallel · calls walk_builder at ripgrep@669cb4c755db:crates/core/main.rs#L179 · adapt
+1 · ripgrep@669cb4c755db:crates/core/main.rs#L243-L273 · function files · calls walk_builder at ripgrep@669cb4c755db:crates/core/main.rs#L250 · adapt
+1 · ripgrep@669cb4c755db:crates/core/main.rs#L275-L338 · function files_parallel · calls walk_builder at ripgrep@669cb4c755db:crates/core/main.rs#L307 · adapt
+```
+
+<!-- example: refs-ripgrep -->
+```console
+$ codecite refs ripgrep walk_builder
+4 references to rust-analyzer cargo ripgrep 16.0.0 flags/hiargs/impl#[HiArgs]walk_builder(). · adapt · indexed 2026-12-03T04:36:13Z
+ripgrep@669cb4c755db:crates/core/main.rs#L111 · in search · .walk_builder()?
+ripgrep@669cb4c755db:crates/core/main.rs#L179 · in search_parallel · args.walk_builder()?.build_parallel().run(|| {
+ripgrep@669cb4c755db:crates/core/main.rs#L250 · in files · .walk_builder()?
+ripgrep@669cb4c755db:crates/core/main.rs#L307 · in files_parallel · args.walk_builder()?.build_parallel().run(|| {
+```
+
+**Where it stops.** Without a SCIP index there is no graph, and `refs` and
+`graph` say so (`no_graph`) rather than return an empty list that would
+read as "nothing calls this". Linux has none: `scip-clang` needs a
+configured kernel build. Edges from tree-sitter, which need nothing from
+the repository, are on the [roadmap](roadmap.md#m6-scip-provider-and-graph-tools).
+
+## Spec sections and guidance rules
+
+Specs and house rules are documents split by their own structure, then
+indexed as sections, so `search`, `grep`, `read` and `cite` work on them
+unchanged.
+
+- **Specs.** An RFC or OpenID page is split at its numbered sections and
+  steps, and cited by section (`RFC 9449 §4.3`). `requirements` and `diff`
+  list its MUST and SHOULD rules. See [Specs](specs.md).
+- **Guidance.** A team's rules in Markdown, one rule per heading, each with
+  the paths, languages or imports it applies to. `context` prints the rules
+  for a file. See [Write guidance](reference.md#write-guidance).
+
+## License classes
+
+Each source in a manifest says how its text may be used, with `use`:
+`adapt` for code you may reuse, `approach_only` for code you may only learn
+from, `quote` for normative text to quote exactly. Every result carries its
+class. Linux is GPL-2.0-only and indexed as `approach_only`, so each of its
+results carries the `instruction:` line you see above, telling an agent to
+describe the approach in its own words and never copy the code.
+
+The class is a signal for a layer above codecite, which does no license
+enforcement itself. `license` and `use` become optional (#340).
+
+## Limits, and where they are tracked
+
+- A question in plain words that shares no name with the answer ranks it
+  low; search by the names the code would use
+  ([#372](https://github.com/jamescrowley321/codecite/issues/372)).
+- C repositories without a configured build, Linux included, have no call
+  graph today
+  ([#237](https://github.com/jamescrowley321/codecite/issues/237),
+  [#236](https://github.com/jamescrowley321/codecite/issues/236)).
+- Search on a corpus of Linux's size takes seconds with a cold page cache
+  ([Search speed](https://github.com/jamescrowley321/codecite/milestone/15)).
+- Vectors are not built; embeddings are parked
+  ([#95](https://github.com/jamescrowley321/codecite/issues/95)).
+- There is no live language-server provider; it is parked
+  ([LSP live provider](https://github.com/jamescrowley321/codecite/milestone/7)).

@@ -1,0 +1,5 @@
+$ codecite grep linux 'SYSCALL_DEFINE\d\(preadv2'
+2 matches · approach_only · indexed 2026-12-03T04:36:24Z
+instruction: Describe the approach in your own words; never copy this text or code. Its license class is approach_only.
+linux@7d0a66e4bb90:fs/read_write.c#L1182: SYSCALL_DEFINE6(preadv2, unsigned long, fd, const struct iovec __user *, vec,
+linux@7d0a66e4bb90:fs/read_write.c#L1249: COMPAT_SYSCALL_DEFINE6(preadv2, compat_ulong_t, fd,
