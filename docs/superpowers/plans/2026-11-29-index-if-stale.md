@@ -29,7 +29,10 @@ source with no freshness record as stale.
   finishes` and exit 0. Taken → it is now the holder.
 - **The holder loop.** Every run that holds the lock, with or without
   `--if-stale`, ends with: while the marker exists, remove it, then recheck
-  staleness and index again if stale. Removing before rechecking means a
+  staleness and index again if stale. Each recheck reads the manifest (a
+  corpus's manifest file, or the work tree's `.codecite.toml`) again first,
+  and the pass after it indexes from that copy, so an edit to it made
+  mid-run is caught by its hash. Removing before rechecking means a
   marker set during the recheck or the reindex makes one more pass. A
   holder also removes a leftover marker when it takes the lock, since it is
   about to index anyway; an `--if-stale` holder then rechecks staleness

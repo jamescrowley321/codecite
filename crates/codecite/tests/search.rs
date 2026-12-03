@@ -276,9 +276,14 @@ fn errors_name_the_problem() {
     let cases = [
         (
             vec!["search", "dmeo", "validate"],
-            "unknown corpus `dmeo`; known corpora: demo",
+            "`dmeo` is not a corpus (known corpora: demo), and no corpus indexes",
         ),
-        (vec!["search", "../demo", "x"], "invalid corpus name"),
+        // Outside every corpus, a first word that isn't one is reported
+        // with the corpora that exist (#337).
+        (
+            vec!["search", "../demo", "x"],
+            "`../demo` is not a corpus (known corpora: demo)",
+        ),
         (
             vec!["search", "demo", "  !! "],
             "the query has no words to search for",
@@ -363,7 +368,10 @@ fn grep_errors_name_the_problem() {
             vec!["grep", "demo", r"jti\n"],
             "it holds a newline, and grep matches one line at a time",
         ),
-        (vec!["grep", "dmeo", "x"], "unknown corpus `dmeo`"),
+        (
+            vec!["grep", "dmeo", "x"],
+            "`dmeo` is not a corpus (known corpora: demo)",
+        ),
     ] {
         let output = demo.run(&args);
         assert!(!output.status.success(), "{args:?}");

@@ -14,6 +14,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a PR cancels its stale run; pushes to main and scheduled
+# runs always finish.
+concurrency:
+  group: dependency-review-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # The job name is a required-check context in oss-admin terraform/codecite.
 jobs:
   dependency-review:

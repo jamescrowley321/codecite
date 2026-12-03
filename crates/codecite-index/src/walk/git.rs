@@ -31,7 +31,7 @@ pub(crate) fn run(root: &Path, args: &[&str]) -> Result<Vec<u8>, WalkError> {
 pub(super) fn head(root: &Path) -> Result<String, WalkError> {
     let root = canonical(root)?;
     let toplevel = match run(&root, &["rev-parse", "--show-toplevel"]) {
-        Ok(out) => PathBuf::from(String::from_utf8_lossy(&out).trim_end()),
+        Ok(out) => path_line(out),
         Err(WalkError::Git { .. }) => return Err(WalkError::NotAGitRepo { path: root }),
         Err(e) => return Err(e),
     };
@@ -48,6 +48,24 @@ pub(super) fn head(root: &Path) -> Result<String, WalkError> {
         Ok(out) => Ok(String::from_utf8_lossy(&out).trim_end().to_owned()),
         Err(WalkError::Git { .. }) => Err(WalkError::NoHead { path: root }),
         Err(e) => Err(e),
+    }
+}
+
+/// The path git printed as one line of output: only the newline git adds
+/// is dropped, so a name ending in a space or tab keeps it, and on Unix
+/// the bytes are taken as they are, so a name that isn't UTF-8 survives.
+pub(crate) fn path_line(mut out: Vec<u8>) -> PathBuf {
+    if out.last() == Some(&b'\n') {
+        out.pop();
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt as _;
+        PathBuf::from(std::ffi::OsString::from_vec(out))
+    }
+    #[cfg(not(unix))]
+    {
+        PathBuf::from(String::from_utf8_lossy(&out).into_owned())
     }
 }
 
@@ -160,6 +178,23 @@ pub(super) fn split_paths(out: &[u8]) -> impl Iterator<Item = Result<String, Str
 mod tests {
     use super::*;
     use crate::test_repo::Repo;
+
+    #[test]
+    fn path_line_drops_only_the_newline() {
+        assert_eq!(
+            path_line(b"/src/app \t\n".to_vec()),
+            Path::new("/src/app \t")
+        );
+        assert_eq!(path_line(b"/src/app".to_vec()), Path::new("/src/app"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn path_line_keeps_bytes_that_are_not_utf8() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let path = path_line(b"/src/a\xffb\n".to_vec());
+        assert_eq!(path.as_os_str().as_bytes(), b"/src/a\xffb");
+    }
 
     fn strings(paths: Vec<Result<String, String>>) -> Vec<String> {
         paths.into_iter().map(Result::unwrap).collect()

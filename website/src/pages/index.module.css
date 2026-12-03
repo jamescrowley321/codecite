@@ -54,8 +54,8 @@
   --ifm-button-border-color: var(--ifm-color-primary);
 }
 
-/* The terminal. Its lines are the README's real output: they never wrap, and
-   the panel scrolls sideways on narrow screens instead of the page. */
+/* The terminals. Their lines are real output from scripts/docs-examples. A
+   long line wraps inside the panel rather than widening the page. */
 
 .terminalWrap {
   margin-top: 3.5rem;
@@ -100,23 +100,41 @@
   animation: reveal 0.3s ease-out both;
 }
 
-.line:nth-child(2) {
-  animation-delay: 0.45s;
-}
-.line:nth-child(3) {
-  animation-delay: 0.6s;
-}
-.line:nth-child(4) {
-  animation-delay: 0.7s;
-}
-.line:nth-child(5) {
-  animation-delay: 0.8s;
-}
-
+/* A result's description goes under its citation, indented, so neither
+   runs off the panel. */
 .detail {
   display: block;
   padding-left: 2ch;
-  margin-bottom: 0.35rem;
+  color: var(--cc-term-kind);
+}
+
+.command {
+  color: var(--cc-term-fg);
+  font-weight: 600;
+}
+
+.rgPath {
+  color: var(--cc-term-dim);
+}
+
+.caption {
+  margin: 0.85rem 0 0;
+  font-size: 0.9rem;
+  color: var(--cc-ink-soft);
+}
+
+/* Two terminals side by side: rg beside codecite. */
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.section .terminal + .prose,
+.section .prose + .terminal,
+.section .prose + .pair {
+  margin-top: 1.5rem;
 }
 
 @keyframes reveal {
@@ -304,6 +322,7 @@
 @media (max-width: 860px) {
   .install,
   .points,
+  .pair,
   .docs {
     grid-template-columns: minmax(0, 1fr);
   }
