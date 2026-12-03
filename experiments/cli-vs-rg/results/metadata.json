@@ -1,130 +1,292 @@
 {
   "repos": {
     "blind-peer-review": {
-      "cold_rounds": 5,
       "commit": "39e9e62aacec63b9df3416cb355ca40408a31dce",
-      "load_after": [
-        1.5927734375,
-        2.015625,
-        3.0986328125
-      ],
+      "measured_at": "2026-12-03T04:23:31+00:00",
       "load_before": [
-        1.12158203125,
-        1.97998046875,
-        3.119140625
+        1.1591796875,
+        4.744140625,
+        19.2060546875
       ],
-      "rounds": 10
+      "load_after": [
+        1.68408203125,
+        4.3212890625,
+        18.30029296875
+      ],
+      "rounds": {
+        "warm": 10,
+        "hot": 10,
+        "cold": 5
+      },
+      "versions": {
+        "rg": "ripgrep 15.1.0",
+        "git": "git version 2.34.1",
+        "codecite": "codecite 0.0.1",
+        "codegraph": "1.6.0"
+      },
+      "quiet": {
+        "quiet": true,
+        "waited_seconds": 1152,
+        "load_at_start": [
+          1.1591796875,
+          4.744140625,
+          19.2060546875
+        ],
+        "max_load": 3.0,
+        "quiet_seconds": 180
+      }
     },
     "codecite": {
-      "cold_rounds": 5,
       "commit": "f7209b41a00bdb8e93ff280c10609278631c8624",
-      "load_after": [
-        1.73681640625,
-        2.0146484375,
-        3.06884765625
-      ],
+      "measured_at": "2026-12-03T06:57:54+00:00",
       "load_before": [
-        1.5927734375,
-        2.015625,
-        3.0986328125
+        0.33154296875,
+        1.46484375,
+        2.20361328125
       ],
-      "rounds": 10
+      "load_after": [
+        1.21826171875,
+        1.5322265625,
+        2.1845703125
+      ],
+      "rounds": {
+        "warm": 10,
+        "hot": 10,
+        "cold": 5
+      },
+      "versions": {
+        "rg": "ripgrep 15.1.0",
+        "git": "git version 2.34.1",
+        "codecite": "codecite 0.0.1",
+        "codegraph": "1.6.0"
+      },
+      "quiet": {
+        "quiet": true,
+        "waited_seconds": 190,
+        "load_at_start": [
+          0.33154296875,
+          1.46484375,
+          2.20361328125
+        ],
+        "max_load": 3.0,
+        "quiet_seconds": 180
+      }
     },
     "identity-model": {
-      "cold_rounds": 5,
       "commit": "f1456691dd86029efaa4424d6080508b93d940df",
-      "load_after": [
-        2.14208984375,
-        2.0791015625,
-        3.056640625
-      ],
+      "measured_at": "2026-12-03T07:01:58+00:00",
       "load_before": [
-        1.73681640625,
-        2.0146484375,
-        3.06884765625
+        0.9052734375,
+        1.12451171875,
+        1.89794921875
       ],
-      "rounds": 10
+      "load_after": [
+        1.61279296875,
+        1.31787109375,
+        1.91259765625
+      ],
+      "rounds": {
+        "warm": 10,
+        "hot": 10,
+        "cold": 5
+      },
+      "versions": {
+        "rg": "ripgrep 15.1.0",
+        "git": "git version 2.34.1",
+        "codecite": "codecite 0.0.1",
+        "codegraph": "1.6.0"
+      },
+      "quiet": {
+        "quiet": true,
+        "waited_seconds": 180,
+        "load_at_start": [
+          0.9052734375,
+          1.12451171875,
+          1.89794921875
+        ],
+        "max_load": 3.0,
+        "quiet_seconds": 180
+      }
     },
     "identity-stack": {
-      "cold_rounds": 5,
       "commit": "bacc362abbf527134278c1fc1f793ed59ea4712e",
-      "load_after": [
-        1.9013671875,
-        2.0234375,
-        3.00537109375
-      ],
+      "measured_at": "2026-12-03T07:05:51+00:00",
       "load_before": [
-        2.14208984375,
-        2.0791015625,
-        3.056640625
+        0.3359375,
+        0.8828125,
+        1.63623046875
       ],
-      "rounds": 10
-    },
-    "keycloak": {
-      "cold_rounds": 5,
-      "commit": "d0284ffeb094f3b1e8b2c5a528d2d1c6314a33b1",
       "load_after": [
-        4.59375,
-        3.7763671875,
-        3.50732421875
+        1.14697265625,
+        1.02490234375,
+        1.64013671875
       ],
-      "load_before": [
-        1.79150390625,
-        1.98828125,
-        2.9677734375
-      ],
-      "rounds": 10
-    },
-    "kubernetes": {
-      "cold_rounds": 5,
-      "commit": "2b40648ce66b6061d48e8b468e65ee69cc18c424",
-      "load_after": [
-        8.15478515625,
-        5.6826171875,
-        4.35302734375
-      ],
-      "load_before": [
-        4.59375,
-        3.7763671875,
-        3.50732421875
-      ],
-      "rounds": 10
-    },
-    "linux": {
-      "cold_rounds": 3,
-      "commit": "7d0a66e4bb9081d75c82ec4957c50034cb0ea449",
-      "load_after": [
-        8.36279296875,
-        9.30126953125,
-        6.951171875
-      ],
-      "load_before": [
-        8.15478515625,
-        5.6826171875,
-        4.35302734375
-      ],
-      "rounds": 10
+      "rounds": {
+        "warm": 10,
+        "hot": 10,
+        "cold": 5
+      },
+      "versions": {
+        "rg": "ripgrep 15.1.0",
+        "git": "git version 2.34.1",
+        "codecite": "codecite 0.0.1",
+        "codegraph": "1.6.0"
+      },
+      "quiet": {
+        "quiet": true,
+        "waited_seconds": 180,
+        "load_at_start": [
+          0.3359375,
+          0.8828125,
+          1.63623046875
+        ],
+        "max_load": 3.0,
+        "quiet_seconds": 180
+      }
     },
     "terraform-provider-descope": {
-      "cold_rounds": 5,
       "commit": "ccebf75b4eb513db9681453ebbcdbcfe68a52fed",
-      "load_after": [
-        1.79150390625,
-        1.98828125,
-        2.9677734375
-      ],
+      "measured_at": "2026-12-03T04:50:54+00:00",
       "load_before": [
-        1.9013671875,
-        2.0234375,
-        3.00537109375
+        0.56884765625,
+        2.54052734375,
+        5.642578125
       ],
-      "rounds": 10
+      "load_after": [
+        1.34326171875,
+        2.4306640625,
+        5.4248046875
+      ],
+      "rounds": {
+        "warm": 10,
+        "hot": 10,
+        "cold": 5
+      },
+      "versions": {
+        "rg": "ripgrep 15.1.0",
+        "git": "git version 2.34.1",
+        "codecite": "codecite 0.0.1",
+        "codegraph": "1.6.0"
+      },
+      "quiet": {
+        "quiet": true,
+        "waited_seconds": 711,
+        "load_at_start": [
+          0.56884765625,
+          2.54052734375,
+          5.642578125
+        ],
+        "max_load": 3.0,
+        "quiet_seconds": 180
+      }
+    },
+    "keycloak": {
+      "commit": "d0284ffeb094f3b1e8b2c5a528d2d1c6314a33b1",
+      "measured_at": "2026-12-03T05:09:20+00:00",
+      "load_before": [
+        0.1865234375,
+        1.3974609375,
+        4.0439453125
+      ],
+      "load_after": [
+        2.85205078125,
+        3.10009765625,
+        3.58251953125
+      ],
+      "rounds": {
+        "warm": 10,
+        "hot": 10,
+        "cold": 5
+      },
+      "versions": {
+        "rg": "ripgrep 15.1.0",
+        "git": "git version 2.34.1",
+        "codecite": "codecite 0.0.1",
+        "codegraph": "1.6.0"
+      },
+      "quiet": {
+        "quiet": true,
+        "waited_seconds": 360,
+        "load_at_start": [
+          0.1865234375,
+          1.3974609375,
+          4.0439453125
+        ],
+        "max_load": 3.0,
+        "quiet_seconds": 180
+      }
+    },
+    "kubernetes": {
+      "commit": "2b40648ce66b6061d48e8b468e65ee69cc18c424",
+      "measured_at": "2026-12-03T05:27:30+00:00",
+      "load_before": [
+        1.607421875,
+        2.39013671875,
+        3.21435546875
+      ],
+      "load_after": [
+        2.63330078125,
+        3.060546875,
+        3.1708984375
+      ],
+      "rounds": {
+        "warm": 10,
+        "hot": 10,
+        "cold": 5
+      },
+      "versions": {
+        "rg": "ripgrep 15.1.0",
+        "git": "git version 2.34.1",
+        "codecite": "codecite 0.0.1",
+        "codegraph": "1.6.0"
+      },
+      "quiet": {
+        "quiet": true,
+        "waited_seconds": 180,
+        "load_at_start": [
+          1.607421875,
+          2.39013671875,
+          3.21435546875
+        ],
+        "max_load": 3.0,
+        "quiet_seconds": 180
+      }
+    },
+    "linux": {
+      "commit": "7d0a66e4bb9081d75c82ec4957c50034cb0ea449",
+      "measured_at": "2026-12-03T06:53:31+00:00",
+      "load_before": [
+        1.23095703125,
+        2.3330078125,
+        2.875
+      ],
+      "load_after": [
+        4.29345703125,
+        2.767578125,
+        2.72119140625
+      ],
+      "rounds": {
+        "warm": 10,
+        "hot": 10,
+        "cold": 3
+      },
+      "versions": {
+        "rg": "ripgrep 15.1.0",
+        "git": "git version 2.34.1",
+        "codecite": "codecite 0.0.1",
+        "codegraph": "1.6.0"
+      },
+      "quiet": {
+        "quiet": true,
+        "waited_seconds": 180,
+        "load_at_start": [
+          1.23095703125,
+          2.3330078125,
+          2.875
+        ],
+        "max_load": 3.0,
+        "quiet_seconds": 180
+      }
     }
-  },
-  "versions": {
-    "codecite": "codecite 0.0.1",
-    "codegraph": "1.6.0",
-    "git": "git version 2.34.1",
-    "rg": "ripgrep 15.1.0 (rev af60c2de9d)"
   }
 }

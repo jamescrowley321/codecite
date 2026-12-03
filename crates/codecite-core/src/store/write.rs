@@ -390,14 +390,16 @@ impl Store {
     pub fn set_freshness(&mut self, source_id: i64, snapshot: Option<&Snapshot>) -> Result<()> {
         match snapshot {
             Some(snapshot) => self.conn.execute(
-                "INSERT OR REPLACE INTO source_freshness (source_id, head, files, dirs, untracked)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT OR REPLACE INTO source_freshness
+                     (source_id, head, files, dirs, untracked, git_state)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![
                     source_id,
                     snapshot.head,
                     snapshot.files_blob(),
                     snapshot.dirs_blob(),
                     snapshot.untracked_blob(),
+                    snapshot.git_state,
                 ],
             )?,
             None => self.conn.execute(
@@ -1125,9 +1127,11 @@ mod tests {
                     size: 3,
                     mtime_ns: 7,
                 }),
+                digest: None,
             }],
             dirs: Vec::new(),
             untracked: vec!["new.rs".into()],
+            git_state: String::new(),
         };
         let rows = |store: &Store| count(store, "SELECT count(*) FROM source_freshness");
         let app = store.upsert_source(&source("app")).unwrap();

@@ -1,0 +1,20 @@
+[project]
+name = "docs-examples"
+version = "0"
+description = "Regenerates the examples in codecite's docs from real runs on Linux, ripgrep and codecite"
+requires-python = ">=3.12"
+dependencies = [
+    "click==8.5.1",
+    # The rg the examples run: the PyPI wheel puts ripgrep in this project's
+    # own environment, so no shell function or PATH entry decides it.
+    "ripgrep==15.1.0",
+]
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+dev = ["pytest==9.2.0"]
+
+[tool.pytest.ini_options]
+addopts = ["-p", "no:cacheprovider"]
