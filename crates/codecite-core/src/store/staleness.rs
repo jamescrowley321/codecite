@@ -26,10 +26,6 @@ pub struct Staleness {
     /// git or document sources, else the first local source by name whose
     /// checkout changed (`app: src/lib.rs changed`). `None` when fresh.
     pub reason: Option<String>,
-    /// Whether queries refuse the corpus unless they allow a stale index:
-    /// only when it is older than `max_age_days` and holds a source judged
-    /// by age.
-    pub refuse: bool,
 }
 
 impl Staleness {
@@ -37,7 +33,6 @@ impl Staleness {
     const FRESH: Staleness = Staleness {
         stale: false,
         reason: None,
-        refuse: false,
     };
 }
 
@@ -59,9 +54,9 @@ pub struct Answer<T> {
     pub stale_reason: Option<String>,
 }
 
-/// A local source's freshness record as stored: its HEAD and the three
-/// blobs [`Snapshot::decode`] reads.
-type Record = (String, Vec<u8>, Vec<u8>, Vec<u8>);
+/// A local source's freshness record as stored: its HEAD, the three
+/// blobs and the git state [`Snapshot::decode`] reads.
+type Record = (String, Vec<u8>, Vec<u8>, Vec<u8>, String);
 
 /// A local source as [`Store::staleness`] checks it.
 struct LocalSource {
@@ -101,10 +96,10 @@ impl Pending {
         for source in sources {
             let change = match source.record {
                 None => "no freshness record".to_owned(),
-                Some((head, files, dirs, untracked)) => {
+                Some((head, files, dirs, untracked, git_state)) => {
                     // A record that doesn't decode is as good as none: the
                     // check errs towards stale, never fails the query.
-                    match Snapshot::decode(&corpus, head, &files, &dirs, &untracked) {
+                    match Snapshot::decode(&corpus, head, &files, &dirs, &untracked, git_state) {
                         Err(_) => "malformed freshness record".to_owned(),
                         Ok(snapshot) => match snapshot.check(Path::new(&source.root)) {
                             Ok(None) => continue,
@@ -120,7 +115,6 @@ impl Pending {
             return Ok(Staleness {
                 stale: true,
                 reason: Some(bounded(&format!("{name}: {change}"))),
-                refuse: false,
             });
         }
         Ok(Staleness::FRESH)
@@ -137,7 +131,8 @@ pub const MAX_REASON_CHARS: usize = 200;
 /// Rust escapes like `\u{1b}`, so the reason stays one line with nothing
 /// hidden, and it is cut to [`MAX_REASON_CHARS`].
 fn bounded(text: &str) -> String {
-    let escaped: String = text
+    // Each character's printed form, so the cut never splits an escape.
+    let pieces: Vec<String> = text
         .chars()
         .map(|c| {
             if c.is_control() || crate::is_invisible_format(c) {
@@ -147,10 +142,21 @@ fn bounded(text: &str) -> String {
             }
         })
         .collect();
-    match escaped.char_indices().nth(MAX_REASON_CHARS - 1) {
-        Some((end, _)) => format!("{}…", &escaped[..end]),
-        None => escaped,
+    let len = |piece: &String| piece.chars().count();
+    if pieces.iter().map(len).sum::<usize>() <= MAX_REASON_CHARS {
+        return pieces.concat();
     }
+    let mut out = String::new();
+    let mut used = 0;
+    for piece in &pieces {
+        if used + len(piece) > MAX_REASON_CHARS - 1 {
+            break;
+        }
+        used += len(piece);
+        out.push_str(piece);
+    }
+    out.push('…');
+    out
 }
 
 /// Why a checkout couldn't be checked, in one line: git's first line of
@@ -268,7 +274,6 @@ impl Store {
                     "indexed at {}, more than {} days ago",
                     freshness.indexed_at, freshness.max_age_days
                 )),
-                refuse: true,
             }));
         }
         let sources = self.local_sources()?;
@@ -304,19 +309,25 @@ impl Store {
             |row| row.get(0),
         )?;
         let sql = if has_records {
-            "SELECT s.name, s.url, f.head, f.files, f.dirs, f.untracked
+            "SELECT s.name, s.url, f.head, f.files, f.dirs, f.untracked, f.git_state
              FROM source s LEFT JOIN source_freshness f ON f.source_id = s.id
              WHERE s.kind = 'local' ORDER BY s.name"
         } else {
-            "SELECT name, url, NULL, NULL, NULL, NULL
+            "SELECT name, url, NULL, NULL, NULL, NULL, NULL
              FROM source WHERE kind = 'local' ORDER BY name"
         };
         let mut stmt = self.conn.prepare(sql)?;
         let sources = stmt
             .query_map([], |row| {
-                let record = match (row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?) {
-                    (Some(head), Some(files), Some(dirs), Some(untracked)) => {
-                        Some((head, files, dirs, untracked))
+                let record = match (
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                    row.get(6)?,
+                ) {
+                    (Some(head), Some(files), Some(dirs), Some(untracked), Some(git_state)) => {
+                        Some((head, files, dirs, untracked, git_state))
                     }
                     _ => None,
                 };
@@ -496,7 +507,6 @@ mod tests {
             Staleness {
                 stale: true,
                 reason: Some("app: src/a.rs changed".to_owned()),
-                refuse: false,
             }
         );
         corpus.add("rfc", "document", "https://example.com/rfc.html");
@@ -511,7 +521,6 @@ mod tests {
             Staleness {
                 stale: true,
                 reason: Some("app: src/a.rs changed".to_owned()),
-                refuse: false,
             }
         );
     }
@@ -557,7 +566,6 @@ mod tests {
             Staleness {
                 stale: true,
                 reason: Some("app: malformed freshness record".to_owned()),
-                refuse: false,
             }
         );
     }
@@ -616,6 +624,25 @@ mod tests {
     }
 
     #[test]
+    fn a_reason_is_cut_only_past_the_limit_and_never_inside_an_escape() {
+        let exact = "x".repeat(MAX_REASON_CHARS);
+        assert_eq!(bounded(&exact), exact);
+        let over = "x".repeat(MAX_REASON_CHARS + 1);
+        let cut = bounded(&over);
+        assert_eq!(cut.chars().count(), MAX_REASON_CHARS);
+        assert!(cut.ends_with("x…"), "{cut}");
+        // An escape that would straddle the cut is left out whole.
+        let text = format!(
+            "{}\u{1b}{}",
+            "x".repeat(MAX_REASON_CHARS - 3),
+            "y".repeat(10)
+        );
+        let cut = bounded(&text);
+        assert!(cut.ends_with("x…"), "{cut}");
+        assert!(!cut.contains("\\u{"), "{cut}");
+    }
+
+    #[test]
     fn a_git_failure_gives_only_its_first_line() {
         let err = Error::Git {
             root: PathBuf::from("/r"),
@@ -640,7 +667,7 @@ mod tests {
         assert_eq!(corpus.staleness(), Staleness::FRESH);
         corpus.age(31);
         let staleness = corpus.staleness();
-        assert!(staleness.stale && staleness.refuse, "{staleness:?}");
+        assert!(staleness.stale, "{staleness:?}");
         let reason = staleness.reason.unwrap();
         assert!(reason.ends_with(", more than 30 days ago"), "{reason}");
         assert!(matches!(
@@ -654,9 +681,9 @@ mod tests {
     fn an_old_corpus_without_local_sources_still_refuses() {
         let mut corpus = Corpus::new();
         corpus.age(31);
-        assert!(corpus.staleness().refuse);
+        assert!(corpus.staleness().stale);
         corpus.add("rfc", "document", "https://example.com/rfc.html");
-        assert!(corpus.staleness().refuse);
+        assert!(corpus.staleness().stale);
         assert!(matches!(
             corpus.store.check_fresh(false),
             Err(Error::StaleIndex { .. })

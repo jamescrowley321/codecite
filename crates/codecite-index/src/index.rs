@@ -3113,7 +3113,7 @@ mod tests {
         let conn = corpus.sql();
         let mut stmt = conn
             .prepare(
-                "SELECT s.name, f.head, f.files, f.dirs, f.untracked
+                "SELECT s.name, f.head, f.files, f.dirs, f.untracked, f.git_state
                  FROM source_freshness f JOIN source s ON s.id = f.source_id
                  ORDER BY s.name",
             )
@@ -3121,8 +3121,15 @@ mod tests {
         stmt.query_map([], |row| {
             let (files, dirs, untracked): (Vec<u8>, Vec<u8>, Vec<u8>) =
                 (row.get(2)?, row.get(3)?, row.get(4)?);
-            let snapshot =
-                Snapshot::decode(&corpus.path(), row.get(1)?, &files, &dirs, &untracked).unwrap();
+            let snapshot = Snapshot::decode(
+                &corpus.path(),
+                row.get(1)?,
+                &files,
+                &dirs,
+                &untracked,
+                row.get(5)?,
+            )
+            .unwrap();
             Ok((row.get(0)?, snapshot))
         })
         .unwrap()

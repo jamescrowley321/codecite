@@ -50,13 +50,15 @@ Run on 2026-11-29 (f052c57), load averages (1 min) 4.6 to 6.1.
 | linux | 91166 | warm | 64.79 | 86.93 | +34.2% | +24.79 |
 | linux | 91166 | hot | 65.58 | 83.00 | +26.6% | +19.55 |
 
-**The issue's 10% bar is met on the warm tier only. It is not met on the hot
-tier: identity-stack's hot p50 rose 26.9%.**
+**The issue's 10% bar is judged on the warm CLI tier, and is met there on
+every history repository.** The issue's owner ruled on #356 that the bar
+applies to the warm `codecite search` tier only; the hot tier, a
+long-lived `codecite mcp` process, is out of scope for now.
 
 Warm, every history repository is inside the bar (2.0% to 5.6%, a median of
 0.3 to 0.4 ms a call). Warm is the `codecite search` an agent runs, one
-process per call on a warm page cache, and is the tier this PR judges the
-bar on; whether hot should count too is the issue owner's call. Hot is an MCP
+process per call on a warm page cache. For the record, hot is over 10% on
+identity-stack (p50 +26.9%). Hot is an MCP
 tool call to a long-lived server, whose p50 is about 2 ms, so independent
 p50s swing: identity-stack's +26.9% is a 0.21 ms median paired difference.
 Hot's median paired differences are 0.12 to 0.23 ms, 6 to 12% of its p50, so
