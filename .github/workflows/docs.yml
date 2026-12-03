@@ -32,17 +32,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # The docs' marked example blocks and the site's examples.json must match
-      # scripts/docs-examples/output. The check only compares files: it needs no
-      # corpus, so it runs here on every PR, docs-only ones included.
-      - name: Install uv
-        run: pipx install uv==0.12.5
-      - name: Check the docs' examples
-        working-directory: scripts/docs-examples
-        run: |
-          uv run --locked pytest -q
-          uv run --locked docs_examples.py check
-
       # No setup-node cache: this job's output is deployed, and a restored
       # cache could poison it.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -67,6 +56,28 @@ jobs:
         if: github.event_name == 'push'
         with:
           path: website/build
+
+  # The docs' marked example blocks and the site's examples.json must match
+  # scripts/docs-examples/output. The check only compares files and needs no
+  # corpus, so it runs on every PR, docs-only ones included. It is its own job,
+  # apart from docs-build, so the PyPI packages it installs never run where the
+  # deployed site is built.
+  docs-examples:
+    name: docs-examples
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        run: pipx install uv==0.12.5
+      - name: Test the harness and check the examples
+        working-directory: scripts/docs-examples
+        run: |
+          uv run --locked pytest -q
+          uv run --locked docs_examples.py check
 
   # Deploys every push to main. Pages deploys through OIDC; there is no
   # secret.

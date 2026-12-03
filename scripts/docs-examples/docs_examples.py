@@ -108,11 +108,27 @@ def sanitise(text: str, run_dir: Path, extra: list[Path] = ()) -> str:
     corpora by default; any other host path left is an error: the well-known ones, the
     home directory, the run directory and any `extra` path, such as the Linux checkout."""
     text = text.replace(str(data_dir(run_dir)), '~/.local/share')
-    for leak in (*LEAKS, str(Path.home()), str(run_dir), *map(str, extra)):
+    for leak in LEAKS:
         if leak in text:
             line = next(line for line in text.splitlines() if leak in line)
             raise LeakError(f'output holds a host path ({leak!r}): {line}')
+    for path in host_paths(run_dir, extra):
+        found = re.search(rf'(?<![\w./~-]){re.escape(path)}(?![\w.-])', text)
+        if found:
+            line = next(line for line in text.splitlines() if found.group(0) in line)
+            raise LeakError(f'output holds a host path ({path!r}): {line}')
     return text
+
+
+def host_paths(run_dir: Path, extra) -> list[str]:
+    """This host's own paths, matched only where a path starts: never `/`, so a root
+    home or a checkout at `/linux` can't flag `include/linux/fs.h`."""
+    try:
+        home = [Path.home()]
+    except RuntimeError:  # HOME unset
+        home = []
+    paths = [str(p) for p in (*home, run_dir, *extra)]
+    return [p for p in paths if p.startswith('/') and p.rstrip('/')]
 
 
 def cut(text: str, max_lines: int | None) -> str:
@@ -208,8 +224,10 @@ def parse_markers(doc: str) -> list[tuple[str, str, int]]:
             raise ValueError(f'line {i + 1}: example marker not followed by a fenced block')
         body = []
         for j in range(i + 2, len(lines)):
+            # CommonMark: a closing fence may be indented up to three spaces.
+            indent = len(lines[j]) - len(lines[j].lstrip(' '))
             closing = lines[j].strip()
-            if closing.startswith(fence.group(1)) and not closing.strip('`'):
+            if indent < 4 and closing.startswith(fence.group(1)) and not closing.strip('`'):
                 break
             body.append(lines[j])
         else:
@@ -332,7 +350,8 @@ def ripgrep_scip(run_dir: Path) -> tuple[Path, str]:
 
 
 def manifest(corpus: str, path: Path, license: str, use: str, scip=None) -> str:
-    q = json.dumps  # a JSON string is a valid TOML basic string
+    def q(value: str) -> str:  # a JSON string is a valid TOML basic string
+        return json.dumps(value, ensure_ascii=False)
     lines = [f'name = {q(corpus)}', 'max_age_days = 365', '', '[[source]]', 'kind = "local"',
              f'name = {q(corpus)}', f'path = {q(str(path))}', f'license = {q(license)}',
              f'use = {q(use)}']

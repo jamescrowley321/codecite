@@ -334,3 +334,35 @@ def test_manifest_escapes_strings(tmp_path):
     odd = tmp_path / 'we"ird\\path'
     parsed = tomllib.loads(de.manifest('linux', odd, 'GPL-2.0-only', 'approach_only'))
     assert parsed['source'][0]['path'] == str(odd)
+
+
+def test_sanitise_root_home_is_not_a_leak(tmp_path, monkeypatch):
+    monkeypatch.setattr(de.Path, 'home', lambda: Path('/'))
+    assert de.sanitise('fs/read_write.c#L1', tmp_path / 'run') == 'fs/read_write.c#L1'
+
+
+def test_sanitise_unset_home_is_not_an_error(tmp_path, monkeypatch):
+    def no_home():
+        raise RuntimeError('no home')
+    monkeypatch.setattr(de.Path, 'home', no_home)
+    assert de.sanitise('fs/x.c', tmp_path / 'run') == 'fs/x.c'
+
+
+def test_sanitise_matches_extra_paths_at_boundaries_only(tmp_path):
+    run = tmp_path / 'run'
+    text = 'linux@7d0a66e4bb90:include/linux/fs.h#L1'
+    assert de.sanitise(text, run, extra=[Path('/linux')]) == text
+    with pytest.raises(de.LeakError):
+        de.sanitise('kernel at /linux/fs/read_write.c', run, extra=[Path('/linux')])
+
+
+def test_manifest_keeps_non_bmp_characters(tmp_path):
+    import tomllib
+    odd = tmp_path / 'emoji-\U0001F600'
+    parsed = tomllib.loads(de.manifest('linux', odd, 'GPL-2.0-only', 'approach_only'))
+    assert parsed['source'][0]['path'] == str(odd)
+
+
+def test_parse_markers_code_indented_fence_does_not_close():
+    doc = '<!-- example: one -->\n```console\n$ x\n    ```\n```\n'
+    assert de.parse_markers(doc) == [('one', '$ x\n    ```', 1)]
