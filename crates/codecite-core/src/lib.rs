@@ -22,7 +22,7 @@ mod imports;
 pub use imports::{imports, imports_dependency};
 
 mod invisible;
-pub use invisible::is_invisible_format;
+pub use invisible::{escape_controls, is_invisible_format};
 
 mod language;
 pub use language::Language;
@@ -50,9 +50,9 @@ pub use store::{
     ROLE_DEFINITION, ReadOptions, ReadResult, Reference, References, Requirement,
     RequirementSection, Requirements, RequirementsOptions, Rule, RuleScope, RunCounts,
     SCHEMA_VERSION, SCIP_CONFIDENCE, ScipDefinition, ScipDocument, ScipOccurrence, ScipSummary,
-    Scope, SearchQuery, SearchResult, SearchResults, SourceRecord, StalePin, Staleness, Store,
-    StoredDocument, SymbolRecord, VersionChange, corpora, corpora_for, corpus_info,
-    defuse_instruction, is_corpus_name, symbol_name,
+    Scope, SearchQuery, SearchResult, SearchResults, SkippedCorpus, SourceRecord, StalePin,
+    Staleness, Store, StoredDocument, SymbolRecord, VersionChange, corpora, corpora_for,
+    corpora_for_skipping, corpus_info, defuse_instruction, is_corpus_name, symbol_name,
 };
 pub use store::{CheckOptions, CitationChecker, CitationProblem, Problem, TextCheck};
 

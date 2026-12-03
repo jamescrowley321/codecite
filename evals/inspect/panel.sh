@@ -52,18 +52,20 @@ case "$TIER" in
     TIER_EPOCHS=5
     CLAUDE_PANEL=(claude-haiku-5-5 claude-sonnet-5-5 claude-opus-5-5)
     # The Anthropic pair and the fastest pi model by round one's medians
-    # (docs/superpowers/specs/2026-10-21-fast-eval-design.md).
+    # (docs/superpowers/specs/2026-10-21-fast-eval-design.md), and Amazon
+    # Ergo (#370).
     OPENROUTER_PANEL=(
       anthropic/claude-haiku-5.5
       anthropic/claude-sonnet-5.5
       openai/gpt-6.1-sol
+      amazon/ergo-1.0
     )
     ;;
   full)
     TIER_EPOCHS=10
     CLAUDE_PANEL=(claude-haiku-5-5 claude-sonnet-5-5 claude-opus-5-5)
     # The models blind-peer-review measured in its latest round
-    # (evals/results/2026-10-14-ceiling-32000).
+    # (evals/results/2026-10-14-ceiling-32000), and Amazon Ergo (#370).
     OPENROUTER_PANEL=(
       anthropic/claude-haiku-5.5
       anthropic/claude-sonnet-5.5
@@ -74,6 +76,7 @@ case "$TIER" in
       z-ai/glm-5.2
       z-ai/glm-5.3
       mistralai/mistral-large-4-0
+      amazon/ergo-1.0
     )
     ;;
   *)
