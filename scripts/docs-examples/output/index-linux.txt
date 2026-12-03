@@ -1,0 +1,6 @@
+$ codecite index linux
+indexed corpus `linux` into ~/.local/share/codecite/linux.db
+documents: 90971 written, 0 unchanged, 0 removed
+chunks: 1693456 written
+skipped: 1 ignored, 2 deny-listed, 85 symlink, 102 oversized, 4 binary, 2 non-UTF-8 content
+elapsed: 231.61s

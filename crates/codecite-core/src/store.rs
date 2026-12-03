@@ -20,7 +20,8 @@ pub use context::{Context, ContextQuery, ContextTarget, MAX_CONTEXT_BYTES, Rule,
 
 mod corpora;
 pub use corpora::{
-    Corpora, CorpusInfo, ManifestPin, PinReader, StalePin, corpora, corpora_for, corpus_info,
+    Corpora, CorpusInfo, ManifestPin, PinReader, SkippedCorpus, StalePin, corpora, corpora_for,
+    corpora_for_skipping, corpus_info,
 };
 
 mod definition;

@@ -83,10 +83,14 @@ pub struct IndexSummary {
 /// transaction, so queries see the old corpus until the run commits and a
 /// run that fails, or is killed, leaves it as it was. Each run is recorded
 /// in `index_run`, and a published one in `meta.manifest_hash` and each
-/// source's `index_run_id`.
+/// source's `index_run_id`. The published run also records `manifest_path`,
+/// the absolute path of the manifest file it read, for the pins check;
+/// `None` (a manifest built in memory, as for a work tree) forgets an
+/// earlier one.
 pub fn index_corpus(
     store: &mut Store,
     manifest: &Manifest,
+    manifest_path: Option<&Path>,
     options: &WalkOptions,
     fetcher: &Fetcher,
     clones: &Clones,
@@ -104,7 +108,7 @@ pub fn index_corpus(
             removed: summary.removed,
             chunks: summary.chunks,
         };
-        store.publish_run(run, &counts)?;
+        store.publish_run(run, &counts, manifest_path)?;
         Ok(summary)
     });
     published.map_err(
@@ -1161,6 +1165,7 @@ mod tests {
             index_corpus(
                 &mut store,
                 manifest,
+                None,
                 &WalkOptions::default(),
                 &fetcher,
                 &clones,

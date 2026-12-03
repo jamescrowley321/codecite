@@ -37,6 +37,28 @@ def test_panel_logs_and_retries_only_its_arm_set(tmp_path, arms, run_name):
     assert f"--log-dir {directory}/claude-code" in calls.read_text()
 
 
+
+@pytest.mark.parametrize("tier", ["quick", "full"])
+def test_openrouter_panel_runs_amazon_ergo_on_every_tier(tmp_path, tier):
+    inspect = tmp_path / "inspect"
+    inspect.mkdir()
+    shutil.copy(config.EVALS_DIR / "inspect/panel.sh", inspect / "panel.sh")
+    task = tmp_path / "tasks/fastapi-middleware"
+    task.mkdir(parents=True)
+    (task / "task.json").write_text("{}")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    uv = bin_dir / "uv"
+    uv.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\n')
+    uv.chmod(0o755)
+    calls = tmp_path / "calls"
+    env = {"PATH": f"{bin_dir}:{os.defpath}", "HOME": str(tmp_path), "CLAUDE_CODE_OAUTH_TOKEN": "test-only",
+           "OPENROUTER": "1", "OPENROUTER_API_KEY": "test-only", "CALLS": str(calls)}
+    subprocess.run([str(inspect / "panel.sh"), tier], env=env, check=True, capture_output=True, text=True)
+    (line,) = [line for line in calls.read_text().splitlines() if "/openrouter --display" in line]
+    models = line.split("--model ", 1)[1].split(" ", 1)[0].split(",")
+    assert "openrouter/amazon/ergo-1.0" in models
+
 def test_dispatch_tools_choice_uses_panel_log_and_artifact_name():
     workflow = (config.ROOT / ".github/workflows/evals.yml").read_text()
     assert "options: [ab, aa, baseline, assist, plugin, tools]" in workflow

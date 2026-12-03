@@ -12,6 +12,12 @@ on:
 
 permissions: {}
 
+# A new push to a PR cancels its stale run; pushes to main and scheduled
+# runs always finish.
+concurrency:
+  group: osv-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # PR diff scan: fails only on vulnerabilities the PR newly introduces.
   scan-pr:
