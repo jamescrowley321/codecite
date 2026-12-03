@@ -468,7 +468,13 @@ always works, from anywhere, as in the examples below. `def`, `read`,
 corpus and the query. `search` and `grep` join their words into one query
 (`codecite search verify proof` searches `verify proof`), unless the first
 word names a corpus that exists, which is then the corpus: quote a query
-whose first word is a corpus name, or name the corpus too.
+whose first word is a corpus name, or name the corpus too. A first word that
+could be a corpus name but names none joins the query with a note on
+stderr, so a misspelt corpus, or one not indexed yet, never silently
+searches the directory's corpus instead; outside every corpus the command
+stops, saying the word is not a corpus and listing the ones that exist. A
+corpus file that can't be read is named in the error when no corpus matches
+the directory, and in a note when one does.
 
 ### Search
 
