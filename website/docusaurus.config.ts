@@ -13,13 +13,15 @@ const GITHUB = 'https://github.com/jamescrowley321/codecite';
 const DOC_SLUGS: Record<string, string> = {
   'README.md': '/',
   'docs/usage.md': '/usage',
+  'docs/reference.md': '/reference',
+  'docs/specs.md': '/specs',
   'docs/design.md': '/design',
   'evals/README.md': '/evals',
 };
 
 const config: Config = {
   title: 'codecite',
-  tagline: 'Ranked, cited answers about the repository you are in, from your terminal',
+  tagline: 'Search your code and docs from the terminal, and get exact file-and-line references back',
   favicon: 'img/favicon.svg',
 
   url: 'https://jamescrowley321.github.io',
@@ -41,7 +43,8 @@ const config: Config = {
     },
     // The docs live under /docs, and the landing page at /. The published
     // files carry no front matter for the site, so their URLs are set here:
-    // /docs, /docs/usage, /docs/design and /docs/evals.
+    // /docs, /docs/usage, /docs/reference, /docs/specs, /docs/design and
+    // /docs/evals.
     parseFrontMatter: async (params) => {
       const result = await params.defaultParseFrontMatter(params);
       const relative = path
@@ -106,6 +109,8 @@ const config: Config = {
           include: [
             'README.md',
             'docs/usage.md',
+            'docs/reference.md',
+            'docs/specs.md',
             'docs/design.md',
             'evals/README.md',
           ],
@@ -165,6 +170,7 @@ const config: Config = {
           items: [
             {label: 'Overview', to: '/docs'},
             {label: 'Using codecite', to: '/docs/usage'},
+            {label: 'Reference', to: '/docs/reference'},
             {label: 'Evaluation', to: '/docs/evals'},
             {label: 'Design', to: '/docs/design'},
           ],
