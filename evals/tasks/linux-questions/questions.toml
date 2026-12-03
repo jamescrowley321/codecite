@@ -1,7 +1,7 @@
 # Questions for the linux-questions task (#378): where a definition is in the
 # Linux kernel at 7d0a66e4bb9081d75c82ec4957c50034cb0ea449, asked the way an
-# agent asks, without naming it. `codecite_evals.repo_questions` holds the
-# rules and checks every label against the tree.
+# agent asks, without naming it. `python -m codecite_evals.repo_questions`
+# checks every label against the tree.
 #
 # Each question has:
 # - `text`: the question as the agent gets it;

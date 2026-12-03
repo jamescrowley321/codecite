@@ -26,7 +26,7 @@ on the OpenRouter panel, Amazon Ergo especially.
 - Building, booting or testing the kernel. The task asks where code is, not
   how to change it.
 - Running it in CI. The Linux tree and its index (about 2.5 GB) are run locally.
-  The CI `eval-task` job runs only `check.sh`, which needs no Linux checkout.
+  CI runs only the task's unit tests, which need no Linux checkout.
 - Gating codecite on it now. Like every new task, it is calibrated, then
   frozen, then A/B'd, and its verdict follows the existing rules.
 
@@ -80,9 +80,10 @@ The answer file holds exactly one line:
 The path is relative to the tree's root. A sample passes when the path is
 accepted and the line falls inside the accepted range. Comparison ignores
 surrounding whitespace, quotes and backticks, and a leading `./` or the
-tree's absolute prefix. A missing file, a second line or prose fails. The
-scorer is stdlib only and runs in the sandbox after the agent exits, as
-`spec-questions`' does.
+tree's absolute prefix. A missing file, a second line or prose fails. A codecite
+citation scores as its path and first line. The scorer reads the answer file
+back after the agent exits and judges it on the host, so nothing left in the
+sandbox decides it.
 
 ## The sandbox
 

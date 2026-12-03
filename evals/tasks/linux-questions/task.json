@@ -9,7 +9,6 @@
   },
   "prompt": "prompt.md",
   "questions": "questions.toml",
-  "score": "score.py",
   "answer": "/work/answer.txt",
   "tree": "/work/project",
   "epochs": {

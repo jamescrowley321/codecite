@@ -4,7 +4,7 @@ Where is the code that does X, in the Linux kernel at
 `7d0a66e4bb9081d75c82ec4957c50034cb0ea449` (6.18), the pin the retrieval
 benchmark uses (#255, `experiments/retrieval-generalization/`). One question
 per sample; the agent writes `location: <path>:<line>` to `/work/answer.txt`,
-and a line anywhere inside the labelled definition passes (`score.py`).
+and a line anywhere inside the labelled definition passes (`codecite_evals.repo_questions`).
 Design: `docs/superpowers/specs/2026-12-03-linux-questions-design.md` (#378).
 
 ## The questions
@@ -19,14 +19,12 @@ Design: `docs/superpowers/specs/2026-12-03-linux-questions-design.md` (#378).
 - 24 drawn from source alone: `sample.py --n 60 --seed 378` over the pinned
   tree (`draws.json`), taken in draw order until the set reached 30. A
   person read each definition at the pin, set its last line, and wrote the
-  question from its comment and body without naming it.
+  question from its comment and body without naming it. No codecite or
+  CodeGraph output was looked at.
 
 A label's range starts at the comment attached above the definition, where
-codecite's chunk starts, so a codecite citation's start line scores; `def`
-is the line naming it. The set check refuses a question that has every word
-of the definition's name, or the file's name when it is distinctive (it has
-a digit, `_` or `-`, or six letters or more). No codecite or
-  CodeGraph output was looked at.
+codecite's chunk starts, so a codecite citation's first line scores; `def`
+is the line naming it.
 
 Draws left out, before the set reached 30 (draws 38 and on were not reached):
 
@@ -47,15 +45,11 @@ Draws left out, before the set reached 30 (draws 38 and on were not reached):
 | 34 | `encode_cookie` | defined twice |
 | 36 | `pinctrl_utils_add_map_mux` | defined twice |
 
-`drivers/` holds 14 of the 30; the set check allows at most half in one
-top-level directory.
+`drivers/` holds 14 of the 30.
 
 ## Checks
 
-- `check.sh` (CI's `eval-task`): `score.py` passes every reference location
-  and fails a wrong file, a line past the definition, a missing file and
-  malformed output. Needs no Linux checkout.
-- `LINUX_REPO=~/repos/linux uv run --locked python -m codecite_evals.repo_questions`:
-  the set is well-formed, no question gives its answer away, and at the pin
-  every label's `def` line names the definition, its `start` takes in the
-  comment attached above, and its `end` is inside the file.
+`LINUX_REPO=~/repos/linux uv run --locked python -m codecite_evals.repo_questions`
+checks every label against the tree at the pin: the file exists, the `def`
+line names the definition, and the range takes in the comment above it and
+ends inside the file. `tests/test_linux_questions.py` covers the scorer.
