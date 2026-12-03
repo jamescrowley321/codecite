@@ -383,3 +383,16 @@ def test_manifest_keeps_non_bmp_characters(tmp_path):
 def test_parse_markers_code_indented_fence_does_not_close():
     doc = '<!-- example: one -->\n```console\n$ x\n    ```\n```\n'
     assert de.parse_markers(doc) == [('one', '$ x\n    ```', 1)]
+
+
+def test_sanitise_root_home_with_default_run_dir_allows_quoted_root(monkeypatch):
+    monkeypatch.setattr(de.Path, 'home', lambda: Path('/root'))
+    text = 'init_mkdir("/root", 0700);'
+    assert de.sanitise(text, Path('/root/.cache/x')) == text
+    with pytest.raises(de.LeakError):
+        de.sanitise('cloned into /root/src/linux', Path('/root/.cache/x'))
+
+
+def test_manifest_rejects_control_characters(tmp_path):
+    with pytest.raises(click.ClickException, match='control'):
+        de.manifest('linux', tmp_path / 'a\x7fb', 'GPL-2.0-only', 'approach_only')

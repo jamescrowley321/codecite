@@ -112,27 +112,29 @@ def sanitise(text: str, run_dir: Path, extra: list[Path] = ()) -> str:
         if leak in text:
             line = next(line for line in text.splitlines() if leak in line)
             raise LeakError(f'output holds a host path ({leak!r}): {line}')
-    for path in host_paths(run_dir, extra):
-        found = re.search(rf'(?<![\w./~-]){re.escape(path)}(?![\w-])(?!\.[\w-])', text)
+    for path, needs_child in host_paths(run_dir, extra):
+        end = '(?=/)' if needs_child else r'(?![\w-])(?!\.[\w-])'
+        found = re.search(rf'(?<![\w./~-]){re.escape(path)}{end}', text)
         if found:
             line = next(line for line in text.splitlines() if found.group(0) in line)
             raise LeakError(f'output holds a host path ({path!r}): {line}')
     return text
 
 
-def host_paths(run_dir: Path, extra) -> list[str]:
+def host_paths(run_dir: Path, extra) -> list[tuple[str, bool]]:
     """This host's own paths, matched only where a path starts: never `/`, so a root
     home or a checkout at `/linux` can't flag `include/linux/fs.h`. The home counts only
     when the run or a checkout is under it, so HOME=/root can't flag kernel source
-    that names "/root"."""
+    that names "/root". The home matches only with a path under it (`/root/...`),
+    since kernel source can quote a bare `"/root"`. Each is (path, needs_child)."""
     try:
         home = Path.home()
     except RuntimeError:  # HOME unset
         home = None
     work = [run_dir, *extra]
     homes = [home] if home and any(p.is_relative_to(home) for p in work) else []
-    paths = [str(p) for p in (*homes, *work)]
-    return [p for p in paths if p.startswith('/') and p.rstrip('/')]
+    paths = [(str(p), True) for p in homes] + [(str(p), False) for p in work]
+    return [(p, child) for p, child in paths if p.startswith('/') and p.rstrip('/')]
 
 
 def cut(text: str, max_lines: int | None) -> str:
@@ -355,7 +357,11 @@ def ripgrep_scip(run_dir: Path) -> tuple[Path, str]:
 
 
 def manifest(corpus: str, path: Path, license: str, use: str, scip=None) -> str:
-    def q(value: str) -> str:  # a JSON string is a valid TOML basic string
+    def q(value: str) -> str:
+        """A TOML basic string. JSON's escaping is TOML's, once control characters,
+        which JSON leaves raw (DEL) and TOML forbids, are refused."""
+        if any(ord(c) < 0x20 or ord(c) == 0x7f for c in value):
+            raise click.ClickException(f'{value!r} holds a control character')
         return json.dumps(value, ensure_ascii=False)
     lines = [f'name = {q(corpus)}', 'max_age_days = 365', '', '[[source]]', 'kind = "local"',
              f'name = {q(corpus)}', f'path = {q(str(path))}', f'license = {q(license)}',
