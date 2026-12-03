@@ -157,9 +157,11 @@ jobs:
           path: dist/
           if-no-files-found: error
           # Kept for the longest retention GitHub allows, so "Re-run failed
-          # jobs" can still cut the GitHub Release long after a failure.
-          # After that, "Re-run all jobs" rebuilds them, and publish skips the
-          # crates already uploaded.
+          # jobs" can still finish the GitHub Release long after a failure.
+          # After that, "Re-run all jobs" rebuilds them and publish skips the
+          # crates already uploaded, but rebuilt archives are not
+          # byte-identical: a draft release takes them, a published one
+          # refuses them (scripts/release-upload.sh) and needs a new version.
           retention-days: 90
 
   # Compiles each crate as it would be published, with no id-token
@@ -311,6 +313,10 @@ jobs:
       id-token: write # sign the provenance attestation keylessly
       attestations: write # store the provenance attestation
     steps:
+      # For scripts/release-upload.sh.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: codecite-*
@@ -336,46 +342,14 @@ jobs:
             dist/*.tar.gz
             dist/*.spdx.json
       # A re-run after the release was created, say when an upload failed,
-      # finishes it instead of failing on the existing release. A draft may
-      # have its assets replaced; a published release only gets the assets
-      # it is missing, so nothing people have downloaded changes under them.
+      # finishes it. A draft has its assets replaced. A published release
+      # gets its missing assets only when every asset it already has is
+      # byte-identical to this run's file, SHA256SUMS included: true for
+      # "Re-run failed jobs" within the 90-day artifact window. Otherwise the
+      # job fails with nothing uploaded, and the fix is a new version.
       - name: Create or update the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.verify.outputs.version }}
-        run: |
-          set -euo pipefail
-          flags=()
-          if [[ "$GITHUB_REPOSITORY" != jamescrowley321/codecite ]]; then
-            flags+=(--draft)
-          fi
-          if [[ "$VERSION" == *-* ]]; then
-            flags+=(--prerelease)
-          fi
-          if existing="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,assets 2>/dev/null)"; then
-            if [[ "$(jq -r '.isDraft' <<<"$existing")" == true ]]; then
-              echo "Release $TAG exists as a draft; replacing its assets"
-              gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
-              exit 0
-            fi
-            missing=()
-            for file in dist/*; do
-              if ! jq -e --arg n "$(basename "$file")" 'any(.assets[]; .name == $n)' <<<"$existing" >/dev/null; then
-                missing+=("$file")
-              fi
-            done
-            if (( ${#missing[@]} == 0 )); then
-              echo "Release $TAG is published with every asset; nothing to do"
-              exit 0
-            fi
-            echo "Release $TAG is published; uploading only its missing assets: ${missing[*]}"
-            gh release upload "$TAG" "${missing[@]}" --repo "$GITHUB_REPOSITORY"
-            exit 0
-          fi
-          gh release create "$TAG" dist/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --verify-tag \
-            --title "codecite $VERSION" \
-            --generate-notes \
-            "${flags[@]}"
+        run: scripts/release-upload.sh
