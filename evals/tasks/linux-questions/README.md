@@ -17,7 +17,13 @@ Design: `docs/superpowers/specs/2026-12-03-linux-questions-design.md` (#378).
 - 24 drawn from source alone: `sample.py --n 60 --seed 378` over the pinned
   tree (`draws.json`), taken in draw order until the set reached 30. A
   person read each definition at the pin, set its last line, and wrote the
-  question from its comment and body without naming it. No codecite or
+  question from its comment and body without naming it.
+
+A label's range starts at the comment attached above the definition, where
+codecite's chunk starts, so a codecite citation's start line scores; `def`
+is the line naming it. The set check refuses a question that has every word
+of the definition's name, or the file's name when it is distinctive (it has
+a digit, `_` or `-`, or six letters or more). No codecite or
   CodeGraph output was looked at.
 
 Draws left out, before the set reached 30 (draws 38 and on were not reached):

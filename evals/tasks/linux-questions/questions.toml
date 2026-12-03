@@ -7,7 +7,9 @@
 # - `text`: the question as the agent gets it;
 # - `name`: the definition's identifier, for the checks only;
 # - `accepted`: the whole definitions that answer it, as `{path, start, end}`
-#   lines at the pin, read from source by a person (any line inside counts);
+#   lines at the pin, read from source by a person (any line inside counts).
+#   A range starts at the comment attached above the definition, where
+#   codecite's chunk starts, and `def` is the line naming it (default `start`);
 # - `source`: `cases.json:<id>` for a case kept from
 #   experiments/retrieval-generalization, `draw:378:<n>` for draw n of
 #   draws.json (sample.py, seed 378).
@@ -21,7 +23,7 @@
 
 [[question]]
 id = "vfs-read-into-user-buffer"
-text = "Where is the VFS-level function that reads from an open file into a userspace buffer, checking the file mode and access before calling the filesystem's read method?"
+text = "At the virtual filesystem layer, which function copies data out of an open file into a user-space buffer, after checking the file's mode and the buffer with access_ok, before handing off to the filesystem's own method?"
 name = "vfs_read"
 source = "cases.json:linux-f255-linux-read-behaviour"
 accepted = [{ path = "fs/read_write.c", start = 552, end = 581 }]
@@ -31,14 +33,14 @@ id = "tcp-ipv4-outgoing-connect"
 text = "Where does the kernel start an outgoing TCP connection over IPv4: the function that picks the route and source address, binds a port and sends the SYN?"
 name = "tcp_v4_connect"
 source = "cases.json:linux-f255-linux-tcp-behaviour"
-accepted = [{ path = "net/ipv4/tcp_ipv4.c", start = 224, end = 365 }]
+accepted = [{ path = "net/ipv4/tcp_ipv4.c", start = 223, def = 224, end = 365 }]
 
 [[question]]
 id = "asahi-gpu-timestamp-ioctl-args"
 text = "In the Apple GPU DRM driver's userspace API, which structure holds the arguments of the ioctl that reads the GPU's current timestamp?"
 name = "drm_asahi_get_time"
 source = "cases.json:linux-behaviour-0"
-accepted = [{ path = "include/uapi/drm/asahi_drm.h", start = 1152, end = 1158 }]
+accepted = [{ path = "include/uapi/drm/asahi_drm.h", start = 1149, def = 1152, end = 1158 }]
 
 [[question]]
 id = "crash-dump-disk-encryption-key"
@@ -72,7 +74,7 @@ id = "davinci-deep-sleep-config"
 text = "On TI DaVinci ARM boards, which structure carries the DDR, PLL and deep-sleep register bases that the suspend assembly reads, in an order the assembly depends on?"
 name = "davinci_pm_config"
 source = "draw:378:0"
-accepted = [{ path = "arch/arm/mach-davinci/pm.h", start = 14, end = 41 }]
+accepted = [{ path = "arch/arm/mach-davinci/pm.h", start = 10, def = 14, end = 41 }]
 
 [[question]]
 id = "highbank-sata-led-sgpio"
@@ -90,7 +92,7 @@ accepted = [{ path = "include/uapi/linux/tc_ematch/tc_em_cmp.h", start = 8, end 
 
 [[question]]
 id = "arm-memory-mapped-timer-frame"
-text = "For the ARM architected timer's memory-mapped variant, which structure describes one timer frame: whether it is valid, its base address and size, and its physical and virtual interrupts?"
+text = "For the ARM generic counter's MMIO variant, which structure describes one of its CNTBase register blocks: whether it is valid, its physical base and size, and its physical and virtual interrupts?"
 name = "arch_timer_mem_frame"
 source = "draw:378:4"
 accepted = [{ path = "include/clocksource/arm_arch_timer.h", start = 73, end = 79 }]
@@ -104,14 +106,14 @@ accepted = [{ path = "include/uapi/linux/netfilter/xt_set.h", start = 59, end = 
 
 [[question]]
 id = "sn9c2028-send-six-byte-command"
-text = "In the gspca driver for SN9C2028 webcams, which function sends a six-byte command to the camera with a vendor USB control message?"
+text = "In the gspca driver for Sonix cameras driven by six-byte vendor control messages, which function writes those six bytes to the camera and logs them?"
 name = "sn9c2028_command"
 source = "draw:378:6"
-accepted = [{ path = "drivers/media/usb/gspca/sn9c2028.c", start = 59, end = 80 }]
+accepted = [{ path = "drivers/media/usb/gspca/sn9c2028.c", start = 58, def = 59, end = 80 }]
 
 [[question]]
 id = "adv7393-register-write"
-text = "In the ADV7393 video encoder driver, which helper writes one byte to a chip register over SMBus?"
+text = "In the Analog Devices ADV739x video encoder driver, which inline helper sets one byte of a chip register over SMBus?"
 name = "adv7393_write"
 source = "draw:378:8"
 accepted = [{ path = "drivers/media/i2c/adv7393.c", start = 70, end = 75 }]
@@ -125,7 +127,7 @@ accepted = [{ path = "net/mptcp/protocol.h", start = 1276, end = 1285 }]
 
 [[question]]
 id = "atari-mfp-timer-tick"
-text = "On Atari m68k machines, which interrupt handler runs the periodic tick from the MFP's timer C, latching the timer count and advancing the clock?"
+text = "On Atari m68k machines, which interrupt routine drives the periodic tick from the multi-function peripheral's third counter, re-reading its data register until it isn't 1?"
 name = "mfp_timer_c_handler"
 source = "draw:378:12"
 accepted = [{ path = "arch/m68k/atari/time.c", start = 44, end = 58 }]
@@ -135,7 +137,7 @@ id = "s390-3270-terminal-geometry"
 text = "On s390, which userspace structure does the 3270 full-screen ioctl that gets the terminal's characteristics fill with the model, rows, columns and PF key count?"
 name = "raw3270_iocb"
 source = "draw:378:14"
-accepted = [{ path = "arch/s390/include/uapi/asm/fs3270.h", start = 16, end = 23 }]
+accepted = [{ path = "arch/s390/include/uapi/asm/fs3270.h", start = 15, def = 16, end = 23 }]
 
 [[question]]
 id = "ahash-tfm-to-instance"
@@ -153,7 +155,7 @@ accepted = [{ path = "drivers/net/ethernet/aquantia/atlantic/hw_atl2/hw_atl2_uti
 
 [[question]]
 id = "amlogic-efuse-probe"
-text = "Which probe function registers Amlogic Meson eFuse memory as an nvmem device, reading it through the secure monitor firmware?"
+text = "Which platform driver's setup function registers Amlogic's one-time-programmable fuse memory as an nvmem device, reading it through the secure monitor firmware?"
 name = "meson_efuse_probe"
 source = "draw:378:17"
 accepted = [{ path = "drivers/nvmem/meson-efuse.c", start = 47, end = 93 }]
@@ -167,14 +169,14 @@ accepted = [{ path = "drivers/net/wireless/ath/ath5k/mac80211-ops.c", start = 74
 
 [[question]]
 id = "max5432-potentiometer-probe"
-text = "Which I2C probe function sets up the IIO device for the Maxim MAX5432 family of digital potentiometers, taking the resistance from the match data?"
+text = "Which I2C driver's setup function creates the IIO device for Maxim's family of 32-tap volatile digital potentiometers, taking the resistance from the match data?"
 name = "max5432_probe"
 source = "draw:378:22"
 accepted = [{ path = "drivers/iio/potentiometer/max5432.c", start = 88, end = 110 }]
 
 [[question]]
 id = "tc358767-displayport-source-control"
-text = "In the Toshiba TC358767 eDP bridge driver, which function builds the DisplayPort source control register value from the link's scrambling, spread spectrum, lane count and rate?"
+text = "In the Toshiba eDP/DisplayPort bridge driver, which function computes the DP0 source control register value from the link's scrambling, spread spectrum, lane count and rate?"
 name = "tc_srcctrl"
 source = "draw:378:24"
 accepted = [{ path = "drivers/gpu/drm/bridge/tc358767.c", start = 562, end = 579 }]
@@ -188,7 +190,7 @@ accepted = [{ path = "arch/m68k/virt/ints.c", start = 90, end = 103 }]
 
 [[question]]
 id = "adau1701-register-widths"
-text = "In the ADAU1701 audio codec driver, which function says how many bytes wide each control register is?"
+text = "In the Analog Devices SigmaDSP codec driver whose registers include PINCONF and DSPCTRL, which function says how many bytes wide each one is?"
 name = "adau1701_register_size"
 source = "draw:378:27"
 accepted = [{ path = "sound/soc/codecs/adau1701.c", start = 150, end = 169 }]
@@ -209,28 +211,28 @@ accepted = [{ path = "drivers/clk/at91/clk-plldiv.c", start = 65, end = 77 }]
 
 [[question]]
 id = "ltc2664-dac-channel-setup"
-text = "In the LTC2664 DAC driver, which function reads the device properties for the manual span mode and each channel's output span, and configures them?"
+text = "In the driver for the quad 16-bit SPI DACs with per-output SoftSpan ranges, which function reads the firmware properties for the manual span mode and each output's span and reference, and programs them?"
 name = "ltc2664_channel_config"
 source = "draw:378:31"
 accepted = [{ path = "drivers/iio/dac/ltc2664.c", start = 514, end = 601 }]
 
 [[question]]
 id = "tvaudio-timer-wakes-thread"
-text = "In the tvaudio I2C driver, which timer callback wakes the kernel thread that checks the audio mode after a channel switch?"
+text = "In the generic I2C TV sound-chip driver, which timer callback gets the kernel worker that checks the audio mode going again after a channel switch?"
 name = "chip_thread_wake"
 source = "draw:378:32"
 accepted = [{ path = "drivers/media/i2c/tvaudio.c", start = 319, end = 323 }]
 
 [[question]]
 id = "ssif-bmc-response-sent"
-text = "In the IPMI SSIF BMC driver, which function marks the response as sent, clearing its length and progress state and waking any waiting readers?"
+text = "In the BMC-side driver for IPMI over SMBus (SSIF), which function marks the reply as sent, clearing its length and progress state and waking any waiting readers?"
 name = "complete_response"
 source = "draw:378:35"
-accepted = [{ path = "drivers/char/ipmi/ssif_bmc.c", start = 287, end = 296 }]
+accepted = [{ path = "drivers/char/ipmi/ssif_bmc.c", start = 286, def = 287, end = 296 }]
 
 [[question]]
 id = "rtc-chardev-exclusive-open"
-text = "Which function opens an RTC character device, refusing a second opener with EBUSY and clearing the pending interrupt data?"
+text = "Which file operation, when a process first gets hold of a real-time-clock character device, refuses a second user with EBUSY and clears the pending interrupt data?"
 name = "rtc_dev_open"
 source = "draw:378:37"
 accepted = [{ path = "drivers/rtc/dev.c", start = 23, end = 38 }]

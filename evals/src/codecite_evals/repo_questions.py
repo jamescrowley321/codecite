@@ -4,22 +4,27 @@ Usage: uv run --locked python -m codecite_evals.repo_questions [--repo PATH]
 
 Each question asks where a definition is, in an agent's words, and accepts
 one or more whole definitions as `{path, start, end}` line ranges at the
-task's pinned commit. `name` is the definition's identifier: the check uses
-it, and it never reaches the sandbox. Prints one line per failure and exits
+task's pinned commit, each starting at the comment attached above the
+definition (where codecite's chunk starts) with `def` the line that names it
+(default `start`). `name` is the definition's identifier: the check uses it,
+and it never reaches the sandbox. Prints one line per failure and exits
 non-zero if there is any.
 
 It checks that:
 - the set is well-formed: enough questions, unique ids, every field, sane
   ranges, and no top-level directory holding more than half the questions;
-- no question gives the answer away by naming the definition, as it is or
-  with its `_`s read as spaces;
+- no question gives the answer away: by every word of the definition's name
+  (a word of the text starting with each), or by its file's name when that
+  name is distinctive (it has a digit, `_` or `-`, or six letters or more);
 - with --repo (default $LINUX_REPO), every range is in a file at the pinned
-  commit, starts on a line that names the definition and ends inside the file.
+  commit, its `def` line names the definition, no comment line sits right
+  above its start, and it ends inside the file.
 """
 
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tomllib
@@ -39,6 +44,27 @@ TASK_ID = "linux-questions"
 MIN_QUESTIONS = 24
 FIELDS = {"id", "text", "name", "source", "accepted"}
 STRING_FIELDS = {"id", "text", "name", "source"}
+WORD = re.compile(r"[a-z0-9]+")
+
+
+def words(text: str) -> list[str]:
+    return WORD.findall(text.lower())
+
+
+def giveaway(q: dict) -> str | None:
+    """How the text gives the answer away, or None."""
+    said = words(q["text"])
+    name = [w for w in re.split(r"[^a-z0-9]+", q["name"].lower()) if len(w) >= 2]
+    if name and all(any(s == w or (len(w) >= 3 and s.startswith(w)) for s in said) for w in name):
+        return f"the text has every word of the definition's name `{q['name']}`"
+    joined = "".join(said)
+    for a in q["accepted"]:
+        stem = a["path"].rsplit("/", 1)[-1].rsplit(".", 1)[0].lower()
+        bare = "".join(words(stem))
+        distinctive = re.search(r"[0-9_\-]", stem) or len(bare) >= 6
+        if distinctive and bare and bare in joined:
+            return f"the text names the file `{a['path']}`"
+    return None
 
 
 def spec(task_dir: Path) -> dict:
@@ -61,7 +87,8 @@ def malformed(q: dict) -> str | None:
         return "accepted must be a non-empty list of {path, start, end}"
     for a in accepted:
         if not (isinstance(a, dict) and isinstance(a.get("path"), str)
-                and isinstance(a.get("start"), int) and isinstance(a.get("end"), int)):
+                and isinstance(a.get("start"), int) and isinstance(a.get("end"), int)
+                and isinstance(a.get("def", a.get("start")), int)):
             return "accepted must be a non-empty list of {path, start, end}"
     return None
 
@@ -84,11 +111,12 @@ def check_set(questions: list[dict]) -> list[str]:
         if extra:
             failures.append(f"{qid}: unknown field {', '.join(sorted(extra))}")
         for a in q["accepted"]:
-            if not 1 <= a["start"] <= a["end"]:
-                failures.append(f"{qid}: {a['path']}: want 1 <= start <= end, got {a['start']}..{a['end']}")
-        text, name = q["text"].lower(), q["name"].lower()
-        if name in text or name.replace("_", " ") in text:
-            failures.append(f"{qid}: the text gives the definition's name `{q['name']}` away")
+            if not 1 <= a["start"] <= a.get("def", a["start"]) <= a["end"]:
+                failures.append(f"{qid}: {a['path']}: want 1 <= start <= def <= end, got "
+                                f"{a['start']}..{a.get('def', a['start'])}..{a['end']}")
+        problem = giveaway(q)
+        if problem:
+            failures.append(f"{qid}: {problem}")
         per_top.update({a["path"].split("/")[0] for a in q["accepted"]})
     for top, n in per_top.items():
         if 2 * n > len(questions):
@@ -97,8 +125,9 @@ def check_set(questions: list[dict]) -> list[str]:
 
 
 def check_against_tree(questions: list[dict], repo: Path, commit: str) -> list[str]:
-    """Every range is in a file at the commit, starts on a line naming the
-    definition, and ends inside the file."""
+    """Every range is in a file at the commit, names the definition on its
+    `def` line, takes in the comment attached above it, and ends inside the
+    file."""
     failures = []
     for q in questions:
         if malformed(q):
@@ -112,8 +141,13 @@ def check_against_tree(questions: list[dict], repo: Path, commit: str) -> list[s
             if a["end"] > len(lines):
                 failures.append(f"{q['id']}: {a['path']}: end {a['end']} is past the file's {len(lines)} lines")
                 continue
-            if q["name"] not in lines[a["start"] - 1]:
-                failures.append(f"{q['id']}: {a['path']} line {a['start']} doesn't name `{q['name']}`")
+            line = a.get("def", a["start"])
+            if q["name"] not in lines[line - 1]:
+                failures.append(f"{q['id']}: {a['path']} line {line} doesn't name `{q['name']}`")
+            above = lines[a["start"] - 2].strip() if a["start"] > 1 else ""
+            if above.endswith("*/") or above.startswith("//"):
+                failures.append(f"{q['id']}: {a['path']}: a comment ends at line {a['start'] - 1}, right above start "
+                                f"{a['start']}; start the range at the comment")
     return failures
 
 

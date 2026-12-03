@@ -136,7 +136,7 @@ def test_check_set_spread():
 def git_tree(tmp_path):
     repo = tmp_path / "repo"
     (repo / "fs").mkdir(parents=True)
-    (repo / "fs" / "r.c").write_text("/* x */\nssize_t vfs_read(struct file *f)\n{\n\treturn 0;\n}\n")
+    (repo / "fs" / "r.c").write_text("/* x */\n\nssize_t vfs_read(struct file *f)\n{\n\treturn 0;\n}\n")
     run = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True, text=True)
     run("init", "-q")
     run("add", "-A")
@@ -146,11 +146,11 @@ def git_tree(tmp_path):
 
 def test_check_against_tree(tmp_path):
     repo, commit = git_tree(tmp_path)
-    good = question(0, name="vfs_read", accepted=[{"path": "fs/r.c", "start": 2, "end": 5}])
+    good = question(0, name="vfs_read", accepted=[{"path": "fs/r.c", "start": 3, "end": 6}])
     assert repo_questions.check_against_tree([good], repo, commit) == []
     off = question(1, name="vfs_read", accepted=[{"path": "fs/r.c", "start": 1, "end": 5}])
     assert any(f.startswith("q1:") and "line 1" in f for f in repo_questions.check_against_tree([off], repo, commit))
-    long = question(2, name="vfs_read", accepted=[{"path": "fs/r.c", "start": 2, "end": 9}])
+    long = question(2, name="vfs_read", accepted=[{"path": "fs/r.c", "start": 3, "end": 9}])
     assert any(f.startswith("q2:") and "past" in f for f in repo_questions.check_against_tree([long], repo, commit))
     gone = question(3, name="vfs_read", accepted=[{"path": "fs/none.c", "start": 2, "end": 3}])
     assert any(f.startswith("q3:") and "fs/none.c" in f for f in repo_questions.check_against_tree([gone], repo, commit))
@@ -223,3 +223,69 @@ def test_prepare_stages_repo_questions(tmp_path):
     assert "ARG CODEGRAPH_INDEX=0" in dockerfile and "ARG ONE_COMMIT=1" in dockerfile
     assert (build / "COMMIT").read_text().strip() == commit
     assert (build / "warm.sh").read_text() == ""
+
+
+# Final-review fixes: a label covers the comment attached above its
+# definition (codecite's chunk starts there), and no question gives the
+# answer away by its name's words or its file's name.
+
+
+def commented_tree(tmp_path):
+    repo = tmp_path / "repo2"
+    (repo / "fs").mkdir(parents=True)
+    (repo / "fs" / "r.c").write_text(
+        "int x;\n\n/*\n * Read a file.\n */\nssize_t vfs_read(struct file *f)\n{\n\treturn 0;\n}\n"
+    )
+    run = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True, text=True)
+    run("init", "-q")
+    run("add", "-A")
+    run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "c")
+    return repo, run("rev-parse", "HEAD").stdout.strip()
+
+
+def test_label_covers_the_attached_comment(tmp_path):
+    repo, commit = commented_tree(tmp_path)
+    whole = question(0, name="vfs_read", accepted=[{"path": "fs/r.c", "start": 3, "def": 6, "end": 9}])
+    assert repo_questions.check_against_tree([whole], repo, commit) == []
+    bare = question(1, name="vfs_read", accepted=[{"path": "fs/r.c", "start": 6, "end": 9}])
+    assert any(f.startswith("q1:") and "comment" in f for f in repo_questions.check_against_tree([bare], repo, commit))
+    wrong_def = question(2, name="vfs_read", accepted=[{"path": "fs/r.c", "start": 3, "def": 4, "end": 9}])
+    assert any(f.startswith("q2:") and "line 4" in f for f in repo_questions.check_against_tree([wrong_def], repo, commit))
+
+
+def test_check_set_def_inside_range():
+    qs = full_set()
+    qs[0]["accepted"] = [{"path": "a/b.c", "start": 10, "def": 30, "end": 20}]
+    assert any(f.startswith("q0:") and "def" in f for f in repo_questions.check_set(qs))
+
+
+@pytest.mark.parametrize(
+    "name,path,text",
+    [
+        ("vfs_read", "fs/read_write.c", "Where is the VFS-level function that reads a file?"),
+        ("mfp_timer_c_handler", "arch/m68k/atari/time.c", "Which interrupt handler runs the MFP's timer C tick?"),
+        ("max5432_probe", "drivers/iio/potentiometer/max5432.c", "Which probe function sets up the MAX5432 potentiometer?"),
+        ("adv7393_write", "drivers/media/i2c/adv7393.c", "In the ADV7393 encoder driver, which helper writes a register?"),
+    ],
+)
+def test_check_set_refuses_giveaways(name, path, text):
+    qs = full_set()
+    qs[0] = question(0, name=name, text=text, accepted=[{"path": path, "start": 1, "end": 2}])
+    assert any(f.startswith("q0:") for f in repo_questions.check_set(qs))
+
+
+def test_check_set_allows_a_common_file_stem():
+    qs = full_set()
+    qs[0] = question(0, name="ahash_alg_instance", text="Which crypto helper goes from a hash transform to its template instance?",
+                     accepted=[{"path": "include/crypto/internal/hash.h", "start": 1, "end": 2}])
+    assert repo_questions.check_set(qs) == []
+
+
+def test_one_commit_image_has_ripgrep_and_a_packed_repo():
+    """Both arms search a 1.4 GB tree: rg is installed for a repo-questions
+    image, and the one-commit repository is packed so a recursive grep
+    doesn't walk ~90k loose objects."""
+    dockerfile = (Path(__file__).resolve().parents[1] / "inspect" / "Dockerfile").read_text()
+    block = dockerfile[dockerfile.index("ARG ONE_COMMIT=0"):]
+    assert 'if [ "$ONE_COMMIT" = 1 ]; then' in block
+    assert "ripgrep" in block and "git gc" in block
