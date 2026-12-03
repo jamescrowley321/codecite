@@ -1125,6 +1125,7 @@ mod tests {
                     size: 3,
                     mtime_ns: 7,
                 }),
+                digest: None,
             }],
             dirs: Vec::new(),
             untracked: vec!["new.rs".into()],

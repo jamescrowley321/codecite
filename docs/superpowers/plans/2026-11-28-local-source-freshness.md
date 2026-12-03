@@ -26,11 +26,17 @@ So the common path spawns nothing:
 2. **Every file, by stat.** The index run records, for every path git
    lists in the source (`git ls-files --cached --others --exclude-standard`,
    the walk's own list), its size and mtime in nanoseconds, or that it is
-   missing; and the mtime of every directory holding one. A query lstats
-   each. Any file whose size or mtime differs, or that appeared or
-   vanished, makes the source stale. This covers the issue's fingerprint
-   of the dirty set (each dirty or untracked file's path, size and mtime)
-   and also a clean file edited after the run.
+   missing; and the mtime of every directory git doesn't ignore and of
+   every directory holding a listed file. One `git ls-files -t` call gives
+   both the files and the untracked list; directories are statted before
+   it and files after. A query lstats each. Any file whose size or mtime
+   differs, or that appeared or vanished, makes the source stale. This
+   covers the issue's fingerprint of the dirty set (each dirty or
+   untracked file's path, size and mtime) and also a clean file edited
+   after the run. A file whose mtime is within 2 s of the snapshot's time
+   is racy, as in git: its content's SHA-256 is recorded too and compared
+   whenever its stat still matches; a racy directory is recorded with no
+   mtime, so the check always asks git.
 3. **Directories, confirmed by git.** A directory's mtime changes when an
    entry is added or removed, which is how a new untracked file shows. A
    build writing ignored files changes it too, so a directory mismatch
@@ -72,7 +78,7 @@ check can be wrong only towards `stale`.
   `kind()` giving `head_moved` and so on.
 - `head(root)` reads HEAD in process as above, falling back to
   `git rev-parse HEAD`.
-- Encode `files`, `dirs` and `untracked` as compact blobs (`path\0size\0mtime_ns\n`,
+- Encode `files`, `dirs` and `untracked` as compact blobs (`path\0size\0mtime_ns\0digest\0`,
   sorted by path) so an 80,000-file checkout reads back fast; decode
   rejects a malformed blob as `InvalidCorpus`.
 - Tests (fixtures through `codecite-index`'s `test_repo` pattern, or a

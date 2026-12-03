@@ -3,24 +3,43 @@
 //! The index run takes a [`Snapshot`] of each local source before it walks
 //! the files: HEAD's commit, the size and mtime of every file git lists
 //! (tracked, plus untracked files git doesn't ignore; a submodule's
-//! directory is left out), the mtime of each directory holding one,
-//! directly or below, and the untracked list itself. Any change to a
-//! listed file counts, even one the manifest's include and exclude globs
-//! leave out of the index: the check errs towards "stale". A query checks the
-//! snapshot against the checkout ([`Snapshot::check`]).
+//! directory is left out), the mtime of every directory git doesn't ignore
+//! (an empty one and one holding only ignored files included, a nested
+//! repository's left out) and of every directory holding a listed file,
+//! and the untracked list itself. Any change to a listed file counts, even
+//! one the manifest's include and exclude globs leave out of the index: the
+//! check errs towards "stale". A query checks the snapshot against the
+//! checkout ([`Snapshot::check`]).
 //!
 //! The check runs on every query, so its common path spawns no process:
 //! HEAD is read from `.git` in process ([`head`]) and every file is one
 //! `lstat`. Only when a directory's mtime moved, which is how a new file
 //! shows (and also a build writing ignored files), does it ask git for the
-//! untracked list, and the source is stale only if that list grew. Taking
-//! the snapshot before the walk means an edit during the run makes the
-//! source stale, never fresh: the check errs only towards "stale".
+//! untracked list, and the source is stale only if that list grew.
+//!
+//! Size and mtime alone can't see an edit that keeps a file's size and
+//! lands in the same tick of the file system's clock as the snapshot's
+//! stat: a few milliseconds on ext4, one or two seconds on HFS+, FAT and
+//! some network mounts. So, as git does for its racily clean index
+//! entries, a file whose mtime is within [`RACY_NS`] of the snapshot's
+//! time also has its content's SHA-256 recorded, and the check compares
+//! the content whenever its size and mtime still match; such a directory
+//! is recorded with no mtime, which always sends the check to git's
+//! untracked list. Directories are statted before git lists the files, and
+//! files after, so a file created in between is either listed or moves a
+//! directory's mtime past its record. Taking the snapshot before the walk
+//! means an edit during the run makes the source stale, never fresh: the
+//! check errs only towards "stale".
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::SystemTime;
+
+use sha2::{Digest as _, Sha256};
 
 use crate::{Error, Result};
 
@@ -41,16 +60,26 @@ pub struct FileStat {
     /// Its size and mtime, or `None` when it was missing (a tracked file
     /// deleted from the work tree).
     pub stat: Option<Stat>,
+    /// The lowercase hex SHA-256 of its content when its mtime was racy,
+    /// too close to the snapshot's time to tell a later edit by; `""` when
+    /// it couldn't be read. `None` for a file whose stat is enough.
+    pub digest: Option<String>,
 }
 
-/// A directory holding at least one listed file, directly or below.
+/// A directory the check watches for new files.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirStat {
     /// Its path from the source's root; the root itself is `""`.
     pub path: String,
-    /// Its mtime in nanoseconds, or `None` when it couldn't be read.
+    /// Its mtime in nanoseconds, or `None` when it couldn't be read or was
+    /// racy, which makes the check always ask git.
     pub mtime_ns: Option<i64>,
 }
+
+/// An mtime this close to the snapshot's time, or later, is racy: an edit
+/// after the stat could leave it unchanged. Two seconds covers the coarsest
+/// common clock, FAT's.
+pub const RACY_NS: i64 = 2_000_000_000;
 
 /// What an index run saw of a local checkout.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,8 +88,8 @@ pub struct Snapshot {
     pub head: String,
     /// Every file git lists, sorted by path.
     pub files: Vec<FileStat>,
-    /// Every directory holding one of `files`, directly or below, sorted
-    /// by path.
+    /// Every directory git doesn't ignore, outside nested repositories,
+    /// and every directory holding one of `files`, sorted by path.
     pub dirs: Vec<DirStat>,
     /// The untracked files git doesn't ignore, sorted.
     pub untracked: Vec<String>,
@@ -127,12 +156,49 @@ impl Snapshot {
     /// [`Error::Io`] when it can't be run.
     pub fn take(root: &Path) -> Result<Snapshot> {
         let head = head(root)?;
-        let mut paths = git_paths(root, &["--cached", "--others"])?;
+        // Directories first, files after git lists them: see the module doc.
+        let mut dirs: BTreeMap<String, Option<i64>> = watched_dirs(root)?
+            .into_iter()
+            .map(|dir| {
+                let mtime = dir_mtime(root, &dir);
+                (dir, mtime)
+            })
+            .collect();
+        // One listing for both sets, so a file created while git runs is in
+        // both or neither.
+        let mut paths = Vec::new();
+        let mut untracked = Vec::new();
+        let listing = git(
+            root,
+            &[
+                "ls-files",
+                "-z",
+                "-t",
+                "--exclude-standard",
+                "--cached",
+                "--others",
+            ],
+        )?;
+        for entry in listing.split(|&b| b == 0).filter(|e| !e.is_empty()) {
+            // `<tag> <path>`; `?` tags an untracked file. A path that isn't
+            // UTF-8 is left out, as the walk leaves it out of the index.
+            let (Some((&tag, rest)), Some(b' ')) = (entry.split_first(), entry.get(1)) else {
+                continue;
+            };
+            let Ok(path) = std::str::from_utf8(&rest[1..]) else {
+                continue;
+            };
+            if tag == b'?' {
+                untracked.push(path.to_owned());
+            }
+            paths.push(path.to_owned());
+        }
+        paths.sort();
         paths.dedup();
-        let untracked = git_paths(root, &["--others"])?;
+        untracked.sort();
         // A submodule is listed as one path, its directory: left out, so a
         // write inside it, which the index never reads, isn't a change.
-        let files: Vec<FileStat> = paths
+        let mut files: Vec<FileStat> = paths
             .into_iter()
             .filter_map(|path| {
                 let meta = fs::symlink_metadata(root.join(&path)).ok();
@@ -140,24 +206,38 @@ impl Snapshot {
                     return None;
                 }
                 let stat = meta.as_ref().and_then(stat_of);
-                Some(FileStat { path, stat })
+                Some(FileStat {
+                    path,
+                    stat,
+                    digest: None,
+                })
             })
             .collect();
-        // Every ancestor of a listed file, not just its parent: a new tree
-        // under a directory that holds only directories moves that
-        // directory's mtime and no other listed one.
-        let mut dirs = BTreeSet::new();
+        // Every ancestor of a listed file too, and always the root: a file
+        // git tracks inside an ignored directory, or a checkout of only
+        // submodules.
+        dirs.entry(String::new())
+            .or_insert_with(|| dir_mtime(root, ""));
         for file in &files {
             let mut dir = parent(&file.path);
-            while dirs.insert(dir) && !dir.is_empty() {
+            while !dirs.contains_key(dir) {
+                dirs.insert(dir.to_owned(), dir_mtime(root, dir));
                 dir = parent(dir);
+            }
+        }
+        // Racy entries, judged against the time after every stat.
+        let taken = now_ns();
+        let racy = |mtime: i64| mtime >= taken.saturating_sub(RACY_NS);
+        for file in &mut files {
+            if file.stat.is_some_and(|stat| racy(stat.mtime_ns)) {
+                file.digest = Some(digest(&root.join(&file.path)));
             }
         }
         let dirs = dirs
             .into_iter()
-            .map(|path| DirStat {
-                path: path.to_owned(),
-                mtime_ns: dir_mtime(root, path),
+            .map(|(path, mtime_ns)| DirStat {
+                path,
+                mtime_ns: mtime_ns.filter(|&mtime| !racy(mtime)),
             })
             .collect();
         Ok(Snapshot {
@@ -198,8 +278,9 @@ impl Snapshot {
         Ok(None)
     }
 
-    /// The files as stored: `path NUL size NUL mtime_ns NUL` per file, with
-    /// `-` for both numbers when the file was missing.
+    /// The files as stored: `path NUL size NUL mtime_ns NUL digest NUL`
+    /// per file, with `-` for both numbers when the file was missing and
+    /// for the digest when it has none.
     #[must_use]
     pub fn files_blob(&self) -> Vec<u8> {
         let mut blob = Vec::new();
@@ -215,6 +296,7 @@ impl Snapshot {
                     push(&mut blob, "-");
                 }
             }
+            push(&mut blob, file.digest.as_deref().unwrap_or("-"));
         }
         blob
     }
@@ -263,20 +345,23 @@ impl Snapshot {
         };
         let files = fields(files)
             .ok_or_else(|| bad("files"))?
-            .chunks(3)
-            .map(|record| match record {
-                [path, "-", "-"] => Some(FileStat {
-                    path: (*path).to_owned(),
-                    stat: None,
-                }),
-                [path, size, mtime] => Some(FileStat {
-                    path: (*path).to_owned(),
-                    stat: Some(Stat {
+            .chunks(4)
+            .map(|record| {
+                let [path, size, mtime, digest] = record else {
+                    return None;
+                };
+                let stat = match (*size, *mtime) {
+                    ("-", "-") => None,
+                    (size, mtime) => Some(Stat {
                         size: size.parse().ok()?,
                         mtime_ns: mtime.parse().ok()?,
                     }),
-                }),
-                _ => None,
+                };
+                Some(FileStat {
+                    path: (*path).to_owned(),
+                    stat,
+                    digest: (*digest != "-").then(|| (*digest).to_owned()),
+                })
             })
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| bad("files"))?;
@@ -324,7 +409,14 @@ const MAX_THREADS: usize = 16;
 /// check runs beside a query that answers in a few milliseconds, so it is
 /// spread even over a few hundred files.
 fn first_changed<'a>(root: &Path, files: &'a [FileStat]) -> Option<&'a FileStat> {
-    let changed = |file: &&FileStat| stat(&root.join(&file.path)) != file.stat;
+    let changed = |file: &&FileStat| {
+        let path = root.join(&file.path);
+        stat(&path) != file.stat
+            || file
+                .digest
+                .as_ref()
+                .is_some_and(|recorded| digest(&path) != *recorded)
+    };
     let threads = std::thread::available_parallelism()
         .map_or(1, usize::from)
         .min(MAX_THREADS)
@@ -381,6 +473,125 @@ fn stat_of(meta: &fs::Metadata) -> Option<Stat> {
         size: meta.len(),
         mtime_ns: mtime_ns(meta)?,
     })
+}
+
+/// The lowercase hex SHA-256 of the file at `path`, or `""` when it can't
+/// be read.
+fn digest(path: &Path) -> String {
+    let Ok(bytes) = fs::read(path) else {
+        return String::new();
+    };
+    Sha256::digest(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Now, in nanoseconds since the Unix epoch.
+fn now_ns() -> i64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .ok()
+        .and_then(|since| i64::try_from(since.as_nanos()).ok())
+        .unwrap_or(i64::MAX)
+}
+
+/// Every directory under `root` that git doesn't ignore, by path from the
+/// root, the root itself as `""`: an empty one and one holding only
+/// ignored files included, since a new file in either moves only its mtime.
+/// `.git`, an ignored directory and a nested repository (a directory with
+/// its own `.git`, such as a checked-out submodule) are not entered.
+fn watched_dirs(root: &Path) -> Result<Vec<String>> {
+    let ignored = ignored_dirs(root)?;
+    let mut found = vec![String::new()];
+    let mut stack = vec![String::new()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = fs::read_dir(if dir.is_empty() {
+            root.to_owned()
+        } else {
+            root.join(&dir)
+        }) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if !entry.file_type().is_ok_and(|t| t.is_dir()) {
+                continue;
+            }
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if name == ".git" {
+                continue;
+            }
+            let path = if dir.is_empty() {
+                name
+            } else {
+                format!("{dir}/{name}")
+            };
+            if ignored.contains(&path) || fs::symlink_metadata(entry.path().join(".git")).is_ok() {
+                continue;
+            }
+            found.push(path.clone());
+            stack.push(path);
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+/// The directories git ignores under `root`. `git ls-files --ignored
+/// --directory` also names a directory that only holds ignored files,
+/// which isn't itself ignored, so `git check-ignore` confirms each one.
+fn ignored_dirs(root: &Path) -> Result<HashSet<String>> {
+    let listing = git(
+        root,
+        &[
+            "ls-files",
+            "-z",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+        ],
+    )?;
+    let mut input = Vec::new();
+    for entry in listing.split(|&b| b == 0) {
+        if let Some(dir) = entry.strip_suffix(b"/") {
+            input.extend_from_slice(dir);
+            input.push(0);
+        }
+    }
+    if input.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let args = ["check-ignore", "-z", "--stdin"];
+    let mut child = crate::git::command(root)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    // Written on its own thread, so a full stdout pipe can't deadlock it.
+    let mut stdin = child.stdin.take().expect("stdin is piped");
+    let writer = std::thread::spawn(move || stdin.write_all(&input));
+    let output = child.wait_with_output()?;
+    writer
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+    // Exit 1 means none of them is ignored.
+    if !(output.status.success() || output.status.code() == Some(1)) {
+        return Err(Error::Git {
+            root: root.to_owned(),
+            command: format!("git {}", args.join(" ")),
+            stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        });
+    }
+    Ok(output
+        .stdout
+        .split(|&b| b == 0)
+        .filter(|dir| !dir.is_empty())
+        .filter_map(|dir| String::from_utf8(dir.to_vec()).ok())
+        .collect())
 }
 
 /// The mtime of the directory `dir` under `root`.
@@ -756,6 +967,115 @@ pub(crate) mod tests {
         repo.write("src/build.log", "noise\n");
         repo.touch("src");
         assert_eq!(check(&repo, &snapshot), None);
+    }
+
+    /// Sets the mtime of `path`, a file or directory, a minute back, so
+    /// the snapshot doesn't count it as racy.
+    fn settle(repo: &Repo, path: &str) {
+        let earlier = SystemTime::now() - Duration::from_secs(60);
+        File::open(repo.root().join(path))
+            .unwrap()
+            .set_modified(earlier)
+            .unwrap();
+    }
+
+    #[test]
+    fn a_same_size_edit_in_the_snapshots_tick_changes_it() {
+        let repo = Repo::new();
+        let snapshot = Snapshot::take(repo.root()).unwrap();
+        let before = snapshot.files.iter().find(|f| f.path == "b.md").unwrap();
+        let mtime = before.stat.unwrap().mtime_ns;
+        assert!(before.digest.is_some(), "a file just written is racy");
+        // The same size, and the same mtime: an edit in the same tick of
+        // the file system's clock as the snapshot's stat.
+        repo.write("b.md", "# c\n");
+        let at = std::time::UNIX_EPOCH + Duration::from_nanos(u64::try_from(mtime).unwrap());
+        File::open(repo.root().join("b.md"))
+            .unwrap()
+            .set_modified(at)
+            .unwrap();
+        assert!(matches!(
+            check(&repo, &snapshot),
+            Some(Change::FileChanged { path }) if path == "b.md"
+        ));
+    }
+
+    #[test]
+    fn a_racy_file_left_alone_stays_fresh() {
+        let repo = Repo::new();
+        let snapshot = Snapshot::take(repo.root()).unwrap();
+        assert!(snapshot.files.iter().all(|f| f.digest.is_some()));
+        assert!(snapshot.dirs.iter().all(|d| d.mtime_ns.is_none()));
+        assert_eq!(check(&repo, &snapshot), None);
+    }
+
+    #[test]
+    fn a_settled_file_and_directory_are_not_racy() {
+        let repo = Repo::new();
+        for path in ["b.md", "src/a.rs", ".gitignore", "src", "."] {
+            settle(&repo, path);
+        }
+        let snapshot = Snapshot::take(repo.root()).unwrap();
+        assert!(snapshot.files.iter().all(|f| f.digest.is_none()));
+        assert!(snapshot.dirs.iter().all(|d| d.mtime_ns.is_some()));
+        assert_eq!(check(&repo, &snapshot), None);
+    }
+
+    #[test]
+    fn a_new_file_in_a_directory_holding_no_listed_file_is_added() {
+        let repo = Repo::new();
+        repo.write(".gitignore", "*.log\ntarget/\n");
+        repo.write("logs/x.log", "noise\n");
+        repo.write("target/debug/out", "noise\n");
+        fs::create_dir(repo.root().join("src/feature")).unwrap();
+        repo.commit();
+        for path in [
+            "b.md",
+            "src/a.rs",
+            ".gitignore",
+            "src/feature",
+            "src",
+            "logs",
+            "target",
+            ".",
+        ] {
+            settle(&repo, path);
+        }
+        let snapshot = Snapshot::take(repo.root()).unwrap();
+        let dirs: Vec<_> = snapshot.dirs.iter().map(|d| d.path.as_str()).collect();
+        // An empty directory and one of only ignored files are watched; an
+        // ignored directory isn't.
+        assert_eq!(dirs, ["", "logs", "src", "src/feature"]);
+        assert_eq!(check(&repo, &snapshot), None);
+        repo.write("src/feature/mod.rs", "fn feature() {}\n");
+        repo.touch("src/feature");
+        assert_eq!(check(&repo, &snapshot), Some(Change::UntrackedAdded));
+    }
+
+    #[test]
+    fn the_root_is_watched_when_every_tracked_path_is_a_submodule() {
+        let repo = Repo::new();
+        let sha = repo.git(&["rev-parse", "HEAD"]);
+        repo.git(&["rm", "-q", "-r", "--cached", "."]);
+        for path in [".gitignore", "b.md", "src/a.rs"] {
+            fs::remove_file(repo.root().join(path)).unwrap();
+        }
+        fs::remove_dir(repo.root().join("src")).unwrap();
+        fs::create_dir(repo.root().join("sub")).unwrap();
+        repo.git(&[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("160000,{sha},sub"),
+        ]);
+        repo.git(&["commit", "-q", "-m", "only a submodule"]);
+        settle(&repo, ".");
+        let snapshot = Snapshot::take(repo.root()).unwrap();
+        assert!(snapshot.files.is_empty());
+        assert!(snapshot.dirs.iter().any(|d| d.path.is_empty()));
+        repo.write("new.rs", "fn new() {}\n");
+        repo.touch(".");
+        assert_eq!(check(&repo, &snapshot), Some(Change::UntrackedAdded));
     }
 
     #[test]
