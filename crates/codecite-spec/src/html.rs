@@ -6,51 +6,57 @@ use ego_tree::NodeId;
 use ego_tree::iter::Edge;
 use scraper::{CaseSensitivity, ElementRef, Html, Node, Selector};
 
-use super::SpecFormat;
-use crate::chunk::Slugs;
+use crate::SpecFormat;
+use codecite_core::Slugs;
 
 /// The page as lines, and every heading and numbered list item in it in
 /// document order.
-pub(crate) struct Rendered {
+pub struct Rendered {
     /// Lines without line endings. Blank lines are empty strings, and two
     /// never follow each other.
-    pub(crate) lines: Vec<String>,
-    pub(crate) headings: Vec<Heading>,
+    pub lines: Vec<String>,
+    /// Every heading in document order.
+    pub headings: Vec<Heading>,
     /// The items of each numbered `<ol>` that is not inside another list.
     /// An older RFC's steps are plain text, so it has none.
-    pub(crate) items: Vec<Item>,
+    pub items: Vec<Item>,
 }
 
 /// An item of a numbered list: a step, if it falls inside a section.
-pub(crate) struct Item {
+pub struct Item {
     /// The number written before the item: its list's `start` plus its
     /// position.
-    pub(crate) number: u64,
+    pub number: u64,
     /// The item's first line in [`Rendered::lines`], counting from 0. It
     /// may be blank when the item starts with a paragraph.
-    pub(crate) start: usize,
+    pub start: usize,
     /// The line after the item's last.
-    pub(crate) end: usize,
+    pub end: usize,
 }
 
 /// A heading: the start of a section, or of an unnumbered part such as
 /// the table of contents, which ends the section before it.
-pub(crate) struct Heading {
+pub struct Heading {
     /// The heading's line in [`Rendered::lines`], counting from 0.
-    pub(crate) line: usize,
+    pub line: usize,
     /// The number, title and anchor, for a numbered section.
-    pub(crate) numbered: Option<Numbered>,
+    pub numbered: Option<Numbered>,
 }
 
-pub(crate) struct Numbered {
-    pub(crate) number: String,
-    pub(crate) title: String,
-    pub(crate) anchor: String,
+/// What a numbered section's heading says. A generic page's heading has
+/// an empty number.
+pub struct Numbered {
+    /// The section number: `4.3`, `A.1`.
+    pub number: String,
+    /// The heading text after the number.
+    pub title: String,
+    /// The section's anchor, without the `#`.
+    pub anchor: String,
 }
 
 /// Which headings [`render`] looks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Layout {
+pub enum Layout {
     /// A spec page: its layout's numbered section headings, and for an
     /// older RFC its plain headings, with page footers dropped.
     Spec(SpecFormat),
@@ -61,7 +67,7 @@ pub(crate) enum Layout {
 
 /// Which layout the page uses, from the markup each one puts around its
 /// section numbers.
-pub(crate) fn detect(html: &Html) -> Option<SpecFormat> {
+pub fn detect(html: &Html) -> Option<SpecFormat> {
     let has = |css: &str| {
         let selector = Selector::parse(css).expect("a valid selector");
         html.select(&selector).next().is_some()
@@ -84,7 +90,7 @@ pub(crate) fn detect(html: &Html) -> Option<SpecFormat> {
 /// `traverse` yields an `Open` edge when the walk enters a node and a
 /// `Close` edge when it leaves, so this needs no recursion and a deeply
 /// nested page can't overflow the stack.
-pub(crate) fn render(html: &Html, layout: Layout) -> Rendered {
+pub fn render(html: &Html, layout: Layout) -> Rendered {
     let mut out = Writer::default();
     let mut headings = Vec::new();
     let mut lists: Vec<List> = Vec::new();

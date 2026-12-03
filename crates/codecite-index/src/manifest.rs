@@ -137,6 +137,35 @@ pub struct DocumentSource {
     pub obsoleted_by: Option<String>,
     /// A document that amends this one.
     pub updated_by: Option<String>,
+    /// How the page is split. `None` splits it at its own headings like a
+    /// file in a repository; `Some(Adapter::Spec)` reads it as an IETF or
+    /// OpenID specification, split into numbered sections and steps.
+    #[serde(default)]
+    pub adapter: Option<Adapter>,
+}
+
+/// A document adapter (`adapter` in the manifest): a reader that splits a
+/// page by a layout it knows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Adapter {
+    /// An IETF RFC or OpenID specification, split into numbered sections
+    /// and the steps of their numbered lists (`adapter = "spec"`).
+    Spec,
+}
+
+// Written by hand rather than derived so that an unknown adapter's error
+// names the `adapter` key: serde's derived message names only the value.
+impl<'de> Deserialize<'de> for Adapter {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        match value.as_str() {
+            "spec" => Ok(Self::Spec),
+            other => Err(serde::de::Error::custom(format!(
+                "`adapter` must be `spec`, got {other:?}"
+            ))),
+        }
+    }
 }
 
 /// A team's rules: a Markdown document whose headings are rules, each
@@ -187,6 +216,7 @@ impl GuidanceSource {
             aliases: self.aliases.clone(),
             obsoleted_by: None,
             updated_by: None,
+            adapter: None,
         })
     }
 }
@@ -762,6 +792,40 @@ updated_by = "openid-connect-core-1_0-errata2"
             Some("openid-connect-core-1_0-errata2")
         );
         assert_eq!(doc.license_class, Some(LicenseClass::Quote));
+        assert_eq!(doc.adapter, None);
+    }
+
+    /// A document source with `extra` lines after its required keys.
+    fn document_with(extra: &str) -> Result<Manifest, ManifestError> {
+        Manifest::parse(&manifest(&format!(
+            "[[source]]\nkind = \"document\"\nname = \"rfc9449\"\nurl = \"u\"\n\
+             sha256 = \"{SHA256}\"\ncurrent = true\n{extra}"
+        )))
+    }
+
+    #[test]
+    fn a_document_names_its_adapter() {
+        let m = document_with("adapter = \"spec\"\n").unwrap();
+        let Source::Document(doc) = &m.sources[0] else {
+            panic!("{:?}", m.sources[0])
+        };
+        assert_eq!(doc.adapter, Some(Adapter::Spec));
+
+        let m = document_with("").unwrap();
+        let Source::Document(doc) = &m.sources[0] else {
+            panic!("{:?}", m.sources[0])
+        };
+        assert_eq!(doc.adapter, None);
+
+        // An adapter codecite has no reader for fails the manifest rather
+        // than indexing the page generically.
+        let err = document_with("adapter = \"openapi\"\n").unwrap_err();
+        assert!(matches!(err, ManifestError::Source { .. }), "{err:?}");
+        let message = err.to_string();
+        assert!(
+            message.contains("`adapter` must be `spec`, got \"openapi\""),
+            "{message}"
+        );
     }
 
     #[test]
@@ -796,7 +860,7 @@ updated_by = "openid-connect-core-1_0-errata2"
         assert_eq!(
             err.to_string(),
             "source `rfc9449`: unknown field `commit`, expected one of `name`, `url`, \
-             `sha256`, `license`, `use`, `current`, `aliases`, `obsoleted_by`, `updated_by`"
+             `sha256`, `license`, `use`, `current`, `aliases`, `obsoleted_by`, `updated_by`, `adapter`"
         );
     }
 

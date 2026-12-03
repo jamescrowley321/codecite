@@ -61,7 +61,7 @@ impl Skip {
 /// Checks every citation in the files at `paths`, each a file or a
 /// directory walked for files, against `store`.
 pub fn check(store: &Store, paths: &[PathBuf], options: &CheckOptions) -> anyhow::Result<Report> {
-    let mut checker = store.citation_checker(options)?;
+    let mut checker = store.citation_checker(options, codecite_spec::cite)?;
     let mut report = Report::default();
     let mut files = Vec::new();
     for path in paths {

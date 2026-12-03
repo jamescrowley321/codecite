@@ -44,6 +44,7 @@ sha256 = "<64 hex characters>"
 license = "IETF Trust"
 use = "quote"
 current = true
+adapter = "spec"                # split into numbered sections and steps
 aliases = ["RFC 9449", "DPoP"]
 
 # Your team's rules, in Markdown: each heading is a rule (see Write guidance).
@@ -73,6 +74,7 @@ imports = ["requests", "httpx"]
 | `scip_sha256` | `local`, `git` with `scip` | The 64-character lowercase hash the index must have; without it the run's summary names the source as unpinned |
 | `url`, `sha256` | `document`, `guidance` | The page and the 64-character lowercase hash of its bytes; a guidance source has `url` and `sha256`, or `path` with an optional `sha256` |
 | `current` | `document` | Exactly one pinned version of each name is current |
+| `adapter` | `document` | `spec` splits a page in a spec layout into numbered sections and steps (see below); without it every page is a generic document |
 | `aliases` | `document`, `guidance` | Names people write, such as `OIDC Core` |
 | `scope` | `guidance` | `paths`, `languages` and `imports` for every rule with no scope of its own |
 | `rules."<n>"` | `guidance` | A scope for rule `<n>`, which wins over the rule's own comment |
@@ -139,12 +141,17 @@ SPDX expression is refused when any word in it is such a license's id, in
 any case (`GPL-3.0-only AND IETF Trust`, `gpl-3.0-only AND IETF Trust`); one
 that names none, such as `IETF Trust`, is not judged.
 
-A `document` source can be any page. One in a spec layout (an RFC on
-rfc-editor.org, an OpenID spec) is split into numbered sections and steps and
-cited by section. Any other page is split at its own headings and cited by
-lines of its text, `name@sha256:<12 hex>#L3-L9`: HTML is rendered to text
+A `document` source can be any page. With `adapter = "spec"`, a page in a
+spec layout (an RFC on rfc-editor.org, an OpenID spec) is split into numbered
+sections and steps and cited by section, and `requirements`, `diff` and the
+written spec forms (`RFC 6749 §4.1`, an alias, a Markdown link to a spec
+section) work on it. A page with the adapter in no spec layout, and any page
+without it, is split at its own headings and cited by lines of its text, `name@sha256:<12 hex>#L3-L9`: HTML is rendered to text
 first, a URL ending `.md` or `.markdown` is read as Markdown, and anything
-else is plain text in 60-line windows. A repository's Markdown and HTML files
+else is plain text in 60-line windows. `codecite index` names each page with
+the adapter that is in no spec layout, and each page it stored as a spec
+whose source has lost the adapter, as a manifest written before the key
+existed has: add `adapter = "spec"` to keep its sections. A repository's Markdown and HTML files
 split at their headings too. C (`.c`, `.h`) and Java (`.java`) are split at
 recognized definitions, with windows for uncovered lines. `.h` is treated as
 C, not C++; Java overloads are not resolved through a build.

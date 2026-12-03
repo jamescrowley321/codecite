@@ -12,8 +12,7 @@ use super::lines::LineStarts;
 use super::search::name_key;
 use crate::freshness::Snapshot;
 use crate::{
-    Keyword, Result, Role, RoleGlobs, RoleRules, SpecAliases, TERMS_VERSION, identifier_terms,
-    text_terms,
+    Keyword, Result, Role, RoleGlobs, RoleRules, TERMS_VERSION, identifier_terms, text_terms,
 };
 
 /// A source to create or update. A document is matched by its name and
@@ -264,6 +263,40 @@ impl Store {
             .unwrap_or(false))
     }
 
+    /// Records that `adapter` found nothing it reads in the bytes whose
+    /// content hash is `hash` (hex), as chunker version `chunker_version`
+    /// reads them. The answer depends on those two alone, so the next run
+    /// can keep the bytes' generic split without reading them again.
+    pub fn set_adapter_refused(
+        &self,
+        adapter: &str,
+        hash: &str,
+        chunker_version: u32,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+            params![
+                adapter_refused_key(adapter, hash),
+                chunker_version.to_string()
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Whether [`Store::set_adapter_refused`] recorded `adapter` refusing
+    /// the bytes `hash` at `chunker_version`.
+    pub fn adapter_refused(&self, adapter: &str, hash: &str, chunker_version: u32) -> Result<bool> {
+        let version: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = ?1",
+                [adapter_refused_key(adapter, hash)],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(version == Some(chunker_version.to_string()))
+    }
+
     /// Writes a document no chunker split, such as one made by hand, as
     /// [`Store::write_split_document`] does with chunker version 0: the
     /// next index run splits it again.
@@ -426,17 +459,25 @@ impl Store {
 
     /// Replaces the stored document aliases with `aliases`, so `read` can
     /// resolve `OIDC Core §3.1` without the manifest.
-    pub fn set_aliases(&mut self, aliases: &SpecAliases) -> Result<()> {
+    pub fn set_aliases<'a>(
+        &mut self,
+        aliases: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Result<()> {
         let tx = self.conn.savepoint()?;
         tx.execute("DELETE FROM alias", [])?;
         let mut insert = tx.prepare("INSERT INTO alias (alias, name) VALUES (?1, ?2)")?;
-        for (alias, name) in aliases.iter() {
+        for (alias, name) in aliases {
             insert.execute([alias, name])?;
         }
         drop(insert);
         tx.commit()?;
         Ok(())
     }
+}
+
+/// The `meta` key of [`Store::set_adapter_refused`]'s record.
+fn adapter_refused_key(adapter: &str, hash: &str) -> String {
+    format!("adapter_refused:{adapter}:{hash}")
 }
 
 /// Deletes a document's chunks, their full-text rows, its symbols, its
@@ -1301,12 +1342,13 @@ mod tests {
     #[test]
     fn set_aliases_replaces_the_stored_ones() {
         let (mut store, dir) = store("aliases");
-        let first: SpecAliases = [("OIDC Core", "openid-connect-core-1_0"), ("Core", "x")]
-            .into_iter()
-            .collect();
-        store.set_aliases(&first).unwrap();
-        let second: SpecAliases = [("Core", "openid-connect-core-1_0")].into_iter().collect();
-        store.set_aliases(&second).unwrap();
+        // codecite-spec's SpecAliases hands over its aliases normalized.
+        store
+            .set_aliases([("oidc core", "openid-connect-core-1_0"), ("core", "x")])
+            .unwrap();
+        store
+            .set_aliases([("core", "openid-connect-core-1_0")])
+            .unwrap();
         let rows: Vec<(String, String)> = {
             let mut stmt = store.conn.prepare("SELECT alias, name FROM alias").unwrap();
             stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))

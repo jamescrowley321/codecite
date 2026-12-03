@@ -223,7 +223,11 @@ p95 guardrail of 150 ms.
   the same bytes: `prepare.sh` stages the project in `/work/project`, the
   other git sources in `/opt/corpus/<name>` and the current documents in
   `/opt/specs`, and the image indexes the manifest itself, so citations name
-  the pinned commits. The image build resolves every rule's citation with
+  the pinned commits. The frozen `m` and `l` manifests predate codecite's
+  `adapter` key (#191), so `prepare.sh` stages them with `adapter = "spec"` on
+  each document (`codecite_evals/manifest.py`): their spec pages index as
+  sections, as when the task was frozen. A manifest that names an adapter
+  anywhere is staged as written. The image build resolves every rule's citation with
   `codecite read` and fails if one doesn't. `-T corpus=s|m|l` picks the size
   (default `m`), and it must match the staged image, which the sample checks
   before the agent starts; the scorecard names the task `house_rules@<size>`,

@@ -3,8 +3,8 @@
 //!
 //! Parsing is strict. Every string the parser accepts formats back to exactly
 //! the same string, so each span has one spelling. The `anchor` submodule
-//! parses references to a heading by its anchor, and the `written` submodule
-//! the lenient spec citation forms people write; neither is canonical.
+//! parses references to a heading by its anchor, which is not canonical.
+//! The spec citation forms people write live in `codecite-spec`.
 
 use std::fmt;
 use std::str::FromStr;
@@ -19,10 +19,7 @@ mod document;
 pub use document::DocumentCitation;
 
 mod spec;
-pub use spec::{ContentHash, SectionNumber, SpecCitation};
-
-mod written;
-pub use written::{SpecAliases, SpecReference, SpecTarget};
+pub use spec::{ContentHash, SectionNumber, SpecCitation, SpecTarget, is_doc_name};
 
 mod find;
 pub use find::{WrittenCitation, find_citations};
@@ -209,8 +206,9 @@ fn is_line_fragment(fragment: &str) -> bool {
 }
 
 /// Parses a canonical number: decimal digits only, no leading zero, at least
-/// 1, and small enough for a `u32`.
-fn parse_number(s: &str, what: &'static str) -> Result<u32, CitationError> {
+/// 1, and small enough for a `u32`. `what` names the number in the
+/// error, such as `"RFC"` or `"step"`.
+pub fn parse_number(s: &str, what: &'static str) -> Result<u32, CitationError> {
     let bad = || CitationError::BadNumber {
         what,
         found: s.into(),

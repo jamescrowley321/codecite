@@ -14,15 +14,15 @@ use anyhow::{Context as _, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use codecite_core::{
     Answer, CheckOptions, CiteOptions, CiteResult, Context, ContextQuery, ContextTarget,
-    DEFAULT_MAX_LINES, DEFAULT_SEARCH_LIMIT, Definitions, DiffOptions, DiffResult, GrepMatch,
-    GrepQuery, GrepResults, MAX_READ_LINES, MAX_SEARCH_LIMIT, ReadOptions, ReadResult,
-    Requirements, RequirementsOptions, Scope, SearchQuery, SearchResult, SearchResults, Store,
-    escape_controls, is_corpus_name,
+    DEFAULT_MAX_LINES, DEFAULT_SEARCH_LIMIT, Definitions, GrepMatch, GrepQuery, GrepResults,
+    MAX_READ_LINES, MAX_SEARCH_LIMIT, ReadOptions, ReadResult, Scope, SearchQuery, SearchResult,
+    SearchResults, Store, escape_controls, is_corpus_name,
 };
 use codecite_index::{
     CONFIG_FILE, Clones, Fetcher, Manifest, NamedBy, RepoCorpus, Source, WalkOptions, add_sources,
     index_corpus,
 };
+use codecite_spec::{DiffOptions, DiffResult, Requirements, RequirementsOptions};
 
 /// Command-line arguments.
 #[derive(Parser)]
@@ -1085,7 +1085,9 @@ fn def(corpus: &str, symbol: &str, allow_stale: bool, json: bool) -> anyhow::Res
 fn read(corpus: &str, citation: &str, options: &ReadOptions, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let (result, stale) = stale_beside(&store, corpus, || Ok(store.read(citation, options)?))?;
+    let (result, stale) = stale_beside(&store, corpus, || {
+        Ok(codecite_spec::read(&store, citation, options)?)
+    })?;
     to_stdout(|out| write_read(out, &result, json, stale.as_deref()))
 }
 
@@ -1095,7 +1097,9 @@ fn read(corpus: &str, citation: &str, options: &ReadOptions, json: bool) -> anyh
 fn cite(corpus: &str, citation: &str, options: &CiteOptions, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let (result, stale) = stale_beside(&store, corpus, || Ok(store.cite(citation, options)?))?;
+    let (result, stale) = stale_beside(&store, corpus, || {
+        Ok(codecite_spec::cite(&store, citation, options)?)
+    })?;
     to_stdout(|out| write_cite(out, &result, json, stale.as_deref()))
 }
 
@@ -1188,7 +1192,9 @@ fn assist(corpus: &str, tool: assist::Tool, input: &str, max_bytes: usize) {
 fn diff(corpus: &str, document: &str, options: &DiffOptions, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let (result, stale) = stale_beside(&store, corpus, || Ok(store.diff(document, options)?))?;
+    let (result, stale) = stale_beside(&store, corpus, || {
+        Ok(codecite_spec::diff(&store, document, options)?)
+    })?;
     to_stdout(|out| write_diff(out, &result, json, stale.as_deref()))
 }
 
@@ -1212,8 +1218,10 @@ fn requirements(
     let store = open_corpus(dirs.data_dir(), corpus)?;
     let (result, stale) = stale_beside(&store, corpus, || {
         Ok(match target {
-            Target::Citation(citation) => store.requirements(citation, options)?,
-            Target::Topic { topic, document } => store.requirements_on(topic, document, options)?,
+            Target::Citation(citation) => codecite_spec::requirements(&store, citation, options)?,
+            Target::Topic { topic, document } => {
+                codecite_spec::requirements_on(&store, topic, document, options)?
+            }
         })
     })?;
     to_stdout(|out| write_requirements(out, &result, json, stale.as_deref()))

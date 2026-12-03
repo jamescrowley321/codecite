@@ -240,6 +240,7 @@ dependencies = [
  "codecite-index",
  "codecite-lsp",
  "codecite-mcp",
+ "codecite-spec",
  "directories",
  "rusqlite",
  "serde",
@@ -265,7 +266,6 @@ version = "0.0.1"
 dependencies = [
  "globset",
  "libc",
- "proptest",
  "regex",
  "rusqlite",
  "schemars",
@@ -281,7 +281,7 @@ name = "codecite-index"
 version = "0.0.1"
 dependencies = [
  "codecite-core",
- "ego-tree",
+ "codecite-spec",
  "globset",
  "prost",
  "pulldown-cmark",
@@ -322,6 +322,7 @@ name = "codecite-mcp"
 version = "0.0.1"
 dependencies = [
  "codecite-core",
+ "codecite-spec",
  "jsonschema",
  "rmcp",
  "rusqlite",
@@ -331,6 +332,23 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
+]
+
+[[package]]
+name = "codecite-spec"
+version = "0.0.1"
+dependencies = [
+ "codecite-core",
+ "ego-tree",
+ "proptest",
+ "regex",
+ "rusqlite",
+ "schemars",
+ "scraper",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
 ]
 
 [[package]]

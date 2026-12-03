@@ -13,7 +13,8 @@ codecite then:
 - lists a section's MUST and SHOULD rules (`requirements`), and what changed
   between two pinned versions of a spec (`diff`).
 
-Pin a spec as a `document` source with `use = "quote"`, as the
+Pin a spec as a `document` source with `use = "quote"` and `adapter = "spec"`
+(without the adapter a page is a generic document), as the
 [manifest reference](reference.md#write-a-manifest) shows. `search --only spec`
 and `grep --only spec` keep spec results only.
 

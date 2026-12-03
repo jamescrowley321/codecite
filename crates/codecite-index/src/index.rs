@@ -11,17 +11,17 @@ use std::time::{Duration, Instant};
 use codecite_core::freshness::Snapshot;
 use codecite_core::{
     ChunkRecord, DocumentRecord, IndexRun, ManifestPin, RoleGlobs, RuleScope, RunCounts,
-    ScipDocument, ScipSummary, SourceRecord, SpecAliases, Store, SymbolRecord,
+    ScipDocument, ScipSummary, SourceRecord, Store, SymbolRecord,
 };
 use sha2::{Digest, Sha256};
 
 use crate::{
-    CHUNKER_VERSION, Checkout, Chunker, Chunks, Clones, DocumentSource, Error, Fetcher, GitSource,
-    GuidanceError, GuidanceRule, GuidanceSource, Language, LicenseClass, LocalSource, LocalTree,
-    MAX_DOCUMENT_SIZE, Manifest, Result, SkipReason, Source, SpecError, SpecSection, WalkOptions,
-    decode_scip, document::split_document, manifest::excluded, read_scip_bytes, split_guidance,
-    split_spec, walk_local,
+    Adapter, CHUNKER_VERSION, Checkout, Chunker, Chunks, Clones, DocumentSource, Error, Fetcher,
+    GitSource, GuidanceError, GuidanceRule, GuidanceSource, Language, LicenseClass, LocalSource,
+    LocalTree, MAX_DOCUMENT_SIZE, Manifest, Result, SkipReason, Source, WalkOptions, decode_scip,
+    document::split_document, manifest::excluded, read_scip_bytes, split_guidance, walk_local,
 };
+use codecite_spec::{SpecError, SpecSection, split_spec};
 
 /// What an index run did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -51,6 +51,13 @@ pub struct IndexSummary {
     /// Guidance read from a `path` with no `sha256` pin, whose rules reach
     /// agents whatever the file says now.
     pub unpinned_guidance: Vec<String>,
+    /// Document sources with `adapter = "spec"` whose page the spec reader
+    /// found in no spec layout, so they are generic documents.
+    pub spec_refused: Vec<String>,
+    /// Document sources stored as a spec whose manifest no longer names the
+    /// spec adapter, as one written before the key existed doesn't, so they
+    /// were split as generic documents.
+    pub spec_adapter_dropped: Vec<String>,
     /// What each source's SCIP index added, by source name.
     pub scip: Vec<(String, ScipSummary)>,
     /// Sources whose SCIP index has no `scip_sha256` pin, so its symbols and
@@ -365,7 +372,7 @@ fn index_sources(
         )?);
     }
     summary.removed_sources = store.delete_sources_except(&keep)?;
-    store.set_aliases(&aliases)?;
+    store.set_aliases(aliases.iter())?;
     store.set_indexed_at(manifest.max_age_days)?;
     summary.elapsed = started.elapsed();
     Ok(summary)
@@ -373,8 +380,8 @@ fn index_sources(
 
 /// The aliases of every document the run indexes. An alias that names two
 /// documents is [`Error::DuplicateAlias`], found before anything is written.
-fn document_aliases(manifest: &Manifest) -> Result<SpecAliases> {
-    let mut aliases = SpecAliases::new();
+fn document_aliases(manifest: &Manifest) -> Result<codecite_spec::SpecAliases> {
+    let mut aliases = codecite_spec::SpecAliases::new();
     for source in &manifest.sources {
         let (name, names) = match source {
             Source::Document(doc) => (&doc.name, &doc.aliases),
@@ -669,24 +676,78 @@ fn index_document(
     // A document source holds one document, stored under its name.
     let path = doc.name.as_str();
     let hash = Sha256::digest(bytes);
-    // The same bytes split the same way by the same chunker, unless the
-    // version was stored as guidance: Markdown with no text of its own,
-    // split into rules.
-    if store
+    // How this run splits the page: through the spec reader only when the
+    // manifest names it, and then only when the page is in a spec layout.
+    let wants_spec = match doc.adapter {
+        Some(Adapter::Spec) => true,
+        None => false,
+    };
+    // The same bytes split the same way by the same chunker are left as
+    // they are, unless the version was stored as guidance (Markdown with no
+    // text of its own, split into rules) or by the other splitter: a spec
+    // keeps no text, a generic document keeps its own.
+    let stored_as_spec = if store
         .stored_documents(source_id)?
         .get(path)
         .is_some_and(|old| old.is_current(&hash, CHUNKER_VERSION))
         && !stored_as_guidance(store, source_id, path)?
     {
+        Some(!store.document_has_text(source_id, path)?)
+    } else {
+        None
+    };
+    if stored_as_spec == Some(wants_spec) {
         summary.unchanged += 1;
         return Ok(source_id);
+    }
+    let hex = crate::fetch::hex(&hash);
+    // Stored generic because the spec reader refused these bytes before:
+    // it would again, so the page isn't read.
+    if wants_spec
+        && stored_as_spec == Some(false)
+        && store.adapter_refused(SPEC_ADAPTER, &hex, CHUNKER_VERSION)?
+    {
+        summary.spec_refused.push(doc.name.clone());
+        summary.unchanged += 1;
+        return Ok(source_id);
+    }
+    if stored_as_spec == Some(true) && !wants_spec {
+        summary.spec_adapter_dropped.push(doc.name.clone());
     }
 
     let page = std::str::from_utf8(bytes).map_err(|_| Error::DocumentNotUtf8 {
         name: doc.name.clone(),
     })?;
-    let written = match split_spec(page) {
-        Ok(spec) => {
+    let spec = if wants_spec {
+        #[cfg(test)]
+        SPEC_READS.set(SPEC_READS.get() + 1);
+        match split_spec(page) {
+            Ok(spec) => Some(spec),
+            // The manifest named the adapter, so a page in no layout it
+            // reads is reported, and remembered so the next run needn't
+            // read it to know.
+            Err(SpecError::UnknownFormat) => {
+                store.set_adapter_refused(SPEC_ADAPTER, &hex, CHUNKER_VERSION)?;
+                summary.spec_refused.push(doc.name.clone());
+                None
+            }
+            Err(source) => {
+                return Err(Error::SpecRead {
+                    name: doc.name.clone(),
+                    source,
+                });
+            }
+        }
+    } else {
+        None
+    };
+    // The spec adapter on a page in no spec layout: generic, as stored.
+    if spec.is_none() && stored_as_spec == Some(false) {
+        summary.unchanged += 1;
+        return Ok(source_id);
+    }
+    let written = match spec {
+        Some(spec) => {
             let step_numbers: Vec<Vec<String>> = spec
                 .sections
                 .iter()
@@ -709,7 +770,7 @@ fn index_document(
         }
         // Any other page is split at its own headings, like a file in a
         // repository, and keeps the text its lines count in.
-        Err(SpecError::UnknownFormat) => {
+        None => {
             let generic = split_document(page, &doc.url);
             store.write_split_document(
                 source_id,
@@ -744,6 +805,17 @@ fn index_document(
     summary.chunks += written;
     summary.written += 1;
     Ok(source_id)
+}
+
+/// The adapter name [`Store::set_adapter_refused`] records the spec
+/// reader's refusals under, as the manifest names it.
+const SPEC_ADAPTER: &str = "spec";
+
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread's index runs read a page with the spec
+    /// reader.
+    static SPEC_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Whether the document at `path` in the source was stored as guidance:
@@ -1031,6 +1103,18 @@ impl fmt::Display for IndexSummary {
                 "scip {name} is not pinned: give it a scip_sha256 so a changed index stops the run until it is reviewed"
             )?;
         }
+        for name in &self.spec_refused {
+            writeln!(
+                f,
+                "document {name} is not in a spec layout the spec adapter reads, so it is a generic document"
+            )?;
+        }
+        for name in &self.spec_adapter_dropped {
+            writeln!(
+                f,
+                "document {name} was read as a spec and is now a generic document: give it adapter = \"spec\" to keep its sections"
+            )?;
+        }
         for name in &self.unpinned_guidance {
             writeln!(
                 f,
@@ -1086,6 +1170,7 @@ mod tests {
             aliases: Vec::new(),
             obsoleted_by: None,
             updated_by: None,
+            adapter: Some(Adapter::Spec),
         })
     }
 
@@ -1575,9 +1660,12 @@ mod tests {
 
         // `read` resolves a rule's citation and the alias, as for a spec.
         let store = Store::open_read_only(&corpus.path()).unwrap();
-        let read = store
-            .read("House Rules §1.1", &codecite_core::ReadOptions::default())
-            .unwrap();
+        let read = codecite_spec::read(
+            &store,
+            "House Rules §1.1",
+            &codecite_core::ReadOptions::default(),
+        )
+        .unwrap();
         let hash = &sha256(RULES)[..12];
         assert_eq!(
             read.citation,
@@ -2919,6 +3007,122 @@ mod tests {
         assert_eq!((again.unchanged, again.written), (1, 0));
     }
 
+    /// [`document`] with no adapter: the page is split at its headings.
+    fn generic_document(url: String, sha256: &str) -> Source {
+        let mut source = document(url, sha256);
+        if let Source::Document(d) = &mut source {
+            d.adapter = None;
+        }
+        source
+    }
+
+    #[test]
+    fn a_spec_page_is_read_as_a_spec_only_through_the_adapter() {
+        let server = Server::start();
+        server.set("/rfc9449.html", SPEC);
+        let corpus = Corpus::new();
+        let url = server.url("/rfc9449.html");
+        let generic = manifest(vec![generic_document(url.clone(), &sha256(SPEC))]);
+        let spec = manifest(vec![document(url, &sha256(SPEC))]);
+        let numbered = |corpus: &Corpus| -> Vec<String> {
+            generic_rows(corpus)
+                .1
+                .into_iter()
+                .filter_map(|(_, number, ..)| number)
+                .collect()
+        };
+
+        // Without the adapter an RFC is a generic document: it keeps its
+        // text and its chunks carry no section numbers.
+        corpus.index(&generic);
+        let ((language, text), chunks) = generic_rows(&corpus);
+        assert_eq!(language.as_deref(), Some("html"));
+        assert!(text.is_some());
+        assert!(numbered(&corpus).is_empty(), "{chunks:?}");
+
+        // Naming the adapter re-splits the same bytes into sections.
+        let summary = corpus.index(&spec);
+        assert_eq!((summary.unchanged, summary.written), (0, 1));
+        let ((language, text), _) = generic_rows(&corpus);
+        assert_eq!((language, text), (None, None));
+        assert!(numbered(&corpus).contains(&"4.3".to_owned()));
+        let again = corpus.index(&spec);
+        assert_eq!((again.unchanged, again.written), (1, 0));
+
+        // Dropping it again stores the generic split back.
+        let summary = corpus.index(&generic);
+        assert_eq!((summary.unchanged, summary.written), (0, 1));
+        assert!(generic_rows(&corpus).0.1.is_some());
+        assert!(numbered(&corpus).is_empty());
+    }
+
+    #[test]
+    fn a_page_the_spec_adapter_refuses_is_reported_and_read_once() {
+        let server = Server::start();
+        server.set("/notes.html", PLAIN);
+        let corpus = Corpus::new();
+        let url = server.url("/notes.html");
+        let generic = manifest(vec![generic_document(url.clone(), &sha256(PLAIN))]);
+        let spec = manifest(vec![document(url, &sha256(PLAIN))]);
+
+        // Stored without the adapter first: no refusal to report.
+        let summary = corpus.index(&generic);
+        assert!(summary.spec_refused.is_empty(), "{summary:?}");
+
+        // Naming the adapter reads the page once, finds no spec layout,
+        // leaves the generic split stored and says so.
+        SPEC_READS.set(0);
+        let summary = corpus.index(&spec);
+        assert_eq!(summary.spec_refused, ["rfc9449"]);
+        assert_eq!((summary.unchanged, summary.written), (1, 0));
+        assert_eq!(SPEC_READS.get(), 1);
+        assert!(summary.to_string().contains(
+            "document rfc9449 is not in a spec layout the spec adapter reads, so it is a generic document"
+        ));
+
+        // The next run knows the answer without reading the page again.
+        let again = corpus.index(&spec);
+        assert_eq!(again.spec_refused, ["rfc9449"]);
+        assert_eq!((again.unchanged, again.written), (1, 0));
+        assert_eq!(SPEC_READS.get(), 1);
+
+        // A fresh corpus writes the generic split, reports it, and keeps
+        // the answer too.
+        let fresh = Corpus::new();
+        SPEC_READS.set(0);
+        let summary = fresh.index(&spec);
+        assert_eq!(summary.spec_refused, ["rfc9449"]);
+        assert_eq!((summary.unchanged, summary.written), (0, 1));
+        assert!(generic_rows(&fresh).0.1.is_some());
+        let again = fresh.index(&spec);
+        assert_eq!(again.spec_refused, ["rfc9449"]);
+        assert_eq!((again.unchanged, again.written), (1, 0));
+        assert_eq!(SPEC_READS.get(), 1);
+    }
+
+    #[test]
+    fn a_spec_whose_manifest_drops_the_adapter_is_reported() {
+        let server = Server::start();
+        server.set("/rfc9449.html", SPEC);
+        let corpus = Corpus::new();
+        let url = server.url("/rfc9449.html");
+        let spec = manifest(vec![document(url.clone(), &sha256(SPEC))]);
+        let generic = manifest(vec![generic_document(url, &sha256(SPEC))]);
+
+        let summary = corpus.index(&spec);
+        assert!(summary.spec_adapter_dropped.is_empty(), "{summary:?}");
+        // A manifest from before the adapter existed: the stored spec is
+        // split generic again, and the run says how to keep its sections.
+        let summary = corpus.index(&generic);
+        assert_eq!(summary.spec_adapter_dropped, ["rfc9449"]);
+        assert!(summary.to_string().contains(
+            "document rfc9449 was read as a spec and is now a generic document: give it adapter = \"spec\" to keep its sections"
+        ));
+        // Once it is generic there is nothing more to say.
+        let again = corpus.index(&generic);
+        assert!(again.spec_adapter_dropped.is_empty(), "{again:?}");
+    }
+
     #[test]
     fn a_markdown_page_is_indexed_as_markdown() {
         let server = Server::start();
@@ -2990,7 +3194,11 @@ mod tests {
         }
         corpus.index(&manifest(vec![doc.clone()]));
         let store = Store::open_read_only(&corpus.path()).unwrap();
-        let aliases = store.aliases().unwrap();
+        let pairs = store.aliases().unwrap();
+        let aliases: codecite_spec::SpecAliases = pairs
+            .iter()
+            .map(|(alias, name)| (alias.as_str(), name.as_str()))
+            .collect();
         assert_eq!(aliases.get("dpop"), Some("rfc9449"));
         assert_eq!(aliases.get("OAuth DPoP"), Some("rfc9449"));
         drop(store);
@@ -3038,6 +3246,8 @@ mod tests {
             skipped_sources: vec![("client".into(), "use = \"excluded\"")],
             removed_sources: vec!["old".into()],
             unpinned_guidance: vec!["rules".into()],
+            spec_refused: vec!["notes".into()],
+            spec_adapter_dropped: vec!["rfc6749".into()],
             unpinned_scip: vec!["app".into()],
             scip: vec![(
                 "app".into(),
@@ -3068,6 +3278,8 @@ mod tests {
              scip app: 2 documents, 6 symbols given SCIP IDs, 3 added, 30 occurrences, 12 edges; \
              1 documents the source doesn't have; 2 past the end of their file; 1 IDs already defined by lib\n\
              scip app is not pinned: give it a scip_sha256 so a changed index stops the run until it is reviewed\n\
+             document notes is not in a spec layout the spec adapter reads, so it is a generic document\n\
+             document rfc6749 was read as a spec and is now a generic document: give it adapter = \"spec\" to keep its sections\n\
              guidance rules is not pinned: give it a sha256 so a changed rule stops the run until it is reviewed\n\
              elapsed: 1.25s"
         );
@@ -3080,7 +3292,7 @@ mod tests {
         include_str!("../tests/fixtures/spec/backchannel-1_0-final.html");
 
     /// Indexes both Back-Channel Logout versions and diffs `section`.
-    fn backchannel_diff(section: &str) -> codecite_core::DiffResult {
+    fn backchannel_diff(section: &str) -> codecite_spec::DiffResult {
         let server = Server::start();
         server.set("/current.html", BACKCHANNEL);
         server.set("/final.html", BACKCHANNEL_FINAL);
@@ -3098,16 +3310,16 @@ mod tests {
             version("/final.html", BACKCHANNEL_FINAL, false),
         ]));
         let store = Store::open_read_only(&corpus.path()).unwrap();
-        store
-            .diff(
-                "openid-connect-backchannel-1_0",
-                &codecite_core::DiffOptions {
-                    section: Some(section),
-                    allow_stale: true,
-                    ..Default::default()
-                },
-            )
-            .unwrap()
+        codecite_spec::diff(
+            &store,
+            "openid-connect-backchannel-1_0",
+            &codecite_spec::DiffOptions {
+                section: Some(section),
+                allow_stale: true,
+                ..Default::default()
+            },
+        )
+        .unwrap()
     }
 
     #[test]

@@ -5,8 +5,8 @@
 use scraper::Html;
 
 use crate::chunk::{self, Chunk, Heading, Lines};
-use crate::spec::line_number;
-use crate::spec::render::{self, Layout};
+use codecite_spec::html::{self as render, Layout};
+use codecite_spec::line_number;
 
 /// How a fetched page's bytes are read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

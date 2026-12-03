@@ -299,6 +299,7 @@ mod tests {
             aliases: Vec::new(),
             obsoleted_by: None,
             updated_by: None,
+            adapter: None,
         }
     }
 

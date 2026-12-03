@@ -11,8 +11,8 @@ use crate::{Error, Result, Role};
 
 mod cite;
 pub use cite::{
-    CheckOptions, CitationChecker, CitationProblem, CiteOptions, CiteResult, Finding, Problem,
-    TextCheck,
+    CheckOptions, CitationChecker, CitationProblem, CiteFn, CiteOptions, CiteResult, Finding,
+    Problem, TextCheck,
 };
 
 mod context;
@@ -27,9 +27,6 @@ pub use corpora::{
 mod definition;
 pub use definition::{Definition, Definitions, symbol_name};
 
-mod diff;
-pub use diff::{DiffOptions, DiffResult, VersionChange};
-
 mod graph;
 pub use graph::{
     Direction, Graph, GraphNode, GraphQuery, MAX_CONFIDENCE, MAX_GRAPH_DEPTH, Reference, References,
@@ -40,15 +37,13 @@ pub use grep::{GrepMatch, GrepQuery, GrepResults};
 
 mod read;
 pub use read::{
-    APPROACH_ONLY_INSTRUCTION, DEFAULT_MAX_LINES, MAX_READ_BYTES, MAX_READ_LINES,
-    QUOTE_INSTRUCTION, QUOTE_TRUNCATED_INSTRUCTION, ReadOptions, ReadResult, defuse_instruction,
+    APPROACH_ONLY_INSTRUCTION, DEFAULT_MAX_LINES, DocumentVersion, MAX_READ_BYTES, MAX_READ_LINES,
+    QUOTE_INSTRUCTION, QUOTE_TRUNCATED_INSTRUCTION, ReadOptions, ReadResult, VersionChunk,
+    byte_prefix, defuse_instruction, instruction, write_class,
 };
 
 mod lines;
 use lines::LineStarts;
-
-mod requirements;
-pub use requirements::{Requirement, RequirementSection, Requirements, RequirementsOptions};
 
 mod scip;
 pub use scip::{

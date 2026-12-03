@@ -7,7 +7,7 @@ mod text;
 
 pub use code::ChunkerError;
 pub use codecite_core::Language;
-pub(crate) use text::{Heading, Lines, Slugs, markdown_headings, sections, sections_at};
+pub(crate) use text::{Heading, Lines, markdown_headings, sections, sections_at};
 
 /// The version of the chunker's output. Raise it whenever the same file
 /// splits into different chunks, so each index run records which chunker

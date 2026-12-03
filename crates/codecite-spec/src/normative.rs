@@ -1,7 +1,8 @@
 //! Normative statements: the sentences and claim or parameter table rows
 //! of a spec section that require something, found in its stored text.
 
-use crate::{Keyword, requirement_keywords};
+use crate::requirement_keywords;
+use codecite_core::Keyword;
 
 /// How strongly a statement requires something.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -252,7 +253,7 @@ fn ends_sentence(before: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Keyword;
+    use codecite_core::Keyword;
 
     /// Back-Channel Logout 1.0 §2.4 as the OpenID layout renders it,
     /// abridged: one line per paragraph and per definition term and value.
