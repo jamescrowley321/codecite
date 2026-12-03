@@ -146,7 +146,9 @@ ln -s post-commit .git/hooks/post-merge
   finishes` and exits 0. Every run that holds the lock, with or without
   `--if-stale`, checks for the marker when it finishes and indexes again
   while it is there and the corpus is stale, so a commit made during a run
-  is in the corpus once that run ends.
+  is in the corpus once that run ends. It reads the manifest (or
+  `.codecite.toml`) again before each recheck, so an edit to it made during
+  a run is in the corpus too.
 - **No SCIP.** A hook-driven run never starts a SCIP indexer; only a
   repository trusted in per-user config may (#236).
 

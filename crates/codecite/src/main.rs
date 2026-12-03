@@ -755,6 +755,7 @@ fn index_repo(if_stale: bool) -> anyhow::Result<()> {
 }
 
 /// Where an index run's manifest came from.
+#[derive(Clone, Copy)]
 enum IndexFrom<'a> {
     /// A manifest file, at this canonical path.
     Manifest(&'a Path),
@@ -816,8 +817,10 @@ fn run_index(manifest: &Manifest, from: IndexFrom<'_>, if_stale: bool) -> anyhow
     index_until_settled(
         &mut store,
         if_stale,
-        |store| Ok(is_stale(store, manifest)),
-        |store| {
+        manifest.clone(),
+        || reload(corpus, from),
+        |store, manifest| Ok(is_stale(store, manifest)),
+        |store, manifest| {
             let summary = index_corpus(store, manifest, &WalkOptions::default(), &fetcher, &clones)
                 .with_context(|| format!("indexing corpus `{corpus}`"))?;
             match from {
@@ -833,32 +836,64 @@ fn run_index(manifest: &Manifest, from: IndexFrom<'_>, if_stale: bool) -> anyhow
     )
 }
 
-/// Indexes the corpus `store` holds the lock on, then indexes it again for
-/// as long as another run leaves the rerun marker and `stale` says the
-/// corpus needs it, so a change made during a run is never left out.
+/// Indexes the corpus `store` holds the lock on from `manifest`, then
+/// indexes it again for as long as another run leaves the rerun marker and
+/// `stale` says the corpus needs it, so a change made during a run is
+/// never left out.
 ///
 /// A marker already there when the lock was taken is dropped, since this
 /// run is about to index anyway. With `check_first`, as for `--if-stale`,
 /// the first pass also runs only when `stale`: the run this one raced may
 /// have just published. The marker is removed before each recheck, so one
-/// left during a recheck or a pass asks for one more.
-fn index_until_settled(
+/// left during a recheck or a pass asks for one more. Each recheck first
+/// reads the manifest again with `reload`, so an edit to it (a corpus's
+/// manifest file, a work tree's `.codecite.toml`) made during a pass is
+/// both what the recheck compares against and what the next pass indexes.
+fn index_until_settled<M>(
     store: &mut Store,
     check_first: bool,
-    mut stale: impl FnMut(&Store) -> anyhow::Result<bool>,
-    mut index: impl FnMut(&mut Store) -> anyhow::Result<()>,
+    mut manifest: M,
+    mut reload: impl FnMut() -> anyhow::Result<M>,
+    mut stale: impl FnMut(&Store, &M) -> anyhow::Result<bool>,
+    mut index: impl FnMut(&mut Store, &M) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
     store.take_rerun()?;
-    let mut due = !check_first || stale(store)?;
+    let mut due = !check_first || stale(store, &manifest)?;
     loop {
         if due {
-            index(store)?;
+            index(store, &manifest)?;
         }
         if !store.take_rerun()? {
             return Ok(());
         }
-        due = stale(store)?;
+        manifest = reload()?;
+        due = stale(store, &manifest)?;
     }
+}
+
+/// The manifest of corpus `corpus` read again from where this run first
+/// read it: the manifest file, or the work tree's `.codecite.toml`.
+///
+/// # Errors
+///
+/// When it can't be read, or now names another corpus, whose file this run
+/// doesn't hold.
+fn reload(corpus: &str, from: IndexFrom<'_>) -> anyhow::Result<Manifest> {
+    let (manifest, path) = match from {
+        IndexFrom::Manifest(path) => (
+            Manifest::load(path).with_context(|| format!("reading manifest {}", path.display()))?,
+            path.to_owned(),
+        ),
+        IndexFrom::WorkTree(root) => (RepoCorpus::discover(root)?.manifest, root.join(CONFIG_FILE)),
+    };
+    if manifest.name != corpus {
+        bail!(
+            "{} now names corpus `{}`, not `{corpus}`; run codecite index again to index it",
+            path.display(),
+            manifest.name
+        );
+    }
+    Ok(manifest)
 }
 
 /// Whether an `--if-stale` run must index the corpus file at `path`: it is
@@ -1985,11 +2020,13 @@ mod tests {
         index_until_settled(
             &mut store,
             false,
-            |_| {
+            (),
+            || Ok(()),
+            |_, ()| {
                 checks += 1;
                 Ok(true)
             },
-            |_| {
+            |_, ()| {
                 runs += 1;
                 Ok(())
             },
@@ -2008,11 +2045,13 @@ mod tests {
         index_until_settled(
             &mut store,
             false,
-            |_| {
+            (),
+            || Ok(()),
+            |_, ()| {
                 checks += 1;
                 Ok(true)
             },
-            |_| {
+            |_, ()| {
                 runs += 1;
                 if runs == 1 {
                     Store::mark_rerun(&path).unwrap();
@@ -2029,11 +2068,13 @@ mod tests {
         index_until_settled(
             &mut store,
             false,
-            |_| {
+            (),
+            || Ok(()),
+            |_, ()| {
                 checks += 1;
                 Ok(false)
             },
-            |_| {
+            |_, ()| {
                 runs += 1;
                 Store::mark_rerun(&path).unwrap();
                 Ok(())
@@ -2054,11 +2095,13 @@ mod tests {
         index_until_settled(
             &mut store,
             true,
-            |_| {
+            (),
+            || Ok(()),
+            |_, ()| {
                 checks += 1;
                 Ok(false)
             },
-            |_| {
+            |_, ()| {
                 runs += 1;
                 Ok(())
             },
@@ -2105,15 +2148,11 @@ mod tests {
         index_until_settled(
             &mut store,
             false,
-            |store| Ok(is_stale(store, &corpus.manifest)),
-            |store| {
-                index_corpus(
-                    store,
-                    &corpus.manifest,
-                    &WalkOptions::default(),
-                    &fetcher,
-                    &clones,
-                )?;
+            corpus.manifest.clone(),
+            || Ok(RepoCorpus::discover(&repo)?.manifest),
+            |store, manifest| Ok(is_stale(store, manifest)),
+            |store, manifest| {
+                index_corpus(store, manifest, &WalkOptions::default(), &fetcher, &clones)?;
                 runs += 1;
                 if runs == 1 {
                     // A commit lands after the walk, and its hook finds
@@ -2146,6 +2185,83 @@ mod tests {
         assert!(
             hits.iter().any(|hit| hit.citation.contains("retry.rs")),
             "{hits:?}"
+        );
+    }
+
+    #[test]
+    fn a_config_edit_made_during_an_index_is_indexed_before_the_holder_lets_go() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("app");
+        fs::create_dir_all(&repo).unwrap();
+        let git = |args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args([
+                    "-c",
+                    "user.name=codecite",
+                    "-c",
+                    "user.email=codecite@example.com",
+                ])
+                .args(["-c", "commit.gpgsign=false"])
+                .args(args)
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_WORK_TREE")
+                .env_remove("GIT_INDEX_FILE")
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        // An ignored `.codecite.toml`: editing it moves neither HEAD nor
+        // any listed file, so only the manifest's hash shows the edit.
+        fs::write(repo.join(".git/info/exclude"), ".codecite.toml\n").unwrap();
+        fs::write(repo.join("README.md"), "# App\n").unwrap();
+        fs::write(repo.join("notes.md"), "# Notes\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "docs"]);
+        let first = RepoCorpus::discover(&repo).unwrap().manifest;
+        let path = tmp.path().join("app.db");
+        let mut store = Store::open_for_index(&path).unwrap();
+        let fetcher = Fetcher::new(tmp.path().join("documents"));
+        let clones = Clones::new(tmp.path().join("repos"));
+        let mut indexed = Vec::new();
+        index_until_settled(
+            &mut store,
+            false,
+            first.clone(),
+            || reload("app", IndexFrom::WorkTree(&repo)),
+            |store, manifest| Ok(is_stale(store, manifest)),
+            |store, manifest| {
+                index_corpus(store, manifest, &WalkOptions::default(), &fetcher, &clones)?;
+                indexed.push(manifest.sha256.clone());
+                if indexed.len() == 1 {
+                    // The config is edited after the walk, and a hook run
+                    // finds the lock held.
+                    fs::write(repo.join(".codecite.toml"), "exclude = [\"notes.md\"]\n").unwrap();
+                    Store::mark_rerun(&path).unwrap();
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+        let edited = RepoCorpus::discover(&repo).unwrap().manifest;
+        assert_ne!(edited.sha256, first.sha256);
+        assert_eq!(indexed, [first.sha256.clone(), edited.sha256.clone()]);
+        assert_eq!(store.manifest_hash().unwrap(), Some(edited.sha256.clone()));
+        assert!(!is_stale(&store, &edited));
+    }
+
+    #[test]
+    fn a_reload_that_names_another_corpus_fails() {
+        let tmp = tempfile::tempdir().unwrap();
+        let manifest = tmp.path().join("app.toml");
+        fs::write(&manifest, "name = \"other\"\n").unwrap();
+        let err = reload("app", IndexFrom::Manifest(&manifest)).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("now names corpus `other`, not `app`"),
+            "{err:#}"
         );
     }
 
