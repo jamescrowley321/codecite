@@ -113,7 +113,7 @@ def sanitise(text: str, run_dir: Path, extra: list[Path] = ()) -> str:
             line = next(line for line in text.splitlines() if leak in line)
             raise LeakError(f'output holds a host path ({leak!r}): {line}')
     for path in host_paths(run_dir, extra):
-        found = re.search(rf'(?<![\w./~-]){re.escape(path)}(?![\w.-])', text)
+        found = re.search(rf'(?<![\w./~-]){re.escape(path)}(?![\w-])(?!\.[\w-])', text)
         if found:
             line = next(line for line in text.splitlines() if found.group(0) in line)
             raise LeakError(f'output holds a host path ({path!r}): {line}')
@@ -122,12 +122,16 @@ def sanitise(text: str, run_dir: Path, extra: list[Path] = ()) -> str:
 
 def host_paths(run_dir: Path, extra) -> list[str]:
     """This host's own paths, matched only where a path starts: never `/`, so a root
-    home or a checkout at `/linux` can't flag `include/linux/fs.h`."""
+    home or a checkout at `/linux` can't flag `include/linux/fs.h`. The home counts only
+    when the run or a checkout is under it, so HOME=/root can't flag kernel source
+    that names "/root"."""
     try:
-        home = [Path.home()]
+        home = Path.home()
     except RuntimeError:  # HOME unset
-        home = []
-    paths = [str(p) for p in (*home, run_dir, *extra)]
+        home = None
+    work = [run_dir, *extra]
+    homes = [home] if home and any(p.is_relative_to(home) for p in work) else []
+    paths = [str(p) for p in (*homes, *work)]
     return [p for p in paths if p.startswith('/') and p.rstrip('/')]
 
 
@@ -225,7 +229,8 @@ def parse_markers(doc: str) -> list[tuple[str, str, int]]:
         body = []
         for j in range(i + 2, len(lines)):
             # CommonMark: a closing fence may be indented up to three spaces.
-            indent = len(lines[j]) - len(lines[j].lstrip(' '))
+            expanded = lines[j].expandtabs(4)
+            indent = len(expanded) - len(expanded.lstrip(' '))
             closing = lines[j].strip()
             if indent < 4 and closing.startswith(fence.group(1)) and not closing.strip('`'):
                 break

@@ -233,13 +233,30 @@ def test_find_tool_keeps_a_proxy_symlink(tmp_path, monkeypatch):
     assert de.find_tool('rust-analyzer') == str(tmp_path / 'rust-analyzer')
 
 
-def test_sanitise_rejects_a_custom_run_dir_and_home(tmp_path, monkeypatch):
-    run = tmp_path / 'elsewhere' / 'run'
-    with pytest.raises(de.LeakError):
+def test_sanitise_rejects_a_custom_run_dir_and_home(monkeypatch):
+    # Outside every LEAKS prefix, so only host_paths can catch them.
+    run = Path('/srv/alice/run')
+    with pytest.raises(de.LeakError, match='/srv/alice'):
         de.sanitise(f'log at {run}/index/linux.err', run)
     monkeypatch.setattr(de.Path, 'home', lambda: Path('/srv/alice'))
     with pytest.raises(de.LeakError):
         de.sanitise('cloned into /srv/alice/src/x', run)
+
+
+def test_sanitise_catches_a_path_ending_a_sentence():
+    with pytest.raises(de.LeakError):
+        de.sanitise('kernel at /linux.', Path('/srv/run'), extra=[Path('/linux')])
+
+
+def test_sanitise_ignores_a_home_holding_none_of_the_run(monkeypatch):
+    monkeypatch.setattr(de.Path, 'home', lambda: Path('/root'))
+    text = 'init_mkdir("/root", 0700);'
+    assert de.sanitise(text, Path('/srv/run'), extra=[Path('/srv/linux')]) == text
+
+
+def test_parse_markers_tab_indented_fence_does_not_close():
+    doc = '<!-- example: one -->\n```console\n$ x\n\t```\n```\n'
+    assert de.parse_markers(doc) == [('one', '$ x\n\t```', 1)]
 
 
 def test_sanitise_rejects_extra_paths_and_macos_paths(tmp_path):
