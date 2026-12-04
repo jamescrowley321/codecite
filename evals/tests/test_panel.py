@@ -64,3 +64,11 @@ def test_dispatch_tools_choice_uses_panel_log_and_artifact_name():
     assert "options: [ab, aa, baseline, assist, plugin, tools]" in workflow
     assert "inputs.arms == 'tools' && '-tools'" in workflow
     assert "eval-logs-${{ env.RUN_NAME }}-${{ env.LOG_TASK }}" in workflow
+
+
+def test_evals_run_only_on_dispatch_while_paused():
+    # #388: the agent evals are paused; a PR's label starts nothing.
+    workflow = (config.ROOT / ".github/workflows/evals.yml").read_text()
+    triggers = workflow.split("\non:\n", 1)[1].split("\n    inputs:", 1)[0]
+    assert "pull_request" not in triggers
+    assert "workflow_dispatch:" in triggers

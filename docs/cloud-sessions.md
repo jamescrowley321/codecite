@@ -57,8 +57,9 @@ comment reaches the session working it.
 A session opens a PR against `main` and answers the review. After pushing
 fixes it comments `@claude review this PR` for a fresh one; the session posts
 as James, so the workflow's owner check lets it through. If the
-change touches indexing, search, ranking or the CLI's output, it adds the
-`eval` label, and the eval workflow posts the quick A/B scorecard on the PR.
+change touches indexing, search, ranking or the CLI's output, it reports the
+`bench` job's retrieval and history benchmarks on the PR; the agent evals are
+paused (#388).
 Sessions never merge.
 
 ## If the first session looks wrong

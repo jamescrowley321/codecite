@@ -105,16 +105,14 @@ loop.
    pass needs nothing). After pushing fixes, comment `@claude review this PR`
    to get a fresh review of the new head. After three review rounds, stop and
    summarise what's left in a PR comment.
-6. **Ask for an eval.** If the PR changes indexing, search, ranking or the
-   CLI's output, add the `eval` label. The eval workflow runs the quick A/B
-   eval, the gate run, once, on the gating panel (Claude Code on Haiku, Sonnet
-   and Opus), and keeps its scorecard in one PR comment;
-   to rerun it on a new head, take the label off and put it back. At most
-   `EVALS_DAILY_MAX` runs (default 6) start in any 24 hours. OpenRouter bills
-   per token and runs only on a dispatch with `openrouter: true`, never on a
-   PR's label (`evals/README.md`, Spend limits). A quick loss is rerun at the full tier's epochs (10 by default) before it blocks (the
-   workflow dispatched with `tier: full` on the losing task), so say so on the
-   PR. Tokens are reported and never decide the verdict.
+6. **Report the benchmarks.** If the PR changes indexing, search, ranking or
+   the CLI's output, the deterministic benchmarks decide it: the `bench`
+   job's retrieval benchmark (recall@10) and history benchmark (against git
+   grep and the popular-files floor). Say in the PR what they report and how
+   that compares with `main`; a drop is a finding to fix or explain. For
+   speed, run `experiments/cli-vs-rg` and give its numbers with the machine.
+   The agent evals are paused (#388): don't add the `eval` label and don't
+   dispatch the eval workflow.
 7. **Stop there.** James merges. Don't merge your own PR.
 
 ## Repository settings
