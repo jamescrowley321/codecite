@@ -38,8 +38,8 @@ def test_panel_logs_and_retries_only_its_arm_set(tmp_path, arms, run_name):
 
 
 
-@pytest.mark.parametrize("tier", ["quick", "full"])
-def test_openrouter_panel_runs_amazon_ergo_on_every_tier(tmp_path, tier):
+def openrouter_panel(tmp_path, tier, **extra):
+    """Run panel.sh with OpenRouter on and a stub uv; return the result and the OpenRouter models it ran."""
     inspect = tmp_path / "inspect"
     inspect.mkdir()
     shutil.copy(config.EVALS_DIR / "inspect/panel.sh", inspect / "panel.sh")
@@ -53,11 +53,52 @@ def test_openrouter_panel_runs_amazon_ergo_on_every_tier(tmp_path, tier):
     uv.chmod(0o755)
     calls = tmp_path / "calls"
     env = {"PATH": f"{bin_dir}:{os.defpath}", "HOME": str(tmp_path), "CLAUDE_CODE_OAUTH_TOKEN": "test-only",
-           "OPENROUTER": "1", "OPENROUTER_API_KEY": "test-only", "CALLS": str(calls)}
-    subprocess.run([str(inspect / "panel.sh"), tier], env=env, check=True, capture_output=True, text=True)
-    (line,) = [line for line in calls.read_text().splitlines() if "/openrouter --display" in line]
-    models = line.split("--model ", 1)[1].split(" ", 1)[0].split(",")
+           "OPENROUTER": "1", "OPENROUTER_API_KEY": "test-only", "CALLS": str(calls)} | extra
+    result = subprocess.run([str(inspect / "panel.sh"), tier], env=env, capture_output=True, text=True)
+    lines = calls.read_text().splitlines() if calls.exists() else []
+    models = [m for line in lines if "/openrouter --display" in line
+              for m in line.split("--model ", 1)[1].split(" ", 1)[0].split(",")]
+    return result, models
+
+
+TIERS = [("quick", {}), ("full", {"OPENROUTER_FULL": "1"})]
+
+
+@pytest.mark.parametrize("tier, extra", TIERS)
+def test_openrouter_panel_runs_amazon_ergo_on_every_tier(tmp_path, tier, extra):
+    result, models = openrouter_panel(tmp_path, tier, **extra)
+    assert result.returncode == 0, result.stderr
     assert "openrouter/amazon/ergo-1.0" in models
+
+
+@pytest.mark.parametrize("tier, extra", TIERS)
+def test_openrouter_panel_never_pays_per_token_for_claude(tmp_path, tier, extra):
+    # Claude Code's panel already runs the Claude models on the subscription.
+    _, models = openrouter_panel(tmp_path, tier, **extra)
+    assert models
+    assert not [m for m in models if m.startswith("openrouter/anthropic/")]
+
+
+def test_full_openrouter_panel_drops_models_that_cannot_run_or_cost_most(tmp_path):
+    # glm-5.2 has no host the account's allowed providers permit; gemini-3.8-flash
+    # spent 2.6M tokens a run and timed out with codecite.
+    _, models = openrouter_panel(tmp_path, "full", OPENROUTER_FULL="1")
+    assert "openrouter/z-ai/glm-5.2" not in models
+    assert "openrouter/google/gemini-3.8-flash" not in models
+
+
+def test_full_tier_refuses_openrouter_without_opting_in(tmp_path):
+    result, models = openrouter_panel(tmp_path, "full")
+    assert result.returncode == 2
+    assert "OPENROUTER_FULL=1" in result.stderr
+    assert models == []
+
+
+def test_dispatch_opts_into_the_full_openrouter_panel_by_its_own_input():
+    workflow = (config.ROOT / ".github/workflows/evals.yml").read_text()
+    assert "      openrouter_full_tier:\n" in workflow
+    assert "OPENROUTER_FULL: ${{ inputs.openrouter_full_tier && '1' || '0' }}" in workflow
+
 
 def test_dispatch_tools_choice_uses_panel_log_and_artifact_name():
     workflow = (config.ROOT / ".github/workflows/evals.yml").read_text()
