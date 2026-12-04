@@ -431,7 +431,7 @@ These limits keep that from happening again (#297):
 | --- | --- | --- | --- |
 | Eval runs started in any 24 hours | 6 | repository variable `EVALS_DAILY_MAX` | dispatch with `ignore_daily_cap: true` |
 | OpenRouter | off | only the `openrouter` dispatch input | dispatch with `openrouter: true` |
-| A PR's runs | one per `eval` label | the workflow's trigger | take the label off and put it back |
+| A PR's runs | none: the `eval` label starts nothing while the agent evals are paused (#388) | the workflow's trigger | dispatch by hand |
 
 The `budget` job counts the runs whose eval job started, so runs skipped by
 another label, and runs it refused, don't count. Over the cap it fails with

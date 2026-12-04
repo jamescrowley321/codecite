@@ -1,6 +1,7 @@
 """The panel keeps each arm set's logs and retries apart."""
 
 import os
+import re
 import shutil
 import subprocess
 
@@ -69,6 +70,8 @@ def test_dispatch_tools_choice_uses_panel_log_and_artifact_name():
 def test_evals_run_only_on_dispatch_while_paused():
     # #388: the agent evals are paused; a PR's label starts nothing.
     workflow = (config.ROOT / ".github/workflows/evals.yml").read_text()
-    triggers = workflow.split("\non:\n", 1)[1].split("\n    inputs:", 1)[0]
-    assert "pull_request" not in triggers
-    assert "workflow_dispatch:" in triggers
+    # The `on:` block runs to the next top-level key; its triggers are the
+    # keys indented two spaces, wherever they sit in the block.
+    block = re.split(r"\n(?=\S)", workflow.split("\non:\n", 1)[1], maxsplit=1)[0]
+    triggers = {m.group(1) for m in re.finditer(r"^  ([A-Za-z_]+):", block, re.M)}
+    assert triggers == {"workflow_dispatch"}
