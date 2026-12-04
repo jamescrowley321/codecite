@@ -92,12 +92,6 @@ OPENROUTER_MODELS=()
 case "${OPENROUTER:-0}" in
   1)
     [[ -n "${OPENROUTER_API_KEY:-}" ]] || { echo "OPENROUTER=1 needs OPENROUTER_API_KEY" >&2; exit 2; }
-    # The full tier's OpenRouter panel is the costliest run there is: six
-    # models at ten epochs an arm. It runs only when asked for by name.
-    if [[ "$TIER" == full && "${OPENROUTER_FULL:-0}" != 1 ]]; then
-      echo "the full tier's OpenRouter panel bills per token for ${#OPENROUTER_PANEL[@]} models at 10 epochs: set OPENROUTER_FULL=1 to run it, or run OpenRouter on the quick tier" >&2
-      exit 2
-    fi
     OPENROUTER_MODELS=("${OPENROUTER_PANEL[@]/#/openrouter/}")
     ;;
   0) ;;
@@ -131,6 +125,16 @@ fi
 TASK_EPOCHS="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("epochs", {}).get(sys.argv[2], ""))' "tasks/$TASK_ID/task.json" "$TIER")"
 EPOCHS="${EPOCHS:-${TASK_EPOCHS:-$TIER_EPOCHS}}"
 [[ "$EPOCHS" =~ ^[1-9][0-9]*$ ]] || { echo "EPOCHS must be a positive whole number, not '$EPOCHS'" >&2; exit 2; }
+# OpenRouter on the full tier, or at more epochs than the task's quick tier,
+# is the costliest run there is, billed per token. It runs only when asked
+# for by name. A replay task has no OpenRouter panel, so it needs no opt-in.
+QUICK_EPOCHS="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("epochs", {}).get("quick", 5))' "tasks/$TASK_ID/task.json")"
+if ((${#OPENROUTER_MODELS[@]} > 0)) && [[ "$TIER" == full ]] || ((${#OPENROUTER_MODELS[@]} > 0 && EPOCHS > QUICK_EPOCHS)); then
+  if [[ "${OPENROUTER_FULL:-0}" != 1 ]]; then
+    echo "OpenRouter at the $TIER tier bills per token for ${#OPENROUTER_MODELS[@]} models at $EPOCHS epochs: set OPENROUTER_FULL=1 to run it, or run OpenRouter on the quick tier at its own epochs" >&2
+    exit 2
+  fi
+fi
 ARMS="${ARMS:-ab}"
 case "$ARMS" in
   ab) LOG_DIR="inspect/logs/$TIER/$LOG_TASK" ;;

@@ -105,3 +105,26 @@ def test_dispatch_tools_choice_uses_panel_log_and_artifact_name():
     assert "options: [ab, aa, baseline, assist, plugin, tools]" in workflow
     assert "inputs.arms == 'tools' && '-tools'" in workflow
     assert "eval-logs-${{ env.RUN_NAME }}-${{ env.LOG_TASK }}" in workflow
+
+
+def test_quick_tier_at_full_epochs_also_needs_the_opt_in(tmp_path):
+    result, models = openrouter_panel(tmp_path, "quick", EPOCHS="10")
+    assert result.returncode == 2
+    assert "OPENROUTER_FULL=1" in result.stderr
+    assert "10 epochs" in result.stderr
+    assert models == []
+
+
+def test_replay_task_on_the_full_tier_needs_no_opt_in(tmp_path):
+    # A replay task never runs OpenRouter, so there is nothing to opt into.
+    task = tmp_path / "tasks/replay-x"
+    task.mkdir(parents=True)
+    (task / "task.json").write_text('{"kind": "replay"}')
+    result, models = openrouter_panel(tmp_path, "full", TASK_ID="replay-x")
+    assert result.returncode == 0, result.stderr
+    assert models == []
+
+
+def test_dispatches_differing_only_in_the_opt_in_never_share_a_concurrency_group():
+    workflow = (config.ROOT / ".github/workflows/evals.yml").read_text()
+    assert "inputs.openrouter_full_tier && 'orfull'" in workflow

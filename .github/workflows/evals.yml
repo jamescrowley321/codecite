@@ -71,7 +71,7 @@ permissions:
 # at once dropped the first. Only an identical dispatch replaces a pending one.
 concurrency:
   group: >-
-    evals-${{ github.event.pull_request.number || github.ref }}-${{ inputs.task || 'pr' }}-${{ inputs.corpus || 'default' }}-${{ inputs.tier || 'quick' }}-${{ inputs.arms || 'ab' }}-${{ inputs.epochs || 'default' }}-${{ inputs.openrouter && 'or' || 'claude' }}-${{ inputs.resume || 'fresh' }}-${{
+    evals-${{ github.event.pull_request.number || github.ref }}-${{ inputs.task || 'pr' }}-${{ inputs.corpus || 'default' }}-${{ inputs.tier || 'quick' }}-${{ inputs.arms || 'ab' }}-${{ inputs.epochs || 'default' }}-${{ inputs.openrouter && 'or' || 'claude' }}${{ inputs.openrouter_full_tier && 'orfull' || '' }}-${{ inputs.resume || 'fresh' }}-${{
     (github.event_name == 'workflow_dispatch' || github.event.label.name == 'eval')
     && 'run' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -170,8 +170,12 @@ jobs:
           [[ "$TASK_ID" =~ ^[a-z0-9][a-z0-9-]*$ && -f "evals/tasks/$TASK_ID/task.json" ]] \
             || { echo "task must be a directory under evals/tasks/" >&2; exit 1; }
           [[ "$ARMS" != baseline || "$TIER" == quick ]] || { echo "calibrate (arms: baseline) on the quick tier" >&2; exit 1; }
-          [[ "$OPENROUTER" != 1 || "$TIER" != full || "$OPENROUTER_FULL" == 1 ]] \
-            || { echo "the full tier's OpenRouter panel is the costliest run: dispatch with openrouter_full_tier to run it" >&2; exit 1; }
+          # panel.sh checks again with the epochs resolved; this refuses the
+          # plain case before the image builds. A replay task has no
+          # OpenRouter panel.
+          kind=$(jq -r '.kind // ""' "evals/tasks/$TASK_ID/task.json")
+          [[ "$OPENROUTER" != 1 || "$TIER" != full || "$OPENROUTER_FULL" == 1 || "$kind" == replay ]] \
+            || { echo "OpenRouter on the full tier is the costliest run: dispatch with openrouter_full_tier to run it" >&2; exit 1; }
           # A size-dial task logs under <task>-<size> (panel.sh); LOG_TASK
           # names that directory and the artifacts.
           task="evals/tasks/$TASK_ID/task.json"

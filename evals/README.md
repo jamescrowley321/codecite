@@ -430,7 +430,7 @@ These limits keep that from happening again (#297):
 | --- | --- | --- | --- |
 | Eval runs started in any 24 hours | 6 | repository variable `EVALS_DAILY_MAX` | dispatch with `ignore_daily_cap: true` |
 | OpenRouter | off | only the `openrouter` dispatch input | dispatch with `openrouter: true` |
-| OpenRouter on the full tier | refused | `OPENROUTER_FULL` in `panel.sh`, the `openrouter_full_tier` dispatch input | dispatch with both |
+| OpenRouter on the full tier, or past the quick tier's epochs | refused | `OPENROUTER_FULL` in `panel.sh`, the `openrouter_full_tier` dispatch input | dispatch with both |
 | OpenRouter spend a month | the key's cap | oss-admin, `codecite_evals_key_limit_usd` | raise it there |
 | A PR's runs | one per `eval` label | the workflow's trigger | take the label off and put it back |
 
