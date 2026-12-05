@@ -46,7 +46,7 @@ def test_docs_writes_then_checks_the_page(tmp_path):
         repo='codecite', id='q', tool='codecite-def', state='warm', round=1, ms=3.0, bytes=9,
         lines=1, exit=0, **{'class': 'exact-symbol'})) + '\n')
     (out / 'metadata.json').write_text(json.dumps({'repos': {'codecite': dict(
-        commit='c', measured_at='2026-12-03T00:00:00+00:00', versions={},
+        commit='c', measured_at='2026-12-03T00:00:00+00:00', versions={'rg': 'ripgrep 15.1.0'},
         machine=dict(cpu='CPU', threads=2, memory_gb=4, os='Linux 6'))}}))
     page = tmp_path / 'page.md'
     page.write_text(f'# Page\n{docs.BEGIN}\n{docs.END}\n')
@@ -63,3 +63,17 @@ def test_machine_names_cpu_threads_memory_and_os():
     m = bench.machine()
     assert set(m) == {'cpu', 'threads', 'memory_gb', 'os'}
     assert m['threads'] >= 1 and m['os']
+
+
+def test_machine_reads_memory_even_without_cpuinfo(monkeypatch):
+    from cli_vs_rg import bench
+    real = bench.Path.read_text
+
+    def read_text(self, *args, **kwargs):
+        if str(self) == '/proc/cpuinfo':
+            raise OSError('no cpuinfo')
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(bench.Path, 'read_text', read_text)
+    m = bench.machine()
+    assert m['memory_gb'] is not None and m['cpu']

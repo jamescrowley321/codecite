@@ -484,11 +484,16 @@ def machine():
     """What the numbers were measured on: CPU, hardware threads, memory and OS."""
     cpu = platform.processor() or platform.machine()
     memory_gb = None
+    # Each file on its own, so a missing one doesn't skip the other; what stays None is left
+    # out of the published sentence.
     try:
         for line in Path('/proc/cpuinfo').read_text().splitlines():
             if line.startswith('model name'):
                 cpu = line.split(':', 1)[1].strip()
                 break
+    except OSError:
+        pass
+    try:
         for line in Path('/proc/meminfo').read_text().splitlines():
             if line.startswith('MemTotal:'):
                 memory_gb = round(int(line.split()[1]) / 1024 / 1024)

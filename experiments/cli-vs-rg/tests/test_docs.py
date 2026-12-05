@@ -115,3 +115,58 @@ def test_the_committed_page_matches_the_committed_results():
     want = docs.splice(page, docs.section(results.read_calls(RESULTS),
                                           docs.read_meta(RESULTS)))
     assert page == want, 'run `uv run cli-vs-rg docs` in experiments/cli-vs-rg'
+
+
+def test_no_timed_calls_is_refused_rather_than_writing_empty_tables():
+    # A mistyped --results directory must not replace the page's numbers.
+    with pytest.raises(docs.DocsError, match='no timed calls'):
+        docs.section([], {'repos': {}})
+
+
+def test_splice_refuses_markers_in_reverse_order():
+    with pytest.raises(docs.DocsError, match='before'):
+        docs.splice(f'{docs.END}\nx\n{docs.BEGIN}\n', 'y\n')
+
+
+def test_a_repo_without_a_measured_date_is_refused():
+    m = meta('linux', 'codecite')
+    del m['repos']['linux']['measured_at']
+    with pytest.raises(docs.DocsError, match='date'):
+        docs.section(fixture_calls(), m)
+
+
+def test_a_repo_without_tool_versions_is_refused():
+    m = meta('linux', 'codecite')
+    for entry in m['repos'].values():
+        entry['versions'] = {}
+    with pytest.raises(docs.DocsError, match='version'):
+        docs.section(fixture_calls(), m)
+
+
+def test_malformed_metadata_is_a_docs_error(tmp_path):
+    (tmp_path / 'metadata.json').write_text('{not json')
+    with pytest.raises(docs.DocsError, match='metadata.json'):
+        docs.read_meta(tmp_path)
+
+
+def test_unknown_threads_or_memory_are_left_out_not_printed_as_none():
+    text = docs.machine_text(dict(MACHINE, threads=None, memory_gb=None))
+    assert 'None' not in text
+    assert text == 'Test CPU 9000, Linux 6.0'
+
+
+def test_three_dates_read_as_a_range():
+    m = meta('linux', when='2026-12-01T06:00:00+00:00')
+    m['repos'].update(meta('codecite', when='2026-12-03T06:00:00+00:00')['repos'])
+    m['repos'].update(meta('keycloak', when='2026-12-02T06:00:00+00:00')['repos'])
+    calls = fixture_calls() + [call('keycloak', 'rg-n', 'miss', 'warm', 50.0)]
+    text = docs.section(calls, m)
+    assert 'Measured 2026-12-01 to 2026-12-03' in text
+
+
+def test_two_machines_say_which_repository_ran_on_which():
+    m = meta('linux')
+    m['repos'].update(meta('codecite', machine=dict(MACHINE, cpu='Other CPU'))['repos'])
+    text = docs.section(fixture_calls(), m)
+    assert 'Test CPU 9000, 8 threads, 32 GB of memory, Linux 6.0 (Linux)' in text
+    assert 'Other CPU, 8 threads, 32 GB of memory, Linux 6.0 (codecite)' in text

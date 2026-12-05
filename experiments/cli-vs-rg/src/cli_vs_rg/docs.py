@@ -28,7 +28,12 @@ class DocsError(Exception):
 
 def read_meta(out):
     path = Path(out) / 'metadata.json'
-    return json.loads(path.read_text()) if path.exists() else {'repos': {}}
+    if not path.exists():
+        return {'repos': {}}
+    try:
+        return json.loads(path.read_text())
+    except json.JSONDecodeError as error:
+        raise DocsError(f'{path} is not valid JSON: {error}') from error
 
 
 def name(repo):
@@ -62,26 +67,36 @@ def table(header, rows):
 
 
 def machine_text(machine):
-    return (f"{machine['cpu']}, {machine['threads']} threads, {machine['memory_gb']} GB of "
-            f"memory, {machine['os']}")
+    """The machine in words, leaving out what wasn't known."""
+    parts = [machine.get('cpu'),
+             machine.get('threads') and f"{machine['threads']} threads",
+             machine.get('memory_gb') and f"{machine['memory_gb']} GB of memory",
+             machine.get('os')]
+    return ', '.join(p for p in parts if p)
 
 
 def provenance(repos, meta):
     entries = meta.get('repos', {})
-    machines, dates, versions = [], [], []
+    machines, dates, versions = {}, set(), []
     for repo in repos:
         entry = entries.get(repo) or {}
         if not entry.get('machine'):
             raise DocsError(f'results/metadata.json names no machine for {repo}; rerun measure')
-        for seen, value in ((machines, machine_text(entry['machine'])),
-                            (dates, entry['measured_at'][:10])):
-            if value not in seen:
-                seen.append(value)
+        if not entry.get('measured_at'):
+            raise DocsError(f'results/metadata.json names no measured date for {repo}; rerun measure')
+        machines.setdefault(machine_text(entry['machine']), []).append(name(repo))
+        dates.add(entry['measured_at'][:10])
         for tool in ('rg', 'git'):
             version = (entry.get('versions') or {}).get(tool)
             if version and version not in versions:
                 versions.append(version)
-    return (f"Measured {' and '.join(sorted(dates))} on {'; '.join(machines)}, each "
+    if not versions:
+        raise DocsError('results/metadata.json records no rg or git version; rerun measure')
+    dates = sorted(dates)
+    when = dates[0] if len(dates) == 1 else f'{dates[0]} to {dates[-1]}'
+    where = next(iter(machines)) if len(machines) == 1 else '; '.join(
+        f"{m} ({', '.join(rs)})" for m, rs in machines.items())
+    return (f"Measured {when} on {where}, each "
             f"repository after a quiet wait, against {' and '.join(versions)}. Each number is "
             'the p50 of the timed rounds: cold evicts the tree, the index and the tool from '
             'the page cache before every call, warm runs a new process with the cache loaded, '
@@ -93,6 +108,8 @@ def provenance(repos, meta):
 def section(calls, meta):
     """The markdown between the markers, ending in a newline."""
     timed = [c for c in calls if c['round'] > 0]
+    if not timed:
+        raise DocsError('no timed calls in the results; check --results')
     repos = sorted({c['repo'] for c in timed}, key=results.repo_key)
     large = [r for r in repos if r in results.LARGE_REPOS]
     small = [r for r in repos if r not in results.LARGE_REPOS]
@@ -161,6 +178,8 @@ def splice(doc, body):
     """`doc` with the text between the one BEGIN and END line replaced by `body`."""
     if doc.count(BEGIN) != 1 or doc.count(END) != 1:
         raise DocsError(f'the page needs exactly one {BEGIN} and one {END}')
+    if doc.index(END) < doc.index(BEGIN):
+        raise DocsError(f'{BEGIN} must come before {END}')
     head, rest = doc.split(BEGIN, 1)
     _, tail = rest.split(END, 1)
     if not body.endswith('\n'):
