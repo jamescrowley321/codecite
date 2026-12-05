@@ -443,10 +443,11 @@ version the corpus doesn't hold, and `stale_pins` lists each one:
 
 Run `codecite index` again to catch up. `pins_stale` is left out when that
 manifest can't be read where it was. When the [license
-policy](#opt-in-to-the-license-policy) refuses that manifest, `corpora` and
-the MCP server skip the pin check the same way rather than failing. A corpus written by an older codecite
-whose schema this build can still read carries a `warning` saying so, and
-queries print the same warning on stderr; `codecite index` upgrades it.
+policy](#opt-in-to-the-license-policy) refuses that manifest, `corpora` and the
+MCP server skip the pin check the same way rather than failing. A corpus written
+by an older codecite whose schema this build can still read carries a `warning`
+saying so, and queries print the same warning on stderr; `codecite index`
+upgrades it.
 
 ## Commands
 

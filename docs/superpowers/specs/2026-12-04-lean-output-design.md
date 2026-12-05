@@ -130,9 +130,9 @@ license = true
   - `LicenseClass`;
   - the manifest's license checks.
 - `codecite-index` ignores the `use`, `license` and `[policy]` keys when
-  it parses a manifest. It takes the names of the sources to skip and an
-  optional detection function for `add`, and doesn't depend on
-  `codecite-policy`.
+  it parses a manifest. It takes the `(kind, name)` pairs of the sources
+  to skip and an optional detection function for `add`, and doesn't
+  depend on `codecite-policy`.
 - `codecite` (the CLI) depends on `codecite-policy`. It reads the policy
   from the manifest text and passes those two inputs in.
 - `codecite-mcp` and `codecite/src/hook.rs` don't depend on it.

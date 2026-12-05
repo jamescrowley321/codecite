@@ -419,10 +419,9 @@ pub type SkipSet = BTreeSet<(String, String)>;
 /// indexed. An unnamed source is never skipped; the policy refuses to
 /// exclude one.
 fn is_skipped(source: &Source, skip: &SkipSet) -> bool {
-    source.name().is_some_and(|name| {
-        skip.iter()
-            .any(|(kind, skipped)| kind == source.kind() && skipped == name)
-    })
+    source
+        .name()
+        .is_some_and(|name| skip.contains(&(source.kind().to_string(), name.to_string())))
 }
 
 /// The manifest's `name`, else the checkout directory's name.
