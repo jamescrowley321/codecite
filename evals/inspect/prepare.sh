@@ -132,7 +132,7 @@ print(r["name"], r["commit"], os.path.expanduser(os.environ.get(r["env"]) or r["
   git -C "$REPO" archive "$COMMIT" | tar -x -C "$HERE/build/project"
   : >"$HERE/build/documents.toml"; : >"$HERE/build/specs.tsv"; : >"$HERE/build/warm.sh"
   echo "$COMMIT" >"$HERE/build/COMMIT"
-  printf 'name = "eval"\n\n[[source]]\nkind = "git"\nname = "%s"\nurl = "/work/project"\ncommit = "@COMMIT@"\nuse = "adapt"\n' "$NAME" >"$HERE/build/corpus.toml"
+  printf 'name = "eval"\n\n[[source]]\nkind = "git"\nname = "%s"\nurl = "/work/project"\ncommit = "@COMMIT@"\n' "$NAME" >"$HERE/build/corpus.toml"
   sed -e 's/^ARG ONE_COMMIT=0$/ARG ONE_COMMIT=1/' -e 's/^ARG CODEGRAPH_INDEX=1$/ARG CODEGRAPH_INDEX=0/' "$HERE/Dockerfile" >"$HERE/build/Dockerfile"
   grep -q '^ARG ONE_COMMIT=1$' "$HERE/build/Dockerfile" && grep -q '^ARG CODEGRAPH_INDEX=0$' "$HERE/build/Dockerfile" \
     || { echo "prepare: the Dockerfile has no ARG ONE_COMMIT=0 or ARG CODEGRAPH_INDEX=1 line" >&2; exit 1; }
