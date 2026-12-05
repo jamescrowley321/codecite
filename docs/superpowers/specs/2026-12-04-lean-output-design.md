@@ -4,33 +4,45 @@
 
 codecite is for precision. An agent analyses and plans from what the corpus
 actually says, not from inference or training data, and so reworks less.
-Today every answer spends space on licensing: a license class and an
-`indexed` timestamp in each header, an `instruction:` line on
-`approach_only` corpora, and the same fields in every `--json` and MCP
-result. The core also detects licenses while indexing and joins the
-license class into every query.
+Today every answer spends space on licensing and index time:
 
-Licensing matters to few of the owner's uses. Research corpora such as
-IETF RFCs, the owner's own repositories and a company's own repositories
-don't need it. It belongs at the project level, as a layer above the core,
-which `docs/design.md` already says ("A configurable license ACL is a
-layer above codecite") and the code never followed.
+- a license class and an `indexed` timestamp in each header;
+- an `instruction:` line on `approach_only` corpora;
+- `license_class`, `instruction` and `indexed_at` in every `--json` and MCP
+  result.
 
-This work does two things. It makes the default output lean in the CLI
-text, `--json` and MCP, keeping every signal that makes an answer exact.
-And it moves licensing out of the core into a new crate,
-`codecite-policy`, which runs only when a corpus's manifest asks for it.
-Today's detail stays one `--verbose` away. Nobody but the owner uses
-codecite yet, so nothing has to stay compatible.
+The core also detects licenses while indexing and joins the license class
+into every query.
+
+Licensing was added by an agent, not asked for. It made the core more
+complicated and pulled work away from it. Research corpora such as IETF
+RFCs, the owner's own repositories and a company's own repositories don't
+need it. `docs/design.md` already calls license compliance "a layer above
+codecite", and the code never followed that.
+
+So the output is lean by construction: result types stop carrying what
+doesn't make an answer exact. There is no step that strips fields after
+the fact. Licensing moves out of the core into a crate that runs only
+when a manifest asks for it. Nobody but the owner uses codecite yet, so
+nothing has to stay compatible. Keep it simple.
 
 ## Goals
 
-- **Lean by default.** No query prints a license class, an `instruction`
-  or `indexed_at` unless asked, in the CLI text, `--json` or MCP.
-- **`--verbose`** on every query command, and `verbose: true` on every MCP
-  query tool, adds `indexed_at`, the role on every row, and `read`'s
-  kind-and-time line. It means the same thing in all three places.
-- **The default keeps every precision signal:**
+- **No license in the core.**
+  - `codecite-core` has no license columns, fields, instructions or joins.
+  - `codecite-index` neither detects licenses nor reads `use` or
+    `license`.
+- **No `indexed_at` on results.** A corpus has one index time; it isn't a
+  property of each hit. It leaves every result type, and with it every
+  `--json` and MCP result.
+- **`--verbose` on the CLI text, and nothing else.** On the query
+  commands, it prints:
+  - the corpus's index time once in the header, from `Store::freshness()`;
+  - the role on every `def` row;
+  - `read`'s kind line.
+
+  `--json` and MCP have no verbose mode.
+- **Every precision signal stays:**
   - pinned citations, with the commit abbreviated in the text as today;
   - line ranges;
   - kind, symbol and section title;
@@ -38,172 +50,119 @@ codecite yet, so nothing has to stay compatible.
   - `dirty` and `older version pinned`;
   - `stale_reason`, freshness errors and every typed error with its
     candidates;
-  - snippets and `read` text;
-  - truncation marks.
-- **No license code in the core path.** `codecite-core` has no license
-  columns, types or joins. `codecite-index` neither detects licenses nor
-  reads `use` or `license` unless the policy is on.
-- **A `codecite-policy` crate, off by default.** A manifest switches it on.
-  This is a reorganisation, not a feature: the license code moves out of
-  the core into the crate, and runs only at index time and only when a
-  manifest opts in. When it's on:
-  - licenses are detected and SPDX-checked at index time;
-  - `excluded` sources are skipped;
-  - `codecite add` detects a new source's license.
+  - snippets, `read` text and truncation marks.
+- **An opt-in `codecite-policy` crate.** When a manifest sets
+  `[policy] license = true`, the crate:
+  - reads each source's `use` and `license`;
+  - refuses `adapt` for a license that forbids it;
+  - tells indexing which sources are `excluded`;
+  - gives `codecite add` its license detection.
 
-  Nothing is stored, and answers carry nothing from the policy.
-- **Measured.** Before and after, the cli-vs-rg harness shows output bytes
-  per call (its `median bytes`, which stands in for tokens) and p50
-  latency. The retrieval and history benchmarks show identical recall,
-  because nothing about ranking changes.
+  It stores nothing, and answers carry nothing from it.
+- **Measured.**
+  - The cli-vs-rg harness shows output bytes per call (`median bytes`,
+    which stands in for tokens) before and after.
+  - The retrieval and history benchmarks show identical recall, because
+    ranking doesn't change.
 
 ## Non-goals
 
-- Policies other than licensing, and any policy output in answers. The
-  crate gives indexing one input, the set of sources to skip. There is no answer-time hook,
-  no session-start hook and no `policy` field in JSON. The owner called
-  licensing "an AI addition that has made things more complicated and
-  sidetracked me from core work".
+- Policies other than licensing, and any policy output in answers or at
+  session start.
 - Any change to ranking, snippet sizes, limits or citation forms.
-- Rewriting the README and landing page around precision. That is the next
-  PR; it takes over #394.
-- The precision benchmark, which is the next project.
+- The README and landing-page reframe around precision, which is a
+  separate PR, and the precision benchmark, which is the next project.
 
 ## Anti-goals
 
-- Output that is shorter but less exact: unpinned citations, or one pick
-  where a name is ambiguous.
-- A policy that costs anything when it's off. That means no extra query,
-  join, file read or allocation on the query path.
-- Two meanings of "verbose".
-
-## Constraints
-
-- Schema: `source.license_spdx` and `source.license_class` leave the
-  core's schema through a migration. A corpus indexed before it opens
-  through the usual migration path.
-- `docs/design.md`, `docs/reference.md` and `docs/usage.md` change in the
-  same PRs as the code ("the code wins over the docs").
-  `scripts/docs-examples` is regenerated by hand (`build`, `run`, `check`)
-  and its marked doc blocks updated. The `docs-examples` CI job fails
-  otherwise.
-- Every PR passes `cargo fmt --check`, `cargo clippy --workspace
-  --all-targets --locked -- -D warnings` and `cargo test --workspace
-  --locked`, and is built test-first.
-- `deny` applies to the new crate. It adds no new third-party
-  dependencies.
+- Output that is shorter but less exact.
+- A policy that costs anything when it's off.
+- Machinery for its own sake: no trait or pass that strips fields, no
+  verbose mode in JSON or MCP, no policy table.
 
 ## Approaches
 
-- **A. A policy crate above the core.** *Picked.*
-  - The core forgets licenses.
-  - `codecite-policy` reads the manifest's license settings, and at index
-    time tells indexing which sources to skip. It stores nothing.
-  - It is a real separation, and the core pays nothing.
-  - Cost: a schema change that drops the license columns.
-- **B. Keep license data in the core and hide it unless opted in.**
-  Cheapest, but the core would still detect, store and join licenses, so
-  there would be no real separation. Rejected.
-- **C. Policy entirely outside: a command and the hook only, nothing
-  stored.** No index-time veto, so `excluded` would have to become
-  ignored paths, and the line in an answer would need its own lookup.
-  Rejected.
+- **A. Remove the fields from the types, and put licensing in a crate
+  above the core.** *Picked.* The output is lean because the data is.
+  This is the least code.
+- **B. Keep the fields, and clear them before output unless verbose.**
+  Rejected by the owner: "I don't want a Lean step. That should be
+  default. KISS it."
+- **C. Keep licensing in the core, hidden unless opted in.** Rejected: the
+  core keeps all the complexity.
 
 ## Design
 
-### Default and `--verbose` output, per command
+### Output
 
 | Command | Default | `--verbose` adds |
 | --- | --- | --- |
-| `search` | header `<n> results`; one line per hit: citation · kind symbol · marks · snippet line | ` · indexed <time>` on the header |
-| `grep` | header `<n> matches`; `citation: text` per line | ` · indexed <time>` |
-| `def` | header `<n> definitions of <sym>[ · ambiguous]`; rows with role only when roles differ across rows | `indexed`, the role on every row |
-| `read` | the full citation line, then the text | the `code · indexed <time>` line |
-| `refs`, `graph` | header without license or time; rows without ` · <license>` | `indexed` on the header |
-| `cite`, `context`, `requirements`, `diff` | no license, `indexed` or instruction lines | `indexed` where they printed it |
-| `--json`, MCP | no `license_class`, `instruction` or `indexed_at` fields | `indexed_at` |
+| `search` | `<n> results`; one line per hit: citation · kind symbol · marks · snippet line | ` · indexed <time>` on the header |
+| `grep` | `<n> matches`; `citation: text` per line | the same |
+| `def` | `<n> definitions of <sym>[ · ambiguous]`; the role on a row only when the rows' roles differ | the same, and the role on every row |
+| `read` | the citation line, then the text | the `<kind> · indexed <time>` line |
+| `refs`, `graph` | header and rows without license or time | ` · indexed <time>` on the header |
+| `cite`, `context`, `requirements`, `diff` | no license, time or instruction lines | ` · indexed <time>` where a header prints |
+| `--json`, MCP | results without `license_class`, `instruction` or `indexed_at` | no verbose mode |
 
-`corpora` and `index` keep their output, less any license.
+`corpora` and `index` keep their output, less any license. `corpora`
+still reports each corpus's index time and age, because there the corpus
+is the subject.
 
 ### The opt-in
-
-A manifest switches the policy on with a top-level table:
 
 ```toml
 [policy]
 license = true
 ```
 
-Only then:
-- `use` and `license` on a source are read. A manifest that sets either
-  without `[policy] license = true` is refused, with a message that names
-  the table.
-- `codecite add` detects the license and writes `license`, as it does
-  today.
-- Indexing skips `excluded` sources, and the SPDX check refuses `adapt`
-  for a license that forbids it, as `Manifest::parse` does today.
+- Without it, a manifest that sets `use` or `license` on a source is
+  refused. The message names the table.
+- With it, behaviour matches today's index-time rules: `excluded` sources
+  are skipped, `adapt` is refused for a license that forbids it, and
+  `codecite add` writes the detected `license`.
 
 ### Crate boundaries
 
 - `codecite-policy` depends on nothing in the workspace. It holds what
-  moves out of `codecite-index`: `license.rs` (detection and
-  `forbids_adapting`), `LicenseClass`, and the manifest's license checks.
+  moves out of `codecite-index`:
+  - `license.rs` (detection and `forbids_adapting`);
+  - `LicenseClass`;
+  - the manifest's license checks.
 - `codecite-index` ignores the `use`, `license` and `[policy]` keys when
-  it parses a manifest, takes the names of the sources to skip, and takes
-  an optional detection function for `add`. It doesn't depend on
+  it parses a manifest. It takes the names of the sources to skip and an
+  optional detection function for `add`, and doesn't depend on
   `codecite-policy`.
 - `codecite` (the CLI) depends on `codecite-policy`. It reads the policy
-  from the manifest text and passes the skip set and the detection
-  function in.
+  from the manifest text and passes those two inputs in.
 - `codecite-mcp` and `codecite/src/hook.rs` don't depend on it.
 
-## Delivery, in order (sequential: the steps touch the same files)
+### Schema
 
-1. **Lean output and `--verbose`.**
-   - The formatters, the JSON fields, the MCP `verbose` parameter and the
-     tool descriptions.
-   - Tests pin today's output under `--verbose` and the new default.
-     License data still comes from the core in this step, shown only under
-     `--verbose`, so this PR is output only.
-   - Docs and docs examples regenerated.
-   - cli-vs-rg is measured before and after on the small repositories and
-     Linux, and the byte drop is reported in the PR.
-2. **`codecite-policy`.**
-   - Move the license code into the crate, and add the opt-in and the
-     skip set.
-   - Drop the license columns, types, instructions and joins from the
-     core.
-   - `--verbose` stops showing a license at all.
-   - Tests for both cases, policy off and policy on.
-   - Docs and docs examples regenerated, including an example whose
-     corpus opts in.
-   - The retrieval and history benchmarks confirm recall is unchanged.
+Migration 0019 rebuilds `source` without `license_spdx` and
+`license_class`, with `read_compatible: false`. `source.indexed_at` stays:
+it feeds freshness.
 
-## Calls made by the designer (check these)
+## Delivery, in order (two PRs, sequential)
+
+1. **Licensing out (#396).** The policy crate, the index and CLI wiring,
+   the migration, and the removal of every license field and instruction
+   from the core. The repo's manifests and the scripts that generate them
+   drop `use` and `license`; the frozen replay tasks are left alone. Then
+   the docs, the docs examples and a recall check.
+2. **`indexed_at` off results, and `--verbose` (#395).** Remove the field
+   from the result types, add `--verbose` to the CLI text, and add the
+   `def` role rule and `read`'s kind line. Then the docs, the docs
+   examples, and cli-vs-rg bytes before (main before PR 1) and after.
+
+## Designer's calls (check these)
 
 - `def` shows the role only when the rows differ. A lone `source` says
   nothing, but source against test matters for precision.
-- `indexed_at` leaves the default because staleness is already reported
-  by `stale_reason` and the freshness errors.
-- The opt-in is `[policy] license = true`. A `use` or `license` without
-  it is an error rather than being silently ignored.
-
-## Settled after the builder check (designer's calls)
-
-- **No policy table.** With no answer-time output, nothing would read a
-  stored class, so the crate stores nothing and owns no schema. That also
-  means no query has to check whether a corpus opted in.
-- **Instructions.** `APPROACH_ONLY_INSTRUCTION`, `QUOTE_INSTRUCTION` and
-  `QUOTE_TRUNCATED_INSTRUCTION` are deleted, not moved: with no
-  answer-time output, nothing prints them. A cut text is still marked by
-  `truncated` and the `… (truncated)` line, which stay in the core.
-- **Interfaces are data, not traits.** `index_corpus` takes the set of
-  source names to skip, and `add_sources` takes an optional detection
-  function. `codecite-index` never depends on `codecite-policy`.
-
-## Left to the builder
-
-- How `verbose` reaches the result types: a parameter to the formatters,
-  or fields set to `None` and skipped when serialising. Either way, check
-  that the `--json` and MCP output schemas still validate.
-- How the existing tests that set `license_class` are rewritten.
+- The opt-in is `[policy] license = true`. A `use` or `license` without it
+  is an error rather than being silently ignored.
+- The instruction constants (`APPROACH_ONLY_INSTRUCTION`,
+  `QUOTE_INSTRUCTION`, `QUOTE_TRUNCATED_INSTRUCTION`) are deleted, not
+  moved: nothing prints them any more.
+- `index_corpus` takes the set of source names to skip, and `add_sources`
+  takes an optional detection function. They are data, not traits.
