@@ -37,7 +37,7 @@ function OutputLine({line}: {line: string}): ReactNode {
       </span>
     );
   }
-  if (line.startsWith('instruction:') || line.startsWith('…') || /· indexed \d{4}-/.test(line)) {
+  if (line.startsWith('…') || /· indexed \d{4}-/.test(line)) {
     return <span className={`${styles.line} ${styles.dim}`}>{line}</span>;
   }
   const cite = CITE_LINE.exec(line);
@@ -196,8 +196,8 @@ export default function Home(): ReactNode {
               label="codecite searching the Linux kernel for vfs_read, then reading its definition"
             />
             <p className={styles.caption}>
-              Linux is GPL-2.0, so its manifest marks it <code>approach_only</code>,
-              and every result says what an agent may do with the text.
+              Every result is a citation pinned to a commit, and <code>read</code>{' '}
+              turns it back into the exact lines.
             </p>
           </div>
         </header>

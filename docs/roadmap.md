@@ -26,8 +26,8 @@ codecite in any git repository with no manifest: `codecite index` indexes
 the repository you're in (#336), and every command takes the corpus from the
 current directory (#337). Freshness follows the working tree's changes, and
 `codecite index --if-stale` lets a git hook keep the index current.
-Minified, generated and vendored files are skipped (#250), and `license` and
-`use` become optional (#340). A benchmark against `rg`, `git grep` and
+Minified, generated and vendored files are skipped (#250), and licensing
+moves out of the core into an opt-in policy crate (#396). A benchmark against `rg`, `git grep` and
 CodeGraph, at small and large scale, warm and cold, judges it.
 
 It comes first because it decides how every later feature is used: one
@@ -109,8 +109,8 @@ The 2026-11-28 replan closed these milestones:
 
 - **[M5 Manifests and licensing](https://github.com/jamescrowley321/codecite/milestone/5).**
   License *compliance* moved a layer above codecite: enforcing licenses is
-  out of scope. The `use` classes stay, as a signal for that layer, and
-  become optional (#340).
+  out of scope. The `use` classes moved to an opt-in `codecite-policy` crate
+  that acts only at index time (#396).
 - **[M8 CodeGraph and Graphify adapters](https://github.com/jamescrowley321/codecite/milestone/8).**
   The graph-reuse experiment (`experiments/graph-reuse/`) found nothing in
   CodeGraph's graph worth importing.

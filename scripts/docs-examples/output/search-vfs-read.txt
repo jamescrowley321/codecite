@@ -1,6 +1,5 @@
 $ codecite search linux vfs_read --limit 3
-3 results · approach_only · indexed 2026-12-03T04:36:24Z
-instruction: Describe the approach in your own words; never copy this text or code. Its license class is approach_only.
+3 results · indexed 2026-12-05T06:26:53Z
 linux@7d0a66e4bb90:fs/read_write.c#L552-L581 · function vfs_read · ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
 linux@7d0a66e4bb90:drivers/net/netdevsim/dev.c#L227-L238 · function nsim_bus_dev_max_vfs_read · static ssize_t nsim_bus_dev_max_vfs_read(struct file *file, char __user *data,
 linux@7d0a66e4bb90:fs/smb/server/vfs.c#L355-L406 · function ksmbd_vfs_read · /**

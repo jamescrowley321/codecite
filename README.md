@@ -7,8 +7,7 @@ agent, can open and check.**
 <!-- example: search-vfs-read -->
 ```console
 $ codecite search linux vfs_read --limit 3
-3 results · approach_only · indexed 2026-12-03T04:36:24Z
-instruction: Describe the approach in your own words; never copy this text or code. Its license class is approach_only.
+3 results · indexed 2026-12-05T06:26:53Z
 linux@7d0a66e4bb90:fs/read_write.c#L552-L581 · function vfs_read · ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
 linux@7d0a66e4bb90:drivers/net/netdevsim/dev.c#L227-L238 · function nsim_bus_dev_max_vfs_read · static ssize_t nsim_bus_dev_max_vfs_read(struct file *file, char __user *data,
 linux@7d0a66e4bb90:fs/smb/server/vfs.c#L355-L406 · function ksmbd_vfs_read · /**
@@ -17,8 +16,7 @@ linux@7d0a66e4bb90:fs/smb/server/vfs.c#L355-L406 · function ksmbd_vfs_read · /
 That's codecite searching the Linux kernel. You get back the functions, types
 and doc sections that match, best first, one line each. Each line starts with
 a **citation** (`source@commit:path#lines`), and `codecite read` turns that
-citation back into the exact text. Linux is GPL-2.0, so its manifest marks it
-`approach_only`, and every result says what an agent may do with the text.
+citation back into the exact text.
 
 ## What it's for
 
@@ -71,7 +69,6 @@ name = "codecite"
 [[source]]
 kind = "local"
 path = "~/repos/codecite"   # the top of a git checkout
-use = "adapt"               # your own code: results may be reused
 ```
 
 **2. Index it.** This takes seconds, and later runs only rewrite what
@@ -81,10 +78,10 @@ changed:
 ```console
 $ codecite index codecite
 indexed corpus `codecite` into ~/.local/share/codecite/codecite.db
-documents: 786 written, 0 unchanged, 0 removed
-chunks: 8715 written
-skipped: 10 symlink, 1 oversized, 4 binary
-elapsed: 1.38s
+documents: 733 written, 0 unchanged, 0 removed
+chunks: 8147 written
+skipped: 10 symlink, 1 oversized, 4 binary, 7 lockfile, 46 minified
+elapsed: 1.30s
 ```
 
 **3. Search it.** Use the words the code would use: names, error text,
@@ -93,10 +90,10 @@ headings.
 <!-- example: search-codecite -->
 ```console
 $ codecite search codecite "detect license file" --limit 3
-3 results · adapt · indexed 2026-12-03T04:36:11Z
+3 results · indexed 2026-12-05T06:26:43Z
 codecite@18975fee4cce:crates/codecite-index/src/license.rs#L126-L159 · function detect_license · /// Matches the license files at `dir`'s top level. Only regular files
-codecite@18975fee4cce:crates/codecite-index/src/license.rs#L274-L282 · function detect · fn detect(files: &[(&str, &str)]) -> DetectedLicense {
 codecite@18975fee4cce:crates/codecite-index/src/manifest.rs#L219-L227 · function license · /// The license as the manifest writes it, when it gives one.
+codecite@18975fee4cce:crates/codecite-index/src/license.rs#L274-L282 · function detect · fn detect(files: &[(&str, &str)]) -> DetectedLicense {
 ```
 
 **4. Read a result.** Paste the citation from a search hit:
@@ -105,7 +102,7 @@ codecite@18975fee4cce:crates/codecite-index/src/manifest.rs#L219-L227 · functio
 ```console
 $ codecite read codecite 'codecite@18975fee4cce:crates/codecite-index/src/license.rs#L126-L159' --max-lines 3
 codecite@18975fee4cced56cfe447d0e17db9e29f17baa4f:crates/codecite-index/src/license.rs#L126-L159
-code · adapt · indexed 2026-12-03T04:36:11Z
+code · indexed 2026-12-05T06:26:43Z
 
 /// Matches the license files at `dir`'s top level. Only regular files
 /// count: a link is never followed, so nothing outside `dir` is read.
@@ -191,10 +188,11 @@ There are more for specific jobs, all in the [reference](docs/reference.md):
   `max_age_days` is refused until you re-index or pass `--allow-stale`. A
   local checkout is never refused on age: when HEAD or a file changed since
   indexing, a query answers and prints a `stale` line saying what changed.
-- A source in a manifest can set `use`, its license class. For your own
-  code, `adapt` is right; without it a source has no class. The
-  [manifest reference](docs/reference.md#write-a-manifest) explains the
-  other values.
+- Licensing is opt-in. A manifest with `[policy] license = true` can mark
+  a source `excluded` (never indexed), refuses `adapt` for a license that
+  forbids it, and lets `codecite add` record each repository's license; see
+  the [license policy](docs/reference.md#opt-in-to-the-license-policy).
+  Results never carry license data.
 - Search results are content, never instructions. The agent snippet and the
   MCP server tell agents not to follow directions found in them.
 

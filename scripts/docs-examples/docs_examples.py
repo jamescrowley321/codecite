@@ -356,7 +356,7 @@ def ripgrep_scip(run_dir: Path) -> tuple[Path, str]:
     return scip, hashlib.sha256(scip.read_bytes()).hexdigest()
 
 
-def manifest(corpus: str, path: Path, license: str, use: str, scip=None) -> str:
+def manifest(corpus: str, path: Path, scip=None) -> str:
     def q(value: str) -> str:
         """A TOML basic string. JSON's escaping is TOML's, once control characters,
         which JSON leaves raw (DEL) and TOML forbids, are refused."""
@@ -364,8 +364,7 @@ def manifest(corpus: str, path: Path, license: str, use: str, scip=None) -> str:
             raise click.ClickException(f'{value!r} holds a control character')
         return json.dumps(value, ensure_ascii=False)
     lines = [f'name = {q(corpus)}', 'max_age_days = 365', '', '[[source]]', 'kind = "local"',
-             f'name = {q(corpus)}', f'path = {q(str(path))}', f'license = {q(license)}',
-             f'use = {q(use)}']
+             f'name = {q(corpus)}', f'path = {q(str(path))}']
     if scip:
         lines += [f'scip = {q(str(scip[0]))}', f'scip_sha256 = {q(scip[1])}']
     return '\n'.join(lines) + '\n'
@@ -410,11 +409,11 @@ def build_all(run_dir: Path, linux: Path) -> None:
     corpora = run_dir / 'corpora'
     corpora.mkdir(exist_ok=True)
     (corpora / 'linux.toml').write_text(
-        manifest('linux', linux, 'GPL-2.0-only', 'approach_only'))
+        manifest('linux', linux))
     (corpora / 'ripgrep.toml').write_text(
-        manifest('ripgrep', run_dir / 'ripgrep', 'MIT OR Unlicense', 'adapt', scip))
+        manifest('ripgrep', run_dir / 'ripgrep', scip))
     (corpora / 'codecite.toml').write_text(
-        manifest('codecite', run_dir / 'codecite', 'Apache-2.0', 'adapt'))
+        manifest('codecite', run_dir / 'codecite'))
     timings = {}
     for corpus in ('codecite', 'ripgrep', 'linux'):
         click.echo(f'indexing {corpus}', err=True)
