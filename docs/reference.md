@@ -60,7 +60,7 @@ imports = ["requests", "httpx"]
 | `url`, `commit` | `git` | The repository and a 40-character lowercase commit |
 | `include`, `exclude` | `local`, `git` | Globs over paths |
 | `include_generated` | `local`, `git` | `true` indexes lockfiles, minified files and files `.gitattributes` marks generated or vendored; `false` (the default) skips them |
-| `max_file_size` | `local`, `git` | Files larger than this are skipped as `oversized`: a number of bytes, or a size with a unit (`B`, `KB`, `MB`, `GB`, `KiB`, `MiB`, `GiB`) such as `"20 MB"`. Default and maximum 1 GB, the most SQLite stores in one value |
+| `max_file_size` | `local`, `git` | Files larger than this are skipped as `oversized`: a number of bytes, or a size with a unit (`B`, `KB`, `MB`, `GB`, `KiB`, `MiB`, `GiB`) such as `"20 MB"`. Default and maximum 1 GB, the most SQLite stores in one value. SQLite counts the whole row against that limit, so a file within a few bytes of 1 GB is also skipped as `oversized` when it is written |
 | `roles` | `local`, `git` | Globs for `test`, `example` and `docs` files, each replacing that role's path convention for the source. See Set a source's roles |
 | `scip` | `local`, `git` | A SCIP index of the source (a relative path starts at the manifest's directory); `~` expands. See Find references and callers |
 | `scip_sha256` | `local`, `git` with `scip` | The 64-character lowercase hash the index must have; without it the run's summary names the source as unpinned |
