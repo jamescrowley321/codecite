@@ -773,7 +773,7 @@ mod tests {
         assert_eq!(size(&repo), None);
         repo.write(CONFIG_FILE, "max_file_size = \"2 MiB\"\n");
         assert_eq!(size(&repo), Some(2 * 1024 * 1024));
-        repo.write(CONFIG_FILE, "max_file_size = \"2 MB\"\n");
+        repo.write(CONFIG_FILE, "max_file_size = \"2 mb\"\n");
         let err = RepoCorpus::discover(repo.path()).unwrap_err();
         assert!(err.to_string().contains("max_file_size"), "{err}");
     }

@@ -243,15 +243,17 @@ fn glob_set(patterns: &[String]) -> Result<GlobSet, WalkError> {
     set.build().map_err(glob_error(&patterns.join(", ")))
 }
 
-/// The default size cap: files larger than 100 MiB are skipped.
-pub const DEFAULT_MAX_FILE_SIZE: u64 = 100 * 1024 * 1024;
+/// The largest `max_file_size` a source may set, 1 GB: a file's text is one
+/// SQLite value, and SQLite refuses a value over 1,000,000,000 bytes.
+pub const MAX_FILE_SIZE_LIMIT: u64 = 1_000_000_000;
 
-/// The largest `max_file_size` a source may set, 512 MiB: a file's text is
-/// one SQLite value, and SQLite refuses a value over 1,000,000,000 bytes.
-pub const MAX_FILE_SIZE_LIMIT: u64 = 512 * 1024 * 1024;
+/// The default size cap: files larger than 1 GB are skipped. It is
+/// [`MAX_FILE_SIZE_LIMIT`], so by default only what SQLite can't store is.
+pub const DEFAULT_MAX_FILE_SIZE: u64 = MAX_FILE_SIZE_LIMIT;
 
 /// Parses a `max_file_size` written as text: a number, optionally followed
-/// by a unit (`B`, `KiB`, `MiB` or `GiB`), with or without a space between.
+/// by a unit (`B`, `KB`, `MB`, `GB`, `KiB`, `MiB` or `GiB`), with or without
+/// a space between.
 /// The size must be at least one byte and at most [`MAX_FILE_SIZE_LIMIT`].
 pub(crate) fn parse_file_size(text: &str) -> Result<u64, String> {
     let text = text.trim();
@@ -261,12 +263,15 @@ pub(crate) fn parse_file_size(text: &str) -> Result<u64, String> {
     let (number, unit) = (&text[..split], text[split..].trim_start());
     let scale: u64 = match unit {
         "" | "B" => 1,
+        "KB" => 1_000,
+        "MB" => 1_000_000,
+        "GB" => 1_000_000_000,
         "KiB" => 1 << 10,
         "MiB" => 1 << 20,
         "GiB" => 1 << 30,
         _ => {
             return Err(format!(
-                "max_file_size: unknown unit `{unit}` in `{text}`; use B, KiB, MiB or GiB"
+                "max_file_size: unknown unit `{unit}` in `{text}`; use B, KB, MB, GB, KiB, MiB or GiB"
             ));
         }
     };
@@ -288,7 +293,8 @@ fn check_file_size(bytes: u64) -> Result<u64, String> {
     }
     if bytes > MAX_FILE_SIZE_LIMIT {
         return Err(format!(
-            "max_file_size: {bytes} bytes is over the limit of {MAX_FILE_SIZE_LIMIT} (512 MiB)"
+            "max_file_size: {bytes} bytes is over the limit of {MAX_FILE_SIZE_LIMIT} (1 GB), \
+             the most SQLite stores in one value"
         ));
     }
     Ok(bytes)
@@ -825,7 +831,7 @@ mod tests {
         // Binary by content, whatever the name says.
         repo.write("assets/logo.png", b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR");
         repo.write("data/notes.txt", b"looks like text \0 but is not");
-        // Over the old 1 MiB default, well under the 100 MiB one.
+        // Over the old 1 MiB default, well under the 1 GB one.
         repo.write("large.txt", vec![b'a'; 2 * 1024 * 1024]);
         repo.write(".env", "SECRET=1\n");
         repo.write("certs/server.pem", "-----BEGIN PRIVATE KEY-----\n");

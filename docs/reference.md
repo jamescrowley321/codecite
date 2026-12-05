@@ -69,7 +69,7 @@ imports = ["requests", "httpx"]
 | `url`, `commit` | `git` | The repository and a 40-character lowercase commit |
 | `include`, `exclude` | `local`, `git` | Globs over paths |
 | `include_generated` | `local`, `git` | `true` indexes lockfiles, minified files and files `.gitattributes` marks generated or vendored; `false` (the default) skips them |
-| `max_file_size` | `local`, `git` | Files larger than this are skipped as `oversized`: a number of bytes, or a size with a unit (`B`, `KiB`, `MiB`, `GiB`) such as `"20 MiB"`. Default 100 MiB, at most 512 MiB |
+| `max_file_size` | `local`, `git` | Files larger than this are skipped as `oversized`: a number of bytes, or a size with a unit (`B`, `KB`, `MB`, `GB`, `KiB`, `MiB`, `GiB`) such as `"20 MB"`. Default and maximum 1 GB, the most SQLite stores in one value |
 | `roles` | `local`, `git` | Globs for `test`, `example` and `docs` files, each replacing that role's path convention for the source. See Set a source's roles |
 | `scip` | `local`, `git` | A SCIP index of the source (a relative path starts at the manifest's directory); `~` expands. See Find references and callers |
 | `scip_sha256` | `local`, `git` with `scip` | The 64-character lowercase hash the index must have; without it the run's summary names the source as unpinned |
@@ -225,7 +225,7 @@ flowchart TD
   end
   pins --> tx
   subgraph tx["one transaction, published at the end"]
-    w["walk git and local trees: skip ignored,<br/>deny-listed, symlink, binary, over 100 MiB"]
+    w["walk git and local trees: skip ignored,<br/>deny-listed, symlink, binary, over 1 GB"]
     ch["chunk: tree-sitter definitions,<br/>headings, 60-line windows"]
     sp["fetched documents: spec sections and steps,<br/>or heading sections, guidance rules"]
     wr["write document, document_text,<br/>chunk, chunk_fts, symbol<br/>(unchanged files skipped)"]
@@ -249,7 +249,7 @@ elapsed: 2.12s
 ```
 
 Skipped files are never indexed: what git ignores, deny-listed secrets (`.env*`,
-keys and certificates), symlinks, binaries and files over 100 MiB (or the
+keys and certificates), symlinks, binaries and files over 1 GB (or the
 source's `max_file_size`). By default so
 are lockfiles (`Cargo.lock`, `package-lock.json`, `go.sum` and others, by exact
 name), files `.gitattributes` marks `linguist-generated` or `linguist-vendored`,
@@ -307,7 +307,7 @@ name = "myservice-main"     # the corpus name; else the root directory's name
 include = ["src/**"]        # index only these paths; everything when empty
 exclude = ["vendor/**"]     # skip these paths
 include_generated = false   # true indexes lockfiles, generated, vendored and minified files
-max_file_size = "100 MiB"   # larger files are skipped; at most 512 MiB
+max_file_size = "20 MB"     # larger files are skipped; default and maximum 1 GB
 
 [roles]                     # as a manifest source's roles (see the manifest's `[source.roles]`)
 test = ["spec/**"]
@@ -319,7 +319,7 @@ test = ["spec/**"]
 | `include` | Globs of paths to index, from the root; all files when empty |
 | `exclude` | Globs of paths to skip |
 | `include_generated` | `true` indexes lockfiles, minified files and files `.gitattributes` marks generated or vendored, which are skipped by default |
-| `max_file_size` | Files larger than this are skipped as `oversized`: bytes, or a size such as `"20 MiB"`. Default 100 MiB, at most 512 MiB |
+| `max_file_size` | Files larger than this are skipped as `oversized`: bytes, or a size such as `"20 MB"`. Default and maximum 1 GB |
 | `[roles]` | `test`, `example` and `docs` globs that replace the path conventions |
 
 `scip` and `scip_sha256` are refused here. A SCIP indexer runs project code,

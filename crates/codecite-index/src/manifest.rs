@@ -1085,6 +1085,8 @@ updated_by = "openid-connect-core-1_0-errata2"
             ("\"512 KiB\"", 512 * 1024),
             ("\"100MiB\"", 100 * 1024 * 1024),
             ("\"0.5 GiB\"", 512 * 1024 * 1024),
+            ("\"100 MB\"", 100_000_000),
+            ("\"1GB\"", 1_000_000_000),
         ] {
             let m = both(&format!("max_file_size = {value}\n")).unwrap();
             assert_eq!(sizes(&m), (Some(bytes), Some(bytes)), "{value}");
@@ -1093,7 +1095,8 @@ updated_by = "openid-connect-core-1_0-errata2"
             "0",
             "-1",
             "\"0 MiB\"",
-            "\"100 MB\"",
+            "\"100 mb\"",
+            "\"1.5 GB\"",
             "\"MiB\"",
             "\"1 GiB\"",
             &(crate::MAX_FILE_SIZE_LIMIT + 1).to_string(),
