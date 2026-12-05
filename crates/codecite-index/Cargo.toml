@@ -35,7 +35,6 @@ tree-sitter-java.workspace = true
 streaming-iterator.workspace = true
 scraper.workspace = true
 pulldown-cmark.workspace = true
-spdx.workspace = true
 prost.workspace = true
 
 [target.'cfg(unix)'.dependencies]

@@ -12,8 +12,6 @@ name = "identity"
 [[source]]
 kind = "local"
 path = "~/repos/auth/identity-model"
-license = "Apache-2.0"
-use = "adapt"
 
 # OpenID Foundation specifications, from openid.net.
 
@@ -23,8 +21,6 @@ name = "openid-connect-core-1_0"
 url = "https://openid.net/specs/openid-connect-core-1_0.html"
 sha256 = "4d016752a645e8a3c259baa4173b5a90cb6c82898ce868fc8444adde262a5aed"
 adapter = "spec"
-license = "OpenID Foundation"
-use = "quote"
 current = true
 aliases = ["OIDC Core", "Core", "OpenID Connect Core", "OpenID Connect Core 1.0"]
 
@@ -35,8 +31,6 @@ name = "openid-connect-core-1_0"
 url = "https://openid.net/specs/openid-connect-core-1_0-final.html"
 sha256 = "c9a06af238e2d3a43f5a9243bf45b1c68d8068df0341a10b480c68987d482a55"
 adapter = "spec"
-license = "OpenID Foundation"
-use = "quote"
 current = false
 
 [[source]]
@@ -45,8 +39,6 @@ name = "openid-connect-discovery-1_0"
 url = "https://openid.net/specs/openid-connect-discovery-1_0.html"
 sha256 = "0401a07b35de50e914e195aa2c3c64cc4f6542464381c885d24a2623fbf75ec2"
 adapter = "spec"
-license = "OpenID Foundation"
-use = "quote"
 current = true
 aliases = ["OIDC Discovery", "Discovery", "OpenID Connect Discovery 1.0"]
 
@@ -56,8 +48,6 @@ name = "openid-connect-registration-1_0"
 url = "https://openid.net/specs/openid-connect-registration-1_0.html"
 sha256 = "c151a4abab7704f2efa9b00530dcfeeefb3de6acbdbdf5ba05c9903f1de2a318"
 adapter = "spec"
-license = "OpenID Foundation"
-use = "quote"
 current = true
 aliases = ["OIDC Registration", "OIDC Dynamic Client Registration", "OpenID Connect Dynamic Client Registration 1.0"]
 
@@ -67,8 +57,6 @@ name = "openid-connect-rpinitiated-1_0"
 url = "https://openid.net/specs/openid-connect-rpinitiated-1_0.html"
 sha256 = "246432dafaa5556d896fa9b9ae4284b213ff6921b33478ed3b46bd6bd4aab804"
 adapter = "spec"
-license = "OpenID Foundation"
-use = "quote"
 current = true
 aliases = ["RP-Initiated Logout", "OIDC RP-Initiated Logout", "OpenID Connect RP-Initiated Logout 1.0"]
 
@@ -78,8 +66,6 @@ name = "openid-connect-backchannel-1_0"
 url = "https://openid.net/specs/openid-connect-backchannel-1_0.html"
 sha256 = "3b5c933d5269047b39a65166d5c4d8ff6852b06451f54ed2531b8f97299fdc50"
 adapter = "spec"
-license = "OpenID Foundation"
-use = "quote"
 current = true
 aliases = ["Back-Channel Logout", "OIDC Back-Channel Logout", "Back-Channel Logout 1.0", "OpenID Connect Back-Channel Logout 1.0"]
 
@@ -90,8 +76,6 @@ name = "openid-connect-backchannel-1_0"
 url = "https://openid.net/specs/openid-connect-backchannel-1_0-final.html"
 sha256 = "02343424f9e52edf8c78173540e25da913ad2784ea292dbf7980222ab1b18a22"
 adapter = "spec"
-license = "OpenID Foundation"
-use = "quote"
 current = false
 
 # The latest Basic Client Profile draft, current so that draft 32 can be pinned as older.
@@ -101,8 +85,6 @@ name = "openid-connect-basic-1_0"
 url = "https://openid.net/specs/openid-connect-basic-1_0.html"
 sha256 = "a75b730ccbf22213e5e6c9fef7341fa8147bfbfa5141cc8c045d849d46d1910d"
 adapter = "spec"
-license = "OpenID Foundation"
-use = "quote"
 current = true
 aliases = ["OIDC Basic", "Basic Client Profile", "OpenID Connect Basic Client Implementer's Guide 1.0"]
 
@@ -113,8 +95,6 @@ name = "openid-connect-basic-1_0"
 url = "https://openid.net/specs/openid-connect-basic-1_0-32.html"
 sha256 = "ea3b745387c6589d5d57f59e5b145ee292960b7c38f736e706be17bfcd4f8c03"
 adapter = "spec"
-license = "OpenID Foundation"
-use = "quote"
 current = false
 
 [[source]]
@@ -123,8 +103,6 @@ name = "fapi-security-profile-2_0"
 url = "https://openid.net/specs/fapi-security-profile-2_0.html"
 sha256 = "26a49ad19b1f2b19ecc1cd9b825b4d5012f5e03a5dc8cb0dbd26462d39da465c"
 adapter = "spec"
-license = "OpenID Foundation"
-use = "quote"
 current = true
 aliases = ["FAPI 2.0 Security Profile", "FAPI Security Profile 2.0"]
 
@@ -134,8 +112,6 @@ name = "fapi-message-signing-2_0"
 url = "https://openid.net/specs/fapi-message-signing-2_0.html"
 sha256 = "dc59c7d55017078967d4f230b2a1858686325c8cc5339bf5a6e79b806bee59b3"
 adapter = "spec"
-license = "OpenID Foundation"
-use = "quote"
 current = true
 aliases = ["FAPI 2.0 Message Signing", "FAPI Message Signing 2.0"]
 
@@ -145,8 +121,6 @@ name = "fapi-attacker-model-2_0"
 url = "https://openid.net/specs/fapi-attacker-model-2_0-final.html"
 sha256 = "0de77b6f449ec5f80cab8d51d24f46cfeb02159dd08288fded6aee0588b2ff18"
 adapter = "spec"
-license = "OpenID Foundation"
-use = "quote"
 current = true
 aliases = ["FAPI 2.0 Attacker Model", "FAPI Attacker Model"]
 
@@ -156,8 +130,6 @@ name = "openid-financial-api-part-1-1_0"
 url = "https://openid.net/specs/openid-financial-api-part-1-1_0.html"
 sha256 = "2c5da4e50fae5157c397f4e2a522dc4007a71207d1715064ca305bd5985b1a32"
 adapter = "spec"
-license = "OpenID Foundation"
-use = "quote"
 current = true
 aliases = ["FAPI 1.0 Baseline", "FAPI 1.0 Part 1", "FAPI Baseline"]
 
@@ -167,8 +139,6 @@ name = "openid-financial-api-part-2-1_0"
 url = "https://openid.net/specs/openid-financial-api-part-2-1_0.html"
 sha256 = "72e559bee9e8841f3819df26400b72164a38577ed75badbde605b1592ce90fe7"
 adapter = "spec"
-license = "OpenID Foundation"
-use = "quote"
 current = true
 aliases = ["FAPI 1.0 Advanced", "FAPI 1.0 Part 2", "FAPI Advanced"]
 
@@ -178,8 +148,6 @@ name = "openid-client-initiated-backchannel-authentication-core-1_0"
 url = "https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html"
 sha256 = "870ed5d15125840bd877a5e6e9e3216a39e83ba65ae5f663a7d39a4c32cabd8a"
 adapter = "spec"
-license = "OpenID Foundation"
-use = "quote"
 current = true
 aliases = ["CIBA", "CIBA Core", "CIBA Core 1.0"]
 
@@ -189,8 +157,6 @@ name = "oauth-v2-jarm"
 url = "https://openid.net/specs/oauth-v2-jarm-final.html"
 sha256 = "8d08881daa7c749abb101c0698b5a6ddedad40391e2aaf09f7e453790af86cfc"
 adapter = "spec"
-license = "OpenID Foundation"
-use = "quote"
 current = true
 aliases = ["JARM"]
 
@@ -200,8 +166,6 @@ name = "openid-connect-4-identity-assurance-1_0"
 url = "https://openid.net/specs/openid-connect-4-identity-assurance-1_0-final.html"
 sha256 = "9f6af0e3b0c76ee43405896853a5df896c77396a33fce33e4bef1da3258aedf2"
 adapter = "spec"
-license = "OpenID Foundation"
-use = "quote"
 current = true
 aliases = ["OIDC4IDA", "IDA", "OpenID Connect for Identity Assurance", "OpenID Connect for Identity Assurance 1.0"]
 
@@ -211,8 +175,6 @@ name = "openid-ida-verified-claims-1_0"
 url = "https://openid.net/specs/openid-ida-verified-claims-1_0-final.html"
 sha256 = "3be80a7328ce595b0e1da4f085231387b00799d8e388c4fb19e3ca39014cbd27"
 adapter = "spec"
-license = "OpenID Foundation"
-use = "quote"
 current = true
 aliases = ["IDA Schema", "Identity Assurance Schema", "OpenID Identity Assurance Schema Definition"]
 
@@ -222,8 +184,6 @@ name = "openid-connect-4-ida-claims-1_0"
 url = "https://openid.net/specs/openid-connect-4-ida-claims-1_0-final.html"
 sha256 = "35a546534dba2760317bf00f97487c925e5a6cd02d66c91d9e0b0cc2c0f9bc24"
 adapter = "spec"
-license = "OpenID Foundation"
-use = "quote"
 current = true
 aliases = ["IDA Claims", "Identity Assurance Claims Registration"]
 
@@ -235,8 +195,6 @@ name = "oauth-v2-multiple-response-types-1_0"
 url = "https://openid.net/specs/oauth-v2-multiple-response-types-1_0.html"
 sha256 = "6b0c1ee34cd13c91ff0dc0531e52a761947b2241f121cc6e1dae48a1c845196f"
 adapter = "spec"
-license = "OpenID Foundation"
-use = "quote"
 current = true
 aliases = ["Multiple Response Types", "OAuth 2.0 Multiple Response Type Encoding Practices"]
 
@@ -246,8 +204,6 @@ name = "oauth-v2-form-post-response-mode-1_0"
 url = "https://openid.net/specs/oauth-v2-form-post-response-mode-1_0.html"
 sha256 = "5c776e43611a8fb03f673b121ebadab504f5372cb3c15dc020a9bd867a3a02dc"
 adapter = "spec"
-license = "OpenID Foundation"
-use = "quote"
 current = true
 aliases = ["Form Post", "Form Post Response Mode"]
 
@@ -259,8 +215,6 @@ name = "rfc2119"
 url = "https://www.rfc-editor.org/rfc/rfc2119.html"
 sha256 = "3eb4d7bb487a09ec3936e386d1b61a620a9f5716f701f27676ff1564d18d2a5a"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["BCP 14"]
 updated_by = "rfc8174"
@@ -271,8 +225,6 @@ name = "rfc3986"
 url = "https://www.rfc-editor.org/rfc/rfc3986.html"
 sha256 = "28869fb6d1a48e86b4faaf03f9f1b1391ecd191cc619a51931a04cfaf328caac"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["URI", "URI Generic Syntax"]
 updated_by = "rfc8820"
@@ -283,8 +235,6 @@ name = "rfc6749"
 url = "https://www.rfc-editor.org/rfc/rfc6749.html"
 sha256 = "535362fa3b4ca668d4734c244c6ed8c811f2ccd7ea1612a4201e5d8922a74b4e"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["OAuth 2.0"]
 updated_by = "rfc9700"
@@ -295,8 +245,6 @@ name = "rfc6750"
 url = "https://www.rfc-editor.org/rfc/rfc6750.html"
 sha256 = "c458bb43ff32efb811466120efdec411010cdde537e59948342240a32dcd5a1c"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["Bearer Token Usage"]
 updated_by = "rfc9700"
@@ -307,8 +255,6 @@ name = "rfc7009"
 url = "https://www.rfc-editor.org/rfc/rfc7009.html"
 sha256 = "af01723527d58beb02d56c236d4cec1e9b702da239e9a91920e9ecc839c01d8f"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["Token Revocation"]
 
@@ -318,8 +264,6 @@ name = "rfc7515"
 url = "https://www.rfc-editor.org/rfc/rfc7515.html"
 sha256 = "88fcf41b04710963f704f3dedb64425abacdd34308660f1d35688a2ac3ba0bd5"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["JWS"]
 
@@ -329,8 +273,6 @@ name = "rfc7516"
 url = "https://www.rfc-editor.org/rfc/rfc7516.html"
 sha256 = "82e64c816e0c0be03ce3a0e81230e0d934f8c3feb738b1babe4c63d8d31a0a2c"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["JWE"]
 
@@ -340,8 +282,6 @@ name = "rfc7517"
 url = "https://www.rfc-editor.org/rfc/rfc7517.html"
 sha256 = "d0d5d43a2b55352c60da26cfbcffd12632ee1e45182347a67af9858fb37c3c01"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["JWK"]
 
@@ -351,8 +291,6 @@ name = "rfc7518"
 url = "https://www.rfc-editor.org/rfc/rfc7518.html"
 sha256 = "2fe340b744196a10cc9472ab8987c8cd972d10f2c597b7e292c6dedd00c2bf13"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["JWA"]
 updated_by = "rfc9864"
@@ -363,8 +301,6 @@ name = "rfc7519"
 url = "https://www.rfc-editor.org/rfc/rfc7519.html"
 sha256 = "d0ca0d6c6f8b7dfcad6e13c55086694d7ee69665bb828dcac6362d1587b4b53b"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["JWT"]
 updated_by = "rfc8725"
@@ -375,8 +311,6 @@ name = "rfc7521"
 url = "https://www.rfc-editor.org/rfc/rfc7521.html"
 sha256 = "cf1310a91c058bdea561904df387ae54b732c2e254d2c0d9c1a6eedefda63843"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 updated_by = "rfc10070"
 aliases = ["Assertion Framework"]
@@ -387,8 +321,6 @@ name = "rfc7523"
 url = "https://www.rfc-editor.org/rfc/rfc7523.html"
 sha256 = "718fd1261b19af816ac064386f5373d63ed2b7891a0bb057ebbe29f628202f24"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 updated_by = "rfc10070"
 aliases = ["JWT Client Authentication"]
@@ -399,8 +331,6 @@ name = "rfc7591"
 url = "https://www.rfc-editor.org/rfc/rfc7591.html"
 sha256 = "a946f977f181ea69b2c7566584fa7b6fac90a158828ef4cf8168f87be6b2c90a"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["OAuth Dynamic Client Registration"]
 
@@ -410,8 +340,6 @@ name = "rfc7592"
 url = "https://www.rfc-editor.org/rfc/rfc7592.html"
 sha256 = "ddc32ae10ca972ef33f42e1b1ec7216579da53be84d5df19abf83465d33dffeb"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["OAuth Dynamic Client Registration Management"]
 
@@ -421,8 +349,6 @@ name = "rfc7636"
 url = "https://www.rfc-editor.org/rfc/rfc7636.html"
 sha256 = "1dd39bd17081e0ed18c2cf304b87c79061c51e505d2ff5e12ffbd0d182fe5b20"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["PKCE"]
 
@@ -432,8 +358,6 @@ name = "rfc7638"
 url = "https://www.rfc-editor.org/rfc/rfc7638.html"
 sha256 = "13e604d659d8c8fdb8ddbe6097f6073c93f3f6fe2d867501d6190480a560125c"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["JWK Thumbprint"]
 
@@ -443,8 +367,6 @@ name = "rfc7662"
 url = "https://www.rfc-editor.org/rfc/rfc7662.html"
 sha256 = "8c36ce5246215c16fac436fafda277ee0638566b7610aa5cc6673388009445d7"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["Token Introspection"]
 
@@ -454,8 +376,6 @@ name = "rfc7800"
 url = "https://www.rfc-editor.org/rfc/rfc7800.html"
 sha256 = "0166838af5307f30102ff9ce87e615af381db29624e44961e076eccc64378e68"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["PoP Key Semantics", "JWT cnf"]
 
@@ -465,8 +385,6 @@ name = "rfc8037"
 url = "https://www.rfc-editor.org/rfc/rfc8037.html"
 sha256 = "8ee23cef94a52d7409b748f0df6b9a05829305d80eb21d769f7d644697b15074"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["JOSE OKP", "CFRG JOSE"]
 updated_by = "rfc9864"
@@ -477,8 +395,6 @@ name = "rfc8174"
 url = "https://www.rfc-editor.org/rfc/rfc8174.html"
 sha256 = "fa760f13d456fc6d0b95d2d565d4bfa698d3c542e0890c19a2a8c6125e1c3260"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 
 [[source]]
@@ -487,8 +403,6 @@ name = "rfc8414"
 url = "https://www.rfc-editor.org/rfc/rfc8414.html"
 sha256 = "05083c732395b4499316f5d030f2f86cc203f9ac8a455af7efb3f27a29b57697"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["Authorization Server Metadata"]
 
@@ -498,8 +412,6 @@ name = "rfc8417"
 url = "https://www.rfc-editor.org/rfc/rfc8417.html"
 sha256 = "073dda426d926c1a266c49011cc0e82a6e57456c8887f30914b9d1b35b7faf52"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["SET", "Security Event Token"]
 
@@ -509,8 +421,6 @@ name = "rfc8628"
 url = "https://www.rfc-editor.org/rfc/rfc8628.html"
 sha256 = "4230ffd7f528dd641fd2579eee8acbb98da877867e9231998712f19dda1b349f"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["Device Authorization Grant"]
 
@@ -520,8 +430,6 @@ name = "rfc8693"
 url = "https://www.rfc-editor.org/rfc/rfc8693.html"
 sha256 = "cad0eccfa08d8c57eb096c2750e6cc783f8697b8771558943971fa58caff0fca"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["Token Exchange"]
 
@@ -531,8 +439,6 @@ name = "rfc8705"
 url = "https://www.rfc-editor.org/rfc/rfc8705.html"
 sha256 = "f9ca7c82d30fd90f1ab21bc16d561ae5e3da625e824cc73b97000ae829f2bdb9"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["mTLS"]
 
@@ -542,8 +448,6 @@ name = "rfc8707"
 url = "https://www.rfc-editor.org/rfc/rfc8707.html"
 sha256 = "d085d9b8e5665995a3c9702ffb1458ac93c51855624f1109e2c81e467f3e82dd"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["Resource Indicators"]
 
@@ -553,8 +457,6 @@ name = "rfc8725"
 url = "https://www.rfc-editor.org/rfc/rfc8725.html"
 sha256 = "7f93df8a106c14e2c9394bd3fc12a488266477c89a1fe2f9182cf0bdb02d7ce0"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["JWT BCP"]
 
@@ -564,8 +466,6 @@ name = "rfc9068"
 url = "https://www.rfc-editor.org/rfc/rfc9068.html"
 sha256 = "03f9f0f2090864299fa2779dd4129824859017165a0ae99f90669d7084a1712f"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["JWT Access Token Profile", "at+jwt"]
 
@@ -575,8 +475,6 @@ name = "rfc9101"
 url = "https://www.rfc-editor.org/rfc/rfc9101.html"
 sha256 = "14a98eb7f65063f0eaa37b0d48ed0e956cb5fd8e38e799a28a119c56554ccb94"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["JAR"]
 
@@ -586,8 +484,6 @@ name = "rfc9126"
 url = "https://www.rfc-editor.org/rfc/rfc9126.html"
 sha256 = "63ff5c59d0017c94165d3cc49786fd272edfe2666a4e96c2b65a623a0010b31c"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 updated_by = "rfc10070"
 aliases = ["PAR"]
@@ -598,8 +494,6 @@ name = "rfc10070"
 url = "https://www.rfc-editor.org/rfc/rfc10070.html"
 sha256 = "7f251ee74f8a1a4e5192d51ca2945288e79efb51d24df4d25d085d444d626a4c"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["JWT Client Authentication Audience Updates", "RFC 7523bis"]
 
@@ -609,8 +503,6 @@ name = "rfc9207"
 url = "https://www.rfc-editor.org/rfc/rfc9207.html"
 sha256 = "482fca2e2591ac8b30566f952112bfb19887f186c5140251ccd4948a64a3be85"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["Issuer Identification"]
 
@@ -620,8 +512,6 @@ name = "rfc9396"
 url = "https://www.rfc-editor.org/rfc/rfc9396.html"
 sha256 = "a71380d14733dd4d5056ecec42598b5b2661b197a4079468ce09c71d1adf2e33"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["RAR"]
 
@@ -631,8 +521,6 @@ name = "rfc9449"
 url = "https://www.rfc-editor.org/rfc/rfc9449.html"
 sha256 = "2d8657f072913d55627dc25c02d3ad305bd62bed7f06c78c7d0621768b234784"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["DPoP"]
 
@@ -642,8 +530,6 @@ name = "rfc9701"
 url = "https://www.rfc-editor.org/rfc/rfc9701.html"
 sha256 = "6210addcc742146e0049dca621f0db9dac81a9c489b411be6befe05bd1209bf7"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["JWT Introspection Response", "Signed Introspection"]
 
@@ -653,8 +539,6 @@ name = "rfc9700"
 url = "https://www.rfc-editor.org/rfc/rfc9700.html"
 sha256 = "c00e2234fcd79581bc29669c60d693afaa42f67d9205bddee848f757ae975419"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["OAuth 2.0 Security BCP"]
 
@@ -664,7 +548,5 @@ name = "rfc9864"
 url = "https://www.rfc-editor.org/rfc/rfc9864.html"
 sha256 = "c893d4d32a4146d1189c6dc32cb125aca986136a2116d7f650f64a9230928aee"
 adapter = "spec"
-license = "IETF Trust"
-use = "quote"
 current = true
 aliases = ["Fully-Specified Algorithms"]

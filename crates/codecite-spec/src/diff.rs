@@ -11,7 +11,7 @@ use std::sync::LazyLock;
 
 use codecite_core::{
     DocumentVersion, Error, Keyword, MAX_READ_BYTES, MAX_SEARCH_LIMIT, MAX_SNIPPET_BYTES, Result,
-    SectionNumber, Store, byte_prefix, instruction, write_class,
+    SectionNumber, Store, byte_prefix,
 };
 use regex::Regex;
 use schemars::JsonSchema;
@@ -46,11 +46,6 @@ pub struct DiffResult {
     /// The section diffed, when one was asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
-    /// How agents may use the document: `quote` for the specs. The
-    /// stricter of the two versions' classes, since both versions' texts
-    /// come back.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub license_class: Option<String>,
     /// When the newer version was last indexed.
     pub indexed_at: String,
     /// The normative statements added, removed or changed, in the newer
@@ -66,15 +61,10 @@ pub struct DiffResult {
     /// Whether `changes` or `reworded` stops short of all of them: each
     /// lists at most 50, and their texts together hold at most 64 KiB.
     pub truncated: bool,
-    /// What the license asks of the agent: a `quote` source's text is to be
-    /// quoted exactly, with its citation, and an `approach_only` one's never
-    /// copied.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub instruction: Option<String>,
 }
 
 impl fmt::Display for DiffResult {
-    /// The human form: the versions compared, any instruction, then each
+    /// The human form: the versions compared, then each
     /// change with its citations and texts, `-` for the older and `+` for
     /// the newer.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -83,11 +73,7 @@ impl fmt::Display for DiffResult {
             write!(f, " · section {section}")?;
         }
         write!(f, "\n{} normative changes", self.total)?;
-        write_class(f, self.license_class.as_deref())?;
         writeln!(f, " · indexed {}", self.indexed_at)?;
-        if let Some(instruction) = &self.instruction {
-            writeln!(f, "instruction: {instruction}")?;
-        }
         for (n, c) in self.changes.iter().enumerate() {
             writeln!(f)?;
             write_change(f, n + 1, c)?;
@@ -120,18 +106,6 @@ impl fmt::Display for DiffResult {
         }
         Ok(())
     }
-}
-
-/// The stricter of two license classes: `approach_only`, then `quote`,
-/// then `adapt`, then none, so a class on either side holds.
-fn stricter<'a>(a: Option<&'a str>, b: Option<&'a str>) -> Option<&'a str> {
-    let rank = |class: Option<&str>| match class {
-        Some("approach_only") => 3,
-        Some("quote") => 2,
-        Some(_) => 1,
-        None => 0,
-    };
-    if rank(b) > rank(a) { b } else { a }
 }
 
 /// Writes one change: its number, kind and strengths, its citations, and
@@ -874,22 +848,17 @@ pub fn diff(store: &Store, document: &str, options: &DiffOptions<'_>) -> Result<
     let mut budget = MAX_DIFF_BYTES;
     let changes_cut = keep_within(&mut changes, &mut budget);
     let reworded_cut = keep_within(&mut reworded, &mut budget);
-    let texts_cut = changes.iter().chain(&reworded).any(|c| c.text_truncated);
-    // Both versions' texts come back, so the stricter class holds.
-    let license_class = stricter(from.license_class(), to.license_class());
     Ok(DiffResult {
         document: name,
         from: from_pin,
         to: to_pin,
         section: asked,
-        license_class: license_class.map(str::to_owned),
         indexed_at: to.indexed_at().to_owned(),
         changes,
         reworded,
         total,
         reworded_total,
         truncated: changes_cut || reworded_cut,
-        instruction: instruction(license_class, texts_cut),
     })
 }
 
@@ -939,16 +908,6 @@ fn diff_sections(store: &Store, version: &DocumentVersion) -> Result<Vec<Section
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_stricter_class_holds_over_a_missing_one() {
-        assert_eq!(stricter(None, Some("adapt")), Some("adapt"));
-        assert_eq!(stricter(Some("quote"), None), Some("quote"));
-        assert_eq!(
-            stricter(Some("adapt"), Some("approach_only")),
-            Some("approach_only")
-        );
-        assert_eq!(stricter(None, None), None);
-    }
     use codecite_core::{ChunkRecord, DocumentRecord, SourceRecord};
 
     fn unit(text: &str) -> Unit {
@@ -1288,8 +1247,6 @@ mod tests {
             kind: "document",
             url: "https://example.com",
             revision,
-            license_spdx: None,
-            license_class: Some("quote"),
             is_current: current,
             obsoleted_by: None,
             updated_by: None,
@@ -1381,51 +1338,6 @@ mod tests {
         .unwrap()
     }
 
-    #[test]
-    fn an_approach_only_diff_says_never_to_copy() {
-        let f = fixture();
-        rusqlite::Connection::open(f.store.path())
-            .unwrap()
-            .execute("UPDATE source SET license_class = 'approach_only'", [])
-            .unwrap();
-        let d = diff(&f, Some("2.4"));
-        assert_eq!(d.license_class.as_deref(), Some("approach_only"));
-        assert_eq!(
-            d.instruction.as_deref(),
-            Some(codecite_core::APPROACH_ONLY_INSTRUCTION)
-        );
-
-        // Only the older version approach_only: its text is in the diff
-        // too, so the stricter class holds.
-        rusqlite::Connection::open(f.store.path())
-            .unwrap()
-            .execute(
-                "UPDATE source SET license_class = 'adapt' WHERE revision = ?1",
-                [NEW],
-            )
-            .unwrap();
-        let d = diff(&f, Some("2.4"));
-        assert_eq!(d.license_class.as_deref(), Some("approach_only"));
-        assert_eq!(
-            d.instruction.as_deref(),
-            Some(codecite_core::APPROACH_ONLY_INSTRUCTION)
-        );
-        // An older quote version and a newer adapt one: quote it.
-        rusqlite::Connection::open(f.store.path())
-            .unwrap()
-            .execute(
-                "UPDATE source SET license_class = 'quote' WHERE revision = ?1",
-                [OLD],
-            )
-            .unwrap();
-        let d = diff(&f, Some("2.4"));
-        assert_eq!(d.license_class.as_deref(), Some("quote"));
-        assert!(
-            d.instruction
-                .is_some_and(|i| i.starts_with("Quote this text exactly"))
-        );
-    }
-
     const NEW_PIN: &str = "openid-connect-backchannel-1_0@sha256:3b5c933d5269";
     const OLD_PIN: &str = "openid-connect-backchannel-1_0@sha256:02343424f9e5";
 
@@ -1488,10 +1400,6 @@ mod tests {
         assert_eq!(d.reworded[0].change, "reworded");
         assert_eq!(d.total, 3);
         assert!(!d.truncated);
-        assert_eq!(
-            d.instruction.as_deref(),
-            Some(codecite_core::QUOTE_INSTRUCTION)
-        );
     }
 
     #[test]
@@ -1689,10 +1597,6 @@ mod tests {
         let first = &d.changes[0];
         assert!(first.text_truncated, "{first:?}");
         assert!(first.to_text.as_deref().unwrap().len() <= MAX_SNIPPET_BYTES);
-        assert_eq!(
-            d.instruction.as_deref(),
-            Some(codecite_core::QUOTE_TRUNCATED_INSTRUCTION)
-        );
         assert_eq!(d.total, 201);
         assert!(d.truncated);
         let bytes: usize = d

@@ -53,7 +53,7 @@ impl Env {
         fs::write(
             work.join("corpora/demo.toml"),
             format!(
-                "name = \"demo\"\nmax_age_days = 7\n\n[[source]]\nkind = \"local\"\npath = {:?}\nuse = \"adapt\"\n",
+                "name = \"demo\"\nmax_age_days = 7\n\n[[source]]\nkind = \"local\"\npath = {:?}\n",
                 repo.to_str().unwrap()
             ),
         )
@@ -80,7 +80,7 @@ impl Env {
         fs::write(
             work.join("corpora/rules.toml"),
             "name = \"rules\"\n\n[[source]]\nkind = \"guidance\"\nname = \"house-rules\"\n\
-             path = \"../RULES.md\"\nuse = \"quote\"\n",
+             path = \"../RULES.md\"\n",
         )
         .unwrap();
         let out = self.run(&["index", "rules"], "");

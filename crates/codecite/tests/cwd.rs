@@ -268,7 +268,7 @@ fn context_takes_the_corpus_from_the_directory() {
         work.join("corpora/ruled.toml"),
         format!(
             "name = \"ruled\"\n\n[[source]]\nkind = \"local\"\npath = {:?}\n\n\
-             [[source]]\nkind = \"guidance\"\nname = \"house-rules\"\npath = {:?}\nuse = \"quote\"\n",
+             [[source]]\nkind = \"guidance\"\nname = \"house-rules\"\npath = {:?}\n",
             repo.to_str().unwrap(),
             repo.join("RULES.md").to_str().unwrap()
         ),

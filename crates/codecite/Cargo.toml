@@ -20,6 +20,7 @@ directories.workspace = true
 codecite-core.workspace = true
 codecite-spec.workspace = true
 codecite-index.workspace = true
+codecite-policy.workspace = true
 codecite-lsp.workspace = true
 codecite-mcp.workspace = true
 serde.workspace = true

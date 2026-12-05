@@ -45,7 +45,7 @@ for label, binary in bins.items():
     for repo, src in repos.items():
         manifest = run / 'manifests' / f'{repo}.toml'
         manifest.write_text(f'name = "{repo}"\n\n[[source]]\nkind = "local"\nname = "{repo}"\n'
-                            f'path = "{src}"\nuse = "adapt"\nexclude = [".git/**", ".codegraph/**"]\n')
+                            f'path = "{src}"\nexclude = [".git/**", ".codegraph/**"]\n')
         subprocess.run([binary, 'index', repo, '--manifest', str(manifest)], env=env,
                        check=True, capture_output=True)
         db = sqlite3.connect(run / 'data/codecite' / f'{repo}.db')

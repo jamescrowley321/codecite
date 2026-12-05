@@ -23,8 +23,6 @@ fn version(store: &mut Store, revision: &str, current: bool, text: &str) {
             kind: "document",
             url: "https://example.com",
             revision,
-            license_spdx: None,
-            license_class: Some("quote"),
             is_current: current,
             obsoleted_by: None,
             updated_by: None,
@@ -125,11 +123,8 @@ fn diff_prints_a_human_form() {
         text.contains("1. added · section 2.4 · REQUIRED\n"),
         "{text}"
     );
-    assert_eq!(
-        text.lines().nth(2),
-        Some(format!("instruction: {}", codecite_core::QUOTE_INSTRUCTION).as_str()),
-        "{text}"
-    );
+    // A blank line, then the first change.
+    assert_eq!(text.lines().nth(2), Some(""), "{text}");
     assert!(
         text.contains("   + exp\n   + REQUIRED. Expiration time.\n"),
         "{text}"

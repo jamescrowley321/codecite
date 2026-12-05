@@ -40,3 +40,31 @@ def with_spec_adapter(text: str) -> str:
     if tomllib.loads(result).get("source") != expected:
         raise ValueError("adding adapter = \"spec\" changed more than the document sources' adapter")
     return result
+
+
+# A source's `use` or `license` line, which only the opt-in policy reads.
+_LICENSE_KEY = re.compile(r'(?m)^[ \t]*(use|license)[ \t]*=[^\n]*\n?')
+
+
+def without_license_keys(text: str) -> str:
+    """`text`, a corpus manifest, without its sources' `use` and `license`.
+
+    Since #396 codecite refuses a source that sets either key unless the
+    manifest opts in with `[policy] license = true`. The frozen manifests
+    (the size-dial tasks' and the history benchmark's) were written before
+    that and can't change, so the harness drops the keys when it stages
+    them. Neither key changes what is indexed for these manifests: none
+    excludes a source.
+    """
+    sources = tomllib.loads(text).get("source", [])
+    if not any("use" in s or "license" in s for s in sources):
+        return text
+    if any(s.get("use") == "excluded" for s in sources):
+        raise ValueError("a source is excluded; dropping its `use` would index it")
+    blocks = re.split(r"(?m)^(?=\[\[source\]\])", text)
+    result = "".join(_LICENSE_KEY.sub("", b) if b.startswith("[[source]]") else b for b in blocks)
+    before = tomllib.loads(text)
+    strip = lambda s: {k: v for k, v in s.items() if k not in ("use", "license")}
+    if tomllib.loads(result) != {**before, "source": [strip(s) for s in sources]}:
+        raise ValueError("dropping `use` and `license` changed more than those keys")
+    return result

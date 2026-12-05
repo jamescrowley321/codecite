@@ -64,7 +64,7 @@ impl Demo {
         fs::write(
             work.join("corpora/demo.toml"),
             format!(
-                "name = \"demo\"\n\n[[source]]\nkind = \"local\"\npath = {:?}\nuse = \"adapt\"\n",
+                "name = \"demo\"\n\n[[source]]\nkind = \"local\"\npath = {:?}\n",
                 repo.to_str().unwrap()
             ),
         )
@@ -159,7 +159,7 @@ fn the_human_form_and_the_line_cap() {
         lines[0].starts_with("app@") && lines[0].ends_with("#L1-L5"),
         "{text}"
     );
-    assert!(lines[1].starts_with("code · adapt · indexed "), "{text}");
+    assert!(lines[1].starts_with("code · indexed "), "{text}");
     assert_eq!(
         &lines[2..],
         [

@@ -16,10 +16,9 @@ for name, b in bins.items():
         (run / d).mkdir(parents=True, exist_ok=True)
     env = R.environment(run)
     for repo in repos:
-        lic, use = corpora[repo]['license'], corpora[repo]['use']
         m = run / 'manifests' / f'{repo}.toml'
         m.write_text(f'name = "{repo}"\nmax_age_days = 365\n\n[[source]]\nkind = "local"\nname = "{repo}"\n'
-                     f'path = "{src / repo}"\nlicense = "{lic}"\nuse = "{use}"\nexclude = [".codegraph/**"]\n')
+                     f'path = "{src / repo}"\nexclude = [".codegraph/**"]\n')
         p = subprocess.run([b, 'index', repo, '--manifest', str(m)], env=env, capture_output=True, text=True)
         print(name, repo, p.returncode, [l for l in p.stdout.splitlines() if l.startswith('chunks')], file=sys.stderr)
         assert p.returncode == 0, p.stderr
