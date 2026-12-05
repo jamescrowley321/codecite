@@ -266,6 +266,7 @@ impl RepoCorpus {
                 scip_sha256: None,
                 roles: config.roles,
                 include_generated: config.include_generated,
+                max_file_size: config.max_file_size,
             })],
             sha256: crate::fetch::hex(&Sha256::digest(text.unwrap_or_default())),
         };
@@ -332,6 +333,10 @@ pub struct RepoConfig {
     /// generated or vendored, which are skipped by default.
     #[serde(default)]
     pub include_generated: bool,
+    /// The size in bytes above which a file is skipped; `None` keeps the
+    /// walk's default ([`crate::DEFAULT_MAX_FILE_SIZE`]).
+    #[serde(default, deserialize_with = "crate::walk::deserialize_file_size")]
+    pub max_file_size: Option<u64>,
 }
 
 impl RepoConfig {
@@ -703,6 +708,7 @@ mod tests {
                 scip_sha256: None,
                 roles: RoleGlobs::default(),
                 include_generated: false,
+                max_file_size: None,
             })]
         );
     }
@@ -754,6 +760,22 @@ mod tests {
         assert!(!generated(&repo));
         repo.write(CONFIG_FILE, "include_generated = true\n");
         assert!(generated(&repo));
+    }
+
+    #[test]
+    fn max_file_size_reaches_the_local_source() {
+        let size =
+            |repo: &Repo| match &RepoCorpus::discover(repo.path()).unwrap().manifest.sources[..] {
+                [Source::Local(local)] => local.max_file_size,
+                other => panic!("{other:?}"),
+            };
+        let repo = named("mine");
+        assert_eq!(size(&repo), None);
+        repo.write(CONFIG_FILE, "max_file_size = \"2 MiB\"\n");
+        assert_eq!(size(&repo), Some(2 * 1024 * 1024));
+        repo.write(CONFIG_FILE, "max_file_size = \"2 MB\"\n");
+        let err = RepoCorpus::discover(repo.path()).unwrap_err();
+        assert!(err.to_string().contains("max_file_size"), "{err}");
     }
 
     #[test]

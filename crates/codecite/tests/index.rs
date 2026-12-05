@@ -601,6 +601,37 @@ fn generated_vendored_lockfiles_and_minified_are_skipped_by_default() {
 }
 
 #[test]
+fn files_over_one_mib_are_indexed_up_to_max_file_size() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let repo = tmp.path().join("app");
+    // About 2 MiB of ordinary short lines, so only its size stands out.
+    let large = format!(
+        "pub fn large_file_marker() {{}}\n{}",
+        "// a line of filler text\n".repeat(84_000)
+    );
+    assert!(large.len() > 2 * 1024 * 1024 - 64 * 1024, "{}", large.len());
+    repo_with(&repo, &[("src/large.rs", &large)]);
+    let out = stdout(&codecite(&repo, home, &["index"]));
+    assert!(!out.contains("oversized"), "{out}");
+    let search = || {
+        stdout(&codecite(
+            home,
+            home,
+            &["search", "app", "large_file_marker"],
+        ))
+    };
+    assert!(search().contains("src/large.rs"));
+
+    fs::write(repo.join(".codecite.toml"), "max_file_size = \"1 MiB\"\n").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "cap"]);
+    let out = stdout(&codecite(&repo, home, &["index"]));
+    assert!(out.contains("1 oversized"), "{out}");
+    assert!(!search().contains("src/large.rs"));
+}
+
+#[test]
 fn a_submodule_is_its_own_corpus() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path();

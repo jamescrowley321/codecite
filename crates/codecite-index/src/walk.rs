@@ -243,8 +243,83 @@ fn glob_set(patterns: &[String]) -> Result<GlobSet, WalkError> {
     set.build().map_err(glob_error(&patterns.join(", ")))
 }
 
-/// The default size cap: files larger than 1 MiB are skipped.
-pub const DEFAULT_MAX_FILE_SIZE: u64 = 1024 * 1024;
+/// The default size cap: files larger than 100 MiB are skipped.
+pub const DEFAULT_MAX_FILE_SIZE: u64 = 100 * 1024 * 1024;
+
+/// The largest `max_file_size` a source may set, 512 MiB: a file's text is
+/// one SQLite value, and SQLite refuses a value over 1,000,000,000 bytes.
+pub const MAX_FILE_SIZE_LIMIT: u64 = 512 * 1024 * 1024;
+
+/// Parses a `max_file_size` written as text: a number, optionally followed
+/// by a unit (`B`, `KiB`, `MiB` or `GiB`), with or without a space between.
+/// The size must be at least one byte and at most [`MAX_FILE_SIZE_LIMIT`].
+pub(crate) fn parse_file_size(text: &str) -> Result<u64, String> {
+    let text = text.trim();
+    let split = text
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(text.len());
+    let (number, unit) = (&text[..split], text[split..].trim_start());
+    let scale: u64 = match unit {
+        "" | "B" => 1,
+        "KiB" => 1 << 10,
+        "MiB" => 1 << 20,
+        "GiB" => 1 << 30,
+        _ => {
+            return Err(format!(
+                "max_file_size: unknown unit `{unit}` in `{text}`; use B, KiB, MiB or GiB"
+            ));
+        }
+    };
+    let bad = || format!("max_file_size: `{text}` is not a size such as 4096 or \"100 MiB\"");
+    let bytes = if let Ok(whole) = number.parse::<u64>() {
+        whole.checked_mul(scale)
+    } else {
+        let value: f64 = number.parse().map_err(|_| bad())?;
+        let bytes = value * scale as f64;
+        (bytes.fract() == 0.0 && bytes <= u64::MAX as f64).then_some(bytes as u64)
+    }
+    .ok_or_else(bad)?;
+    check_file_size(bytes)
+}
+
+fn check_file_size(bytes: u64) -> Result<u64, String> {
+    if bytes == 0 {
+        return Err("max_file_size: must be at least 1 byte".into());
+    }
+    if bytes > MAX_FILE_SIZE_LIMIT {
+        return Err(format!(
+            "max_file_size: {bytes} bytes is over the limit of {MAX_FILE_SIZE_LIMIT} (512 MiB)"
+        ));
+    }
+    Ok(bytes)
+}
+
+/// Deserializes an optional `max_file_size`: an integer number of bytes, or
+/// text [`parse_file_size`] reads.
+pub(crate) fn deserialize_file_size<'de, D>(deserializer: D) -> Result<Option<u64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct Size;
+    impl serde::de::Visitor<'_> for Size {
+        type Value = u64;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("max_file_size: a number of bytes or a size such as \"100 MiB\"")
+        }
+        fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<u64, E> {
+            check_file_size(v).map_err(E::custom)
+        }
+        fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<u64, E> {
+            let v = u64::try_from(v)
+                .map_err(|_| E::custom(format!("max_file_size: {v} is negative")))?;
+            self.visit_u64(v)
+        }
+        fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<u64, E> {
+            parse_file_size(v).map_err(E::custom)
+        }
+    }
+    deserializer.deserialize_any(Size).map(Some)
+}
 
 /// Knobs for [`walk_local`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -371,6 +446,9 @@ impl LocalTree {
 /// globs, skips deny-listed, oversized and binary files, and marks each kept
 /// file `dirty` when it differs from HEAD.
 pub fn walk_local(source: &LocalSource, options: &WalkOptions) -> Result<LocalTree, WalkError> {
+    let options = &WalkOptions {
+        max_file_size: source.max_file_size.unwrap_or(options.max_file_size),
+    };
     let filter = PathFilter::new(&source.include, &source.exclude)?;
     let root = git::canonical(&source.path)?;
     let head = git::head(&root)?;
@@ -724,6 +802,7 @@ mod tests {
             scip_sha256: None,
             roles: Default::default(),
             include_generated: false,
+            max_file_size: None,
         }
     }
 
@@ -746,8 +825,8 @@ mod tests {
         // Binary by content, whatever the name says.
         repo.write("assets/logo.png", b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR");
         repo.write("data/notes.txt", b"looks like text \0 but is not");
-        repo.write("big.txt", vec![b'a'; DEFAULT_MAX_FILE_SIZE as usize + 1]);
-        repo.write("exact.txt", vec![b'a'; DEFAULT_MAX_FILE_SIZE as usize]);
+        // Over the old 1 MiB default, well under the 100 MiB one.
+        repo.write("large.txt", vec![b'a'; 2 * 1024 * 1024]);
         repo.write(".env", "SECRET=1\n");
         repo.write("certs/server.pem", "-----BEGIN PRIVATE KEY-----\n");
         repo.write("id_ed25519", "-----BEGIN OPENSSH PRIVATE KEY-----\n");
@@ -766,7 +845,7 @@ mod tests {
             paths(&tree),
             [
                 (".gitignore", false),
-                ("exact.txt", false),
+                ("large.txt", false),
                 ("scripts/build", false),
                 ("src/id_token.rs", false),
                 ("src/lib.rs", false),
@@ -774,12 +853,11 @@ mod tests {
                 ("src/new.rs", true),
             ]
         );
-        assert_eq!(tree.files[1].size, DEFAULT_MAX_FILE_SIZE);
+        assert_eq!(tree.files[1].size, 2 * 1024 * 1024);
 
         let mut expected = BTreeMap::from([
             (SkipReason::Ignored, 1),
             (SkipReason::DenyListed, 3),
-            (SkipReason::Oversized, 1),
             (SkipReason::Binary, 2),
         ]);
         if cfg!(unix) {
@@ -796,7 +874,6 @@ mod tests {
         assert_eq!(reason("target/"), Some(SkipReason::Ignored));
         assert_eq!(reason("id_ed25519"), Some(SkipReason::DenyListed));
         assert_eq!(reason("data/notes.txt"), Some(SkipReason::Binary));
-        assert_eq!(reason("big.txt"), Some(SkipReason::Oversized));
     }
 
     #[test]
@@ -842,6 +919,31 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn a_source_max_file_size_replaces_the_option() {
+        let repo = Repo::new();
+        repo.write("exact.rs", vec![b'a'; 8]);
+        repo.write("over.rs", vec![b'a'; 9]);
+        repo.commit_all(&["."]);
+        let mut source = local(&repo);
+        source.max_file_size = Some(8);
+
+        let tree = walk_local(&source, &WalkOptions::default()).unwrap();
+        assert_eq!(paths(&tree), [("exact.rs", false)]);
+        assert_eq!(
+            tree.skipped,
+            [SkippedFile {
+                path: "over.rs".into(),
+                reason: SkipReason::Oversized
+            }]
+        );
+
+        // Larger than the option: the source's own cap still wins.
+        source.max_file_size = Some(64);
+        let tree = walk_local(&source, &WalkOptions { max_file_size: 4 }).unwrap();
+        assert_eq!(paths(&tree), [("exact.rs", false), ("over.rs", false)]);
     }
 
     #[cfg(unix)]

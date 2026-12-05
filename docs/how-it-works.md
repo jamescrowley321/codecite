@@ -62,8 +62,8 @@ bytes, so a changed page stops the run instead of changing the answers.
 
 What git ignores never gets in, and neither do secrets on the deny list
 (`.env*`, keys, certificates), symlinks, binaries (a NUL byte in the first
-8,000 bytes) or files over 1 MiB. The `skipped:` line above counts each
-reason.
+8,000 bytes) or files over 100 MiB, a cap a source or `.codecite.toml` can
+change with `max_file_size`. The `skipped:` line above counts each reason.
 
 **Which commands read it.** All of them. `read` turns a citation back into
 the exact lines, and `cite` checks one:

@@ -539,6 +539,7 @@ fn walk_git(
         scip_sha256: None,
         roles: git.roles.clone(),
         include_generated: git.include_generated,
+        max_file_size: git.max_file_size,
     };
     let mut tree = walk_local(&checkout, options)?;
     for file in &mut tree.files {
@@ -1187,6 +1188,7 @@ mod tests {
             scip_sha256: None,
             roles: Default::default(),
             include_generated: false,
+            max_file_size: None,
         })
     }
 
@@ -1238,6 +1240,7 @@ mod tests {
             scip_sha256: None,
             roles: Default::default(),
             include_generated: false,
+            max_file_size: None,
         })
     }
 
