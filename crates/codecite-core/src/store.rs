@@ -176,10 +176,10 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0016_document_text.sql"),
         read_compatible: false,
     },
-    // Makes the source's license class nullable. Every value an older file
+    // Makes `source.license_class` nullable. Every value an older file
     // holds is still valid, and queries read the column the same way.
     Migration {
-        sql: include_str!("../migrations/0017_optional_class.sql"),
+        sql: include_str!("../migrations/0017_optional_license_class.sql"),
         read_compatible: true,
     },
     // Adds each local source's freshness record. A query that finds no
@@ -190,12 +190,11 @@ const MIGRATIONS: &[Migration] = &[
         read_compatible: true,
     },
     // Drops the source's license columns: licensing lives in
-    // `codecite-policy`. An older binary still selects the
-    // columns, so a file at this version is never one it can read, and a
-    // query refuses an older file until codecite index brings it here.
+    // `codecite-policy`. No query reads them, so an older file that still
+    // has them reads the same.
     Migration {
         sql: include_str!("../migrations/0019_drop_license.sql"),
-        read_compatible: false,
+        read_compatible: true,
     },
 ];
 
@@ -736,11 +735,6 @@ mod tests {
             .join("\n")
     }
 
-    /// The class column every file before version 19 has, which an older
-    /// fixture fills: it is `NOT NULL` before version 17. Named in pieces,
-    /// so `no_license_reaches_the_core` finds it only in the migrations.
-    const CLASS: &str = concat!("license", "_class");
-
     /// Opens the file directly, bypassing `Store`.
     fn raw(path: &Path) -> Connection {
         Connection::open(path).unwrap()
@@ -1071,7 +1065,7 @@ mod tests {
                 "{}
                  {}
                  INSERT INTO meta (key, value) VALUES ('schema_version', '2');
-                 INSERT INTO source (id, name, kind, url, revision, {CLASS}, indexed_at)
+                 INSERT INTO source (id, name, kind, url, revision, license_class, indexed_at)
                    VALUES (1, 'app', 'local', '/src/app', 'abc', 'adapt', 'then');
                  INSERT INTO document (id, source_id, path, content_hash, dirty)
                    VALUES (1, 1, 'src/lib.rs', x'00', 1);
@@ -1131,7 +1125,7 @@ mod tests {
                  {}
                  {}
                  INSERT INTO meta (key, value) VALUES ('schema_version', '3');
-                 INSERT INTO source (id, name, kind, url, revision, {CLASS}, indexed_at)
+                 INSERT INTO source (id, name, kind, url, revision, license_class, indexed_at)
                    VALUES (1, 'app', 'local', '/src/app', 'abc', 'adapt', 'then'),
                           (2, 'rfc9449', 'document', 'https://x', 'def', 'quote', 'then');
                  INSERT INTO document (id, source_id, path, content_hash)
@@ -1181,7 +1175,7 @@ mod tests {
                  {}
                  {}
                  INSERT INTO meta (key, value) VALUES ('schema_version', '4');
-                 INSERT INTO source (id, name, kind, url, revision, {CLASS}, indexed_at)
+                 INSERT INTO source (id, name, kind, url, revision, license_class, indexed_at)
                    VALUES (1, 'app', 'local', '/src/app', 'abc', 'adapt', 'then'),
                           (2, 'rfc9449', 'document', 'https://x', 'def', 'quote', 'then');
                  INSERT INTO document (id, source_id, path, content_hash)
@@ -1248,7 +1242,7 @@ mod tests {
             .execute_batch(&format!(
                 "{}
                  INSERT INTO meta (key, value) VALUES ('schema_version', '6');
-                 INSERT INTO source (id, name, kind, url, revision, {CLASS}, indexed_at)
+                 INSERT INTO source (id, name, kind, url, revision, license_class, indexed_at)
                    VALUES (1, 'app', 'local', '/src/app', 'abc', 'adapt', 'then'),
                           (2, 'rules', 'document', 'https://x', 'def', 'quote', 'then');
                  INSERT INTO document (id, source_id, path, language, content_hash, text)
@@ -1289,7 +1283,7 @@ mod tests {
         conn.execute_batch(&format!(
             "{}
              INSERT INTO meta (key, value) VALUES ('schema_version', '7');
-             INSERT INTO source (id, name, kind, url, revision, {CLASS}, indexed_at)
+             INSERT INTO source (id, name, kind, url, revision, license_class, indexed_at)
                VALUES (1, 'app', 'local', '/src/app', 'abc', 'adapt', 'then'),
                       (2, 'rfc', 'document', 'https://x', 'def', 'quote', 'then'),
                       (3, 'notes', 'document', 'https://y', 'ghi', 'quote', 'then');
@@ -1385,7 +1379,7 @@ mod tests {
             .execute_batch(&format!(
                 "{}
                  INSERT INTO meta (key, value) VALUES ('schema_version', '8');
-                 INSERT INTO source (id, name, kind, url, revision, {CLASS}, indexed_at)
+                 INSERT INTO source (id, name, kind, url, revision, license_class, indexed_at)
                    VALUES (1, 'rfc', 'document', 'https://x', 'def', 'quote', 'then');
                  INSERT INTO document (id, source_id, path, language, content_hash, text)
                    VALUES (1, 1, 'rfc', 'html', x'01', NULL);
@@ -1444,7 +1438,7 @@ mod tests {
         conn.execute_batch(&format!(
             "{}
              INSERT INTO meta (key, value) VALUES ('schema_version', '11');
-             INSERT INTO source (id, name, kind, url, revision, {CLASS}, indexed_at)
+             INSERT INTO source (id, name, kind, url, revision, license_class, indexed_at)
                VALUES (1, 'app', 'local', '/src/app', 'abc', 'adapt', 'then'),
                       (2, 'rfc', 'document', 'https://x', 'def', 'quote', 'then');
              INSERT INTO document (id, source_id, path, language, content_hash, text)
@@ -1554,7 +1548,7 @@ mod tests {
         conn.execute_batch(&format!(
             "{}
              INSERT INTO meta (key, value) VALUES ('schema_version', '11');
-             INSERT INTO source (id, name, kind, url, revision, {CLASS}, indexed_at)
+             INSERT INTO source (id, name, kind, url, revision, license_class, indexed_at)
                VALUES (1, 'app', 'local', '/src/app', 'abc', 'adapt', 'then');
              INSERT INTO document (id, source_id, path, language, content_hash, text)
                VALUES (1, 1, 'src/lib.rs', 'rust', x'01', 'fn a() {{}}');
@@ -1626,7 +1620,7 @@ mod tests {
             .execute_batch(&format!(
                 "{}
                  INSERT INTO meta (key, value) VALUES ('schema_version', '9');
-                 INSERT INTO source (id, name, kind, url, revision, {CLASS}, indexed_at)
+                 INSERT INTO source (id, name, kind, url, revision, license_class, indexed_at)
                    VALUES (1, 'app', 'git', 'https://x', 'abc', 'adapt', 'then'),
                           (2, 'rfc', 'document', 'https://y', 'def', 'quote', 'then'),
                           (3, 'page', 'document', 'https://z', 'ghi', 'quote', 'then');
@@ -1811,7 +1805,7 @@ mod tests {
                 "{}
                  INSERT INTO meta (key, value) VALUES ('schema_version', '{version}'),
                    ('indexed_at', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), ('max_age_days', '30');
-                 INSERT INTO source (id, name, kind, url, revision, {CLASS}, indexed_at)
+                 INSERT INTO source (id, name, kind, url, revision, license_class, indexed_at)
                    VALUES (1, 'app', 'local', '/src/app', 'abc', 'adapt', 'then');
                  INSERT INTO document (id, source_id, path, language, content_hash, text)
                    VALUES (1, 1, 'src/lib.rs', 'rust', x'01', 'fn a() {{}}'),
@@ -1999,7 +1993,7 @@ mod tests {
             .execute_batch(&format!(
                 "{}
                  INSERT INTO meta (key, value) VALUES ('schema_version', '13');
-                 INSERT INTO source (id, name, kind, url, revision, {CLASS}, indexed_at)
+                 INSERT INTO source (id, name, kind, url, revision, license_class, indexed_at)
                    VALUES (1, 'app', 'local', '/app', 'abc', 'adapt', 'then');
                  INSERT INTO document (id, source_id, path, language, content_hash, text)
                    VALUES (1, 1, 'src/lib.rs', 'rust', x'01', 'fn a() {{}}');
@@ -2046,7 +2040,7 @@ mod tests {
             .execute_batch(&format!(
                 "{}
                  INSERT INTO meta (key, value) VALUES ('schema_version', '14');
-                 INSERT INTO source (id, name, kind, url, revision, {CLASS}, indexed_at)
+                 INSERT INTO source (id, name, kind, url, revision, license_class, indexed_at)
                    VALUES (1, 'app', 'local', '/app', 'abc', 'adapt', 'then');
                  INSERT INTO document (id, source_id, path, language, content_hash, text,
                                        role, role_weight)
@@ -2081,7 +2075,7 @@ mod tests {
             .execute_batch(&format!(
                 "{}
                  INSERT INTO meta (key, value) VALUES ('schema_version', '15');
-                 INSERT INTO source (id, name, kind, url, revision, {CLASS}, indexed_at)
+                 INSERT INTO source (id, name, kind, url, revision, license_class, indexed_at)
                    VALUES (1, 'app', 'local', '/app', 'abc', 'adapt', 'then'),
                           (2, 'rfc', 'spec', 'https://x', 'abc', 'quote', 'then');
                  INSERT INTO document (id, source_id, path, language, content_hash, text,
@@ -2152,7 +2146,7 @@ mod tests {
                 "{}
                  INSERT INTO meta (key, value) VALUES ('schema_version', '{version}'),
                    ('indexed_at', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), ('max_age_days', '30');
-                 INSERT INTO source (id, name, kind, url, revision, license_spdx, {CLASS},
+                 INSERT INTO source (id, name, kind, url, revision, license_spdx, license_class,
                                      indexed_at, guidance, role_globs)
                    VALUES (1, 'app', 'local', '/src/app', 'abc', 'MIT', 'quote', 'then', 1,
                            '{{\"test\":[\"t/**\"]}}');
@@ -2241,17 +2235,31 @@ mod tests {
     }
 
     #[test]
-    fn read_only_refuses_a_file_from_before_the_license_drop() {
+    fn read_only_reads_a_v18_file_and_answers_a_query() {
         let dir = scratch("ro-v18");
         let path = dir.join("corpus.db");
         classed_file(&path, 18);
 
-        let err = Store::open_read_only(&path).err().unwrap();
-        assert!(
-            matches!(&err, Error::InvalidCorpus { reason, .. }
-                if reason.contains("schema version 18") && reason.contains("codecite index")),
-            "{err:?}"
-        );
+        // No query reads the license columns 0019 drops, so a file that
+        // still has them is read as it is, with a warning.
+        let store = Store::open_read_only(&path).unwrap();
+        assert_eq!(store.schema_version().unwrap(), 18);
+        assert!(store.schema_warning.is_some());
+        let found = store
+            .grep(&crate::GrepQuery {
+                pattern: "fn a",
+                fixed: true,
+                ignore_case: false,
+                language: None,
+                path: None,
+                only: None,
+                limit: 5,
+                allow_stale: true,
+            })
+            .unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].citation, "app@abc:src/lib.rs#L1");
+        drop(store);
         fs::remove_dir_all(&dir).unwrap();
     }
 
