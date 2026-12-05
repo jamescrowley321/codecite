@@ -151,15 +151,18 @@ The policy acts only when a manifest is indexed or added to. Nothing is
 stored, and no result, `--json` field or MCP field carries a license or an
 instruction from it.
 
-- **`excluded`** sources are not indexed. A source is excluded by its
-  `name`, so excluding one version of a document skips every version with
-  that name, and an `excluded` source with no `name` is refused.
+- **`excluded`** sources are not indexed, and `codecite index` lists each
+  as `source <name> not indexed: excluded by the manifest's policy`. A
+  source is excluded by its `kind` and `name`, so excluding one version of
+  a document skips every version with that name, a source of another kind
+  with the same name is still indexed, and an `excluded` source with no
+  `name` is refused.
 - **`adapt`** is refused when `license` is an SPDX expression that can't be
   met without a copyleft or source-available license (GPL, AGPL, LGPL, MPL,
   EPL, CDDL, SSPL, BUSL and the like):
 
   ```text
-  source lib: `use` is "adapt", but `license` "MIT AND GPL-3.0-only" needs GPL-3.0-only, which keeps code from being adapted; use "approach_only", or leave `license` out for a source you hold the rights to
+  source `lib`: `use` is "adapt", but `license` "MIT AND GPL-3.0-only" needs GPL-3.0-only, which keeps code from being adapted; use "approach_only", or leave `license` out for a source you hold the rights to
   ```
 
   `MIT OR GPL-3.0-only` is fine, since MIT meets it. A `license` that isn't
@@ -171,11 +174,16 @@ instruction from it.
 - **`codecite add`** detects each repository's license and writes it as
   `license` (see [Add repositories](#add-repositories)).
 
-Without the opt-in, a source that sets `use` or `license` stops the run:
+Without the opt-in, a source that sets `use` or `license` stops the run,
+and one error names every such source, by `name`, else `url` or `path`,
+else its place (`#3`):
 
 ```text
-source lib: `use` and `license` need `[policy] license = true` in the manifest
+sources `lib`, `/src/app`: `use` and `license` need `[policy] license = true` in the manifest, or remove them
 ```
+
+An unknown key under `[policy]`, such as `licence`, is refused too, as is
+an unknown `use`, which names its source.
 
 A `document` source can be any page. With `adapter = "spec"`, a page in a
 spec layout (an RFC on rfc-editor.org, an OpenID spec) is split into numbered
@@ -434,7 +442,9 @@ version the corpus doesn't hold, and `stale_pins` lists each one:
 ```
 
 Run `codecite index` again to catch up. `pins_stale` is left out when that
-manifest can't be read where it was. A corpus written by an older codecite
+manifest can't be read where it was. When the [license
+policy](#opt-in-to-the-license-policy) refuses that manifest, `corpora` and
+the MCP server skip the pin check the same way rather than failing. A corpus written by an older codecite
 whose schema this build can still read carries a `warning` saying so, and
 queries print the same warning on stderr; `codecite index` upgrades it.
 

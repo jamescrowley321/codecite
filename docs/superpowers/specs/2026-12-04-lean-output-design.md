@@ -140,7 +140,8 @@ license = true
 ### Schema
 
 Migration 0019 rebuilds `source` without `license_spdx` and
-`license_class`, with `read_compatible: false`. `source.indexed_at` stays:
+`license_class`, with `read_compatible: true`: no query reads the dropped
+columns, so a file that still has them reads the same. `source.indexed_at` stays:
 it feeds freshness.
 
 ## Delivery, in order (two PRs, sequential)
