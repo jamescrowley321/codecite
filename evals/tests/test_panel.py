@@ -108,16 +108,6 @@ def test_dispatch_tools_choice_uses_panel_log_and_artifact_name():
     assert "eval-logs-${{ env.RUN_NAME }}-${{ env.LOG_TASK }}" in workflow
 
 
-def test_evals_run_only_on_dispatch_while_paused():
-    # #388: the agent evals are paused; a PR's label starts nothing.
-    workflow = (config.ROOT / ".github/workflows/evals.yml").read_text()
-    # The `on:` block runs to the next top-level key (a column-0 comment
-    # doesn't end it); its triggers are the keys indented two spaces.
-    block = re.split(r"\n(?=[^\s#])", workflow.split("\non:\n", 1)[1], maxsplit=1)[0]
-    triggers = {m.group(1) for m in re.finditer(r"^  ([A-Za-z_]+):", block, re.M)}
-    assert triggers == {"workflow_dispatch"}
-
-
 def test_quick_tier_at_full_epochs_also_needs_the_opt_in(tmp_path):
     result, models = openrouter_panel(tmp_path, "quick", EPOCHS="10")
     assert result.returncode == 2

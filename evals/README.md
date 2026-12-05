@@ -15,10 +15,6 @@ it, so it is measured, not assumed. Three benchmarks keep it honest (see
 - **Retrieval benchmark** (`retrieval/`): labelled queries run through
   `codecite-bench`; CI runs it on every PR.
 
-The A/B agent eval is paused (#388): the history and retrieval benchmarks,
-which give the same result on every run, decide a change, and the eval
-workflow runs only when dispatched by hand.
-
 ## History benchmark
 
 The question an agent asks most is "where does this change go?". Every merged
@@ -404,13 +400,14 @@ tier's epochs (the table's, or the task's own) before it blocks. The quick OpenR
 
 ### In CI
 
-`.github/workflows/evals.yml` runs both tiers, on dispatch only while the
-agent evals are paused (#388). It is advisory and never a required check.
+`.github/workflows/evals.yml` runs both tiers. It is advisory, like `bench`,
+and never a required check.
 
-- **Quick, the gate run:** run the workflow by hand with `tier: quick` and
-  the `task`. With the `eval` label trigger back, a labelled PR runs it once,
-  one job per task (`fastapi-middleware` and `spec-questions`), and posts
-  their scorecards as one PR comment. Fork PRs never run: they get no secrets.
+- **Quick, the gate run:** add the `eval` label to a PR. The tier runs once, one job per
+  task (`fastapi-middleware` and `spec-questions`, the eval job's matrix),
+  and their scorecards go to one PR comment, updated in place, a table per
+  task. Pushes don't rerun it: to run it again on a new head, take the label
+  off and put it back, or dispatch. Fork PRs never run: they get no secrets.
 - **Full, the rerun:** after a quick loss, run the workflow by hand
   (Actions → Evals → Run workflow) with `tier: full`, the losing `task` (and `corpus`, for a size-dial task) and `arms` (`ab`, the default; `aa`;
   `assist`; `tools`; or `baseline` to calibrate; see below). Its scorecard goes to the job summary.
@@ -435,7 +432,7 @@ These limits keep that from happening again (#297):
 | OpenRouter | off | only the `openrouter` dispatch input | dispatch with `openrouter: true` |
 | OpenRouter on the full tier, or past the quick tier's epochs | refused | `OPENROUTER_FULL` in `panel.sh`, the `openrouter_full_tier` dispatch input | dispatch with both |
 | OpenRouter spend a month | the key's cap | oss-admin, `codecite_evals_key_limit_usd` | raise it there |
-| A PR's runs | none: the `eval` label starts nothing while the agent evals are paused (#388) | the workflow's trigger | dispatch by hand |
+| A PR's runs | one per `eval` label | the workflow's trigger | take the label off and put it back |
 
 The `budget` job counts the runs whose eval job started, so runs skipped by
 another label, and runs it refused, don't count. Over the cap it fails with

@@ -1,9 +1,11 @@
 name: Evals
 
-# The A/B agent eval (evals/README.md). The agent evals are paused (#388):
-# the deterministic benchmarks decide, and this runs only on dispatch, for
-# the one task it names. The PR paths below (the `eval` label's run and its
-# scorecard comment) stay for when the label trigger comes back.
+# The A/B agent eval (evals/README.md). The quick tier, the gate run, runs
+# when a PR gets the `eval` label, once: pushes don't rerun it, so take the label off and
+# put it back, or dispatch, to run it again. It runs one job per task in the
+# eval job's matrix and posts their scorecards as one PR comment, updated in
+# place; the full tier, the rerun of a pair that lost on quick before it
+# blocks, runs on dispatch, for the one task it names.
 #
 # Every run has Claude Code on the Claude panel, on the subscription behind
 # CLAUDE_CODE_OAUTH_TOKEN. pi on the OpenRouter panel, billed per token, runs
@@ -16,6 +18,8 @@ name: Evals
 # `corpus`, its corpus size: s, m or l, empty for its default. Advisory, like
 # `bench`: never a required check.
 on:
+  pull_request:
+    types: [labeled]
   workflow_dispatch:
     inputs:
       tier:
