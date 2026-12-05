@@ -54,7 +54,7 @@ impl Demo {
         fs::write(
             work.join("corpora/demo.toml"),
             format!(
-                "name = \"demo\"\nmax_age_days = 7\n\n[[source]]\nkind = \"local\"\npath = {:?}\nuse = \"adapt\"\n",
+                "name = \"demo\"\nmax_age_days = 7\n\n[[source]]\nkind = \"local\"\npath = {:?}\n",
                 repo.to_str().unwrap()
             ),
         )

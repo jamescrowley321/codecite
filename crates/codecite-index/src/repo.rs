@@ -215,7 +215,7 @@ pub struct RepoCorpus {
 impl RepoCorpus {
     /// Finds the work tree holding `dir`, reads its `.codecite.toml`, and
     /// builds a manifest with one local source: the whole tree, named after
-    /// the corpus, with no license, no class and no SCIP index.
+    /// the corpus, with no SCIP index.
     ///
     /// The corpus is named by `name` in `.codecite.toml`, or else by the
     /// root directory's name; either must be a valid corpus name. A linked
@@ -258,14 +258,13 @@ impl RepoCorpus {
             sources: vec![Source::Local(LocalSource {
                 name: Some(name),
                 path: root.clone(),
-                license: None,
-                license_class: None,
                 include: config.include,
                 exclude: config.exclude,
                 scip: None,
                 scip_sha256: None,
                 roles: config.roles,
                 include_generated: config.include_generated,
+                max_file_size: config.max_file_size,
             })],
             sha256: crate::fetch::hex(&Sha256::digest(text.unwrap_or_default())),
         };
@@ -332,6 +331,10 @@ pub struct RepoConfig {
     /// generated or vendored, which are skipped by default.
     #[serde(default)]
     pub include_generated: bool,
+    /// The size in bytes above which a file is skipped; `None` keeps the
+    /// walk's default ([`crate::DEFAULT_MAX_FILE_SIZE`]).
+    #[serde(default, deserialize_with = "crate::walk::deserialize_file_size")]
+    pub max_file_size: Option<u64>,
 }
 
 impl RepoConfig {
@@ -695,14 +698,13 @@ mod tests {
             [Source::Local(LocalSource {
                 name: Some(name),
                 path: canon(repo.path()),
-                license: None,
-                license_class: None,
                 include: Vec::new(),
                 exclude: Vec::new(),
                 scip: None,
                 scip_sha256: None,
                 roles: RoleGlobs::default(),
                 include_generated: false,
+                max_file_size: None,
             })]
         );
     }
@@ -757,6 +759,22 @@ mod tests {
     }
 
     #[test]
+    fn max_file_size_reaches_the_local_source() {
+        let size =
+            |repo: &Repo| match &RepoCorpus::discover(repo.path()).unwrap().manifest.sources[..] {
+                [Source::Local(local)] => local.max_file_size,
+                other => panic!("{other:?}"),
+            };
+        let repo = named("mine");
+        assert_eq!(size(&repo), None);
+        repo.write(CONFIG_FILE, "max_file_size = \"2 MiB\"\n");
+        assert_eq!(size(&repo), Some(2 * 1024 * 1024));
+        repo.write(CONFIG_FILE, "max_file_size = \"2 mb\"\n");
+        let err = RepoCorpus::discover(repo.path()).unwrap_err();
+        assert!(err.to_string().contains("max_file_size"), "{err}");
+    }
+
+    #[test]
     fn a_config_name_must_be_a_corpus_name() {
         let repo = named("mine");
         repo.write(CONFIG_FILE, "name = \"../up\"\n");
@@ -779,19 +797,15 @@ mod tests {
             &crate::WalkOptions::default(),
             &crate::Fetcher::new(dir.path().join("cache")),
             &crate::Clones::new(dir.path().join("repos")),
+            &std::collections::BTreeSet::new(),
         )
         .unwrap();
         assert_eq!(summary.written, 1, "{summary:?}");
         let conn = rusqlite::Connection::open(&db).unwrap();
-        let (path, class): (String, Option<String>) = conn
-            .query_row(
-                "SELECT d.path, s.license_class FROM document d JOIN source s ON s.id = d.source_id",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
+        let path: String = conn
+            .query_row("SELECT d.path FROM document d", [], |row| row.get(0))
             .unwrap();
         assert_eq!(path, "src/lib.rs");
-        assert_eq!(class, None);
     }
 
     #[test]

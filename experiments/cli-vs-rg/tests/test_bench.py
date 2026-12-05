@@ -334,10 +334,10 @@ def test_manifest_is_a_local_source_named_for_the_repo(clone, tmp_path):
     clone, first = clone
     run = tmp_path / 'run'
     tree = bench.make_tree(clone, run, 'fx', first)
-    path = bench.write_manifest(run, 'fx', tree, use='adapt')
+    path = bench.write_manifest(run, 'fx', tree)
     assert path == run / 'manifests' / 'fx.toml'
     assert tomllib.loads(path.read_text()) == {'name': 'fx', 'source': [
-        {'kind': 'local', 'name': 'fx', 'path': str(tree), 'use': 'adapt'}]}
+        {'kind': 'local', 'name': 'fx', 'path': str(tree)}]}
 
 
 def test_clone_for():

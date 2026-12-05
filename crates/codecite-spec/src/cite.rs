@@ -162,8 +162,7 @@ mod tests {
     use super::*;
     use crate::SpecAliases;
     use codecite_core::{
-        CheckOptions, ChunkRecord, CitationProblem, DocumentRecord, Keyword, Problem,
-        QUOTE_INSTRUCTION, SourceRecord,
+        CheckOptions, ChunkRecord, CitationProblem, DocumentRecord, Keyword, Problem, SourceRecord,
     };
 
     const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -182,8 +181,6 @@ mod tests {
             kind: "document",
             url: "https://example.com",
             revision,
-            license_spdx: None,
-            license_class: Some("quote"),
             is_current: true,
             obsoleted_by: None,
             updated_by: None,
@@ -293,7 +290,6 @@ mod tests {
         let app = store
             .upsert_source(&SourceRecord {
                 kind: "local",
-                license_class: Some("adapt"),
                 ..document("app", HEAD)
             })
             .unwrap();
@@ -400,8 +396,6 @@ mod tests {
             Some("13. If the auth_time Claim was requested, ...")
         );
         assert_eq!(r.truncated, Some(false));
-        assert_eq!(r.license_class.as_deref(), Some("quote"));
-        assert_eq!(r.instruction.as_deref(), Some(QUOTE_INSTRUCTION));
         assert!(r.findings.is_empty() && r.candidates.is_empty());
         assert_eq!(r.superseded_by, None);
         // `cite` gives what `read` gives.
@@ -426,7 +420,6 @@ mod tests {
         );
         assert_eq!(r.kind.as_deref(), Some("code"));
         assert_eq!(r.text.as_deref(), Some("fn a() {}"));
-        assert_eq!(r.license_class.as_deref(), Some("adapt"));
         assert_eq!((r.title, r.anchor, r.superseded_by), (None, None, None));
     }
 
@@ -474,7 +467,7 @@ mod tests {
             human
                 .lines()
                 .nth(1)
-                .is_some_and(|l| l.starts_with("section · Notes · #notes · quote · indexed ")),
+                .is_some_and(|l| l.starts_with("section · Notes · #notes · indexed ")),
             "{human}"
         );
     }
@@ -723,9 +716,7 @@ mod tests {
                 "citation",
                 "findings",
                 "indexed_at",
-                "instruction",
                 "kind",
-                "license_class",
                 "resolved",
                 "strength",
                 "text",
@@ -741,9 +732,8 @@ mod tests {
             r.to_string(),
             format!(
                 "rfc9449@sha256:aaaaaaaaaaaa#section-4.3
-section · Checking DPoP Proofs · quote · indexed 2026-10-20T06:00:00Z
+section · Checking DPoP Proofs · indexed 2026-10-20T06:00:00Z
 superseded by {PINNED}
-instruction: Quote this text exactly, with its citation; never paraphrase it.
 
 Checking DPoP Proofs
 "

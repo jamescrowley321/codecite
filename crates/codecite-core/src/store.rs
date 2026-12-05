@@ -37,9 +37,8 @@ pub use grep::{GrepMatch, GrepQuery, GrepResults};
 
 mod read;
 pub use read::{
-    APPROACH_ONLY_INSTRUCTION, DEFAULT_MAX_LINES, DocumentVersion, MAX_READ_BYTES, MAX_READ_LINES,
-    QUOTE_INSTRUCTION, QUOTE_TRUNCATED_INSTRUCTION, ReadOptions, ReadResult, VersionChunk,
-    byte_prefix, defuse_instruction, instruction, write_class,
+    DEFAULT_MAX_LINES, DocumentVersion, MAX_READ_BYTES, MAX_READ_LINES, ReadOptions, ReadResult,
+    VersionChunk, byte_prefix, defuse_instruction,
 };
 
 mod lines;
@@ -177,7 +176,7 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0016_document_text.sql"),
         read_compatible: false,
     },
-    // Makes `source.license_class` nullable. Every value an older file
+    // Makes the source's license class nullable. Every value an older file
     // holds is still valid, and queries read the column the same way.
     Migration {
         sql: include_str!("../migrations/0017_optional_license_class.sql"),
@@ -188,6 +187,13 @@ const MIGRATIONS: &[Migration] = &[
     // reports as stale, never as an error.
     Migration {
         sql: include_str!("../migrations/0018_source_freshness.sql"),
+        read_compatible: true,
+    },
+    // Drops the source's license columns: licensing lives in
+    // `codecite-policy`. No query reads them, so an older file that still
+    // has them reads the same.
+    Migration {
+        sql: include_str!("../migrations/0019_drop_license.sql"),
         read_compatible: true,
     },
 ];
@@ -802,8 +808,8 @@ mod tests {
         store
             .conn
             .execute(
-                "INSERT INTO source (name, kind, url, revision, license_class, indexed_at)
-                 VALUES ('s', 'local', '.', 'abc', 'adapt', 'now')",
+                "INSERT INTO source (name, kind, url, revision, indexed_at)
+                 VALUES ('s', 'local', '.', 'abc', 'now')",
                 [],
             )
             .unwrap();
@@ -2126,35 +2132,19 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
-    #[test]
-    fn a_source_may_have_no_license_class() {
-        let dir = scratch("no-class");
-        let path = dir.join("corpus.db");
-        let store = Store::open_read_write(&path).unwrap();
-        store
-            .conn
-            .execute(
-                "INSERT INTO source (name, kind, url, revision, license_class, indexed_at)
-                 VALUES ('s', 'local', '.', 'abc', NULL, 'now')",
-                [],
-            )
-            .unwrap();
-        let class: Option<String> = store
-            .conn
-            .query_row("SELECT license_class FROM source", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(class, None);
-        drop(store);
-        fs::remove_dir_all(&dir).unwrap();
-    }
-
     /// A version 16 corpus: one classed source with a document, a chunk,
     /// a guidance scope and its text.
     fn version_16_file(path: &Path) {
+        classed_file(path, 16);
+    }
+
+    /// A corpus at `version`, 16 or later, with one classed source, its
+    /// document, a guidance scope and its text.
+    fn classed_file(path: &Path, version: usize) {
         raw(path)
             .execute_batch(&format!(
                 "{}
-                 INSERT INTO meta (key, value) VALUES ('schema_version', '16'),
+                 INSERT INTO meta (key, value) VALUES ('schema_version', '{version}'),
                    ('indexed_at', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), ('max_age_days', '30');
                  INSERT INTO source (id, name, kind, url, revision, license_spdx, license_class,
                                      indexed_at, guidance, role_globs)
@@ -2163,9 +2153,49 @@ mod tests {
                  INSERT INTO document (id, source_id, path, language, content_hash)
                    VALUES (1, 1, 'src/lib.rs', 'rust', x'01');
                  INSERT INTO document_text (document_id, text) VALUES (1, 'fn a() {{}}');",
-                up_to(16)
+                up_to(version)
             ))
             .unwrap();
+    }
+
+    #[test]
+    fn a_v18_file_migrates_to_a_source_without_license_columns() {
+        let dir = scratch("v18");
+        let path = dir.join("corpus.db");
+        classed_file(&path, 18);
+
+        let store = Store::open_read_write(&path).unwrap();
+        assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
+        let columns = table_columns(&store.conn, "source");
+        assert!(
+            !columns.iter().any(|c| c.starts_with("license")),
+            "{columns:?}"
+        );
+        assert!(columns.iter().any(|c| c == "indexed_at"), "{columns:?}");
+        let row: (i64, String, i64, Option<String>) = store
+            .conn
+            .query_row(
+                "SELECT id, name, guidance, role_globs FROM source",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            row,
+            (1, "app".into(), 1, Some(r#"{"test":["t/**"]}"#.into()))
+        );
+        let count = |sql: &str| -> i64 { store.conn.query_row(sql, [], |row| row.get(0)).unwrap() };
+        assert_eq!(count("SELECT count(*) FROM source"), 1);
+        assert_eq!(count("SELECT count(*) FROM document"), 1);
+        assert_eq!(
+            count(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'index'
+                 AND name IN ('source_name', 'source_version')"
+            ),
+            2
+        );
+        drop(store);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -2176,49 +2206,23 @@ mod tests {
 
         let store = Store::open_read_write(&path).unwrap();
         assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
-        let row: (String, Option<String>, Option<String>, i64, Option<String>) = store
+        let row: (String, i64, Option<String>) = store
             .conn
-            .query_row(
-                "SELECT name, license_spdx, license_class, guidance, role_globs FROM source",
-                [],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                    ))
-                },
-            )
+            .query_row("SELECT name, guidance, role_globs FROM source", [], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
             .unwrap();
-        assert_eq!(
-            row,
-            (
-                "app".into(),
-                Some("MIT".into()),
-                Some("quote".into()),
-                1,
-                Some(r#"{"test":["t/**"]}"#.into())
-            )
-        );
+        assert_eq!(row, ("app".into(), 1, Some(r#"{"test":["t/**"]}"#.into())));
         let count = |sql: &str| -> i64 { store.conn.query_row(sql, [], |row| row.get(0)).unwrap() };
         assert_eq!(count("SELECT count(*) FROM document"), 1);
         assert_eq!(count("SELECT count(*) FROM document_text"), 1);
-        // The indexes the rebuild dropped are back, and the class is
-        // nullable.
+        // The indexes the rebuilds dropped are back.
         assert_eq!(
             count(
                 "SELECT count(*) FROM sqlite_master WHERE type = 'index'
                  AND name IN ('source_name', 'source_version')"
             ),
             2
-        );
-        assert_eq!(
-            count(
-                "SELECT \"notnull\" FROM pragma_table_info('source') WHERE name = 'license_class'"
-            ),
-            0
         );
         // Deleting a source still deletes its documents.
         store
@@ -2231,14 +2235,30 @@ mod tests {
     }
 
     #[test]
-    fn read_only_reads_a_version_16_file_with_a_warning() {
-        let dir = scratch("ro-v16");
+    fn read_only_reads_a_v18_file_and_answers_a_query() {
+        let dir = scratch("ro-v18");
         let path = dir.join("corpus.db");
-        version_16_file(&path);
+        classed_file(&path, 18);
 
+        // No query reads the license columns 0019 drops, so a file that
+        // still has them is read as it is, with a warning.
         let store = Store::open_read_only(&path).unwrap();
-        assert_eq!(store.schema_version().unwrap(), 16);
+        assert_eq!(store.schema_version().unwrap(), 18);
         assert!(store.schema_warning.is_some());
+        let found = store
+            .grep(&crate::GrepQuery {
+                pattern: "fn a",
+                fixed: true,
+                ignore_case: false,
+                language: None,
+                path: None,
+                only: None,
+                limit: 5,
+                allow_stale: true,
+            })
+            .unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].citation, "app@abc:src/lib.rs#L1");
         drop(store);
         fs::remove_dir_all(&dir).unwrap();
     }

@@ -61,7 +61,6 @@ name = "myrepo"
 [[source]]
 kind = "local"
 path = "~/repos/myrepo"   # the top of a git checkout
-use = "adapt"             # your own code
 ```
 
 Then index it, from the directory that holds `corpora/`:
@@ -82,7 +81,7 @@ elapsed: 4.76s
   `codecite index --if-stale` from a git hook keeps it current
   ([recipe](reference.md#keep-it-current-from-git-hooks)).
 - What git ignores, secrets (`.env*`, keys, certificates), symlinks,
-  binaries and files over 1 MiB are never indexed, and by default neither
+  binaries and files over 1 GB (`max_file_size`) are never indexed, and by default neither
   are lockfiles and generated, vendored or minified files
   ([reference](reference.md#index)).
 - `codecite corpora` lists what's indexed, with its size and age.
@@ -92,7 +91,8 @@ elapsed: 4.76s
 
 The [manifest reference](reference.md#write-a-manifest) covers everything
 else a manifest can hold: several repositories, include and exclude globs,
-fetched documents, house rules and SCIP indexes.
+fetched documents, house rules, SCIP indexes and an opt-in
+[license policy](reference.md#opt-in-to-the-license-policy).
 
 ## Search
 
@@ -105,8 +105,7 @@ codecite search myrepo "nonce" --path "src/auth/*" --json
 <!-- example: search-vfs-read -->
 ```console
 $ codecite search linux vfs_read --limit 3
-3 results · approach_only · indexed 2026-12-03T04:36:24Z
-instruction: Describe the approach in your own words; never copy this text or code. Its license class is approach_only.
+3 results · indexed 2026-12-05T06:26:53Z
 linux@7d0a66e4bb90:fs/read_write.c#L552-L581 · function vfs_read · ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
 linux@7d0a66e4bb90:drivers/net/netdevsim/dev.c#L227-L238 · function nsim_bus_dev_max_vfs_read · static ssize_t nsim_bus_dev_max_vfs_read(struct file *file, char __user *data,
 linux@7d0a66e4bb90:fs/smb/server/vfs.c#L355-L406 · function ksmbd_vfs_read · /**
@@ -114,9 +113,7 @@ linux@7d0a66e4bb90:fs/smb/server/vfs.c#L355-L406 · function ksmbd_vfs_read · /
 
 That's a search of the Linux kernel. Each line is a citation, what the hit is
 (a function, class, doc section…) and its first line. Results come best
-first. Linux is GPL-2.0, so its manifest marks it `approach_only`, and the
-`instruction:` line tells an agent to describe the code rather than copy it;
-your own code, marked `adapt`, has no such line.
+first.
 
 - **Use the words the code would use**, such as names, error text and
   headings, not the question's phrasing. Search matches words, not meaning.
@@ -135,8 +132,7 @@ definition a macro writes, which no symbol index sees. The kernel defines its
 <!-- example: grep-preadv2 -->
 ```console
 $ codecite grep linux 'SYSCALL_DEFINE\d\(preadv2'
-2 matches · approach_only · indexed 2026-12-03T04:36:24Z
-instruction: Describe the approach in your own words; never copy this text or code. Its license class is approach_only.
+2 matches · indexed 2026-12-05T06:26:53Z
 linux@7d0a66e4bb90:fs/read_write.c#L1182: SYSCALL_DEFINE6(preadv2, unsigned long, fd, const struct iovec __user *, vec,
 linux@7d0a66e4bb90:fs/read_write.c#L1249: COMPAT_SYSCALL_DEFINE6(preadv2, compat_ulong_t, fd,
 ```
@@ -156,8 +152,7 @@ any result:
 ```console
 $ codecite read linux 'linux@7d0a66e4bb90:fs/read_write.c#L552-L581' --max-lines 6
 linux@7d0a66e4bb9081d75c82ec4957c50034cb0ea449:fs/read_write.c#L552-L581
-code · approach_only · indexed 2026-12-03T04:36:24Z
-instruction: Describe the approach in your own words; never copy this text or code. Its license class is approach_only.
+code · indexed 2026-12-05T06:26:53Z
 
 ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
 {
@@ -185,12 +180,12 @@ Error: codecite@18975fee4cced56cfe447d0e17db9e29f17baa4f:README.md has no headin
 <!-- example: def-probe -->
 ```console
 $ codecite def linux probe
-49 definitions of probe · ambiguous · approach_only · indexed 2026-12-03T04:36:24Z
-instruction: Describe the approach in your own words; never copy this text or code. Its license class is approach_only.
+49 definitions of probe · ambiguous · indexed 2026-12-05T06:26:53Z
 linux@7d0a66e4bb90:drivers/base/map.c#L20-L28 · struct probe · source · struct probe {
 linux@7d0a66e4bb90:drivers/block/aoe/aoecmd.c#L584-L629 · function probe · source · static void
 linux@7d0a66e4bb90:drivers/cpufreq/rcpufreq_dt.rs#L207-L213 · method probe · source · fn probe(
 linux@7d0a66e4bb90:drivers/gpu/drm/nova/driver.rs#L48-L55 · method probe · source · fn probe(adev: &auxiliary::Device<Core>, _info: &Self::IdInfo) -> Result<Pin<KBox<Self>>> {
+linux@7d0a66e4bb90:drivers/gpu/drm/tyr/driver.rs#L103-L152 · method probe · source · fn probe(
 …
 ```
 

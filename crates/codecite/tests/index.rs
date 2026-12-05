@@ -62,7 +62,7 @@ fn index_writes_the_corpus_file_and_reindexes_incrementally() {
     fs::write(
         work.join("corpora/demo.toml"),
         format!(
-            "name = \"demo\"\n\n[[source]]\nkind = \"local\"\npath = {:?}\nuse = \"adapt\"\n",
+            "name = \"demo\"\n\n[[source]]\nkind = \"local\"\npath = {:?}\n",
             repo.to_str().unwrap()
         ),
     )
@@ -122,9 +122,7 @@ fn a_git_source_is_cloned_once_and_cited_at_its_commit() {
     let pin = |commit: &str| {
         fs::write(
             work.join("corpora/demo.toml"),
-            format!(
-                "name = \"demo\"\n\n[[source]]\nurl = {url:?}\ncommit = {commit:?}\nuse = \"adapt\"\n"
-            ),
+            format!("name = \"demo\"\n\n[[source]]\nurl = {url:?}\ncommit = {commit:?}\n"),
         )
         .unwrap();
     };
@@ -292,7 +290,7 @@ fn document_manifest(work: &Path, url: &str, sha256: &str) {
         work.join("corpora/specs.toml"),
         format!(
             "name = \"specs\"\n\n[[source]]\nkind = \"document\"\nname = \"rfc9449\"\n\
-             url = {url:?}\nsha256 = {sha256:?}\nuse = \"quote\"\ncurrent = true\n"
+             url = {url:?}\nsha256 = {sha256:?}\ncurrent = true\n"
         ),
     )
     .unwrap();
@@ -598,6 +596,37 @@ fn generated_vendored_lockfiles_and_minified_are_skipped_by_default() {
         let hits = search(marker);
         assert!(hits.contains(path), "{marker}: {hits}");
     }
+}
+
+#[test]
+fn files_over_one_mib_are_indexed_up_to_max_file_size() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let repo = tmp.path().join("app");
+    // About 2 MiB of ordinary short lines, so only its size stands out.
+    let large = format!(
+        "pub fn large_file_marker() {{}}\n{}",
+        "// a line of filler text\n".repeat(84_000)
+    );
+    assert!(large.len() > 2 * 1024 * 1024 - 64 * 1024, "{}", large.len());
+    repo_with(&repo, &[("src/large.rs", &large)]);
+    let out = stdout(&codecite(&repo, home, &["index"]));
+    assert!(!out.contains("oversized"), "{out}");
+    let search = || {
+        stdout(&codecite(
+            home,
+            home,
+            &["search", "app", "large_file_marker"],
+        ))
+    };
+    assert!(search().contains("src/large.rs"));
+
+    fs::write(repo.join(".codecite.toml"), "max_file_size = \"1 MiB\"\n").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "cap"]);
+    let out = stdout(&codecite(&repo, home, &["index"]));
+    assert!(out.contains("1 oversized"), "{out}");
+    assert!(!search().contains("src/large.rs"));
 }
 
 #[test]

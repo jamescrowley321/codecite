@@ -356,7 +356,6 @@ fn run(dir: &Path, git: &GitSource, args: &[&str]) -> Result<Vec<u8>, CloneError
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::LicenseClass;
     use crate::test_repo::{Remote, Repo};
 
     fn source(remote: &Remote, commit: &str) -> GitSource {
@@ -364,14 +363,13 @@ mod tests {
             name: None,
             url: remote.url(),
             commit: commit.into(),
-            license: None,
-            license_class: Some(LicenseClass::Adapt),
             include: Vec::new(),
             exclude: Vec::new(),
             scip: None,
             scip_sha256: None,
             roles: Default::default(),
             include_generated: false,
+            max_file_size: None,
         }
     }
 

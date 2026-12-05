@@ -46,8 +46,6 @@ fn data_home() -> tempfile::TempDir {
         kind: "local",
         url: "/src/app",
         revision: "0123456789abcdef0123456789abcdef01234567",
-        license_spdx: Some("MIT"),
-        license_class: Some("adapt"),
         is_current: true,
         obsoleted_by: None,
         updated_by: None,
@@ -70,8 +68,6 @@ fn data_home() -> tempfile::TempDir {
             kind: "document",
             url: "https://www.rfc-editor.org/rfc/rfc9449.html",
             revision: "1a2b3c4d5e6f00000000000000000000000000000000000000000000000000ff",
-            license_spdx: None,
-            license_class: Some("quote"),
             ..source
         })
         .unwrap();
@@ -100,8 +96,6 @@ fn data_home() -> tempfile::TempDir {
             kind: "document",
             url: "RULES.md",
             revision: "9f8e7d6c5b4a00000000000000000000000000000000000000000000000000ff",
-            license_spdx: None,
-            license_class: Some("adapt"),
             ..source
         })
         .unwrap();
@@ -135,8 +129,6 @@ fn data_home() -> tempfile::TempDir {
             kind: "document",
             url: "https://www.rfc-editor.org/rfc/rfc9449-draft.html",
             revision: OLD_RFC9449,
-            license_spdx: None,
-            license_class: Some("quote"),
             is_current: false,
             ..source
         })
@@ -519,8 +511,6 @@ fn mcp_cuts_a_mebibyte_line_as_the_cli_does() {
             kind: "local",
             url: "/src/app",
             revision: "0123456789abcdef0123456789abcdef01234567",
-            license_spdx: Some("MIT"),
-            license_class: Some("adapt"),
             is_current: true,
             obsoleted_by: None,
             updated_by: None,
@@ -642,7 +632,7 @@ fn scip_data_home() -> tempfile::TempDir {
         work.join("corpora/demo.toml"),
         format!(
             "name = \"demo\"\n\n[[source]]\nkind = \"local\"\nname = \"app\"\npath = {:?}\n\
-             use = \"adapt\"\nscip = \"../app.scip\"\n",
+             scip = \"../app.scip\"\n",
             repo.to_str().unwrap()
         ),
     )

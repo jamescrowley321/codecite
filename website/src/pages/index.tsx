@@ -37,7 +37,7 @@ function OutputLine({line}: {line: string}): ReactNode {
       </span>
     );
   }
-  if (line.startsWith('instruction:') || line.startsWith('…') || /· indexed \d{4}-/.test(line)) {
+  if (line.startsWith('…') || /· indexed \d{4}-/.test(line)) {
     return <span className={`${styles.line} ${styles.dim}`}>{line}</span>;
   }
   const cite = CITE_LINE.exec(line);
@@ -98,12 +98,14 @@ const POINTS: {title: string; body: ReactNode}[] = [
     ),
   },
   {
-    title: 'Less context for agents',
+    title: 'A short list, not every match',
     body: (
       <>
-        An agent gets a short ranked list instead of a wall of grep output,
-        then reads only the lines it needs. It works over the CLI, an MCP
-        server or the Claude Code plugin.
+        A search returns the best five results by default, each with a capped
+        snippet, so a common name doesn&rsquo;t print thousands of lines.
+        Agents use it over the CLI, an MCP server or the Claude Code plugin.
+        It doesn&rsquo;t yet cut an agent&rsquo;s total tokens: in the A/B
+        evals, agents with codecite used about as many or more.
       </>
     ),
   },
@@ -119,12 +121,13 @@ const POINTS: {title: string; body: ReactNode}[] = [
     ),
   },
   {
-    title: 'Tested against agents without it',
+    title: 'Measured, losses included',
     body: (
       <>
-        An A/B eval gives the same agent the same task with and without
-        codecite. A change that makes agents fail more often or run much
-        slower doesn&rsquo;t ship.
+        Changes are judged on benchmarks that give the same answer every run:
+        retrieval recall on labelled queries, file history against{' '}
+        <code>git grep</code>, and speed against <code>rg</code>. Where
+        codecite loses, the results say so.
       </>
     ),
   },
@@ -196,8 +199,8 @@ export default function Home(): ReactNode {
               label="codecite searching the Linux kernel for vfs_read, then reading its definition"
             />
             <p className={styles.caption}>
-              Linux is GPL-2.0, so its manifest marks it <code>approach_only</code>,
-              and every result says what an agent may do with the text.
+              Every result is a citation pinned to a commit, and <code>read</code>{' '}
+              turns it back into the exact lines.
             </p>
           </div>
         </header>

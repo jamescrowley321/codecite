@@ -13,7 +13,7 @@
 //! writes the result into its store.
 
 mod add;
-pub use add::{Added, add_sources};
+pub use add::{Added, Detector, add_sources};
 
 mod chunk;
 pub use chunk::{
@@ -36,15 +36,15 @@ mod guidance;
 pub use guidance::{GuidanceError, GuidanceRule, split_guidance};
 
 mod index;
-pub use index::{IndexSummary, MAX_MANIFEST_SIZE, index_corpus, manifest_pins, pins};
-
-mod license;
-pub use license::{DetectedLicense, detect_license};
+pub use index::{
+    IndexSummary, MAX_MANIFEST_SIZE, SkipSet, index_corpus, manifest_pins, manifest_pins_skipping,
+    pins,
+};
 
 mod manifest;
 pub use manifest::{
-    Adapter, DocumentSource, GitSource, GuidanceSource, LicenseClass, LocalSource, Manifest,
-    ManifestError, Source,
+    Adapter, DocumentSource, GitSource, GuidanceSource, LocalSource, Manifest, ManifestError,
+    Source,
 };
 
 mod repo;
@@ -63,6 +63,6 @@ pub use scip::{MAX_SCIP_SIZE, ScipError, decode_scip, read_scip, read_scip_bytes
 
 mod walk;
 pub use walk::{
-    DEFAULT_MAX_FILE_SIZE, LocalFile, LocalTree, SkipReason, SkippedFile, WalkError, WalkOptions,
-    walk_local,
+    DEFAULT_MAX_FILE_SIZE, LocalFile, LocalTree, MAX_FILE_SIZE_LIMIT, SkipReason, SkippedFile,
+    WalkError, WalkOptions, walk_local,
 };

@@ -27,7 +27,7 @@ Every source is handled the same way. Code splits at its definitions and documen
 
 - Replacing `rg` or `find` for literal text or file names.
 - Searching several corpora at once. There is one corpus per repository for now, and many repositories are a [later phase](roadmap.md#later).
-- License compliance. The license class on each result is a signal for a layer above codecite.
+- License compliance in the core. An opt-in crate, `codecite-policy`, acts only at index time when a manifest asks for it (see Policy below); answers carry nothing from it.
 
 ### Anti-goals
 
@@ -60,7 +60,7 @@ flowchart LR
   Q --> MCP[MCP server, stdio]
 ```
 
-The workspace has seven crates:
+The workspace has eight crates:
 
 | Crate | Holds |
 | --- | --- |
@@ -69,16 +69,17 @@ The workspace has seven crates:
 | `codecite-index` | The pipeline: manifest, fetch, clone, walk, chunk, guidance, SCIP |
 | `codecite-mcp` | The `rmcp` server on stdio |
 | `codecite-lsp` | A language-server client, for the live provider (not wired in yet) |
+| `codecite-policy` | The opt-in license policy: SPDX detection, `use` classes, index-time skips |
 | `codecite` | The binary, tying the others together |
 | `codecite-bench` | Benchmarks (`publish = false`) |
 
-Crates depend on core and not on each other, with one exception: `codecite-index` and `codecite-mcp` also use `codecite-spec`. `codecite-spec` depends on core alone and reads the store through core's public API, never its SQL. Only the binary sees every crate.
+Crates depend on core and not on each other, with one exception: `codecite-index` and `codecite-mcp` also use `codecite-spec`. `codecite-policy` is used by the binary alone, and the index takes from it only the set of sources to skip. `codecite-spec` depends on core alone and reads the store through core's public API, never its SQL. Only the binary sees every crate.
 
 The MCP server runs on a single-threaded `tokio` runtime and does its SQLite work on the blocking pool. Each tool's input and output schemas are generated from the same Rust types the CLI prints, so a tool's structured content is byte for byte the CLI's `--json`. Only MCP messages go to stdout. A failed operation comes back as a tool result with `isError`, so the agent can read it. A malformed request is a JSON-RPC error.
 
 ### Releases
 
-The six published crates share one version, `workspace.package.version`, and are released together. Pushing a `vX.Y.Z` tag on a commit on `main` runs `.github/workflows/release.yml`. The workflow:
+The seven published crates share one version, `workspace.package.version`, and are released together. Pushing a `vX.Y.Z` tag on a commit on `main` runs `.github/workflows/release.yml`. The workflow:
 
 1. Checks that the tag matches every crate's version and that `Cargo.lock` needs no change.
 2. Builds the binary for x86_64 and aarch64 Linux and aarch64 macOS with `cargo auditable`.
@@ -97,7 +98,7 @@ Each corpus is one SQLite file in WAL mode, at `<data dir>/codecite/<corpus>.db`
 | --- | --- |
 | `meta` | Schema version, `indexed_at`, `max_age_days`, the manifest's hash and path, the FTS tokenizer |
 | `index_run` | One row per index run: status, counts, codecite, chunker and terms versions, and the error if it failed |
-| `source` | A checkout, git repository or document version: its revision, license class and the run that published it |
+| `source` | A checkout, git repository or document version: its revision and the run that published it |
 | `source_freshness` | What the last run saw of a local checkout, for the stale check |
 | `document` | A file or fetched page: path, language, content hash, role and role weight |
 | `document_text` | The text `read` cites, for code files and generic documents |
@@ -170,7 +171,7 @@ Search is BM25 over code-aware terms. No vectors are built: embeddings are parke
 ### Indexing pipeline
 
 1. **Fetch.** A git source is a partial clone in the cache, checked out at its pinned commit. A document is fetched by URL and checked against its pinned sha256, and the cache keeps it by that hash. A local source is read in place. Every input is fetched before anything is written, so a changed document or a missing commit stops the run and leaves the corpus untouched. After the first run, pinned sources index offline.
-2. **Walk.** The file list comes from `git ls-files`, so `.gitignore` applies. The walk applies the manifest's `include` and `exclude` globs, then skips a deny-list of secret file names, symlinks, binaries, files over 1 MiB, lockfiles, files `.gitattributes` marks generated or vendored, and minified text. Every skip is reported with its reason. Git runs with `core.fsmonitor` off and no transport allowed, so a repository's config can't make indexing run a program.
+2. **Walk.** The file list comes from `git ls-files`, so `.gitignore` applies. The walk applies the manifest's `include` and `exclude` globs, then skips a deny-list of secret file names, symlinks, binaries, files over the size cap (1 GB, the most SQLite stores in one value; `max_file_size` lowers it per source, and indexing a file holds about three times its size in memory), lockfiles, files `.gitattributes` marks generated or vendored, and minified text. Every skip is reported with its reason. Git runs with `core.fsmonitor` off and no transport allowed, so a repository's config can't make indexing run a program.
 3. **Chunk.** tree-sitter splits Rust, Python, TypeScript, JavaScript, Go, C, C# and Java at their definitions (functions, classes, top-level variables and type aliases). Each chunk includes the doc comments and attributes directly above it. Markdown and HTML split at their headings, and each section gets a GitHub-style anchor. Everything else falls into windows of at most 60 lines. A page from a source with `adapter = "spec"` splits into numbered sections and steps with their requirement keywords. Caps on nesting depth, descriptor length and chunk bytes per file keep chunking memory proportional to file size.
 4. **Terms.** camelCase, snake_case and kebab-case identifiers are split into lowercase parts, and the original is kept, so `validateToken` matches both "validate token" and the exact name.
 5. **Write.** A file whose hash and chunker and terms versions are unchanged is skipped. A file that is gone or now skipped is deleted with everything derived from it, and so is a source the manifest dropped. The run ends with a summary of what it wrote, skipped and removed.
@@ -209,9 +210,9 @@ Each source is judged by its own rule.
 
 The targets are to index 100k lines of code in under 60 seconds without SCIP, and to answer queries in under 100 ms at p95 over 1 million chunks. The first is met. The second is met on corpora up to a few hundred thousand chunks and missed on Linux (1.37 million chunks: 536 ms p95 for exact-symbol searches, warm). Cost grows with the number of matches, because FTS5 scores every match. The measurements, cold and warm, against `rg` and `git grep`, are in [How it works](how-it-works.md) and `experiments/`.
 
-## Corpus manifests and licensing
+## Corpus manifests
 
-A manifest says what to index, at which revision, and how agents may use it. Inside a git work tree no manifest is needed: `codecite index` builds one for the tree, read from an optional `.codecite.toml` at its root (`name`, `include`, `exclude`, `[roles]`). A committed manifest in `corpora/<corpus>.toml` pins other repositories and documents:
+A manifest says what to index and at which revision. Inside a git work tree no manifest is needed: `codecite index` builds one for the tree, read from an optional `.codecite.toml` at its root (`name`, `include`, `exclude`, `[roles]`). A committed manifest in `corpora/<corpus>.toml` pins other repositories and documents:
 
 ```toml
 name = "oidc-impls"
@@ -220,16 +221,12 @@ max_age_days = 30
 [[source]]
 url = "https://github.com/panva/openid-client"
 commit = "<40-character SHA>"
-license = "MIT"
-use = "adapt"                    # adapt | approach_only | quote | excluded
 
 [[source]]
 kind = "document"                # git (default) | local | document | guidance
 name = "rfc9449"
 url = "https://www.rfc-editor.org/rfc/rfc9449.html"
 sha256 = "<64 hex characters>"
-license = "IETF Trust"
-use = "quote"
 adapter = "spec"
 current = true
 ```
@@ -243,17 +240,15 @@ The source kinds:
 
 Unknown keys are errors, and every error names the source and the field. Every field is documented in the [reference](reference.md#write-a-manifest).
 
-| Class | Typical licenses | What agents are told |
-| --- | --- | --- |
-| `adapt` | MIT, Apache-2.0, BSD, ISC | May adapt code, keeping attribution and the license notice |
-| `approach_only` | GPL, AGPL, LGPL, unknown, source-available | Describe the approach in your own words; never copy code |
-| `quote` | Specs: IETF Trust, OpenID Foundation | Quote exactly with the pinned citation; never paraphrase |
-| `excluded` | Anything the owner forbids or that holds secrets | Not indexed |
-
-- `codecite add` detects a repository's license with SPDX matching and proposes `license` and `use`. A person confirms them in the manifest.
-- The parser refuses `use = "adapt"` when the license expression can't be met without a copyleft or source-available license.
-- A result from a source with `use` carries its license class; a source without `use` has none. Every result from an `approach_only` source carries an `instruction` saying how it may be used, and a `quote` source's instruction comes with `read`, `cite`, `context` and `requirements`.
 - A shared manifest lists URLs and revisions only. Each user fetches the sources themselves.
+
+### Policy
+
+Licensing lives in `codecite-policy`, which the CLI calls and the core never sees. It runs only when a manifest sets `[policy] license = true`:
+
+- **Without it,** a manifest whose sources set `use` or `license` is refused, naming every such source.
+- **With it,** each source may set `use` (`adapt`, `approach_only`, `quote` or `excluded`) and `license` (an SPDX expression, or a name such as `IETF Trust`). The policy acts at index time only: `excluded` sources are skipped, `use = "adapt"` is refused for a license that can't be met without a copyleft or source-available one, and `codecite add` writes the detected `license` for a person to confirm.
+- **It stores nothing.** The corpus has no license columns, and no result or output line carries a license class or an instruction.
 
 ## Interfaces
 
@@ -290,7 +285,6 @@ Every result has the same shape:
   "kind": "function",
   "role": "source",
   "score": 12.7,
-  "license_class": "adapt",
   "indexed_at": "2026-10-11T14:02:00Z",
   "snippet": "..."
 }
@@ -340,6 +334,16 @@ Tasks cover an easy control, fixes that hinge on a spec section the agent has to
 
 ### Success criteria
 
+The deterministic benchmarks come first (#388). A change is judged on measurements that give the same answer every run:
+
+- the retrieval benchmark's Recall@10, with a target of 0.8 for BM25 alone;
+- the history benchmark against `git grep` and the popular-files floor;
+- cli-vs-rg's output size per call.
+
+Speed is measured, not deterministic: cli-vs-rg latency runs on the branch and on `main` on the same machine and is reported with both. A slowdown counts as a benchmark drop.
+
+For a PR that runs the agent eval, the A/B gate:
+
 - **Correctness is the gate.** Any correctness loss on any task or model of the gating panel blocks: the 95% bootstrap interval of the pass-rate difference lies entirely below 0.
 - **Wall time has a ceiling.** codecite's median wall time may not exceed baseline's by more than 25%, judged by the same interval.
 - **Tokens are reported and never gate.**
@@ -369,9 +373,9 @@ The order of the work and the reasons for it are in the [roadmap](roadmap.md). P
 | Freshness of a checkout | A query never refuses on age; it prints a stale line when the tree moved. `--if-stale` serves git hooks; there is no watcher | Queries stay read-only and bounded, and a watcher is a daemon | The stale line is ignored in practice |
 | Hooks | Only add context; always exit 0; never deny, ask, block or rewrite; stop before the timeout (pinned by `crates/codecite/tests/hook.rs`) | Intercepting an agent's search breaks its basic searches | Never |
 | Spec pinning | Documents pinned by URL and sha256; changed bytes refused | Results must not change because a website did | Publishers offer stable versioned archives |
-| License classes | `use` and `license` are optional; a source without `use` has no class | License compliance is out of scope, but the class leaves a signal for a layer above | That layer needs more than the class |
+| Licensing | An opt-in `codecite-policy` crate, acting at index time only | Most corpora (research, own repositories) need none, and it kept the output and the core heavier | A corpus needs policy at answer time |
 | MCP transport | stdio only | No network surface | Remote agents become a goal |
-| How changes are judged | No loss on the retrieval, history and CLI benchmarks; search, ranking and output changes also take the `eval` label | The benchmarks are deterministic and run on every PR; the A/B eval checks what agents see | The benchmarks miss a loss the eval catches |
+| How changes are judged | No loss on the retrieval, history and CLI benchmarks, reported first, unless the owner accepts the loss; search, ranking and output changes also take the `eval` label | The benchmarks are deterministic and run on every PR; the A/B eval checks what agents see | The benchmarks miss a loss the eval catches |
 | License | Apache-2.0 | Matches the wider ecosystem | Never |
 
 **Open questions**

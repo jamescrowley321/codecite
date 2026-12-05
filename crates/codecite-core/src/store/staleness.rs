@@ -378,8 +378,6 @@ mod tests {
                     kind,
                     url,
                     revision: "0123456789abcdef0123456789abcdef01234567",
-                    license_spdx: None,
-                    license_class: None,
                     is_current: true,
                     obsoleted_by: None,
                     updated_by: None,

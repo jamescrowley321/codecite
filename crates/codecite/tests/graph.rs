@@ -62,7 +62,7 @@ impl Demo {
             work.join("corpora/demo.toml"),
             format!(
                 "name = \"demo\"\n\n[[source]]\nkind = \"local\"\nname = \"app\"\npath = {:?}\n\
-                 use = \"adapt\"\nscip = \"../app.scip\"\n",
+                 scip = \"../app.scip\"\n",
                 repo.to_str().unwrap()
             ),
         )
@@ -153,7 +153,7 @@ fn refs_cites_each_line_that_references_a_symbol() {
     let lines: Vec<&str> = text.lines().collect();
     assert!(
         lines[0].starts_with(
-            "2 references to rust-analyzer cargo app 0.1.0 client/Client#issuer. · adapt · indexed "
+            "2 references to rust-analyzer cargo app 0.1.0 client/Client#issuer. · indexed "
         ),
         "{text}"
     );
@@ -189,7 +189,7 @@ fn graph_walks_callers_and_callees() {
     assert!(
         lines[1].starts_with("1 · app@")
             && lines[1].contains(":src/client.rs#L14-L17 · method validate · calls check at app@")
-            && lines[1].ends_with(":src/client.rs#L16 · adapt"),
+            && lines[1].ends_with(":src/client.rs#L16"),
         "{text}"
     );
     assert!(
