@@ -155,7 +155,6 @@ fn search_prints_cited_results_as_json() {
     let top = &results[0];
     assert_eq!(top["symbol"], "validate");
     assert_eq!(top["kind"], "function");
-    assert!(top.get("license_class").is_none(), "{top}");
     assert_eq!(top["dirty"], true);
     assert!(top["indexed_at"].as_str().unwrap().ends_with('Z'));
     assert!(top["snippet"].as_str().unwrap().contains("token.len() > 8"));
@@ -252,8 +251,8 @@ fn the_human_form_is_short() {
 #[test]
 fn the_human_form_counts_hits_whose_provenance_differs() {
     let demo = Demo::new();
-    // A second source with another license class, so no header can carry
-    // one license for every hit.
+    // A second source indexed at another time, so no header can carry one
+    // `indexed_at` for every hit.
     let notes = demo.tmp.path().join("notes");
     fs::create_dir_all(&notes).unwrap();
     git(&notes, &["init", "-q"]);
@@ -273,24 +272,21 @@ fn the_human_form_counts_hits_whose_provenance_differs() {
     fs::write(&manifest, text).unwrap();
     let indexed = demo.run(&["index", "demo"]);
     assert!(indexed.status.success(), "{}", stderr(&indexed));
-    // The classes the core still stores, set by hand: the index writes none.
     rusqlite::Connection::open(demo.db())
         .unwrap()
-        .execute_batch(
-            "UPDATE source SET license_class = 'adapt' WHERE name = 'app';
-             UPDATE source SET license_class = 'quote' WHERE name = 'notes';",
+        .execute(
+            "UPDATE source SET indexed_at = '2026-10-01T00:00:00Z' WHERE name = 'notes'",
+            [],
         )
         .unwrap();
 
     let json = demo.json(&["check token", "--limit", "2"]);
-    let classes: Vec<&str> = json
+    let times: Vec<&str> = json
         .iter()
-        .map(|r| r["license_class"].as_str().unwrap())
+        .map(|r| r["indexed_at"].as_str().unwrap())
         .collect();
-    assert!(
-        classes.contains(&"adapt") && classes.contains(&"quote"),
-        "{json:#?}"
-    );
+    assert_eq!(times.len(), 2, "{json:#?}");
+    assert_ne!(times[0], times[1], "{json:#?}");
     let output = demo.run(&["search", "demo", "check token", "--limit", "2"]);
     assert!(output.status.success(), "{}", stderr(&output));
     let text = String::from_utf8(output.stdout).unwrap();

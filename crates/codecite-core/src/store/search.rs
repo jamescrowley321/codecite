@@ -9,7 +9,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::read::{byte_prefix, copy_instruction};
+use super::read::byte_prefix;
 use super::{Store, stored_role};
 use crate::{Error, Result, Role, text_terms};
 
@@ -147,9 +147,6 @@ pub struct SearchResult {
     /// a boost when the query names the chunk's symbol. Results of every
     /// kind come in this one order.
     pub score: f64,
-    /// How agents may use the source: `adapt`, `approach_only` or `quote`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub license_class: Option<String>,
     /// When the chunk's source was last indexed.
     pub indexed_at: String,
     /// For code, whether the file differed from the cited commit when it
@@ -168,10 +165,6 @@ pub struct SearchResult {
     /// pinned citations: `diff` shows how they differ.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub older_versions: Option<Vec<String>>,
-    /// For an `approach_only` source: describe the approach in your own
-    /// words, never copy the code.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub instruction: Option<String>,
 }
 
 /// When a corpus was indexed, and whether that is too long ago.
@@ -479,12 +472,11 @@ impl Store {
             let source: String = row.get(8)?;
             let source_kind: String = row.get(9)?;
             let revision: String = row.get(10)?;
-            let has_text: bool = row.get(14)?;
+            let has_text: bool = row.get(13)?;
             let fetched = source_kind == "document";
             let is_spec = fetched && !has_text;
             let (snippet, snippet_truncated) = snippet(&text);
-            let role = stored_role(row, 17)?.as_str();
-            let license_class: Option<String> = row.get(11)?;
+            let role = stored_role(row, 16)?.as_str();
             let citation = if is_spec {
                 spec_citation(&source, &revision, &kind, number, parent_number)
             } else if fetched {
@@ -499,14 +491,12 @@ impl Store {
             Ok(SearchResult {
                 citation,
                 kind,
-                symbol: row.get(13)?,
-                title: heading(15)?,
-                anchor: heading(16)?,
+                symbol: row.get(12)?,
+                title: heading(14)?,
+                anchor: heading(15)?,
                 role,
                 score,
-                instruction: copy_instruction(license_class.as_deref()),
-                license_class,
-                indexed_at: row.get(12)?,
+                indexed_at: row.get(11)?,
                 dirty: (!fetched).then_some(dirty),
                 snippet,
                 snippet_truncated,
@@ -773,7 +763,7 @@ fn boost_keys(names: &[String]) -> Vec<String> {
 /// own, so its text is cut from the document's.
 const FETCH: &str = "SELECT c.kind, c.start_line, c.end_line, c.number, p.number,
        coalesce(c.text, codecite_lines(t.text, c.start_line, c.end_line)), d.path,
-       d.dirty, s.name, s.kind, s.revision, s.license_class, s.indexed_at, sym.display_name,
+       d.dirty, s.name, s.kind, s.revision, s.indexed_at, sym.display_name,
        t.document_id IS NOT NULL, c.title, c.anchor, d.role
      FROM chunk c
      JOIN document d ON d.id = c.document_id
@@ -984,8 +974,6 @@ mod tests {
             kind: "local",
             url: "/src/app",
             revision: HEAD,
-            license_spdx: Some("MIT"),
-            license_class: Some("adapt"),
             is_current: true,
             obsoleted_by: None,
             updated_by: None,
@@ -1068,8 +1056,6 @@ mod tests {
             kind: "document",
             url: "https://www.rfc-editor.org/rfc/rfc9449.html",
             revision: sha256,
-            license_spdx: Some("IETF Trust"),
-            license_class: Some("quote"),
             is_current,
             obsoleted_by: None,
             updated_by: None,
@@ -1282,7 +1268,7 @@ mod tests {
     }
 
     #[test]
-    fn results_carry_their_citation_license_and_freshness() {
+    fn results_carry_their_citation_and_freshness() {
         let f = fixture();
         let results = f.search("validate");
         let code = results
@@ -1290,7 +1276,6 @@ mod tests {
             .find(|r| r.symbol.as_deref() == Some("validate"))
             .unwrap();
         assert_eq!(code.kind, "function");
-        assert_eq!(code.license_class.as_deref(), Some("adapt"));
         assert_eq!(code.dirty, Some(true));
         assert_eq!(code.snippet, VALIDATE);
         assert!(!code.snippet_truncated);
@@ -1306,7 +1291,6 @@ mod tests {
         );
         assert!(matches!(step.citation.parse(), Ok(Citation::Spec(_))));
         assert_eq!(step.kind, "step");
-        assert_eq!(step.license_class.as_deref(), Some("quote"));
         assert_eq!(step.dirty, None);
         assert_eq!(step.snippet, "The jti MUST be unique.");
         let section = &f.search("checking dpop")[0];
@@ -1322,7 +1306,6 @@ mod tests {
             format!("app@{HEAD}:src/validate.rs#L5-L9")
         );
         assert_eq!(code["symbol"], "validate");
-        assert_eq!(code["license_class"], "adapt");
         assert_eq!(code["dirty"], true);
         assert!(code["score"].is_f64());
         assert_eq!(code["role"], "source");
@@ -1336,7 +1319,6 @@ mod tests {
                 "citation",
                 "indexed_at",
                 "kind",
-                "license_class",
                 "older_versions",
                 "role",
                 "score",
@@ -1344,6 +1326,19 @@ mod tests {
                 "snippet_truncated"
             ]
         );
+    }
+
+    #[test]
+    fn search_json_has_no_license_or_instruction() {
+        let f = fixture();
+        for query in ["validate", "jti"] {
+            for result in f.search(query) {
+                let json = serde_json::to_value(&result).unwrap();
+                let object = json.as_object().unwrap();
+                let named = |key: &String| key.starts_with("license") || key == "instruction";
+                assert!(!object.keys().any(named), "{json}");
+            }
+        }
     }
 
     #[test]

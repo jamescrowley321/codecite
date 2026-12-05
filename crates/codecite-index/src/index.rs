@@ -599,8 +599,6 @@ fn index_tree(
         kind: walked.kind,
         url: &walked.url,
         revision: &tree.head,
-        license_spdx: None,
-        license_class: None,
         is_current: true,
         obsoleted_by: None,
         updated_by: None,
@@ -708,8 +706,6 @@ fn index_document(
         kind: "document",
         url: &doc.url,
         revision: &doc.sha256,
-        license_spdx: None,
-        license_class: None,
         is_current: doc.current,
         obsoleted_by: doc.obsoleted_by.as_deref(),
         updated_by: doc.updated_by.as_deref(),
@@ -900,8 +896,6 @@ fn index_guidance(
         kind: "document",
         url: &url,
         revision,
-        license_spdx: None,
-        license_class: None,
         is_current: true,
         obsoleted_by: None,
         updated_by: None,
@@ -2027,15 +2021,15 @@ mod tests {
 
         assert_eq!(summary.written, 3);
         assert!(summary.skipped_sources.is_empty());
-        let license: (Option<String>, Option<String>) = corpus
+        let columns: i64 = corpus
             .sql()
             .query_row(
-                "SELECT license_class, license_spdx FROM source",
+                "SELECT count(*) FROM pragma_table_info('source') WHERE name LIKE 'license%'",
                 [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(license, (None, None));
+        assert_eq!(columns, 0);
     }
 
     #[test]
