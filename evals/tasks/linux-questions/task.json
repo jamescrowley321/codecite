@@ -9,6 +9,7 @@
   },
   "prompt": "prompt.md",
   "questions": "questions.toml",
+  "changes": "changes.toml",
   "answer": "/work/answer.txt",
   "tree": "/work/project",
   "epochs": {

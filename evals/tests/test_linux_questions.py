@@ -13,26 +13,63 @@ QUESTIONS = rq.load(TASK_DIR)
 READ = [{"path": "fs/read_write.c", "start": 550, "def": 552, "end": 581}]
 
 
+Q = {"id": "q", "kind": "value", "answer": ["64"], "memory": "128", "accepted": READ}
+RIGHT = "location: fs/read_write.c:552"
+
+
 @pytest.mark.parametrize(
     "text,passed,reason",
     [
-        ("location: fs/read_write.c:552\n", True, "in the definition"),
-        ("location: fs/read_write.c:550", True, "in the definition"),
-        ("\n Location: `/work/project/fs/read_write.c:581`.\n", True, "in the definition"),
-        ("location: linux@7d0a66e4bb90:fs/read_write.c#L550-L581", True, "in the definition"),
-        ("location: fs/read_write.c:582", False, "line outside the definition"),
-        ("location: fs/open.c:560", False, "wrong file"),
-        (None, False, "no answer file"),
+        (f"answer: 64\n{RIGHT}\n", True, "correct"),
+        (f"\n Answer: `64`.\n Location: `/work/project/fs/read_write.c:581`.\n", True, "correct"),
+        (f"location: linux@0123456789ab:fs/read_write.c#L550-L581\nanswer: 64", True, "correct"),
+        (f"answer: 128\n{RIGHT}", False, "from memory"),
+        ("answer: 128\nlocation: fs/open.c:1", False, "from memory"),
+        (f"answer: 32\n{RIGHT}", False, "wrong answer"),
+        ("answer: 64\nlocation: fs/open.c:1", False, "wrong location"),
+        ("answer: 64\nlocation: fs/read_write.c:582", False, "wrong location"),
+        (None, False, "malformed"),
         ("", False, "malformed"),
-        ("location: fs/read_write.c", False, "malformed"),
-        ("location: fs/read_write.c:552:5", False, "malformed"),
-        ("location: fs/read_write.c:552\nlocation: fs/read_write.c:553", False, "malformed"),
-        ("It is in fs/read_write.c at line 552.", False, "malformed"),
+        (RIGHT, False, "malformed"),
+        ("answer: 64", False, "malformed"),
+        (f"answer: 64\n{RIGHT}\nnote: x", False, "malformed"),
+        (f"answer: 64\nanswer: 64\n{RIGHT}", False, "malformed"),
+        ("answer: 64\nlocation: fs/read_write.c", False, "malformed"),
+        ("It is 64, in fs/read_write.c at line 552.", False, "malformed"),
     ],
 )
 def test_judge(text, passed, reason):
-    got = rq.judge(READ, text, "/work/project")
+    got = rq.judge(Q, text, "/work/project")
     assert got[0] is passed and got[1].startswith(reason)
+
+
+@pytest.mark.parametrize(
+    "answers,memory,given,passed",
+    [
+        (["64"], "128", "0x40", True),
+        (["0x40"], "128", "64", True),
+        (["64"], "128", "0x80", False),
+        (["-EOPNOTSUPP"], "-EINVAL", "EOPNOTSUPP", True),
+        (["EOPNOTSUPP"], "EINVAL", "-EOPNOTSUPP", True),
+        (["no"], "yes", "`No`.", True),
+        (["tcp_v4_open_active"], "tcp_v4_connect", "tcp_v4_open_active()", False),
+        (["net/ipv4/tcp_out.c"], "net/ipv4/tcp_ipv4.c", "./net/ipv4/tcp_out.c", True),
+    ],
+)
+def test_judge_answer_forms(answers, memory, given, passed):
+    q = {**Q, "answer": answers, "memory": memory}
+    got = rq.judge(q, f"answer: {given}\n{RIGHT}", "/work/project")
+    assert got[0] is passed, got
+
+
+def test_judge_names_memory_for_other_forms_of_it():
+    got = rq.judge({**Q, "memory": "-EINVAL", "answer": ["-EOPNOTSUPP"]}, f"answer: EINVAL\n{RIGHT}", "/work/project")
+    assert got[1] == "from memory"
+
+
+def test_prompt_names_no_pin():
+    for s in rq.linux_questions().dataset:
+        assert "7d0a66e4" not in s.input and "6.18" not in s.input
 
 
 def test_samples_carry_the_question_but_not_the_answer():
@@ -44,6 +81,7 @@ def test_samples_carry_the_question_but_not_the_answer():
         q = by_id[s.metadata["question"]]
         assert q["text"] in s.input and q["name"] not in s.input
         assert not any(f"{a['path']}:" in s.input for a in q["accepted"])
+        assert not any(f"answer: {a}" in s.input for a in q.get("answer", []))
         assert ("codecite search eval" in s.input) == (s.metadata["condition"] == "codecite")
 
 
@@ -52,8 +90,11 @@ def test_codegraph_arms_refused():
         rq.linux_questions(arms="tools")
 
 
-@pytest.mark.parametrize("answer,value", [("location: fs/read_write.c:560", 1), ("location: fs/open.c:1", 0), (None, 0)])
-def test_scorer_judges_the_answer_read_back(monkeypatch, answer, value):
+@pytest.mark.parametrize(
+    "answer,value,reason",
+    [(f"answer: 64\n{RIGHT}", 1, "correct"), (f"answer: 128\n{RIGHT}", 0, "from memory"), (None, 0, "malformed")],
+)
+def test_scorer_judges_the_answer_read_back(monkeypatch, answer, value, reason):
     class Sandbox:
         async def read_file(self, path):
             if answer is None:
@@ -62,23 +103,21 @@ def test_scorer_judges_the_answer_read_back(monkeypatch, answer, value):
 
     monkeypatch.setattr(rq, "sandbox", Sandbox)
     monkeypatch.setattr(rq, "store", dict)
-    q = next(q for q in QUESTIONS if q["accepted"][0]["path"] == "fs/read_write.c")
-    result = asyncio.run(rq.location()(SimpleNamespace(metadata={"question": q["id"]}), None))
+    monkeypatch.setattr(rq, "load", lambda task_dir: [Q])
+    result = asyncio.run(rq.location()(SimpleNamespace(metadata={"question": "q"}), None))
     assert result.value == value
+    assert result.metadata["reason"].startswith(reason) and result.metadata["kind"] == "value"
 
 
 def tree(tmp_path):
-    repo = tmp_path / "repo"
-    (repo / "fs").mkdir(parents=True)
-    (repo / "fs" / "r.c").write_text("int x;\n\n/*\n * Read.\n */\nssize_t vfs_read(void)\n{\n\treturn 0;\n}\n")
+    root = tmp_path / "tree"
+    (root / "fs").mkdir(parents=True)
+    (root / "fs" / "r.c").write_text("int x;\n\n/*\n * Read.\n */\nssize_t vfs_read(void)\n{\n\treturn 0;\n}\n")
+    return root
 
-    def git(*a):
-        return subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True, text=True).stdout
 
-    git("init", "-q")
-    git("add", "-A")
-    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "c")
-    return repo, git("rev-parse", "HEAD").strip()
+def label_question(**kw):
+    return {"id": "q", "name": "vfs_read", "answer": ["64"], "memory": "128", "changes": ["c"], **kw}
 
 
 @pytest.mark.parametrize(
@@ -92,7 +131,21 @@ def tree(tmp_path):
     ],
 )
 def test_check_labels(tmp_path, label, problem):
-    repo, commit = tree(tmp_path)
-    q = {"id": "q", "name": "vfs_read", "accepted": [{"path": "fs/r.c", **label}]}
-    failures = rq.check_labels([q], repo, commit)
+    q = label_question(accepted=[{"path": "fs/r.c", **label}])
+    failures = rq.check_labels([q], tree(tmp_path), {"c"})
     assert failures == [] if problem is None else (len(failures) == 1 and problem in failures[0])
+
+
+def test_check_labels_refuses_a_missing_file(tmp_path):
+    q = label_question(accepted=[{"path": "fs/gone.c", "start": 1, "end": 2}])
+    assert "not a file" in rq.check_labels([q], tree(tmp_path), {"c"})[0]
+
+
+def test_check_labels_refuses_memory_among_the_answers(tmp_path):
+    q = label_question(answer=["64", "0x40"], memory="0x40", accepted=[{"path": "fs/r.c", "start": 3, "def": 6, "end": 9}])
+    assert "memory" in rq.check_labels([q], tree(tmp_path), {"c"})[0]
+
+
+def test_check_labels_refuses_an_unknown_change(tmp_path):
+    q = label_question(changes=["nope"], accepted=[{"path": "fs/r.c", "start": 3, "def": 6, "end": 9}])
+    assert "nope" in rq.check_labels([q], tree(tmp_path), {"c"})[0]
