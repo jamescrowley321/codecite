@@ -22,6 +22,15 @@ Design: `docs/superpowers/specs/2026-12-03-linux-questions-design.md` (#378).
   question from its comment and body without naming it. No codecite or
   CodeGraph output was looked at.
 
+The texts were rewritten after the first calibration, on the baseline arm,
+passed 119 of 120 samples (PR #384). Each first-draft question carried the
+term to grep for: a driver, vendor, chip, register, struct or subsystem name
+taken from the definition's own file, so a model searched once and landed in
+the right directory. Each question now describes only what the code does,
+with no identifier, proper noun or distinctive literal from the source, and
+enough behaviour to pick out its one definition. Labels, ids and sources are
+unchanged, and again no codecite or CodeGraph output was looked at.
+
 A label's range starts at the comment attached above the definition, where
 codecite's chunk starts, so a codecite citation's first line scores; `def`
 is the line naming it.
