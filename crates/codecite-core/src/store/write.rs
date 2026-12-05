@@ -308,6 +308,15 @@ impl Store {
         self.write_split_document(source_id, document, 0)
     }
 
+    /// Lowers the most bytes SQLite stores in one value or row on this
+    /// connection, so tests can reach `SQLITE_TOOBIG` without a 1 GB file.
+    #[doc(hidden)]
+    pub fn set_length_limit(&self, bytes: i32) -> Result<()> {
+        self.conn
+            .set_limit(rusqlite::limits::Limit::SQLITE_LIMIT_LENGTH, bytes)?;
+        Ok(())
+    }
+
     /// Replaces the document at `document.path` in the source, with its
     /// chunks, symbols and full-text rows, in one savepoint, stamped with
     /// `chunker_version`, the version of the chunker that split it, and

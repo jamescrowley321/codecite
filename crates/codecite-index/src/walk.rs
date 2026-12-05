@@ -276,14 +276,40 @@ pub(crate) fn parse_file_size(text: &str) -> Result<u64, String> {
         }
     };
     let bad = || format!("max_file_size: `{text}` is not a size such as 4096 or \"100 MiB\"");
-    let bytes = if let Ok(whole) = number.parse::<u64>() {
-        whole.checked_mul(scale)
-    } else {
-        let value: f64 = number.parse().map_err(|_| bad())?;
-        let bytes = value * scale as f64;
-        (bytes.fract() == 0.0 && bytes <= u64::MAX as f64).then_some(bytes as u64)
+    // Exact decimal arithmetic, so "1.005 KB" is 1005 bytes and not a
+    // float a hair under it.
+    let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
+    let digits = |d: &str| d.bytes().all(|b| b.is_ascii_digit());
+    if whole.is_empty() && fraction.is_empty()
+        || !digits(whole)
+        || !digits(fraction)
+        || number.ends_with('.')
+        || fraction.len() > 18
+    {
+        return Err(bad());
     }
-    .ok_or_else(bad)?;
+    let parse = |d: &str| {
+        if d.is_empty() {
+            Ok(0)
+        } else {
+            d.parse::<u128>()
+        }
+    };
+    let (whole, numerator) = (
+        parse(whole).map_err(|_| bad())?,
+        parse(fraction).map_err(|_| bad())?,
+    );
+    let denominator = 10u128.pow(fraction.len() as u32);
+    let scale = u128::from(scale);
+    let bytes = (numerator * scale % denominator == 0)
+        .then(|| {
+            whole
+                .checked_mul(scale)?
+                .checked_add(numerator * scale / denominator)
+        })
+        .flatten()
+        .and_then(|b| u64::try_from(b).ok())
+        .ok_or_else(bad)?;
     check_file_size(bytes)
 }
 
@@ -354,6 +380,9 @@ pub struct LocalTree {
     /// Everything not indexed, with the reason: listed paths in path order,
     /// then ignored entries.
     pub skipped: Vec<SkippedFile>,
+    /// The largest file, in bytes, the source indexes. Indexing reads no
+    /// more than this, so a file that grew after the walk is still skipped.
+    pub max_file_size: u64,
 }
 
 /// A file to index.
@@ -498,6 +527,7 @@ pub fn walk_local(source: &LocalSource, options: &WalkOptions) -> Result<LocalTr
         head,
         files,
         skipped,
+        max_file_size: options.max_file_size,
     })
 }
 
@@ -649,6 +679,11 @@ fn check_ancestors(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_default_cap_is_sqlites_one_gb_value_limit() {
+        assert_eq!(WalkOptions::default().max_file_size, 1_000_000_000);
+    }
 
     #[test]
     fn deny_list() {
