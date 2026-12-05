@@ -665,7 +665,8 @@ codecite earns its place only if agents using it do no worse than agents without
 - **Deterministic results come first (#388).** A change is judged on measurements that give the same answer on every run of the same inputs:
   - the retrieval benchmark's recall@10, with a target of 0.8 for BM25 alone;
   - the history benchmark against `git grep` and the popular-files floor;
-  - the cli-vs-rg harness for latency and output size, reported with its machine and date.
+  - cli-vs-rg's output size per call.
+- Speed is measured, not deterministic: cli-vs-rg latency is run on the branch and on `main` on the same machine and reported with the machine and date. A slowdown is treated like a benchmark drop.
 - Losses are reported alongside wins, with the tasks or queries where retrieval hurt.
 
 **The agent A/B gate**, for a PR that runs the agent eval:
