@@ -62,9 +62,10 @@ for repo in "$@"; do
   # which codecite refuses without the policy opt-in; the committed
   # manifests are frozen (codecite_evals/manifest.py).
   staged="$checkout/$repo.toml"
-  if ! (cd "$root/evals" && uv run --locked -q python -c \
+  # Standard library only, so the host's Python runs it.
+  if ! PYTHONPATH="$root/evals/src" python3 -c \
     'import sys; from codecite_evals.manifest import without_license_keys; sys.stdout.write(without_license_keys(open(sys.argv[1]).read()))' \
-    "$dir/manifest.toml") >"$staged"; then
+    "$dir/manifest.toml" >"$staged"; then
     fail "cannot stage $dir/manifest.toml"
     continue
   fi
