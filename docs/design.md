@@ -662,6 +662,15 @@ codecite earns its place only if agents using it do no worse than agents without
 
 **Success criteria**
 
+- **Deterministic results come first (#388).** A change is judged on measurements that give the same answer on every run of the same inputs:
+  - the retrieval benchmark's recall@10, with a target of 0.8 for BM25 alone;
+  - the history benchmark against `git grep` and the popular-files floor;
+  - cli-vs-rg's output size per call.
+- Speed is measured, not deterministic: cli-vs-rg latency is run on the branch and on `main` on the same machine and reported with the machine and date. A slowdown is treated like a benchmark drop.
+- Losses are reported alongside wins, with the tasks or queries where retrieval hurt.
+
+**The agent A/B gate**, for a PR that runs the agent eval:
+
 - Correctness is the gate, with a ceiling on wall time; tokens are reported only. Each measure is a difference between the arms: pass rate in points (codecite minus baseline), and median total tokens and median wall time relative to baseline's median (codecite / baseline - 1). Each gets a 95% percentile bootstrap interval over the usable runs (each arm resampled on its own, 10 000 times, with a fixed seed, so a scorecard is reproducible). A loss is an interval past its line at its favourable end:
   - any correctness loss, on any task, corpus or model of the gating panel, blocks: the pass rate's upper bound below 0;
   - a change stops if codecite's median wall time per task is more than 25% above baseline's, by the same interval at its favourable end: the time's lower bound more than 25% above 0;
@@ -669,8 +678,6 @@ codecite earns its place only if agents using it do no worse than agents without
 
   The gate is the gating panel's (Evaluation plan): a pair that loses on the gate run (5 epochs by default) is rerun at the rerun's epochs (10 by default, or what the task's `task.json` sets), and blocks only if it loses again. This replaces the harness design's plain comparison of the numbers, which at 20 runs per arm stops on noise most of the time, and the earlier rule of no loss on correctness, tokens or time with a 5% margin on each (the owner's decisions). Any loss stops feature work until it is understood. A pair short of the planned usable runs in an arm, or with an unknown measure, is incomplete, not a pass. A pair whose codecite arm called codecite in fewer than half its usable runs is `not measured`, never `no loss` or a loss: an arm that doesn't use codecite says nothing about it.
 - Usable runs are scored samples: passed or failed. An agent past its 600 s limit, or whose sandbox fails while it runs, fails and is scored on what it left behind, since retrying would keep only the runs that survive. The scorecard counts agent timeouts and sandbox errors in separate columns, lists each sandbox error, and names them in the verdict of any model that had them. Hidden tests or checks that hang fail the same way. A provider error that pi reports (its last turn ending in an error, or pi exiting non-zero) is infrastructure, not the agent's work: the sample errors, Inspect retries it up to twice, and an errored sample is never scored. `codecite-eval-report` (`evals/src/codecite_evals/report.py`) computes the verdicts.
-- Recall@10 of at least 0.8 with BM25 alone.
-- Losses are reported alongside wins, with the tasks where retrieval hurt.
 
 ## Milestones
 
@@ -700,7 +707,7 @@ Twenty decisions are made; one question remains open. Each open question becomes
 | Licensing | An opt-in `codecite-policy` crate, index time only | Most corpora (research, own repos) need none; it kept output and the core heavier | A corpus needs answer-time policy |
 | SCIP indexers | Run during `codecite index` only for a repository the user opts in through per-user config; `.codecite.toml` can't set `scip`, and an `--if-stale` run from a git hook starts one only under the same opt-in (#236) | Indexers run build scripts, so a repository never runs one by default, and a cloned repository can't turn one on | Per-user opt-in proves too much friction |
 | `.codecite.toml` | Optional, at the work tree's root: `name`, `include`, `exclude` and `[roles]`; it may be committed or kept out of the tree, and committing it is recommended; a symlinked one is refused, and a corpus a manifest built is never replaced by a work-tree run; a linked worktree whose directory has the main checkout's name adds a hash of its root to the name, so worktrees never share a corpus | Settings travel with the repository, but nobody is forced to add a file | Per-user settings need to override a committed file |
-| How changes are judged | A CLI change merges with no loss on the CLI benchmark and the retrieval benchmarks (history and retrieval). A change to search, ranking or the CLI's output still takes the `eval` label for the agent A/B eval (Evaluation plan), per AGENTS.md | The benchmarks judge the CLI directly and run on every PR; the A/B eval still checks what agents see | The benchmarks miss a loss the A/B eval catches |
+| How changes are judged | A CLI change merges with no loss on the CLI benchmark and the retrieval benchmarks (history and retrieval), which the PR reports first, unless the owner accepts the loss. A change to search, ranking or the CLI's output still takes the `eval` label for the agent A/B eval (Evaluation plan), per AGENTS.md | The benchmarks judge the CLI directly, run on every PR and give the same answer every run; the A/B eval still checks what agents see | The benchmarks miss a loss the A/B eval catches |
 | Freshness of a local corpus | A query never refuses on age; it prints a `stale` line, and its JSON carries `stale_reason`, when HEAD moved or a file changed since indexing, judged from a size-and-mtime snapshot the index run took. `codecite index --if-stale` serves git hooks; there is no watcher | A query stays read-only and bounded, and a watcher is a daemon, an anti-goal | The stale line is ignored in practice |
 | Generated, vendored and minified files | Skipped by default with a reported reason: lockfiles by name, `.gitattributes` `linguist-generated` and `linguist-vendored`, and minified text; `linguist-*=false` keeps one path and `include_generated = true` keeps them all. A code file's chunks hold at most 4 times its bytes (#250) | They are nothing an agent searches for, and they swell the index and crowd real code out of results; flat windows at a low weight would still store and score them | An agent needs to search generated code, such as checked-in protobuf output; then `include_generated` per source is the answer, or a low role weight |
 
