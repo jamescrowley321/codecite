@@ -215,7 +215,7 @@ pub struct RepoCorpus {
 impl RepoCorpus {
     /// Finds the work tree holding `dir`, reads its `.codecite.toml`, and
     /// builds a manifest with one local source: the whole tree, named after
-    /// the corpus, with no license, no class and no SCIP index.
+    /// the corpus, with no SCIP index.
     ///
     /// The corpus is named by `name` in `.codecite.toml`, or else by the
     /// root directory's name; either must be a valid corpus name. A linked
@@ -258,8 +258,6 @@ impl RepoCorpus {
             sources: vec![Source::Local(LocalSource {
                 name: Some(name),
                 path: root.clone(),
-                license: None,
-                license_class: None,
                 include: config.include,
                 exclude: config.exclude,
                 scip: None,
@@ -695,8 +693,6 @@ mod tests {
             [Source::Local(LocalSource {
                 name: Some(name),
                 path: canon(repo.path()),
-                license: None,
-                license_class: None,
                 include: Vec::new(),
                 exclude: Vec::new(),
                 scip: None,
@@ -779,19 +775,15 @@ mod tests {
             &crate::WalkOptions::default(),
             &crate::Fetcher::new(dir.path().join("cache")),
             &crate::Clones::new(dir.path().join("repos")),
+            &std::collections::BTreeSet::new(),
         )
         .unwrap();
         assert_eq!(summary.written, 1, "{summary:?}");
         let conn = rusqlite::Connection::open(&db).unwrap();
-        let (path, class): (String, Option<String>) = conn
-            .query_row(
-                "SELECT d.path, s.license_class FROM document d JOIN source s ON s.id = d.source_id",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
+        let path: String = conn
+            .query_row("SELECT d.path FROM document d", [], |row| row.get(0))
             .unwrap();
         assert_eq!(path, "src/lib.rs");
-        assert_eq!(class, None);
     }
 
     #[test]

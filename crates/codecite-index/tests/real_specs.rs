@@ -5,7 +5,7 @@
 //! does.
 
 use codecite_core::Keyword::*;
-use codecite_index::{Adapter, DocumentSource, Fetcher, LicenseClass};
+use codecite_index::{Adapter, DocumentSource, Fetcher};
 use codecite_spec::{SpecDocument, SpecFormat, SpecRelations, split_spec};
 
 /// Every section's and step's text is its own line range of the
@@ -35,8 +35,6 @@ fn test_source(name: &str) -> DocumentSource {
         name: name.into(),
         url: format!("https://www.rfc-editor.org/rfc/{name}.html"),
         sha256: "0".repeat(64),
-        license: None,
-        license_class: Some(LicenseClass::Quote),
         current: true,
         aliases: Vec::new(),
         obsoleted_by: None,

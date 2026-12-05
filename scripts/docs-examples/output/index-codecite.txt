@@ -1,6 +1,6 @@
 $ codecite index codecite
 indexed corpus `codecite` into ~/.local/share/codecite/codecite.db
-documents: 786 written, 0 unchanged, 0 removed
-chunks: 8715 written
-skipped: 10 symlink, 1 oversized, 4 binary
-elapsed: 1.38s
+documents: 733 written, 0 unchanged, 0 removed
+chunks: 8147 written
+skipped: 10 symlink, 1 oversized, 4 binary, 7 lockfile, 46 minified
+elapsed: 1.30s

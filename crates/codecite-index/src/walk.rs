@@ -708,16 +708,14 @@ mod tests {
         assert_eq!(err.to_string(), "invalid glob \"src/[\"");
     }
 
+    use crate::LocalSource;
     use crate::test_repo::Repo;
-    use crate::{LicenseClass, LocalSource};
     use std::collections::BTreeMap;
 
     fn local(repo: &Repo) -> LocalSource {
         LocalSource {
             name: None,
             path: repo.path().to_owned(),
-            license: None,
-            license_class: Some(LicenseClass::ApproachOnly),
             include: Vec::new(),
             exclude: Vec::new(),
             scip: None,

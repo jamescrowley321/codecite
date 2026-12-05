@@ -194,7 +194,7 @@ def queries_toml(repo: str, commit: str, mined: list[Mined], mined_on: str) -> s
     return "\n".join(lines) + "\n"
 
 
-def manifest_toml(repo: str, commit: str, license: str | None) -> str:
+def manifest_toml(repo: str, commit: str) -> str:
     name = repo.split("/")[1]
     lines = [
         f"# The history benchmark's corpus for {repo}: the repository at the parent",
@@ -208,9 +208,6 @@ def manifest_toml(repo: str, commit: str, license: str | None) -> str:
         f"url = {basic('https://github.com/' + repo)}",
         f"commit = {basic(commit)}",
     ]
-    if license:
-        lines.append(f"license = {basic(license)}")
-    lines.append('use = "adapt"')
     return "\n".join(lines) + "\n"
 
 
@@ -317,11 +314,10 @@ def main(argv=None):
     parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parents[2] / "history")
     args = parser.parse_args(argv)
     commit, mined = mine(args.repo, args.clone, args.max)
-    license = (gh_json("repo", "view", args.repo, "--json", "licenseInfo").get("licenseInfo") or {}).get("spdxId")
     out = args.out / args.repo.split("/")[1]
     out.mkdir(parents=True, exist_ok=True)
     (out / "queries.toml").write_text(queries_toml(args.repo, commit, mined, date.today().isoformat()))
-    (out / "manifest.toml").write_text(manifest_toml(args.repo, commit, license))
+    (out / "manifest.toml").write_text(manifest_toml(args.repo, commit))
     queries = sum(1 + (m.issue is not None) for m in mined)
     print(f"{args.repo}: {len(mined)} PRs, {queries} queries, pinned at {commit}")
 

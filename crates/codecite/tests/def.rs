@@ -80,7 +80,7 @@ impl Demo {
         fs::write(
             work.join("corpora/demo.toml"),
             format!(
-                "name = \"demo\"\n\n[[source]]\nkind = \"local\"\npath = {:?}\nuse = \"adapt\"\n",
+                "name = \"demo\"\n\n[[source]]\nkind = \"local\"\npath = {:?}\n",
                 repo.to_str().unwrap()
             ),
         )
@@ -189,7 +189,7 @@ fn an_ambiguous_symbol_lists_every_definition_source_first() {
     let text = String::from_utf8(output.stdout).unwrap();
     let lines: Vec<&str> = text.lines().collect();
     assert!(
-        lines[0].starts_with("3 definitions of callback · ambiguous · adapt · indexed "),
+        lines[0].starts_with("3 definitions of callback · ambiguous · indexed "),
         "{text}"
     );
     assert!(

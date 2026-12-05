@@ -12,7 +12,7 @@ use serde::Serialize;
 
 use codecite_core::{
     Citation, DocumentVersion, Error, MAX_READ_BYTES, ReadOptions, Result, Scope, SearchQuery,
-    SectionNumber, Store, defuse_instruction, instruction, write_class,
+    SectionNumber, Store, defuse_instruction,
 };
 
 use crate::normative::collapse;
@@ -42,9 +42,6 @@ pub struct Requirements {
     /// The section's heading.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    /// How agents may use the document: `quote` for a spec.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub license_class: Option<String>,
     /// When the document was last indexed.
     pub indexed_at: String,
     /// The governing sections: the one asked about, its subsections, then
@@ -53,10 +50,6 @@ pub struct Requirements {
     /// Whether statements or sections were left out to keep the result
     /// within 64 KiB (`MAX_READ_BYTES`), counted as serialized JSON.
     pub truncated: bool,
-    /// What the license asks: a `quote` source's statements are quoted
-    /// exactly, with their citations.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub instruction: Option<String>,
 }
 
 /// One governing section and its normative statements.
@@ -95,18 +88,14 @@ pub struct Requirement {
 }
 
 impl fmt::Display for Requirements {
-    /// The human form: the section asked about, any instruction, then each
+    /// The human form: the section asked about, then each
     /// governing section and its statements, one per line.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.citation)?;
         if let Some(title) = &self.title {
             write!(f, " · {title}")?;
         }
-        write_class(f, self.license_class.as_deref())?;
         writeln!(f, " · indexed {}", self.indexed_at)?;
-        if let Some(instruction) = &self.instruction {
-            writeln!(f, "instruction: {instruction}")?;
-        }
         for section in &self.sections {
             write!(f, "\n{}", section.citation)?;
             if let Some(title) = &section.title {
@@ -115,7 +104,7 @@ impl fmt::Display for Requirements {
             writeln!(f, " ({})", section.relation)?;
             for statement in &section.statements {
                 // A statement's text after its first line starts a line
-                // of its own, so it can't pass for the instruction line.
+                // of its own, so it can't pass for a line codecite writes.
                 let text: Vec<_> = statement.text.split('\n').map(defuse_instruction).collect();
                 let text = text.join("\n");
                 if statement.keywords.is_empty() {
@@ -330,11 +319,9 @@ fn requirements_of(store: &Store, source: &DocumentVersion, number: &str) -> Res
     Ok(Requirements {
         citation: format!("{document}#section-{}", asked.number),
         title: asked.title.clone(),
-        license_class: source.license_class().map(str::to_owned),
         indexed_at: source.indexed_at().to_owned(),
         sections: groups,
         truncated,
-        instruction: instruction(source.license_class(), truncated),
     })
 }
 
@@ -671,8 +658,6 @@ mod tests {
                 kind: "local",
                 url: ".",
                 revision: HEAD,
-                license_spdx: None,
-                license_class: Some("adapt"),
                 is_current: true,
                 obsoleted_by: None,
                 updated_by: None,
@@ -695,8 +680,6 @@ mod tests {
                 kind: "document",
                 url: "https://example.com",
                 revision: LOGOUT,
-                license_spdx: None,
-                license_class: Some("quote"),
                 is_current: true,
                 obsoleted_by: None,
                 updated_by: None,
@@ -818,11 +801,6 @@ mod tests {
         let r = requirements(&store, "Logout §2.2 step 1", &options).unwrap();
         assert_eq!(r.citation, format!("{PINNED}#section-2.2"));
         assert_eq!(r.title.as_deref(), Some("Logout Token Validation"));
-        assert_eq!(r.license_class.as_deref(), Some("quote"));
-        assert_eq!(
-            r.instruction.as_deref(),
-            Some(codecite_core::QUOTE_INSTRUCTION)
-        );
         assert!(!r.truncated);
         assert_eq!(
             summary(&r),
@@ -890,12 +868,8 @@ mod tests {
             human.contains("  [REQUIRED] exp: REQUIRED. Expiration time."),
             "{human}"
         );
-        // The quote instruction follows the header line.
-        assert_eq!(
-            human.lines().nth(1),
-            Some(format!("instruction: {}", codecite_core::QUOTE_INSTRUCTION).as_str()),
-            "{human}"
-        );
+        // A blank line follows the header line.
+        assert_eq!(human.lines().nth(1), Some(""), "{human}");
     }
 
     #[test]
@@ -1010,8 +984,6 @@ mod tests {
                 kind: "document",
                 url: "https://example.com",
                 revision: LOGOUT,
-                license_spdx: None,
-                license_class: Some("quote"),
                 is_current: true,
                 obsoleted_by: None,
                 updated_by: None,
@@ -1046,9 +1018,5 @@ mod tests {
         let bytes = serde_json::to_string(&r.sections).unwrap().len();
         assert!(bytes <= MAX_READ_BYTES, "{bytes}");
         assert!(r.sections[0].statements.len() > 100);
-        assert_eq!(
-            r.instruction.as_deref(),
-            Some(codecite_core::QUOTE_TRUNCATED_INSTRUCTION)
-        );
     }
 }

@@ -115,12 +115,11 @@ def test_a_pr_without_an_issue_gets_only_a_title_query():
 
 
 def test_the_manifest_pins_one_git_source():
-    data = tomllib.loads(manifest_toml("o/r", "abc123", "MIT"))
+    data = tomllib.loads(manifest_toml("o/r", "abc123"))
     assert data["name"] == "history-r"
     assert data["source"] == [
-        {"kind": "git", "name": "r", "url": "https://github.com/o/r", "commit": "abc123", "license": "MIT", "use": "adapt"}
+        {"kind": "git", "name": "r", "url": "https://github.com/o/r", "commit": "abc123"}
     ]
-    assert "license" not in tomllib.loads(manifest_toml("o/r", "abc123", None))["source"][0]
 
 
 def bench(engine, title, issue):
@@ -351,6 +350,8 @@ def test_run_sh_files_a_cost_failure_apart_from_the_recall_reports(tmp_path):
     here = tmp_path / "evals" / "history"
     (here / "demo").mkdir(parents=True)
     shutil.copy(Path(__file__).resolve().parents[1] / "history" / "run.sh", here / "run.sh")
+    # run.sh stages each manifest with codecite_evals/manifest.py.
+    (tmp_path / "evals" / "src").symlink_to(Path(__file__).resolve().parents[1] / "src")
     clones, repo = tmp_path / "clones", tmp_path / "clones" / "demo"
     repo.mkdir(parents=True)
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
@@ -359,11 +360,17 @@ def test_run_sh_files_a_cost_failure_apart_from_the_recall_reports(tmp_path):
     subprocess.run([*git, "add", "."], check=True)
     subprocess.run([*git, "commit", "-q", "-m", "init"], check=True)
     commit = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
-    (here / "demo" / "manifest.toml").write_text(f'url = "{repo}"\ncommit = "{commit}"\n')
+    (here / "demo" / "manifest.toml").write_text(
+        f'name = "history-demo"\n[[source]]\nurl = "{repo}"\ncommit = "{commit}"\nuse = "adapt"\n'
+    )
     (here / "demo" / "queries.toml").write_text("")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (bin_dir / "codecite").write_text("#!/bin/sh\nprintf 'chunks: 1 written\\nelapsed: 0.01s\\n'\n")
+    # Keeps the manifest it indexes, which must be the staged copy.
+    indexed = tmp_path / "indexed.toml"
+    (bin_dir / "codecite").write_text(
+        f'#!/bin/sh\n[ "$1" = index ] && cp "$4" {indexed}\nprintf \'chunks: 1 written\\nelapsed: 0.01s\\n\'\n'
+    )
     (bin_dir / "codecite-bench").write_text(
         '#!/bin/sh\nfor a in "$@"; do [ "$a" = --cost ] && exit 1; done\necho \'{"classes": {}}\'\n'
     )
@@ -387,6 +394,7 @@ def test_run_sh_files_a_cost_failure_apart_from_the_recall_reports(tmp_path):
     }
     done = subprocess.run(["bash", str(here / "run.sh"), "demo"], env=env, capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
+    assert indexed.read_text() == f'name = "history-demo"\n[[source]]\nurl = "{repo}"\ncommit = "{commit}"\n'
     assert "demo: cost failed: codecite-bench failed for cost" in done.stderr
     for kind in ("codecite", "grep", "popular"):
         assert (results / f"demo-{kind}.json").exists(), kind

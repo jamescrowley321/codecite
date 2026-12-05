@@ -9,7 +9,7 @@
 # all to a fresh manifest in a temp work dir, copies that manifest here as
 # history-all.toml, and indexes it into a temp data dir under
 # `/usr/bin/time -v`. Everything it printed goes to run.txt here: the add
-# lines (pin, license, use), the index summary, the wall time, the peak RSS
+# lines (each pin), the index summary, the wall time, the peak RSS
 # and the corpus file's size. Clones land in the usual cache, so a rerun
 # skips the network for repositories it already has.
 set -euo pipefail

@@ -31,21 +31,20 @@ name = "linux"
 [[source]]
 kind = "local"
 path = "~/repos/linux"
-license = "GPL-2.0-only"
-use = "approach_only"
 ```
 
 <!-- example: index-linux -->
 ```console
 $ codecite index linux
 indexed corpus `linux` into ~/.local/share/codecite/linux.db
-documents: 90971 written, 0 unchanged, 0 removed
-chunks: 1693456 written
-skipped: 1 ignored, 2 deny-listed, 85 symlink, 102 oversized, 4 binary, 2 non-UTF-8 content
-elapsed: 231.61s
+documents: 90962 written, 0 unchanged, 0 removed
+chunks: 1693402 written
+skipped: 1 ignored, 2 deny-listed, 85 symlink, 102 oversized, 4 binary, 2 non-UTF-8 content, 9 minified
+flattened: 3 files past the chunk-byte cap
+elapsed: 242.95s
 ```
 
-On Linux that is 90,971 files in about four minutes (236 s wall), into a
+On Linux that is 90,962 files in about four minutes (247 s wall), into a
 2.6 GB file. A second run rewrites only the files that changed.
 
 ## Files and citations
@@ -72,8 +71,7 @@ the exact lines, and `cite` checks one:
 ```console
 $ codecite read linux 'linux@7d0a66e4bb90:fs/read_write.c#L552-L581' --max-lines 6
 linux@7d0a66e4bb9081d75c82ec4957c50034cb0ea449:fs/read_write.c#L552-L581
-code · approach_only · indexed 2026-12-03T04:36:24Z
-instruction: Describe the approach in your own words; never copy this text or code. Its license class is approach_only.
+code · indexed 2026-12-05T06:26:53Z
 
 ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
 {
@@ -107,7 +105,7 @@ it. Markdown and HTML split at their headings. Anything else is cut into
 **Which commands read it.** `search` returns chunks, and `read` of a
 search hit prints one.
 
-**What it costs on Linux.** 1,693,456 chunks from 90,971 files.
+**What it costs on Linux.** 1,693,402 chunks from 90,962 files.
 
 **Where it stops.** A chunk is a definition or a section, so a hit is
 always a whole unit. A language codecite doesn't parse falls back to
@@ -135,8 +133,7 @@ the chunks.
 <!-- example: search-vfs-read -->
 ```console
 $ codecite search linux vfs_read --limit 3
-3 results · approach_only · indexed 2026-12-03T04:36:24Z
-instruction: Describe the approach in your own words; never copy this text or code. Its license class is approach_only.
+3 results · indexed 2026-12-05T06:26:53Z
 linux@7d0a66e4bb90:fs/read_write.c#L552-L581 · function vfs_read · ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
 linux@7d0a66e4bb90:drivers/net/netdevsim/dev.c#L227-L238 · function nsim_bus_dev_max_vfs_read · static ssize_t nsim_bus_dev_max_vfs_read(struct file *file, char __user *data,
 linux@7d0a66e4bb90:fs/smb/server/vfs.c#L355-L406 · function ksmbd_vfs_read · /**
@@ -148,7 +145,7 @@ and since only one definition is called `vfs_read`, the name boost
 triples it. Functions whose names hold `vfs_read` as a part, such as
 `ksmbd_vfs_read`, come next, because identifier splitting stored that part.
 
-**What it costs on Linux.** This search takes 144 ms at p50 and 162 ms at
+**What it costs on Linux.** This search takes 149 ms at p50 and 160 ms at
 p95, process start included, over 20 runs with the file in the page cache.
 With the cache evicted, searches by name took 3.2 s at p50 and 5.4 s at p95
 (`experiments/cold-cache-search/`, 2026-11-26).
@@ -170,8 +167,7 @@ come in index order, unranked.
 <!-- example: grep-preadv2 -->
 ```console
 $ codecite grep linux 'SYSCALL_DEFINE\d\(preadv2'
-2 matches · approach_only · indexed 2026-12-03T04:36:24Z
-instruction: Describe the approach in your own words; never copy this text or code. Its license class is approach_only.
+2 matches · indexed 2026-12-05T06:26:53Z
 linux@7d0a66e4bb90:fs/read_write.c#L1182: SYSCALL_DEFINE6(preadv2, unsigned long, fd, const struct iovec __user *, vec,
 linux@7d0a66e4bb90:fs/read_write.c#L1249: COMPAT_SYSCALL_DEFINE6(preadv2, compat_ulong_t, fd,
 ```
@@ -192,7 +188,7 @@ doesn't chunk.
 
 **Which commands read it.** `def`, and search's name boost.
 
-**What it costs on Linux.** 1,238,571 definitions.
+**What it costs on Linux.** 1,238,527 definitions.
 
 `def` matches the name exactly, as the code writes it. Next to `rg`, which
 prints every line that mentions `vfs_read` (179 of them on this checkout,
@@ -212,8 +208,7 @@ Documentation/trace/boottime-trace.rst:218:        kprobes.vfs_read {
 <!-- example: def-vfs-read -->
 ```console
 $ codecite def linux vfs_read
-1 definition of vfs_read · approach_only · indexed 2026-12-03T04:36:24Z
-instruction: Describe the approach in your own words; never copy this text or code. Its license class is approach_only.
+1 definition of vfs_read · indexed 2026-12-05T06:26:53Z
 linux@7d0a66e4bb90:fs/read_write.c#L552-L581 · function vfs_read · source · ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
 ```
 
@@ -223,12 +218,12 @@ ambiguous; it never picks one. Linux has 49 definitions of `probe`:
 <!-- example: def-probe -->
 ```console
 $ codecite def linux probe
-49 definitions of probe · ambiguous · approach_only · indexed 2026-12-03T04:36:24Z
-instruction: Describe the approach in your own words; never copy this text or code. Its license class is approach_only.
+49 definitions of probe · ambiguous · indexed 2026-12-05T06:26:53Z
 linux@7d0a66e4bb90:drivers/base/map.c#L20-L28 · struct probe · source · struct probe {
 linux@7d0a66e4bb90:drivers/block/aoe/aoecmd.c#L584-L629 · function probe · source · static void
 linux@7d0a66e4bb90:drivers/cpufreq/rcpufreq_dt.rs#L207-L213 · method probe · source · fn probe(
 linux@7d0a66e4bb90:drivers/gpu/drm/nova/driver.rs#L48-L55 · method probe · source · fn probe(adev: &auxiliary::Device<Core>, _info: &Self::IdInfo) -> Result<Pin<KBox<Self>>> {
+linux@7d0a66e4bb90:drivers/gpu/drm/tyr/driver.rs#L103-L152 · method probe · source · fn probe(
 …
 ```
 
@@ -253,16 +248,16 @@ These examples use ripgrep, indexed with its `rust-analyzer scip` index:
 ```console
 $ codecite graph callers ripgrep walk_builder
 4 callers of rust-analyzer cargo ripgrep 16.0.0 flags/hiargs/impl#[HiArgs]walk_builder(). within 1 call
-1 · ripgrep@669cb4c755db:crates/core/main.rs#L103-L155 · function search · calls walk_builder at ripgrep@669cb4c755db:crates/core/main.rs#L111 · adapt
-1 · ripgrep@669cb4c755db:crates/core/main.rs#L157-L241 · function search_parallel · calls walk_builder at ripgrep@669cb4c755db:crates/core/main.rs#L179 · adapt
-1 · ripgrep@669cb4c755db:crates/core/main.rs#L243-L273 · function files · calls walk_builder at ripgrep@669cb4c755db:crates/core/main.rs#L250 · adapt
-1 · ripgrep@669cb4c755db:crates/core/main.rs#L275-L338 · function files_parallel · calls walk_builder at ripgrep@669cb4c755db:crates/core/main.rs#L307 · adapt
+1 · ripgrep@669cb4c755db:crates/core/main.rs#L103-L155 · function search · calls walk_builder at ripgrep@669cb4c755db:crates/core/main.rs#L111
+1 · ripgrep@669cb4c755db:crates/core/main.rs#L157-L241 · function search_parallel · calls walk_builder at ripgrep@669cb4c755db:crates/core/main.rs#L179
+1 · ripgrep@669cb4c755db:crates/core/main.rs#L243-L273 · function files · calls walk_builder at ripgrep@669cb4c755db:crates/core/main.rs#L250
+1 · ripgrep@669cb4c755db:crates/core/main.rs#L275-L338 · function files_parallel · calls walk_builder at ripgrep@669cb4c755db:crates/core/main.rs#L307
 ```
 
 <!-- example: refs-ripgrep -->
 ```console
 $ codecite refs ripgrep walk_builder
-4 references to rust-analyzer cargo ripgrep 16.0.0 flags/hiargs/impl#[HiArgs]walk_builder(). · adapt · indexed 2026-12-03T04:36:13Z
+4 references to rust-analyzer cargo ripgrep 16.0.0 flags/hiargs/impl#[HiArgs]walk_builder(). · indexed 2026-12-05T06:26:45Z
 ripgrep@669cb4c755db:crates/core/main.rs#L111 · in search · .walk_builder()?
 ripgrep@669cb4c755db:crates/core/main.rs#L179 · in search_parallel · args.walk_builder()?.build_parallel().run(|| {
 ripgrep@669cb4c755db:crates/core/main.rs#L250 · in files · .walk_builder()?
@@ -288,17 +283,14 @@ unchanged.
   the paths, languages or imports it applies to. `context` prints the rules
   for a file. See [Write guidance](reference.md#write-guidance).
 
-## License classes
+## Licensing is opt-in
 
-Each source in a manifest says how its text may be used, with `use`:
-`adapt` for code you may reuse, `approach_only` for code you may only learn
-from, `quote` for normative text to quote exactly. Every result carries its
-class. Linux is GPL-2.0-only and indexed as `approach_only`, so each of its
-results carries the `instruction:` line you see above, telling an agent to
-describe the approach in its own words and never copy the code.
-
-The class is a signal for a layer above codecite, which does no license
-enforcement itself. `license` and `use` become optional (#340).
+The index holds no license data, and results carry none. A corpus that needs
+licensing opts in with `[policy] license = true` in its manifest, and then
+the policy acts only at index time: a source marked `use = "excluded"` is
+never indexed, `use = "adapt"` is refused for a license that forbids it, and
+`codecite add` writes each repository's detected license. See
+[Opt in to the license policy](reference.md#opt-in-to-the-license-policy).
 
 ## Speed against rg
 

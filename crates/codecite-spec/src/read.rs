@@ -150,9 +150,7 @@ fn only_document_with(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codecite_core::{
-        ChunkRecord, DocumentRecord, Keyword, QUOTE_TRUNCATED_INSTRUCTION, SourceRecord,
-    };
+    use codecite_core::{ChunkRecord, DocumentRecord, Keyword, SourceRecord};
 
     const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
     const RFC9449: &str = "1a2b3c4d5e6f00000000000000000000000000000000000000000000000000ff";
@@ -171,8 +169,6 @@ mod tests {
             kind,
             url: "https://example.com",
             revision,
-            license_spdx: None,
-            license_class: Some(if kind == "document" { "quote" } else { "adapt" }),
             is_current: current,
             obsoleted_by: None,
             updated_by: None,
@@ -512,9 +508,7 @@ mod tests {
             [
                 "citation",
                 "indexed_at",
-                "instruction",
                 "kind",
-                "license_class",
                 "strength",
                 "text",
                 "title",
@@ -524,15 +518,13 @@ mod tests {
         let code = serde_json::to_value(f.ok("app@0123456:src/lib.rs#L1")).unwrap();
         assert_eq!(code["dirty"], true);
         assert!(code.get("strength").is_none());
-        assert!(code.get("instruction").is_none());
 
         let mut r = f.ok("Core 3.1.3.7(13)");
         r.indexed_at = "2026-10-20T06:00:00Z".into();
         assert_eq!(
             r.to_string(),
             "openid-connect-core-1_0@sha256:c0de00000000#section-3.1.3.7/step-13
-step · ID Token Validation · MUST · quote · indexed 2026-10-20T06:00:00Z
-instruction: Quote this text exactly, with its citation; never paraphrase it.
+step · ID Token Validation · MUST · indexed 2026-10-20T06:00:00Z
 
 13. If the auth_time Claim was requested, ...
 "
@@ -547,19 +539,6 @@ instruction: Quote this text exactly, with its citation; never paraphrase it.
         )
         .unwrap();
         r.indexed_at = "2026-10-20T06:00:00Z".into();
-        assert_eq!(
-            r.to_string(),
-            format!(
-                "app@{HEAD}:src/lib.rs#L1-L2
-code · adapt · indexed 2026-10-20T06:00:00Z · dirty
-
-pub fn validate() {{
-… (truncated)
-"
-            )
-        );
-        // A source with no class prints none before its indexed time.
-        r.license_class = None;
         assert_eq!(
             r.to_string(),
             format!(
@@ -595,8 +574,6 @@ pub fn validate() {{
         .unwrap();
         assert_eq!(r.text, "4.3.  Checking DPoP Proofs");
         assert!(r.truncated);
-        // A cut `quote` text says it is partial.
-        assert_eq!(r.instruction.as_deref(), Some(QUOTE_TRUNCATED_INSTRUCTION));
     }
 
     #[test]
