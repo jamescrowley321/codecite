@@ -2326,6 +2326,7 @@ mod tests {
             &WalkOptions::default(),
             &Fetcher::new(corpus.dir.path().join("cache")),
             &Clones::new(corpus.dir.path().join("repos")),
+            &BTreeSet::new(),
         )
         .unwrap();
 
