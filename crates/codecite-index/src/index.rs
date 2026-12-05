@@ -106,7 +106,7 @@ pub fn index_corpus(
     options: &WalkOptions,
     fetcher: &Fetcher,
     clones: &Clones,
-    skip: &BTreeSet<String>,
+    skip: &SkipSet,
 ) -> Result<IndexSummary> {
     store.lock_for_index()?;
     let run = store.start_run(&IndexRun {
@@ -144,7 +144,7 @@ fn index_sources(
     options: &WalkOptions,
     fetcher: &Fetcher,
     clones: &Clones,
-    skip: &BTreeSet<String>,
+    skip: &SkipSet,
 ) -> Result<IndexSummary> {
     let started = Instant::now();
     let mut summary = IndexSummary::default();
@@ -301,20 +301,22 @@ fn index_sources(
                     .name
                     .clone()
                     .unwrap_or_else(|| local.path.display().to_string());
-                summary.skipped_sources.push((name, "use = \"excluded\""));
+                summary
+                    .skipped_sources
+                    .push((name, "excluded by the manifest's policy"));
                 continue;
             }
             Source::Git(git) => {
                 summary
                     .skipped_sources
-                    .push((git_name(git), "use = \"excluded\""));
+                    .push((git_name(git), "excluded by the manifest's policy"));
                 continue;
             }
             Source::Document(doc) => {
                 if skipped(source) {
                     summary
                         .skipped_sources
-                        .push((doc.name.clone(), "use = \"excluded\""));
+                        .push((doc.name.clone(), "excluded by the manifest's policy"));
                 }
                 continue;
             }
@@ -322,7 +324,7 @@ fn index_sources(
                 if skipped(source) {
                     summary
                         .skipped_sources
-                        .push((rules.name.clone(), "use = \"excluded\""));
+                        .push((rules.name.clone(), "excluded by the manifest's policy"));
                 }
                 continue;
             }
@@ -381,10 +383,7 @@ fn index_sources(
 
 /// The aliases of every document the run indexes. An alias that names two
 /// documents is [`Error::DuplicateAlias`], found before anything is written.
-fn document_aliases(
-    manifest: &Manifest,
-    skip: &BTreeSet<String>,
-) -> Result<codecite_spec::SpecAliases> {
+fn document_aliases(manifest: &Manifest, skip: &SkipSet) -> Result<codecite_spec::SpecAliases> {
     let mut aliases = codecite_spec::SpecAliases::new();
     for source in &manifest.sources {
         let (name, names) = match source {
@@ -411,10 +410,19 @@ fn document_aliases(
     Ok(aliases)
 }
 
-/// Whether `source` is one the run skips: its manifest name is in `skip`.
-/// An unnamed source is never skipped; the policy refuses to exclude one.
-fn is_skipped(source: &Source, skip: &BTreeSet<String>) -> bool {
-    source.name().is_some_and(|name| skip.contains(name))
+/// The sources an index run skips, each as its `(kind, name)`: `kind` as
+/// [`Source::kind`] gives it, `name` as the manifest writes it.
+pub type SkipSet = BTreeSet<(String, String)>;
+
+/// Whether `source` is one the run skips: its kind and manifest name are a
+/// pair in `skip`, so a source of another kind with the same name is still
+/// indexed. An unnamed source is never skipped; the policy refuses to
+/// exclude one.
+fn is_skipped(source: &Source, skip: &SkipSet) -> bool {
+    source.name().is_some_and(|name| {
+        skip.iter()
+            .any(|(kind, skipped)| kind == source.kind() && skipped == name)
+    })
 }
 
 /// The manifest's `name`, else the checkout directory's name.
@@ -430,7 +438,7 @@ fn source_name(local: &LocalSource, tree: &LocalTree) -> String {
 /// their sources by: each git source's commit, each document version's
 /// sha256, and each pinned guidance file's. A local source, an unpinned
 /// guidance file and a source named in `skip` pin nothing.
-pub fn pins(manifest: &Manifest, skip: &BTreeSet<String>) -> Vec<ManifestPin> {
+pub fn pins(manifest: &Manifest, skip: &SkipSet) -> Vec<ManifestPin> {
     let pin = |source: String, revision: &str| ManifestPin {
         source,
         revision: revision.to_owned(),
@@ -473,7 +481,7 @@ pub fn manifest_pins(path: &Path) -> Option<Vec<ManifestPin>> {
 /// the manifest's text, or `None` when it refuses the text.
 pub fn manifest_pins_skipping(
     path: &Path,
-    skipped: fn(&str) -> Option<BTreeSet<String>>,
+    skipped: fn(&str) -> Option<SkipSet>,
 ) -> Option<Vec<ManifestPin>> {
     use std::io::Read as _;
 
@@ -1300,17 +1308,16 @@ mod tests {
             self.try_index_skipping(manifest, &BTreeSet::new())
         }
 
-        /// Indexes `manifest`, skipping the sources named in `skip`.
-        fn index_skipping(&self, manifest: &Manifest, skip: &[&str]) -> IndexSummary {
-            let skip = skip.iter().map(|&n| n.to_owned()).collect();
+        /// Indexes `manifest`, skipping the `(kind, name)` sources in `skip`.
+        fn index_skipping(&self, manifest: &Manifest, skip: &[(&str, &str)]) -> IndexSummary {
+            let skip = skip
+                .iter()
+                .map(|&(kind, name)| (kind.to_owned(), name.to_owned()))
+                .collect();
             self.try_index_skipping(manifest, &skip).unwrap()
         }
 
-        fn try_index_skipping(
-            &self,
-            manifest: &Manifest,
-            skip: &BTreeSet<String>,
-        ) -> Result<IndexSummary> {
+        fn try_index_skipping(&self, manifest: &Manifest, skip: &SkipSet) -> Result<IndexSummary> {
             let mut store = Store::open_read_write(&self.path()).unwrap();
             let fetcher = Fetcher::new(self.dir.path().join("cache"));
             let clones = Clones::new(self.dir.path().join("repos"));
@@ -2201,11 +2208,14 @@ mod tests {
         let corpus = Corpus::new();
         corpus.index(&manifest(vec![local(&repo, Some("app"))]));
 
-        let summary = corpus.index_skipping(&manifest(vec![local(&repo, Some("app"))]), &["app"]);
+        let summary = corpus.index_skipping(
+            &manifest(vec![local(&repo, Some("app"))]),
+            &[("local", "app")],
+        );
         assert_eq!(summary.removed_sources, ["app"]);
         assert_eq!(
             summary.skipped_sources,
-            [("app".to_owned(), "use = \"excluded\"")]
+            [("app".to_owned(), "excluded by the manifest's policy")]
         );
         assert!(corpus.chunk_ids().is_empty());
         assert_eq!(corpus.matches("token"), 0);
@@ -2355,7 +2365,10 @@ mod tests {
             revision: revision.into(),
         };
         assert_eq!(
-            pins(&manifest, &BTreeSet::from(["skipped".to_owned()])),
+            pins(
+                &manifest,
+                &BTreeSet::from([("git".to_owned(), "skipped".to_owned())])
+            ),
             [
                 pin("upstream", &commit),
                 pin("rfc9449", "aa"),
@@ -2848,10 +2861,10 @@ mod tests {
         assert_eq!(git_name(g), "client");
 
         let corpus = Corpus::new();
-        let summary = corpus.index_skipping(&manifest(vec![source]), &["client"]);
+        let summary = corpus.index_skipping(&manifest(vec![source]), &[("git", "client")]);
         assert_eq!(
             summary.skipped_sources,
-            [("client".to_owned(), "use = \"excluded\"")]
+            [("client".to_owned(), "excluded by the manifest's policy")]
         );
         assert!(!corpus.dir.path().join("repos").exists());
     }
@@ -3300,12 +3313,55 @@ mod tests {
         let server = Server::start();
         let corpus = Corpus::new();
         let doc = document(server.url("/rfc9449.html"), &sha256(SPEC));
-        let summary = corpus.index_skipping(&manifest(vec![doc]), &["rfc9449"]);
+        let summary = corpus.index_skipping(&manifest(vec![doc]), &[("document", "rfc9449")]);
         assert_eq!(server.requests(), 0);
         assert_eq!(
             summary.skipped_sources,
-            [("rfc9449".to_owned(), "use = \"excluded\"")]
+            [("rfc9449".to_owned(), "excluded by the manifest's policy")]
         );
+    }
+
+    #[test]
+    fn a_skip_matches_the_kind_as_well_as_the_name() {
+        // A git source and a document may share a name: skipping the git
+        // source leaves the document indexed, and the other way round.
+        let server = Server::start();
+        server.set("/rfc9449.html", SPEC);
+        let repo = fixture();
+        let remote = Remote::new();
+        let commit = repo.push(&remote, "main");
+        let mut upstream = git(&remote, &commit);
+        if let Source::Git(g) = &mut upstream {
+            g.name = Some("rfc9449".into());
+        }
+        let manifest = manifest(vec![
+            upstream,
+            document(server.url("/rfc9449.html"), &sha256(SPEC)),
+        ]);
+        let corpus = Corpus::new();
+        let summary = corpus.index_skipping(&manifest, &[("git", "rfc9449")]);
+        assert_eq!(
+            summary.skipped_sources,
+            [("rfc9449".to_owned(), "excluded by the manifest's policy")]
+        );
+        assert!(!corpus.dir.path().join("repos").exists());
+        assert_eq!(server.requests(), 1);
+        let kinds = |corpus: &Corpus| -> Vec<String> {
+            corpus
+                .sql()
+                .prepare("SELECT kind FROM source ORDER BY kind")
+                .unwrap()
+                .query_map([], |row| row.get(0))
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap()
+        };
+        assert_eq!(kinds(&corpus), ["document"]);
+
+        let corpus = Corpus::new();
+        let summary = corpus.index_skipping(&manifest, &[("document", "rfc9449")]);
+        assert_eq!(summary.skipped_sources.len(), 1);
+        assert_eq!(kinds(&corpus), ["git"]);
     }
 
     #[test]
@@ -3343,7 +3399,7 @@ mod tests {
             cached: 2,
             skipped: BTreeMap::from([(SkipReason::Ignored, 3), (SkipReason::Binary, 1)]),
             flattened: 2,
-            skipped_sources: vec![("client".into(), "use = \"excluded\"")],
+            skipped_sources: vec![("client".into(), "excluded by the manifest's policy")],
             removed_sources: vec!["old".into()],
             unpinned_guidance: vec!["rules".into()],
             spec_refused: vec!["notes".into()],
@@ -3373,7 +3429,7 @@ mod tests {
              fetched: 1 downloaded, 2 from the cache\n\
              skipped: 3 ignored, 1 binary\n\
              flattened: 2 files past the chunk-byte cap\n\
-             source client not indexed: use = \"excluded\"\n\
+             source client not indexed: excluded by the manifest's policy\n\
              source old removed: the run no longer indexes it\n\
              scip app: 2 documents, 6 symbols given SCIP IDs, 3 added, 30 occurrences, 12 edges; \
              1 documents the source doesn't have; 2 past the end of their file; 1 IDs already defined by lib\n\
@@ -3550,7 +3606,10 @@ mod tests {
         let root = repo.path().canonicalize().unwrap();
         assert_eq!(after[0].1.check(&root).unwrap(), None);
 
-        corpus.index_skipping(&manifest(vec![local(&repo, Some("app"))]), &["app"]);
+        corpus.index_skipping(
+            &manifest(vec![local(&repo, Some("app"))]),
+            &[("local", "app")],
+        );
         assert!(freshness(&corpus).is_empty());
     }
 

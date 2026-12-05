@@ -6,4 +6,4 @@ mod license;
 mod manifest;
 
 pub use license::{DetectedLicense, detect_license};
-pub use manifest::{Detector, LicenseClass, Policy, PolicyError, SourcePolicy};
+pub use manifest::{Detector, LicenseClass, Policy, PolicyError};

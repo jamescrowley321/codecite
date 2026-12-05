@@ -1788,13 +1788,15 @@ fn provenance(indexed_at: &str) -> String {
 }
 
 /// `codecite index --print-hashes`: downloads each document source, and
-/// each guidance source fetched by URL, that is not `excluded` and prints `<sha256>  <name>  <url>`, plus `(pinned)` when
-/// the hash is the one the manifest pins, so the owner can pin a new or
-/// changed document on purpose.
+/// each guidance source fetched by URL, that is not in `skip`, the
+/// `(kind, name)` of each source the policy excludes, and prints
+/// `<sha256>  <name>  <url>`, plus `(pinned)` when the hash is the one the
+/// manifest pins, so the owner can pin a new or changed document on
+/// purpose.
 fn print_document_hashes(
     manifest: &Manifest,
     fetcher: &Fetcher,
-    skip: &BTreeSet<String>,
+    skip: &codecite_index::SkipSet,
 ) -> anyhow::Result<()> {
     for source in &manifest.sources {
         let doc = match source {
@@ -1805,7 +1807,7 @@ fn print_document_hashes(
             },
             _ => continue,
         };
-        if skip.contains(&doc.name) {
+        if skip.contains(&(source.kind().to_owned(), doc.name.clone())) {
             continue;
         }
         let hash = fetcher.fetch_hash(&doc)?;
@@ -1829,22 +1831,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn index_refuses_use_without_policy() {
-        let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("demo.toml");
-        fs::write(
-            &path,
-            "name = \"demo\"\n\n[[source]]\nkind = \"local\"\nname = \"app\"\n\
-             path = \".\"\nuse = \"quote\"\n",
-        )
-        .unwrap();
-
-        let err = index_manifest("demo", Some(path), false, false).unwrap_err();
-        let message = format!("{err:#}");
-        assert!(message.contains("[policy] license = true"), "{message}");
-    }
-
-    #[test]
     fn a_pass_takes_its_policy_from_the_text_its_manifest_was_read_from() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("demo.toml");
@@ -1853,7 +1839,10 @@ mod tests {
         fs::write(&path, text).unwrap();
         let manifest = Manifest::load(&path).unwrap();
         let policy = policy_of(&path, &manifest).unwrap();
-        assert_eq!(policy.skipped(), BTreeSet::from(["app".to_owned()]));
+        assert_eq!(
+            policy.skipped(),
+            BTreeSet::from([("local".to_owned(), "app".to_owned())])
+        );
 
         // Edited after the manifest was read: the pass is refused rather
         // than run with another text's policy.

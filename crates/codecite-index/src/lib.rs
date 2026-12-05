@@ -37,7 +37,8 @@ pub use guidance::{GuidanceError, GuidanceRule, split_guidance};
 
 mod index;
 pub use index::{
-    IndexSummary, MAX_MANIFEST_SIZE, index_corpus, manifest_pins, manifest_pins_skipping, pins,
+    IndexSummary, MAX_MANIFEST_SIZE, SkipSet, index_corpus, manifest_pins, manifest_pins_skipping,
+    pins,
 };
 
 mod manifest;

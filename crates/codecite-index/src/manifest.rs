@@ -198,6 +198,16 @@ impl GuidanceSource {
 }
 
 impl Source {
+    /// The source's `kind`, as the manifest writes it.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Source::Git(_) => "git",
+            Source::Local(_) => "local",
+            Source::Document(_) => "document",
+            Source::Guidance(_) => "guidance",
+        }
+    }
+
     /// The source's name, when the manifest gives one.
     pub fn name(&self) -> Option<&str> {
         match self {

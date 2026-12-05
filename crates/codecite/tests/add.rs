@@ -208,11 +208,11 @@ fn index_under_the_policy_skips_an_excluded_source() {
 
     let out = stdout(&codecite(&work, tmp.path(), &["index", "mywork"]));
     assert!(
-        out.contains("source secret not indexed: use = \"excluded\""),
+        out.contains("source secret not indexed: excluded by the manifest's policy"),
         "{out}"
     );
     assert!(
-        out.contains("source upstream not indexed: use = \"excluded\""),
+        out.contains("source upstream not indexed: excluded by the manifest's policy"),
         "{out}"
     );
     let hits = stdout(&codecite(
