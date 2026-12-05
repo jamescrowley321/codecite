@@ -546,7 +546,8 @@ cargo build --release
 evals/inspect/prepare.sh             # or: evals/inspect/prepare.sh spec-questions
 cd evals
 uv sync --locked
-export CLAUDE_CODE_OAUTH_TOKEN=...  # from `claude setup-token`
+inspect/claude-token.sh             # once: sign in, paste the token; panel.sh reads it
+set -a; . ~/.config/codecite/claude.env; set +a   # only for a direct `inspect eval`
 uv run --locked inspect eval codecite_evals/fastapi_middleware --model claude-code/claude-haiku-5-5 --epochs 2
 inspect/panel.sh quick               # or: TASK_ID=spec-questions inspect/panel.sh full
 # pi on OpenRouter as well, billed per token:

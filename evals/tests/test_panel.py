@@ -39,6 +39,68 @@ def test_panel_logs_and_retries_only_its_arm_set(tmp_path, arms, run_name):
 
 
 
+def stub_panel(tmp_path):
+    inspect = tmp_path / "inspect"
+    inspect.mkdir()
+    shutil.copy(config.EVALS_DIR / "inspect/panel.sh", inspect / "panel.sh")
+    (tmp_path / "tasks/fastapi-middleware").mkdir(parents=True)
+    (tmp_path / "tasks/fastapi-middleware/task.json").write_text("{}")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    uv = bin_dir / "uv"
+    uv.write_text('#!/bin/sh\nprintf "%s token=%s\\n" "$*" "$CLAUDE_CODE_OAUTH_TOKEN" >> "$CALLS"\n')
+    uv.chmod(0o755)
+    env = {"PATH": f"{bin_dir}:{os.defpath}", "HOME": str(tmp_path), "CALLS": str(tmp_path / "calls")}
+    return inspect / "panel.sh", env
+
+
+TOKEN = "sk-ant-oat01-test_only-Token"
+
+
+def store_token(tmp_path, text, *args):
+    return subprocess.run([str(config.EVALS_DIR / "inspect/claude-token.sh"), *args], input=text,
+                          env={"PATH": os.defpath, "HOME": str(tmp_path)}, capture_output=True, text=True)
+
+
+def test_claude_token_is_stored_for_its_owner_alone(tmp_path):
+    result = store_token(tmp_path, TOKEN + "\n")
+    assert result.returncode == 0, result.stderr
+    file = tmp_path / ".config/codecite/claude.env"
+    assert file.read_text() == f"CLAUDE_CODE_OAUTH_TOKEN={TOKEN}\n"
+    assert file.stat().st_mode & 0o777 == 0o600
+    assert TOKEN not in result.stdout + result.stderr
+    # A stored token stays unless --renew is given.
+    store_token(tmp_path, "sk-ant-oat01-other\n")
+    assert TOKEN in file.read_text()
+    assert store_token(tmp_path, "sk-ant-oat01-other\n", "--renew").returncode == 0
+    assert "sk-ant-oat01-other" in file.read_text()
+
+
+@pytest.mark.parametrize("text", ["", "not-a-token\n", "sk-ant-oat01-a;rm -rf /\n", "ANTHROPIC_API_KEY=sk-ant-api03-x\n"])
+def test_claude_token_refuses_what_isnt_one(tmp_path, text):
+    result = store_token(tmp_path, text)
+    assert result.returncode != 0
+    assert not (tmp_path / ".config/codecite/claude.env").exists()
+
+
+def test_panel_reads_the_stored_token_when_the_environment_has_none(tmp_path):
+    script, env = stub_panel(tmp_path)
+    assert store_token(tmp_path, TOKEN + "\n").returncode == 0
+    subprocess.run([str(script), "quick"], env=env, check=True, capture_output=True, text=True)
+    assert f"token={TOKEN}" in (tmp_path / "calls").read_text()
+
+
+def test_panel_prefers_the_environment_and_refuses_without_any_token(tmp_path):
+    script, env = stub_panel(tmp_path)
+    assert store_token(tmp_path, TOKEN + "\n").returncode == 0
+    subprocess.run([str(script), "quick"], env=env | {"CLAUDE_CODE_OAUTH_TOKEN": "from-env"}, check=True, capture_output=True, text=True)
+    assert "token=from-env" in (tmp_path / "calls").read_text()
+    (tmp_path / ".config/codecite/claude.env").unlink()
+    result = subprocess.run([str(script), "quick"], env=env, capture_output=True, text=True)
+    assert result.returncode == 2
+    assert "claude-token.sh" in result.stderr
+
+
 def openrouter_panel(tmp_path, tier, task_json="{}", **extra):
     """Run panel.sh with OpenRouter on and a stub uv; return the result and the OpenRouter models it ran."""
     inspect = tmp_path / "inspect"
