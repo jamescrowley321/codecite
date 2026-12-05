@@ -11,7 +11,7 @@ from pathlib import Path
 
 import click
 
-from cli_vs_rg import bench, mcp, results
+from cli_vs_rg import bench, docs, mcp, results
 
 RUN_DIR = click.option(
     '--run-dir', type=click.Path(file_okay=False, path_type=Path, resolve_path=True),
@@ -135,6 +135,28 @@ def measure(run_dir, binary, out, repos, **kwargs):
 @OUT
 def summarize(out):
     click.echo(f'wrote {results.write_summary(out)}')
+
+
+@main.command('docs', help="Write the performance section of docs/how-it-works.md from the "
+              "results, between its cli-vs-rg markers.")
+@OUT
+@click.option('--page', type=click.Path(dir_okay=False, path_type=Path),
+              default=bench.REPO_ROOT / 'docs' / 'how-it-works.md',
+              show_default='docs/how-it-works.md', help='The page holding the markers.')
+@click.option('--check', is_flag=True, help='Write nothing; fail if the page is out of date.')
+def docs_command(out, page, check):
+    try:
+        old = page.read_text()
+        new = docs.splice(old, docs.section(results.read_calls(out), docs.read_meta(out)))
+    except (docs.DocsError, OSError) as error:
+        fail(error)
+    if check:
+        if new != old:
+            raise click.ClickException(f'{page} is out of date; run `uv run cli-vs-rg docs`')
+        click.echo(f'{page} is up to date')
+        return
+    page.write_text(new)
+    click.echo(f'wrote {page}')
 
 
 def detach_process(log_path):

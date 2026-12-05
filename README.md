@@ -37,6 +37,14 @@ It isn't a replacement for `rg`. For a literal string, `rg` is still the
 right tool. codecite is for "where is the code that does X?" and "show me
 exactly that".
 
+It is fast where `rg` has to read the whole tree. On the Linux kernel,
+`codecite def` finds a definition in milliseconds, and a cold `rg` takes
+about a second for the same symbol. Where reading the tree is cheap, `rg`
+wins: cold full-text search on a large repository, and anything cold on a
+small one. [Speed against rg](docs/how-it-works.md#speed-against-rg) has the
+measurements, losses included, with the machine and the command to rerun
+them.
+
 Everything is local: one SQLite file per index, no server, no telemetry.
 
 ## Install

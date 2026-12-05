@@ -72,8 +72,18 @@ every cold and warm number: an agent that shells out pays it on every call.
 cargo build --release --locked -p codecite
 cd experiments/cli-vs-rg
 uv run cli-vs-rg run --detach      # prints the pid and the log path
+uv run cli-vs-rg docs              # docs/how-it-works.md's "Speed against rg"
 uv run pytest && uv run ruff check
 ```
+
+`docs` writes the "Speed against rg" section of `docs/how-it-works.md` from
+`results/`, between its `cli-vs-rg:begin` and `cli-vs-rg:end` markers, so a
+rerun updates the page and none of its numbers is copied by hand; `--check`
+writes nothing and fails when the page is out of date, and so does a test in
+`tests/test_docs.py`. Each repository's entry in `results/metadata.json` names
+the machine it was measured on (CPU, threads, memory, OS), and `docs` refuses
+results without one. The entries measured on 2026-12-03 got theirs on
+2026-12-04 from the same machine, unchanged and not rebooted since.
 
 `run` is `prepare`, `validate`, `measure` and `summarize` in turn; each is
 also its own subcommand (`uv run cli-vs-rg --help`). `--repo linux` (repeatable)
