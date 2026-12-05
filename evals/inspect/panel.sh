@@ -11,7 +11,7 @@
 # Every tier runs Claude Code on Claude models (claude_code.py), billed to
 # the Claude subscription CLAUDE_CODE_OAUTH_TOKEN belongs to. OPENROUTER=1
 # adds pi on the tier's OpenRouter panel, billed per token to
-# OPENROUTER_API_KEY, reported beside the gate and never part of it; OpenRouter picks the host within the account's privacy
+# OPENROUTER_API_KEY (the full tier's also needs OPENROUTER_FULL=1), reported beside the gate and never part of it; OpenRouter picks the host within the account's privacy
 # settings (ZDR, allowed providers). It is off unless set.
 #
 # Each agent's panel runs in its own Inspect process, the two sharing
@@ -47,16 +47,17 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 TIER="${1:-}"
 shift || true
+# The quick tier's epochs, also the opt-in guard's fallback below.
+QUICK_TIER_EPOCHS=5
 case "$TIER" in
   quick)
-    TIER_EPOCHS=5
+    TIER_EPOCHS="$QUICK_TIER_EPOCHS"
     CLAUDE_PANEL=(claude-haiku-5-5 claude-sonnet-5-5 claude-opus-5-5)
-    # The Anthropic pair and the fastest pi model by round one's medians
+    # The fastest pi model by round one's medians
     # (docs/superpowers/specs/2026-10-21-fast-eval-design.md), and Amazon
-    # Ergo (#370).
+    # Ergo (#370). No Anthropic model: Claude Code's panel already runs them
+    # on the subscription, so OpenRouter would bill per token for a repeat.
     OPENROUTER_PANEL=(
-      anthropic/claude-haiku-5.5
-      anthropic/claude-sonnet-5.5
       openai/gpt-6.1-sol
       amazon/ergo-1.0
     )
@@ -65,15 +66,14 @@ case "$TIER" in
     TIER_EPOCHS=10
     CLAUDE_PANEL=(claude-haiku-5-5 claude-sonnet-5-5 claude-opus-5-5)
     # The models blind-peer-review measured in its latest round
-    # (evals/results/2026-10-14-ceiling-32000), and Amazon Ergo (#370).
+    # (evals/results/2026-10-14-ceiling-32000), and Amazon Ergo (#370), less
+    # the Anthropic pair (Claude Code's panel runs them), glm-5.2 (no host the
+    # account's allowed providers permit) and gemini-3.8-flash (2.6M tokens a
+    # run on 2026-12-03, timing out with codecite).
     OPENROUTER_PANEL=(
-      anthropic/claude-haiku-5.5
-      anthropic/claude-sonnet-5.5
-      google/gemini-3.8-flash
       google/gemini-4-argon
       openai/gpt-6.1-sol
       openai/gpt-6-luna-pro
-      z-ai/glm-5.2
       z-ai/glm-5.3
       mistralai/mistral-large-4-0
       amazon/ergo-1.0
@@ -127,6 +127,17 @@ fi
 TASK_EPOCHS="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("epochs", {}).get(sys.argv[2], ""))' "tasks/$TASK_ID/task.json" "$TIER")"
 EPOCHS="${EPOCHS:-${TASK_EPOCHS:-$TIER_EPOCHS}}"
 [[ "$EPOCHS" =~ ^[1-9][0-9]*$ ]] || { echo "EPOCHS must be a positive whole number, not '$EPOCHS'" >&2; exit 2; }
+# OpenRouter on the full tier, or at more epochs than the task's quick tier,
+# is the costliest run there is, billed per token. It runs only when asked
+# for by name. A replay task has no OpenRouter panel, so it needs no opt-in.
+QUICK_EPOCHS="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("epochs", {}).get("quick", sys.argv[2]))' "tasks/$TASK_ID/task.json" "$QUICK_TIER_EPOCHS")"
+[[ "$QUICK_EPOCHS" =~ ^[1-9][0-9]*$ ]] || { echo "task.json's epochs.quick must be a positive whole number, not '$QUICK_EPOCHS'" >&2; exit 2; }
+if ((${#OPENROUTER_MODELS[@]} > 0)) && [[ "$TIER" == full ]] || ((${#OPENROUTER_MODELS[@]} > 0 && EPOCHS > QUICK_EPOCHS)); then
+  if [[ "${OPENROUTER_FULL:-0}" != 1 ]]; then
+    echo "OpenRouter at the $TIER tier bills per token for ${#OPENROUTER_MODELS[@]} models at $EPOCHS epochs: set OPENROUTER_FULL=1 to run it, or run OpenRouter on the quick tier at its own epochs" >&2
+    exit 2
+  fi
+fi
 ARMS="${ARMS:-ab}"
 case "$ARMS" in
   ab) LOG_DIR="inspect/logs/$TIER/$LOG_TASK" ;;

@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       tier:
-        description: quick (the gate run, 3 Claude models, 5 epochs) or full (the rerun of a losing pair, 3 Claude models, 10 epochs); OpenRouter adds 4 or 10 models, reported only
+        description: quick (the gate run, 3 Claude models, 5 epochs) or full (the rerun of a losing pair, 3 Claude models, 10 epochs); OpenRouter adds 2 or 6 models, reported only
         type: choice
         options: [quick, full]
         default: quick
@@ -48,6 +48,10 @@ on:
         description: Also run pi on the tier's OpenRouter panel, billed per token (the only way to switch OpenRouter on)
         type: boolean
         default: false
+      openrouter_full_tier:
+        description: With openrouter on the full tier, run its OpenRouter panel anyway (6 models at 10 epochs, the costliest run; refused without this)
+        type: boolean
+        default: false
       ignore_daily_cap:
         description: Run even if EVALS_DAILY_MAX runs started in the last 24 hours
         type: boolean
@@ -67,7 +71,7 @@ permissions:
 # at once dropped the first. Only an identical dispatch replaces a pending one.
 concurrency:
   group: >-
-    evals-${{ github.event.pull_request.number || github.ref }}-${{ inputs.task || 'pr' }}-${{ inputs.corpus || 'default' }}-${{ inputs.tier || 'quick' }}-${{ inputs.arms || 'ab' }}-${{ inputs.epochs || 'default' }}-${{ inputs.openrouter && 'or' || 'claude' }}-${{ inputs.resume || 'fresh' }}-${{
+    evals-${{ github.event.pull_request.number || github.ref }}-${{ inputs.task || 'pr' }}-${{ inputs.corpus || 'default' }}-${{ inputs.tier || 'quick' }}-${{ inputs.arms || 'ab' }}-${{ inputs.epochs || 'default' }}-${{ inputs.openrouter && 'or' || 'claude' }}${{ inputs.openrouter_full_tier && 'orfull' || '' }}-${{ inputs.resume || 'fresh' }}-${{
     (github.event_name == 'workflow_dispatch' || github.event.label.name == 'eval')
     && 'run' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -148,6 +152,7 @@ jobs:
       ARMS: ${{ inputs.arms || 'ab' }}
       EPOCHS: ${{ inputs.epochs }}
       OPENROUTER: ${{ (github.event_name == 'workflow_dispatch' && inputs.openrouter) && '1' || '0' }}
+      OPENROUTER_FULL: ${{ inputs.openrouter_full_tier && '1' || '0' }}
       # Where panel.sh logs, under inspect/logs/: the tier, the tier's A/A
       # round, the assist, plugin or tools arm's round, or calibration.
       RUN_NAME: ${{ inputs.arms == 'baseline' && 'calibration' || format('{0}{1}', inputs.tier || 'quick', inputs.arms == 'aa' && '-aa' || inputs.arms == 'assist' && '-assist' || inputs.arms == 'plugin' && '-plugin' || inputs.arms == 'tools' && '-tools' || '') }}
@@ -165,6 +170,22 @@ jobs:
           [[ "$TASK_ID" =~ ^[a-z0-9][a-z0-9-]*$ && -f "evals/tasks/$TASK_ID/task.json" ]] \
             || { echo "task must be a directory under evals/tasks/" >&2; exit 1; }
           [[ "$ARMS" != baseline || "$TIER" == quick ]] || { echo "calibrate (arms: baseline) on the quick tier" >&2; exit 1; }
+          # panel.sh checks again with the epochs resolved; this refuses the
+          # plain case before the image builds. A replay task has no
+          # OpenRouter panel.
+          kind=$(jq -r '.kind // ""' "evals/tasks/$TASK_ID/task.json")
+          [[ "$OPENROUTER" != 1 || "$TIER" != full || "$OPENROUTER_FULL" == 1 || "$kind" == replay ]] \
+            || { echo "OpenRouter on the full tier is the costliest run: dispatch with openrouter_full_tier to run it" >&2; exit 1; }
+          # The same on the quick tier at more epochs than the task's quick
+          # tier (5 when task.json sets none, panel.sh's QUICK_TIER_EPOCHS).
+          qe=$(jq -r '.epochs.quick // 5' "evals/tasks/$TASK_ID/task.json")
+          [[ "$qe" =~ ^[1-9][0-9]*$ ]] || { echo "task.json's epochs.quick must be a positive whole number" >&2; exit 1; }
+          # A non-numeric EPOCHS is left for panel.sh to refuse.
+          if [[ "$OPENROUTER" == 1 && "$OPENROUTER_FULL" != 1 && "$kind" != replay && "$EPOCHS" =~ ^[1-9][0-9]*$ ]] \
+            && (( EPOCHS > qe )); then
+            echo "OpenRouter past the quick tier's epochs bills per token: dispatch with openrouter_full_tier to run it" >&2
+            exit 1
+          fi
           # A size-dial task logs under <task>-<size> (panel.sh); LOG_TASK
           # names that directory and the artifacts.
           task="evals/tasks/$TASK_ID/task.json"
