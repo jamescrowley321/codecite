@@ -336,6 +336,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "codecite-policy"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "spdx",
+ "tempfile",
+ "toml",
+]
+
+[[package]]
 name = "codecite-spec"
 version = "0.0.1"
 dependencies = [
