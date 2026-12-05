@@ -7,9 +7,8 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
-use codecite_core::{
-    ChunkRecord, CiteOptions, DocumentRecord, Keyword, SourceRecord, SpecAliases, Store,
-};
+use codecite_core::{ChunkRecord, CiteOptions, DocumentRecord, Keyword, SourceRecord, Store};
+use codecite_spec::SpecAliases;
 use serde_json::{Value, json};
 
 const RFC9449: &str = "1a2b3c4d5e6f00000000000000000000000000000000000000000000000000ff";
@@ -25,8 +24,6 @@ fn document<'a>(name: &'a str, revision: &'a str) -> SourceRecord<'a> {
         kind: "document",
         url: "https://example.com",
         revision,
-        license_spdx: None,
-        license_class: "quote",
         is_current: true,
         obsoleted_by: None,
         updated_by: None,
@@ -92,7 +89,6 @@ fn data_home() -> tempfile::TempDir {
     let app = store
         .upsert_source(&SourceRecord {
             kind: "local",
-            license_class: "adapt",
             ..document("app", HEAD)
         })
         .unwrap();
@@ -151,7 +147,7 @@ fn data_home() -> tempfile::TempDir {
     let aliases: SpecAliases = [("OIDC Core", "openid-connect-core-1_0")]
         .into_iter()
         .collect();
-    store.set_aliases(&aliases).unwrap();
+    store.set_aliases(aliases.iter()).unwrap();
     store.set_indexed_at(30).unwrap();
     home
 }
@@ -172,8 +168,8 @@ fn cite(home: &Path, citation: &str) -> Value {
     assert!(output.status.success(), "{citation}: {}", stderr(&output));
     let stdout = String::from_utf8(output.stdout).unwrap();
     let store = Store::open_corpus(&home.join("codecite"), "demo").unwrap();
-    let direct = store.cite(citation, &CiteOptions::default()).unwrap();
-    let direct = serde_json::to_value(direct).unwrap();
+    let direct = codecite_spec::cite(&store, citation, &CiteOptions::default()).unwrap();
+    let direct = serde_json::to_value(store.answer(direct).unwrap()).unwrap();
     // Compact, with sorted keys, as `read --json` prints.
     assert_eq!(stdout, format!("{direct}\n"), "{citation}");
     direct
@@ -294,16 +290,8 @@ candidates:
     let text = String::from_utf8(output.stdout).unwrap();
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines[0], "rfc2616@sha256:261600000000#section-14.9");
-    assert!(lines[1].starts_with("section · Cache-Control · quote · indexed "));
-    assert_eq!(
-        &lines[2..],
-        [
-            "superseded by rfc9110",
-            "instruction: Quote this text exactly, with its citation; never paraphrase it.",
-            "",
-            "Cache-Control"
-        ]
-    );
+    assert!(lines[1].starts_with("section · Cache-Control · indexed "));
+    assert_eq!(&lines[2..], ["superseded by rfc9110", "", "Cache-Control"]);
 }
 
 #[test]

@@ -1,19 +1,19 @@
 {
   "all": {
-    "mrr": 0.33342352092352096,
+    "mrr": 0.33282828282828286,
     "queries": 44,
     "recall_at_1": 0.25,
     "recall_at_10": 0.5681818181818182
   },
   "classes": {
     "history-issue": {
-      "mrr": 0.31101190476190477,
+      "mrr": 0.3145833333333333,
       "queries": 16,
       "recall_at_1": 0.25,
       "recall_at_10": 0.5
     },
     "history-title": {
-      "mrr": 0.3462301587301587,
+      "mrr": 0.3432539682539683,
       "queries": 28,
       "recall_at_1": 0.25,
       "recall_at_10": 0.6071428571428571
@@ -22,7 +22,7 @@
   "engine": "codecite",
   "groups": {
     "history": {
-      "mrr": 0.33342352092352096,
+      "mrr": 0.33282828282828286,
       "queries": 44,
       "recall_at_1": 0.25,
       "recall_at_10": 0.5681818181818182
@@ -88,7 +88,7 @@
     {
       "class": "history-title",
       "id": "codecite-pr169-title",
-      "rank": 3,
+      "rank": 4,
       "text": "ci: bump blind-peer-review to v3.12.1",
       "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:.github/workflows/blind-peer-review.yml#L1-L60"
     },
@@ -116,7 +116,7 @@
     {
       "class": "history-issue",
       "id": "codecite-pr164-issue",
-      "rank": 7,
+      "rank": 5,
       "text": "feat(index): stem spec text and drop query stopwords\n\nPart of #95. This is follow-up 1 of `docs/superpowers/specs/2026-10-23-hybrid-retrieval-design.md`.",
       "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:docs/superpowers/specs/2026-10-20-ab-eval-harness-design.md#L40-L49"
     },
@@ -160,7 +160,7 @@
       "id": "codecite-pr142-issue",
       "rank": null,
       "text": "feat(evals): calibrate new tasks on the baseline arm only and freeze them before their first A/B run\n\nA new eval task should be hard enough that the arms can differ on correctness: in quick-2, every model but devstral passed `fastapi-middleware` 100% of the time in both arms (#92), so pass rate couldn't separate them. Getting a task to the right difficulty means running it and adjusting it. If we",
-      "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:docs/superpowers/specs/2026-10-21-fast-eval-design.md#L7-L24"
+      "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:evals/lib/scorecard.mjs#L225-L228"
     },
     {
       "class": "history-title",
@@ -223,7 +223,7 @@
       "id": "codecite-pr136-title",
       "rank": 4,
       "text": "feat(evals): label spec questions in an agent's words with closed answers",
-      "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/manifest.rs#L333-L340"
+      "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:evals/lib/taint.mjs#L44"
     },
     {
       "class": "history-issue",

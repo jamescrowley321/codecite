@@ -23,11 +23,13 @@ todo = "warn"
 
 [workspace.dependencies]
 # The internal crates' versions must match `workspace.package.version`: for
-# 0.0.x, Cargo treats "0.0.1" as exactly =0.0.1, so a bump changes all five.
+# 0.0.x, Cargo treats "0.0.1" as exactly =0.0.1, so a bump changes all six.
 codecite-core = { path = "crates/codecite-core", version = "0.0.1" }
 codecite-index = { path = "crates/codecite-index", version = "0.0.1" }
 codecite-lsp = { path = "crates/codecite-lsp", version = "0.0.1" }
 codecite-mcp = { path = "crates/codecite-mcp", version = "0.0.1" }
+codecite-spec = { path = "crates/codecite-spec", version = "0.0.1" }
+codecite-policy = { path = "crates/codecite-policy", version = "0.0.1" }
 clap = { version = "4", features = ["derive"] }
 thiserror = "2"
 anyhow = "1"
@@ -39,6 +41,7 @@ toml = "1"
 globset = "0.4"
 regex = "1"
 sha2 = "0.11"
+libc = "0.2"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 tree-sitter = "0.27"
 tree-sitter-rust = "0.24"
@@ -56,7 +59,7 @@ pulldown-cmark = { version = "0.13", default-features = false }
 ego-tree = "0.11"
 proptest = { version = "1", default-features = false, features = ["std"] }
 schemars = "1"
-rmcp = { version = "3.6", default-features = false, features = ["server", "macros", "transport-io"] }
+rmcp = { version = "3.12", default-features = false, features = ["server", "macros", "transport-io"] }
 tokio = { version = "1", features = ["rt"] }
 jsonschema = { version = "0.61", default-features = false }
 spdx = { version = "0.13", default-features = false, features = ["detection"] }

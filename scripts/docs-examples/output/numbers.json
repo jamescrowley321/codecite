@@ -1,0 +1,10 @@
+{
+  "linux_chunks": 1693402,
+  "linux_db_bytes": 2571399168,
+  "linux_definitions": 1238527,
+  "linux_files": 90962,
+  "linux_index_seconds": 246.9,
+  "linux_search_p50_ms": 149,
+  "linux_search_p95_ms": 160,
+  "rg_vfs_read_lines": 179
+}

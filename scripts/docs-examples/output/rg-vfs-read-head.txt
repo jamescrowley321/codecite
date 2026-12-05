@@ -1,0 +1,7 @@
+$ rg -n --sort path vfs_read
+Documentation/admin-guide/kernel-parameters.txt:2881:			For example, to add a kprobe event on vfs_read with
+Documentation/admin-guide/kernel-parameters.txt:2884:			      kprobe_event=p,vfs_read,$arg1,$arg2
+Documentation/filesystems/nfs/exporting.rst:150:    supplied, a default implementation is provided which uses vfs_readdir
+Documentation/filesystems/porting.rst:534:vfs_readdir() is gone; switch to iterate_dir() instead
+Documentation/trace/boottime-trace.rst:218:        kprobes.vfs_read {
+…

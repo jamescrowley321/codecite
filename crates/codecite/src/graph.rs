@@ -9,51 +9,52 @@ use codecite_core::{
 };
 
 use super::{
-    HUMAN_SNIPPET_CHARS, abbreviate_commit, cut, escape_controls, project_dirs, to_stdout,
-    write_json,
+    HUMAN_SNIPPET_CHARS, abbreviate_commit, answer, corpus_arg, cut, escape_controls, project_dirs,
+    provenance, stale_beside, to_stdout, write_json,
 };
 
 /// What `codecite refs -h` says it prints.
 pub(crate) const REFS_OUTPUT: &str = "\
-Output: a header `N reference(s) to <id>`, with ` · <license> · indexed <at>` when
-every reference shares them, then one line each:
+Output: a header `N reference(s) to <id>`, with ` · indexed <at>` when
+every reference shares it, then one line each:
   <citation> · in <enclosing> · <access> · <line>";
 
 /// What `codecite refs --help` adds.
 pub(crate) const REFS_HELP: &str = "Examples:
-  codecite refs myrepo validate
-  codecite refs myrepo Client.validate --json
+  codecite refs validate
+  codecite refs Client.validate --json
   codecite refs myrepo 'rust-analyzer cargo app 0.1.0 client/impl#[Client]validate().'
 Needs a SCIP index on the symbol's source (`scip` in the manifest).
-Output: a header `N reference(s) to <id>`, with ` · <license> · indexed <at>` when
-every reference shares them, then one line each:
+Output: a header `N reference(s) to <id>`, with ` · indexed <at>` when
+every reference shares it, then one line each:
   <citation> · in <enclosing> · <access> · <line>";
 
 /// What `codecite graph -h` says it prints.
 pub(crate) const GRAPH_OUTPUT: &str = "\
 Output: a header `N caller(s) of <id> within <depth> call(s)` (or `callee(s)`), then
 one line per symbol, nearest first:
-  <distance> · <citation> · <kind> <name> · calls <via> at <call site> · <license>
+  <distance> · <citation> · <kind> <name> · calls <via> at <call site>
 (`called by <via>` for callees)";
 
 /// What `codecite graph --help` adds.
 pub(crate) const GRAPH_HELP: &str = "Examples:
-  codecite graph callers myrepo check
+  codecite graph callers check
   codecite graph callees myrepo Client.validate --depth 2 --json
 Needs a SCIP index on the symbol's source (`scip` in the manifest).
 Output: a header `N caller(s) of <id> within <depth> call(s)` (or `callee(s)`), then
 one line per symbol, nearest first:
-  <distance> · <citation> · <kind> <name> · calls <via> at <call site> · <license>
+  <distance> · <citation> · <kind> <name> · calls <via> at <call site>
 (`called by <via>` for callees)";
 
 /// `codecite refs`'s arguments.
 #[derive(Args)]
 pub(crate) struct RefsArgs {
-    /// The corpus to look in.
-    corpus: String,
-    /// The symbol: its name as written (`validate`), dotted with the names
-    /// it is inside (`Client.validate`), or its SCIP ID.
-    symbol: String,
+    /// An optional corpus, then the symbol: its name as written
+    /// (`validate`), dotted with the names it is inside (`Client.validate`),
+    /// or its SCIP ID. The corpus defaults to the one indexing the current
+    /// directory.
+    #[arg(required = true, num_args = 1..=2, value_name = "WORDS")]
+    words: Vec<String>,
     /// Leave out references below this confidence: 3 exact, 2 extracted,
     /// 1 inferred, 0 ambiguous.
     #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=i64::from(MAX_CONFIDENCE)))]
@@ -70,31 +71,38 @@ pub(crate) struct RefsArgs {
 #[derive(Subcommand)]
 pub(crate) enum GraphCommand {
     /// Print the symbols that call a symbol, out to `--depth` calls.
-    #[command(after_long_help = "Examples:
-  codecite graph callers myrepo check
+    #[command(
+        override_usage = "codecite graph callers [OPTIONS] [CORPUS] <SYMBOL>",
+        after_long_help = "Examples:
+  codecite graph callers check
   codecite graph callers myrepo Client.validate --depth 3 --json
 Output: a header `N caller(s) of <id> within <depth> call(s)`, then one line per
 symbol, nearest first:
-  <distance> · <citation> · <kind> <name> · calls <via> at <call site> · <license>")]
+  <distance> · <citation> · <kind> <name> · calls <via> at <call site>"
+    )]
     Callers(WalkArgs),
     /// Print the symbols a symbol calls, out to `--depth` calls.
-    #[command(after_long_help = "Examples:
-  codecite graph callees myrepo login
+    #[command(
+        override_usage = "codecite graph callees [OPTIONS] [CORPUS] <SYMBOL>",
+        after_long_help = "Examples:
+  codecite graph callees login
   codecite graph callees myrepo login --depth 2 --json
 Output: a header `N callee(s) of <id> within <depth> call(s)`, then one line per
 symbol, nearest first:
-  <distance> · <citation> · <kind> <name> · called by <via> at <call site> · <license>")]
+  <distance> · <citation> · <kind> <name> · called by <via> at <call site>"
+    )]
     Callees(WalkArgs),
 }
 
 /// A graph walk's arguments.
 #[derive(Args)]
 pub(crate) struct WalkArgs {
-    /// The corpus to look in.
-    corpus: String,
-    /// The symbol: its name as written (`validate`), dotted with the names
-    /// it is inside (`Client.validate`), or its SCIP ID.
-    symbol: String,
+    /// An optional corpus, then the symbol: its name as written
+    /// (`validate`), dotted with the names it is inside (`Client.validate`),
+    /// or its SCIP ID. The corpus defaults to the one indexing the current
+    /// directory.
+    #[arg(required = true, num_args = 1..=2, value_name = "WORDS")]
+    words: Vec<String>,
     /// How many calls away to go: 1 for direct callers or callees, at most
     /// 10.
     #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_GRAPH_DEPTH)))]
@@ -115,12 +123,15 @@ pub(crate) struct WalkArgs {
 /// `codecite refs`: opens the corpus read-only and prints every line that
 /// references the symbol, as JSON or in a short human form.
 pub(crate) fn refs(args: &RefsArgs) -> anyhow::Result<()> {
+    let (corpus, symbol) = corpus_arg::one("refs", args.words.clone())?;
     let dirs = project_dirs()?;
-    let store = Store::open_corpus(dirs.data_dir(), &args.corpus)?;
-    let found = store.references(&args.symbol, args.min_confidence, args.allow_stale)?;
+    let store = Store::open_corpus(dirs.data_dir(), &corpus)?;
+    let (found, stale) = stale_beside(&store, &corpus, || {
+        Ok(store.references(&symbol, args.min_confidence, args.allow_stale)?)
+    })?;
     to_stdout(|out| {
         if args.json {
-            write_json(out, serde_json::to_value(&found)?)?;
+            write_json(out, answer(&found, stale.as_deref())?)?;
         } else {
             out.write_all(human_references(&found).as_bytes())?;
         }
@@ -135,18 +146,25 @@ pub(crate) fn walk(command: &GraphCommand) -> anyhow::Result<()> {
         GraphCommand::Callers(args) => (args, Direction::Callers),
         GraphCommand::Callees(args) => (args, Direction::Callees),
     };
+    let command = match direction {
+        Direction::Callers => "graph callers",
+        Direction::Callees => "graph callees",
+    };
+    let (corpus, symbol) = corpus_arg::one(command, args.words.clone())?;
     let dirs = project_dirs()?;
-    let store = Store::open_corpus(dirs.data_dir(), &args.corpus)?;
-    let graph = store.graph(&GraphQuery {
-        symbol: &args.symbol,
-        direction,
-        depth: args.depth,
-        min_confidence: args.min_confidence,
-        allow_stale: args.allow_stale,
+    let store = Store::open_corpus(dirs.data_dir(), &corpus)?;
+    let (graph, stale) = stale_beside(&store, &corpus, || {
+        Ok(store.graph(&GraphQuery {
+            symbol: &symbol,
+            direction,
+            depth: args.depth,
+            min_confidence: args.min_confidence,
+            allow_stale: args.allow_stale,
+        })?)
     })?;
     to_stdout(|out| {
         if args.json {
-            write_json(out, serde_json::to_value(&graph)?)?;
+            write_json(out, answer(&graph, stale.as_deref())?)?;
         } else {
             out.write_all(human_graph(&graph).as_bytes())?;
         }
@@ -160,10 +178,9 @@ fn short(id: &str) -> String {
 }
 
 /// The short human form of references: a header with how many there are
-/// and, when every reference shares them, the license class and
-/// `indexed_at`; then per reference one line: citation, the definition it
-/// is in, what it does, any `dirty` mark, the license and `indexed_at` if
-/// not shared, and the line itself.
+/// and, when every reference shares it, `indexed_at`; then per reference
+/// one line: citation, the definition it is in, what it does, any `dirty`
+/// mark, `indexed_at` if not shared, and the line itself.
 fn human_references(found: &References) -> String {
     use std::fmt::Write as _;
 
@@ -173,7 +190,7 @@ fn human_references(found: &References) -> String {
         found
             .results
             .iter()
-            .all(|r| r.license_class == first.license_class && r.indexed_at == first.indexed_at)
+            .all(|r| r.indexed_at == first.indexed_at)
     });
     // `write!` to a `String` can't fail.
     let _ = write!(
@@ -186,12 +203,7 @@ fn human_references(found: &References) -> String {
         let _ = write!(out, ", the first {}", found.results.len());
     }
     if let Some(first) = shared {
-        let _ = write!(
-            out,
-            " · {} · indexed {}",
-            escape_controls(&first.license_class),
-            escape_controls(&first.indexed_at)
-        );
+        out.push_str(&provenance(&first.indexed_at));
     }
     out.push('\n');
     for r in &found.results {
@@ -206,12 +218,7 @@ fn human_references(found: &References) -> String {
             out.push_str(" · dirty");
         }
         if shared.is_none() {
-            let _ = write!(
-                out,
-                " · {} · indexed {}",
-                escape_controls(&r.license_class),
-                escape_controls(&r.indexed_at)
-            );
+            out.push_str(&provenance(&r.indexed_at));
         }
         let _ = write!(
             out,
@@ -226,8 +233,8 @@ fn human_references(found: &References) -> String {
 /// The short human form of a graph walk: a header with how many symbols it
 /// reached, then per symbol one line: its distance, its definition's
 /// citation (or its ID when the corpus doesn't define it), its kind and
-/// name, the symbol one step nearer and the line of that call, and its
-/// license class when the corpus defines it.
+/// name, the symbol one step nearer and the line of that call, and the
+/// source its definition is in when that isn't the asked symbol's.
 fn human_graph(graph: &Graph) -> String {
     use std::fmt::Write as _;
 
@@ -267,13 +274,62 @@ fn human_graph(graph: &Graph) -> String {
         if let Some(site) = &node.call_site {
             let _ = write!(out, " at {}", escape_controls(&abbreviate_commit(site)));
         }
-        if let Some(class) = &node.license_class {
-            let _ = write!(out, " · {}", escape_controls(class));
-        }
         if let Some(source) = &node.defined_in {
             let _ = write!(out, " · defined in {}", escape_controls(source));
         }
         out.push('\n');
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use codecite_core::Reference;
+
+    fn reference(line: u32, indexed_at: &str) -> Reference {
+        Reference {
+            citation: format!("app@0123456789abcdef0123456789abcdef01234567:src/a.rs#L{line}"),
+            enclosing: None,
+            access: Vec::new(),
+            role: "source",
+            text: "  run();".into(),
+            truncated: false,
+            indexed_at: indexed_at.into(),
+            dirty: false,
+            providers: vec!["scip".into()],
+            confidence: 3,
+        }
+    }
+
+    fn references(results: Vec<Reference>) -> References {
+        References {
+            symbol: "run".into(),
+            id: "app . run().".into(),
+            total: results.len(),
+            results,
+        }
+    }
+
+    #[test]
+    fn a_shared_indexed_at_prints_once() {
+        const AT: &str = "2026-10-20T06:00:00Z";
+        assert_eq!(
+            human_references(&references(vec![reference(3, AT), reference(9, AT)])),
+            "2 references to app . run(). · indexed 2026-10-20T06:00:00Z
+app@0123456789ab:src/a.rs#L3 · run();
+app@0123456789ab:src/a.rs#L9 · run();
+"
+        );
+        assert_eq!(
+            human_references(&references(vec![
+                reference(3, AT),
+                reference(9, "2026-10-21T06:00:00Z")
+            ])),
+            "2 references to app . run().
+app@0123456789ab:src/a.rs#L3 · indexed 2026-10-20T06:00:00Z · run();
+app@0123456789ab:src/a.rs#L9 · indexed 2026-10-21T06:00:00Z · run();
+"
+        );
+    }
 }

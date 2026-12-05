@@ -10,9 +10,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 use super::Store;
 use super::lines::LineStarts;
 use super::search::name_key;
+use crate::freshness::Snapshot;
 use crate::{
-    Keyword, Result, Role, RoleGlobs, RoleRules, SpecAliases, TERMS_VERSION, identifier_terms,
-    text_terms,
+    Keyword, Result, Role, RoleGlobs, RoleRules, TERMS_VERSION, identifier_terms, text_terms,
 };
 
 /// A source to create or update. A document is matched by its name and
@@ -28,10 +28,6 @@ pub struct SourceRecord<'a> {
     pub url: &'a str,
     /// The commit SHA, or a document's sha256.
     pub revision: &'a str,
-    /// The license as the manifest writes it.
-    pub license_spdx: Option<&'a str>,
-    /// `adapt`, `approach_only`, `quote` or `excluded`.
-    pub license_class: &'a str,
     /// Whether this is the version of a document that queries cite by
     /// default. Always true for a source that isn't a document.
     pub is_current: bool,
@@ -169,14 +165,13 @@ impl Store {
         let id = tx.query_row(
             &format!(
                 "INSERT INTO source (name, kind, url, revision, is_current, obsoleted_by,
-                   updated_by, license_spdx, license_class, role_globs, indexed_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
+                   updated_by, role_globs, indexed_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
                          strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
                  ON CONFLICT {conflict} DO UPDATE SET
                    kind = excluded.kind, url = excluded.url, revision = excluded.revision,
                    is_current = excluded.is_current, obsoleted_by = excluded.obsoleted_by,
-                   updated_by = excluded.updated_by, license_spdx = excluded.license_spdx,
-                   license_class = excluded.license_class, role_globs = excluded.role_globs,
+                   updated_by = excluded.updated_by, role_globs = excluded.role_globs,
                    indexed_at = excluded.indexed_at
                  RETURNING id"
             ),
@@ -188,8 +183,6 @@ impl Store {
                 source.is_current,
                 source.obsoleted_by,
                 source.updated_by,
-                source.license_spdx,
-                source.license_class,
                 globs,
             ],
             |row| row.get(0),
@@ -260,6 +253,40 @@ impl Store {
             )
             .optional()?
             .unwrap_or(false))
+    }
+
+    /// Records that `adapter` found nothing it reads in the bytes whose
+    /// content hash is `hash` (hex), as chunker version `chunker_version`
+    /// reads them. The answer depends on those two alone, so the next run
+    /// can keep the bytes' generic split without reading them again.
+    pub fn set_adapter_refused(
+        &self,
+        adapter: &str,
+        hash: &str,
+        chunker_version: u32,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+            params![
+                adapter_refused_key(adapter, hash),
+                chunker_version.to_string()
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Whether [`Store::set_adapter_refused`] recorded `adapter` refusing
+    /// the bytes `hash` at `chunker_version`.
+    pub fn adapter_refused(&self, adapter: &str, hash: &str, chunker_version: u32) -> Result<bool> {
+        let version: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = ?1",
+                [adapter_refused_key(adapter, hash)],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(version == Some(chunker_version.to_string()))
     }
 
     /// Writes a document no chunker split, such as one made by hand, as
@@ -382,6 +409,32 @@ impl Store {
         Ok(sources.into_iter().map(|(_, label)| label).collect())
     }
 
+    /// Replaces the source's freshness record with `snapshot`, or deletes
+    /// it when `snapshot` is `None`, as for a source that isn't a local
+    /// checkout (a git source with a local source's old name, say).
+    pub fn set_freshness(&mut self, source_id: i64, snapshot: Option<&Snapshot>) -> Result<()> {
+        match snapshot {
+            Some(snapshot) => self.conn.execute(
+                "INSERT OR REPLACE INTO source_freshness
+                     (source_id, head, files, dirs, untracked, git_state)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    source_id,
+                    snapshot.head,
+                    snapshot.files_blob(),
+                    snapshot.dirs_blob(),
+                    snapshot.untracked_blob(),
+                    snapshot.git_state,
+                ],
+            )?,
+            None => self.conn.execute(
+                "DELETE FROM source_freshness WHERE source_id = ?1",
+                [source_id],
+            )?,
+        };
+        Ok(())
+    }
+
     /// Records when the corpus was last indexed, in `meta.indexed_at`, and
     /// the manifest's `max_age_days`, so queries can refuse a stale index
     /// without reading the manifest.
@@ -398,17 +451,25 @@ impl Store {
 
     /// Replaces the stored document aliases with `aliases`, so `read` can
     /// resolve `OIDC Core §3.1` without the manifest.
-    pub fn set_aliases(&mut self, aliases: &SpecAliases) -> Result<()> {
+    pub fn set_aliases<'a>(
+        &mut self,
+        aliases: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Result<()> {
         let tx = self.conn.savepoint()?;
         tx.execute("DELETE FROM alias", [])?;
         let mut insert = tx.prepare("INSERT INTO alias (alias, name) VALUES (?1, ?2)")?;
-        for (alias, name) in aliases.iter() {
+        for (alias, name) in aliases {
             insert.execute([alias, name])?;
         }
         drop(insert);
         tx.commit()?;
         Ok(())
     }
+}
+
+/// The `meta` key of [`Store::set_adapter_refused`]'s record.
+fn adapter_refused_key(adapter: &str, hash: &str) -> String {
+    format!("adapter_refused:{adapter}:{hash}")
 }
 
 /// Deletes a document's chunks, their full-text rows, its symbols, its
@@ -595,8 +656,6 @@ mod tests {
             kind: "local",
             url: "/src/app",
             revision: "0123456789abcdef0123456789abcdef01234567",
-            license_spdx: Some("MIT"),
-            license_class: "adapt",
             is_current: true,
             obsoleted_by: None,
             updated_by: None,
@@ -611,8 +670,6 @@ mod tests {
             kind: "document",
             url: "https://www.rfc-editor.org/rfc/rfc9449.html",
             revision: sha256,
-            license_spdx: Some("IETF Trust"),
-            license_class: "quote",
             is_current,
             obsoleted_by: None,
             updated_by: None,
@@ -1088,6 +1145,50 @@ mod tests {
     }
 
     #[test]
+    fn set_freshness_replaces_deletes_and_goes_with_its_source() {
+        use crate::freshness::{FileStat, Stat};
+        let (mut store, dir) = store("freshness");
+        let snapshot = |head: &str| Snapshot {
+            head: head.to_owned(),
+            files: vec![FileStat {
+                path: "src/lib.rs".into(),
+                stat: Some(Stat {
+                    size: 3,
+                    mtime_ns: 7,
+                }),
+                digest: None,
+            }],
+            dirs: Vec::new(),
+            untracked: vec!["new.rs".into()],
+            git_state: String::new(),
+        };
+        let rows = |store: &Store| count(store, "SELECT count(*) FROM source_freshness");
+        let app = store.upsert_source(&source("app")).unwrap();
+        let old = store.upsert_source(&source("old")).unwrap();
+        store.set_freshness(app, Some(&snapshot("a"))).unwrap();
+        store.set_freshness(app, Some(&snapshot("b"))).unwrap();
+        store.set_freshness(old, Some(&snapshot("c"))).unwrap();
+        assert_eq!(rows(&store), 2);
+        let (head, files): (String, Vec<u8>) = store
+            .conn
+            .query_row(
+                "SELECT head, files FROM source_freshness WHERE source_id = ?1",
+                [app],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(head, "b");
+        assert_eq!(files, snapshot("b").files_blob());
+
+        store.set_freshness(app, None).unwrap();
+        assert_eq!(rows(&store), 1);
+        store.delete_sources_except(&[app]).unwrap();
+        assert_eq!(rows(&store), 0);
+        drop(store);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn delete_sources_except_drops_the_others() {
         let (mut store, dir) = store("sources");
         for name in ["app", "old"] {
@@ -1229,12 +1330,13 @@ mod tests {
     #[test]
     fn set_aliases_replaces_the_stored_ones() {
         let (mut store, dir) = store("aliases");
-        let first: SpecAliases = [("OIDC Core", "openid-connect-core-1_0"), ("Core", "x")]
-            .into_iter()
-            .collect();
-        store.set_aliases(&first).unwrap();
-        let second: SpecAliases = [("Core", "openid-connect-core-1_0")].into_iter().collect();
-        store.set_aliases(&second).unwrap();
+        // codecite-spec's SpecAliases hands over its aliases normalized.
+        store
+            .set_aliases([("oidc core", "openid-connect-core-1_0"), ("core", "x")])
+            .unwrap();
+        store
+            .set_aliases([("core", "openid-connect-core-1_0")])
+            .unwrap();
         let rows: Vec<(String, String)> = {
             let mut stmt = store.conn.prepare("SELECT alias, name FROM alias").unwrap();
             stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))

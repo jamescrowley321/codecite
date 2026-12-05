@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::definition::{names_in_file, qualified, rank};
-use super::read::{byte_prefix, copy_instruction, file_lines};
+use super::read::{byte_prefix, file_lines};
 use super::scip::ROLE_DEFINITION;
 use super::search::{MAX_SEARCH_LIMIT, MAX_SNIPPET_BYTES, code_citation};
 use super::{Store, stored_role};
@@ -65,12 +65,6 @@ pub struct Reference {
     pub text: String,
     /// Whether `text` was cut.
     pub truncated: bool,
-    /// How agents may use the source: `adapt`, `approach_only` or `quote`.
-    pub license_class: String,
-    /// For an `approach_only` source, the instruction not to copy its code,
-    /// as search and grep results carry it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub instruction: Option<String>,
     /// When the source was last indexed.
     pub indexed_at: String,
     /// Whether the file differed from the cited commit when it was indexed.
@@ -155,10 +149,6 @@ pub struct GraphNode {
     /// How sure the best of them is: 3 exact, 2 extracted, 1 inferred, 0
     /// ambiguous.
     pub confidence: u8,
-    /// How agents may use its definition's source, when the corpus defines
-    /// it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub license_class: Option<String>,
     /// When its definition's source was last indexed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub indexed_at: Option<String>,
@@ -201,7 +191,7 @@ impl Store {
         let id = self.graph_symbol(symbol, Walk::References, allow_stale)?;
         let mut stmt = self.conn.prepare_cached(
             "SELECT o.start_line, o.roles, o.enclosing, o.provider, o.confidence, d.id, d.path,
-                    d.dirty, s.name, s.revision, s.license_class, s.indexed_at, d.role
+                    d.dirty, s.name, s.revision, s.indexed_at, d.role
              FROM occurrence o
              JOIN document d ON d.id = o.document_id
              JOIN source s ON s.id = d.source_id
@@ -214,7 +204,7 @@ impl Store {
             let path: String = row.get(6)?;
             let source: String = row.get(8)?;
             let revision: String = row.get(9)?;
-            let role = stored_role(row, 12)?;
+            let role = stored_role(row, 11)?;
             let reference = Reference {
                 citation: code_citation(&source, &revision, &path, line, line),
                 enclosing: row.get(2)?,
@@ -226,9 +216,7 @@ impl Store {
                 role: role.as_str(),
                 text: String::new(),
                 truncated: false,
-                instruction: copy_instruction(&row.get::<_, String>(10)?),
-                license_class: row.get(10)?,
-                indexed_at: row.get(11)?,
+                indexed_at: row.get(10)?,
                 dirty: row.get(7)?,
                 providers: vec![row.get(3)?],
                 confidence: row.get(4)?,
@@ -471,7 +459,7 @@ impl Store {
             .conn
             .prepare_cached(
                 "SELECT sym.display_name, sym.kind, sym.start_line, sym.end_line, d.path, s.name,
-                        s.revision, s.license_class, s.indexed_at
+                        s.revision, s.indexed_at
                  FROM symbol sym
                  JOIN document d ON d.id = sym.document_id
                  JOIN source s ON s.id = d.source_id
@@ -486,21 +474,15 @@ impl Store {
                     row.get::<_, Option<String>>(1)?,
                     code_citation(&source, &revision, &path, row.get(2)?, row.get(3)?),
                     row.get::<_, String>(7)?,
-                    row.get::<_, String>(8)?,
                     source,
                 ))
             })
             .optional()?;
-        let (name, kind, citation, license_class, indexed_at, source) = match defined {
-            Some((name, kind, citation, class, indexed, source)) => (
-                name,
-                kind,
-                Some(citation),
-                Some(class),
-                Some(indexed),
-                Some(source),
-            ),
-            None => (descriptor_name(node), None, None, None, None, None),
+        let (name, kind, citation, indexed_at, source) = match defined {
+            Some((name, kind, citation, indexed, source)) => {
+                (name, kind, Some(citation), Some(indexed), Some(source))
+            }
+            None => (descriptor_name(node), None, None, None, None),
         };
         // SCIP IDs are global, so a walk from one source can reach a
         // definition in another; say so rather than cite it silently.
@@ -515,7 +497,6 @@ impl Store {
             call_site,
             providers: providers.into_iter().collect(),
             confidence,
-            license_class,
             indexed_at,
             defined_in,
         })
@@ -773,20 +754,6 @@ mod tests {
                 (l16.as_str(), &["read"][..])
             ]
         );
-        assert_eq!(r.instruction, None);
-        store
-            .conn
-            .execute("UPDATE source SET license_class = 'approach_only'", [])
-            .unwrap();
-        let found = store.references("login", 0, false).unwrap();
-        assert_eq!(
-            found.results[0].instruction.as_deref(),
-            Some(crate::APPROACH_ONLY_INSTRUCTION)
-        );
-        store
-            .conn
-            .execute("UPDATE source SET license_class = 'adapt'", [])
-            .unwrap();
         // The role is the stored one, which a source's role globs can set
         // whatever the path says (#300).
         store
@@ -857,7 +824,7 @@ mod tests {
         );
         assert_eq!(graph.results[3].id, STRING_NEW);
         assert_eq!(graph.results[3].citation, None);
-        assert_eq!(graph.results[3].license_class, None);
+        assert_eq!(graph.results[3].indexed_at, None);
         // Edges below the confidence asked for are not followed.
         let none = store
             .graph(&GraphQuery {
@@ -979,8 +946,6 @@ mod tests {
                 kind: "local",
                 url: "/src/other",
                 revision: HEAD,
-                license_spdx: None,
-                license_class: "adapt",
                 is_current: true,
                 obsoleted_by: None,
                 updated_by: None,
@@ -1143,9 +1108,10 @@ mod tests {
         store.write_scip(id, &[ScipDocument::default()]).unwrap();
         store
             .conn
-            .execute(
-                "UPDATE meta SET value = '2000-01-01T00:00:00Z' WHERE key = 'indexed_at'",
-                [],
+            // Age decides only for a git (or document) source.
+            .execute_batch(
+                "UPDATE meta SET value = '2000-01-01T00:00:00Z' WHERE key = 'indexed_at';
+                 UPDATE source SET kind = 'git';",
             )
             .unwrap();
         let err = store.references("login", 0, false).unwrap_err();

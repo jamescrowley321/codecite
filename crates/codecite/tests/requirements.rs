@@ -62,7 +62,7 @@ fn indexed() -> tempfile::TempDir {
         manifest.push_str(&format!(
             "\n[[source]]\nkind = \"document\"\nname = \"{name}\"\n\
              url = \"https://example.invalid/{name}.html\"\nsha256 = \"{sha256}\"\n\
-             use = \"quote\"\ncurrent = true\naliases = [\"{alias}\"]\n"
+             adapter = \"spec\"\ncurrent = true\naliases = [\"{alias}\"]\n"
         ));
     }
     fs::write(home.path().join("work/corpora/specs.toml"), manifest).unwrap();

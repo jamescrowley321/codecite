@@ -63,12 +63,40 @@ impl Demo {
         )
         .unwrap();
 
+        Self::indexed(tmp, &repo)
+    }
+
+    /// A corpus `demo` of 40 files that each say `gizmo` a different
+    /// number of times, half of them tests: more matches than a search's
+    /// pre-cut keeps for a few results.
+    fn many_matches() -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("app");
+        fs::create_dir_all(repo.join("src")).unwrap();
+        fs::create_dir_all(repo.join("tests")).unwrap();
+        git(&repo, &["init", "-q"]);
+        for i in 0..40 {
+            let dir = if i % 2 == 0 { "src" } else { "tests" };
+            let body = format!(
+                "pub fn part{i}() {{\n    {}\n    {}\n}}\n",
+                "gizmo();".repeat(1 + i % 7),
+                "spacer();".repeat(i % 5)
+            );
+            fs::write(repo.join(format!("{dir}/part{i}.rs")), body).unwrap();
+        }
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-q", "-m", "init"]);
+        Self::indexed(tmp, &repo)
+    }
+
+    /// Indexes the checkout `repo` as the corpus `demo`.
+    fn indexed(tmp: tempfile::TempDir, repo: &Path) -> Self {
         let work = tmp.path().join("work");
         fs::create_dir_all(work.join("corpora")).unwrap();
         fs::write(
             work.join("corpora/demo.toml"),
             format!(
-                "name = \"demo\"\nmax_age_days = 7\n\n[[source]]\nkind = \"local\"\npath = {:?}\nuse = \"adapt\"\n",
+                "name = \"demo\"\nmax_age_days = 7\n\n[[source]]\nkind = \"local\"\npath = {:?}\n",
                 repo.to_str().unwrap()
             ),
         )
@@ -127,7 +155,6 @@ fn search_prints_cited_results_as_json() {
     let top = &results[0];
     assert_eq!(top["symbol"], "validate");
     assert_eq!(top["kind"], "function");
-    assert_eq!(top["license_class"], "adapt");
     assert_eq!(top["dirty"], true);
     assert!(top["indexed_at"].as_str().unwrap().ends_with('Z'));
     assert!(top["snippet"].as_str().unwrap().contains("token.len() > 8"));
@@ -135,6 +162,24 @@ fn search_prints_cited_results_as_json() {
     assert!(citation.starts_with("app@"), "{citation}");
     assert!(citation.ends_with(":src/lib.rs#L1-L3"), "{citation}");
     assert_eq!(results[1]["dirty"], false);
+}
+
+#[test]
+fn a_short_search_ranks_as_a_long_one() {
+    // A search reads the chunk rows of only its best matches by BM25 when
+    // it can prove no other match ranks; with 40 matches and a limit of 1,
+    // 2 or 3 most are left out, and the results must still be the first
+    // rows of a 50-result search.
+    let demo = Demo::many_matches();
+    let all = demo.json(&["gizmo", "--limit", "50"]);
+    assert_eq!(all.len(), 40, "{all:#?}");
+    for limit in ["1", "2", "3", "5"] {
+        let some = demo.json(&["gizmo", "--limit", limit]);
+        let n: usize = limit.parse().unwrap();
+        assert_eq!(some, all[..n], "--limit {limit}");
+    }
+    let named = demo.json(&["part3", "--limit", "1"]);
+    assert_eq!(named[0]["symbol"], "part3", "{named:#?}");
 }
 
 #[test]
@@ -184,7 +229,7 @@ fn the_human_form_is_short() {
     let text = String::from_utf8(output.stdout).unwrap();
     let lines: Vec<&str> = text.lines().collect();
     // One header, since every result shares its license and index time.
-    assert!(lines[0].contains(" · adapt · indexed "), "{text}");
+    assert!(lines[0].contains(" · indexed "), "{text}");
     assert!(lines[0].contains(" result"), "{text}");
     // The commit is abbreviated to 12 characters, and a hit is one line.
     let (citation, rest) = lines[1].split_once(" · ").unwrap();
@@ -206,8 +251,8 @@ fn the_human_form_is_short() {
 #[test]
 fn the_human_form_counts_hits_whose_provenance_differs() {
     let demo = Demo::new();
-    // A second source with another license class, so no header can carry
-    // one license for every hit.
+    // A second source indexed at another time, so no header can carry one
+    // `indexed_at` for every hit.
     let notes = demo.tmp.path().join("notes");
     fs::create_dir_all(&notes).unwrap();
     git(&notes, &["init", "-q"]);
@@ -221,22 +266,27 @@ fn the_human_form_counts_hits_whose_provenance_differs() {
     let manifest = demo.tmp.path().join("work/corpora/demo.toml");
     let mut text = fs::read_to_string(&manifest).unwrap();
     text.push_str(&format!(
-        "\n[[source]]\nkind = \"local\"\npath = {:?}\nuse = \"quote\"\n",
+        "\n[[source]]\nkind = \"local\"\npath = {:?}\n",
         notes.to_str().unwrap()
     ));
     fs::write(&manifest, text).unwrap();
     let indexed = demo.run(&["index", "demo"]);
     assert!(indexed.status.success(), "{}", stderr(&indexed));
+    rusqlite::Connection::open(demo.db())
+        .unwrap()
+        .execute(
+            "UPDATE source SET indexed_at = '2026-10-01T00:00:00Z' WHERE name = 'notes'",
+            [],
+        )
+        .unwrap();
 
     let json = demo.json(&["check token", "--limit", "2"]);
-    let classes: Vec<&str> = json
+    let times: Vec<&str> = json
         .iter()
-        .map(|r| r["license_class"].as_str().unwrap())
+        .map(|r| r["indexed_at"].as_str().unwrap())
         .collect();
-    assert!(
-        classes.contains(&"adapt") && classes.contains(&"quote"),
-        "{json:#?}"
-    );
+    assert_eq!(times.len(), 2, "{json:#?}");
+    assert_ne!(times[0], times[1], "{json:#?}");
     let output = demo.run(&["search", "demo", "check token", "--limit", "2"]);
     assert!(output.status.success(), "{}", stderr(&output));
     let text = String::from_utf8(output.stdout).unwrap();
@@ -252,11 +302,12 @@ fn the_human_form_counts_hits_whose_provenance_differs() {
 #[test]
 fn a_stale_index_is_refused_unless_allowed() {
     let demo = Demo::new();
+    // Age refuses only a corpus with a git (or document) source.
     rusqlite::Connection::open(demo.db())
         .unwrap()
-        .execute(
-            "UPDATE meta SET value = '2026-01-01T00:00:00Z' WHERE key = 'indexed_at'",
-            [],
+        .execute_batch(
+            "UPDATE meta SET value = '2026-01-01T00:00:00Z' WHERE key = 'indexed_at';
+             UPDATE source SET kind = 'git';",
         )
         .unwrap();
     let output = demo.run(&["search", "demo", "validate"]);
@@ -275,9 +326,14 @@ fn errors_name_the_problem() {
     let cases = [
         (
             vec!["search", "dmeo", "validate"],
-            "unknown corpus `dmeo`; known corpora: demo",
+            "`dmeo` is not a corpus (known corpora: demo), and no corpus indexes",
         ),
-        (vec!["search", "../demo", "x"], "invalid corpus name"),
+        // Outside every corpus, a first word that isn't one is reported
+        // with the corpora that exist (#337).
+        (
+            vec!["search", "../demo", "x"],
+            "`../demo` is not a corpus (known corpora: demo)",
+        ),
         (
             vec!["search", "demo", "  !! "],
             "the query has no words to search for",
@@ -337,7 +393,7 @@ fn grep_prints_cited_lines() {
     let output = demo.run(&["grep", "demo", "validate"]);
     assert!(output.status.success(), "{}", stderr(&output));
     let text = String::from_utf8(output.stdout).unwrap();
-    assert!(text.starts_with("2 matches · adapt · indexed "), "{text}");
+    assert!(text.starts_with("2 matches · indexed "), "{text}");
     assert!(
         text.contains(":src/lib.rs#L1 · dirty: pub fn validate("),
         "{text}"
@@ -362,7 +418,10 @@ fn grep_errors_name_the_problem() {
             vec!["grep", "demo", r"jti\n"],
             "it holds a newline, and grep matches one line at a time",
         ),
-        (vec!["grep", "dmeo", "x"], "unknown corpus `dmeo`"),
+        (
+            vec!["grep", "dmeo", "x"],
+            "`dmeo` is not a corpus (known corpora: demo)",
+        ),
     ] {
         let output = demo.run(&args);
         assert!(!output.status.success(), "{args:?}");

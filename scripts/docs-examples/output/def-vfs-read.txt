@@ -1,0 +1,3 @@
+$ codecite def linux vfs_read
+1 definition of vfs_read · indexed 2026-12-05T06:26:53Z
+linux@7d0a66e4bb90:fs/read_write.c#L552-L581 · function vfs_read · source · ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)

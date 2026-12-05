@@ -1,0 +1,373 @@
+{
+  "description": "Frozen one-token questions for #335. keycloak, kubernetes and linux copy the one-token exact-symbol, ambiguous-symbol, rare-term, broad-term and miss labels of experiments/fts-tuning/queries.json at the commits of experiments/fts-tuning/corpora.toml. The history repositories are hand-picked from their pinned trees (evals/history/<repo>/manifest.toml) and checked by bench.py validate.",
+  "repos": {
+    "blind-peer-review": {
+      "source": "history",
+      "commit": "39e9e62aacec63b9df3416cb355ca40408a31dce",
+      "questions": [
+        {
+          "id": "bpr-exact-0",
+          "text": "runParseStep",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "bpr-exact-1",
+          "text": "lensManifest",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "bpr-exact-2",
+          "text": "selectRuns",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "bpr-ambiguous",
+          "text": "composePromptModule",
+          "class": "ambiguous-symbol"
+        },
+        {
+          "id": "bpr-rare",
+          "text": "abandon",
+          "class": "rare-term"
+        },
+        {
+          "id": "bpr-broad",
+          "text": "findings",
+          "class": "broad-term"
+        },
+        {
+          "id": "bpr-miss",
+          "text": "zqxvorbitalfernglyph",
+          "class": "miss"
+        }
+      ]
+    },
+    "codecite": {
+      "source": "history",
+      "commit": "f7209b41a00bdb8e93ff280c10609278631c8624",
+      "questions": [
+        {
+          "id": "cc-exact-0",
+          "text": "ManifestError",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "cc-exact-1",
+          "text": "resolve_doc",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "cc-exact-2",
+          "text": "SearchParams",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "cc-ambiguous",
+          "text": "Citation",
+          "class": "ambiguous-symbol"
+        },
+        {
+          "id": "cc-rare",
+          "text": "unclosed",
+          "class": "rare-term"
+        },
+        {
+          "id": "cc-broad",
+          "text": "default",
+          "class": "broad-term"
+        },
+        {
+          "id": "cc-miss",
+          "text": "zqxvorbitalfernglyph",
+          "class": "miss"
+        }
+      ]
+    },
+    "identity-model": {
+      "source": "history",
+      "commit": "f1456691dd86029efaa4424d6080508b93d940df",
+      "questions": [
+        {
+          "id": "im-exact-0",
+          "text": "NewTransport",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "im-exact-1",
+          "text": "create_data",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "im-exact-2",
+          "text": "print_result",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "im-ambiguous",
+          "text": "CacheEntry",
+          "class": "ambiguous-symbol"
+        },
+        {
+          "id": "im-rare",
+          "text": "partitions",
+          "class": "rare-term"
+        },
+        {
+          "id": "im-broad",
+          "text": "validation",
+          "class": "broad-term"
+        },
+        {
+          "id": "im-miss",
+          "text": "zqxvorbitalfernglyph",
+          "class": "miss"
+        }
+      ]
+    },
+    "identity-stack": {
+      "source": "history",
+      "commit": "bacc362abbf527134278c1fc1f793ed59ea4712e",
+      "questions": [
+        {
+          "id": "is-exact-0",
+          "text": "UpdateTenantSettingsRequest",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "is-exact-1",
+          "text": "get_sync_status",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "is-exact-2",
+          "text": "shutdown_telemetry",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "is-ambiguous",
+          "text": "ProviderType",
+          "class": "ambiguous-symbol"
+        },
+        {
+          "id": "is-rare",
+          "text": "serializes",
+          "class": "rare-term"
+        },
+        {
+          "id": "is-broad",
+          "text": "session",
+          "class": "broad-term"
+        },
+        {
+          "id": "is-miss",
+          "text": "zqxvorbitalfernglyph",
+          "class": "miss"
+        }
+      ]
+    },
+    "terraform-provider-descope": {
+      "source": "history",
+      "commit": "ccebf75b4eb513db9681453ebbcdbcfe68a52fed",
+      "questions": [
+        {
+          "id": "tpd-exact-0",
+          "text": "convertKeysToService",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "tpd-exact-1",
+          "text": "makeUserAgent",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "tpd-exact-2",
+          "text": "RetryOnRateLimit",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "tpd-ambiguous",
+          "text": "AttributeMappingModel",
+          "class": "ambiguous-symbol"
+        },
+        {
+          "id": "tpd-rare",
+          "text": "symmetrical",
+          "class": "rare-term"
+        },
+        {
+          "id": "tpd-broad",
+          "text": "description",
+          "class": "broad-term"
+        },
+        {
+          "id": "tpd-miss",
+          "text": "zqxvorbitalfernglyph",
+          "class": "miss"
+        }
+      ]
+    },
+    "keycloak": {
+      "source": "local",
+      "commit": "d0284ffeb094f3b1e8b2c5a528d2d1c6314a33b1",
+      "questions": [
+        {
+          "id": "kc-token-endpoint",
+          "text": "TokenEndpoint",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "kc-authz-endpoint",
+          "text": "AuthorizationEndpoint",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "kc-user-resource",
+          "text": "UserResource",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "kc-authentication-manager",
+          "text": "AuthenticationManager",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "kc-session",
+          "text": "DefaultKeycloakSession",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "kc-oidc",
+          "text": "OIDCLoginProtocol",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "keycloak-ambiguous-symbol-0",
+          "text": "getName",
+          "class": "ambiguous-symbol"
+        },
+        {
+          "id": "keycloak-miss",
+          "text": "zzcodecite255notpresentxqz",
+          "class": "miss"
+        },
+        {
+          "id": "keycloak-rare-frozen",
+          "text": "totpAppFreeOTPName",
+          "class": "rare-term"
+        },
+        {
+          "id": "keycloak-broad-frozen",
+          "text": "token",
+          "class": "broad-term"
+        }
+      ]
+    },
+    "kubernetes": {
+      "source": "local",
+      "commit": "2b40648ce66b6061d48e8b468e65ee69cc18c424",
+      "questions": [
+        {
+          "id": "k8s-pod-spec",
+          "text": "PodSpec",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "k8s-pod",
+          "text": "Pod",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "k8s-deployment",
+          "text": "Deployment",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "k8s-scheduler",
+          "text": "Scheduler",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "k8s-kubelet",
+          "text": "RunKubelet",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "kubernetes-ambiguous-symbol-0",
+          "text": "New",
+          "class": "ambiguous-symbol"
+        },
+        {
+          "id": "kubernetes-miss",
+          "text": "zzcodecite255notpresentxqz",
+          "class": "miss"
+        },
+        {
+          "id": "kubernetes-rare-frozen",
+          "text": "RunKubelet",
+          "class": "rare-term"
+        },
+        {
+          "id": "kubernetes-broad-frozen",
+          "text": "pod",
+          "class": "broad-term"
+        }
+      ]
+    },
+    "linux": {
+      "source": "local",
+      "commit": "7d0a66e4bb9081d75c82ec4957c50034cb0ea449",
+      "questions": [
+        {
+          "id": "linux-vfs-read",
+          "text": "vfs_read",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "linux-vfs-write",
+          "text": "vfs_write",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "linux-openat",
+          "text": "do_sys_openat2",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "linux-tcp-connect",
+          "text": "tcp_v4_connect",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "linux-task",
+          "text": "task_struct",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "linux-socket",
+          "text": "sock_create",
+          "class": "exact-symbol"
+        },
+        {
+          "id": "linux-ambiguous-symbol-0",
+          "text": "probe",
+          "class": "ambiguous-symbol"
+        },
+        {
+          "id": "linux-miss",
+          "text": "zzcodecite255notpresentxqz",
+          "class": "miss"
+        },
+        {
+          "id": "linux-rare-frozen",
+          "text": "preadv2",
+          "class": "rare-term"
+        },
+        {
+          "id": "linux-broad-frozen",
+          "text": "memory",
+          "class": "broad-term"
+        }
+      ]
+    }
+  }
+}

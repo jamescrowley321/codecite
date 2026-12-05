@@ -11,7 +11,7 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{BUSY_TIMEOUT, Store};
 use crate::{Error, Result, TERMS_VERSION};
@@ -67,6 +67,50 @@ impl Store {
         Ok(())
     }
 
+    /// Asks the run that holds the corpus's lock to index once more when it
+    /// finishes, by creating `<corpus>.db.rerun`. An associated function,
+    /// since the caller couldn't take the lock and so holds no store.
+    pub fn mark_rerun(path: &Path) -> Result<()> {
+        let marker = rerun_path(path);
+        OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&marker)
+            .map(drop)
+            .map_err(|source| Error::RerunMarker {
+                path: marker,
+                source,
+            })
+    }
+
+    /// Removes the corpus's rerun marker and says whether there was one:
+    /// `true` asks the lock holder to check its corpus again.
+    pub fn take_rerun(&self) -> Result<bool> {
+        let marker = rerun_path(&self.path);
+        match std::fs::remove_file(&marker) {
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(source) => Err(Error::RerunMarker {
+                path: marker,
+                source,
+            }),
+        }
+    }
+
+    /// The sha256 of the manifest the last published run indexed, or
+    /// `None` before the first one.
+    pub fn manifest_hash(&self) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'manifest_hash'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
     /// Records the start of a run, in its own transaction, and returns its
     /// ID. Its status is `running` until [`Store::publish_run`] or
     /// [`Store::fail_run`]; a run that is killed stays `running`, with no
@@ -97,10 +141,21 @@ impl Store {
     }
 
     /// Stamps every source with the run, writes `meta.manifest_hash`,
-    /// marks the run `succeeded` with `counts`, and commits the run's
-    /// transaction. On an error the transaction is still open, for
-    /// [`Store::fail_run`] to roll back.
-    pub fn publish_run(&mut self, run_id: i64, counts: &RunCounts) -> Result<()> {
+    /// records the manifest the run read (`manifest_path`, absolute; `None`
+    /// for a run that read none, which forgets an earlier one), marks the
+    /// run `succeeded` with `counts`, and commits the run's transaction. On
+    /// an error the transaction is still open, for [`Store::fail_run`] to
+    /// roll back.
+    ///
+    /// The manifest path is written in the same transaction as the sources,
+    /// so a corpus never holds a manifest's sources without the record of
+    /// where they came from.
+    pub fn publish_run(
+        &mut self,
+        run_id: i64,
+        counts: &RunCounts,
+        manifest_path: Option<&Path>,
+    ) -> Result<()> {
         let count = |n: usize| i64::try_from(n).unwrap_or(i64::MAX);
         self.conn
             .execute("UPDATE source SET index_run_id = ?1", [run_id])?;
@@ -110,6 +165,7 @@ impl Store {
              ON CONFLICT (key) DO UPDATE SET value = excluded.value",
             [run_id],
         )?;
+        self.write_manifest_path(manifest_path.and_then(Path::to_str))?;
         self.conn.execute(
             "UPDATE index_run SET status = 'succeeded',
                finished_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
@@ -136,7 +192,10 @@ impl Store {
     /// itself fails, the connection is closed, which rolls the transaction
     /// back and frees SQLite's write lock, and the file is opened again.
     /// The run is marked `failed` whether or not the rollback needed that,
-    /// and the first error of the two steps is returned.
+    /// and the first error of the two steps is returned. When reopening
+    /// fails as well, that error is [`Error::RollbackFailed`]: the
+    /// `ROLLBACK` error is its source and the reopen error is in its
+    /// message.
     pub fn fail_run(&mut self, run_id: i64, error: &str) -> Result<()> {
         self.fail_run_with(run_id, error, |conn| conn.execute_batch("ROLLBACK"))
     }
@@ -152,9 +211,12 @@ impl Store {
         let rolled_back = if self.conn.is_autocommit() {
             Ok(())
         } else {
-            rollback(&self.conn).or_else(|e| {
-                self.reopen()?;
-                Err(e.into())
+            rollback(&self.conn).map_err(|source| match self.reopen() {
+                Ok(()) => source.into(),
+                Err(reopen) => Error::RollbackFailed {
+                    source,
+                    reopen: Box::new(reopen),
+                },
             })
         };
         let recorded = self
@@ -199,6 +261,13 @@ impl Store {
 fn lock_path(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(".lock");
+    PathBuf::from(name)
+}
+
+/// The rerun marker of the corpus at `path`: `<corpus>.db.rerun`.
+fn rerun_path(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".rerun");
     PathBuf::from(name)
 }
 
@@ -267,8 +336,6 @@ mod tests {
             kind: "local",
             url: "/src/app",
             revision: "0123456789abcdef0123456789abcdef01234567",
-            license_spdx: Some("MIT"),
-            license_class: "adapt",
             is_current: true,
             obsoleted_by: None,
             updated_by: None,
@@ -387,7 +454,7 @@ mod tests {
             removed: 0,
             chunks: 9,
         };
-        store.publish_run(run, &counts).unwrap();
+        store.publish_run(run, &counts, None).unwrap();
         assert!(store.conn.is_autocommit(), "the run committed");
 
         assert_eq!(
@@ -422,6 +489,44 @@ mod tests {
         assert_eq!(hash, "ab12");
     }
 
+    fn counts() -> RunCounts {
+        RunCounts {
+            written: 1,
+            unchanged: 0,
+            removed: 0,
+            chunks: 1,
+        }
+    }
+
+    #[test]
+    fn a_published_run_records_its_manifest_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_for_index(&dir.path().join("corpus.db")).unwrap();
+        let manifest = Path::new("/m/app.toml");
+
+        let run = store.start_run(&RUN).unwrap();
+        store.begin_publish().unwrap();
+        store.upsert_source(&source("app")).unwrap();
+        store.publish_run(run, &counts(), Some(manifest)).unwrap();
+        assert_eq!(store.manifest_path().unwrap().as_deref(), Some(manifest));
+
+        // A failed run leaves the record as the last published run left it.
+        let failed = store.start_run(&RUN).unwrap();
+        store.begin_publish().unwrap();
+        store
+            .conn
+            .execute("DELETE FROM meta WHERE key = 'manifest_path'", [])
+            .unwrap();
+        store.fail_run(failed, "boom").unwrap();
+        assert_eq!(store.manifest_path().unwrap().as_deref(), Some(manifest));
+
+        // A run that read no manifest forgets it.
+        let run = store.start_run(&RUN).unwrap();
+        store.begin_publish().unwrap();
+        store.publish_run(run, &counts(), None).unwrap();
+        assert_eq!(store.manifest_path().unwrap(), None);
+    }
+
     #[test]
     fn a_failed_rollback_closes_the_connection() {
         let dir = tempfile::tempdir().unwrap();
@@ -449,6 +554,34 @@ mod tests {
         let row = run_row(&store, run);
         assert_eq!((row.0.as_str(), row.1.as_deref()), ("failed", Some("boom")));
         store.upsert_source(&source("app")).unwrap();
+    }
+
+    #[test]
+    fn a_failed_reopen_keeps_the_rollback_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("corpus.db");
+        let mut store = Store::open_for_index(&path).unwrap();
+        let run = store.start_run(&RUN).unwrap();
+        store.begin_publish().unwrap();
+        store.upsert_source(&source("app")).unwrap();
+        // Reopening fails: the corpus's directory doesn't exist.
+        store.path = dir.path().join("gone").join("corpus.db");
+
+        let err = store
+            .fail_run_with(run, "boom", |_| {
+                Err(rusqlite::Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_IOERR),
+                    Some("rollback refused".into()),
+                ))
+            })
+            .unwrap_err();
+        assert!(matches!(err, Error::RollbackFailed { .. }), "{err:?}");
+        assert_eq!(err.kind(), "rollback_failed");
+        let source = std::error::Error::source(&err).expect("the rollback error is the source");
+        assert!(source.to_string().contains("rollback refused"), "{source}");
+        let message = err.to_string();
+        assert!(message.contains("reopening the corpus"), "{message}");
+        assert!(message.contains("unable to open"), "{message}");
     }
 
     #[test]
@@ -484,6 +617,102 @@ mod tests {
         assert!(message.contains(&*lock_file.to_string_lossy()), "{message}");
         assert!(message.contains("No such file"), "{message}");
         assert!(!message.contains("local filesystem"), "{message}");
+    }
+
+    #[test]
+    fn a_rerun_marker_is_taken_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("corpus.db");
+        let store = Store::open_for_index(&path).unwrap();
+        // No marker: nothing to take.
+        assert!(!store.take_rerun().unwrap());
+
+        Store::mark_rerun(&path).unwrap();
+        assert!(dir.path().join("corpus.db.rerun").exists());
+        // Marking twice is the same as once.
+        Store::mark_rerun(&path).unwrap();
+        assert!(store.take_rerun().unwrap());
+        assert!(!dir.path().join("corpus.db.rerun").exists());
+        assert!(!store.take_rerun().unwrap());
+    }
+
+    #[test]
+    fn a_rerun_marker_that_cannot_be_made_names_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("no-such-dir").join("corpus.db");
+        let err = Store::mark_rerun(&missing).unwrap_err();
+        let marker = dir.path().join("no-such-dir").join("corpus.db.rerun");
+        assert!(
+            matches!(&err, Error::RerunMarker { path, source }
+                if *path == marker && source.kind() == std::io::ErrorKind::NotFound),
+            "{err:?}"
+        );
+        assert_eq!(err.kind(), "rerun_marker");
+        assert!(err.to_string().contains(&*marker.to_string_lossy()));
+    }
+
+    #[test]
+    fn publish_writes_the_manifest_path_with_the_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_for_index(&dir.path().join("corpus.db")).unwrap();
+        let run = store.start_run(&RUN).unwrap();
+        store.begin_publish().unwrap();
+        store
+            .publish_run(run, &RunCounts::default(), Some(Path::new("/m/app.toml")))
+            .unwrap();
+        assert_eq!(
+            store.manifest_path().unwrap().as_deref(),
+            Some(Path::new("/m/app.toml"))
+        );
+        // A run that read no manifest, such as a work tree's, forgets it.
+        let run = store.start_run(&RUN).unwrap();
+        store.begin_publish().unwrap();
+        store.publish_run(run, &RunCounts::default(), None).unwrap();
+        assert_eq!(store.manifest_path().unwrap(), None);
+    }
+
+    #[test]
+    fn a_failed_publish_keeps_the_old_manifest_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_for_index(&dir.path().join("corpus.db")).unwrap();
+        let run = store.start_run(&RUN).unwrap();
+        store.begin_publish().unwrap();
+        store
+            .publish_run(run, &RunCounts::default(), Some(Path::new("/m/old.toml")))
+            .unwrap();
+
+        // Marking the run `succeeded` fails, after the path was written.
+        store
+            .conn
+            .execute_batch(
+                "CREATE TEMP TRIGGER no_success BEFORE UPDATE OF status ON index_run
+                 WHEN NEW.status = 'succeeded'
+                 BEGIN SELECT RAISE(ABORT, 'no success'); END",
+            )
+            .unwrap();
+        let run = store.start_run(&RUN).unwrap();
+        store.begin_publish().unwrap();
+        let published =
+            store.publish_run(run, &RunCounts::default(), Some(Path::new("/m/new.toml")));
+        assert!(published.is_err());
+        store.fail_run(run, "no success").unwrap();
+        assert_eq!(
+            store.manifest_path().unwrap().as_deref(),
+            Some(Path::new("/m/old.toml"))
+        );
+        assert_eq!(run_row(&store, run).0, "failed");
+    }
+
+    #[test]
+    fn the_manifest_hash_is_the_last_published_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("corpus.db");
+        let mut store = Store::open_for_index(&path).unwrap();
+        assert_eq!(store.manifest_hash().unwrap(), None);
+        let run = store.start_run(&RUN).unwrap();
+        store.begin_publish().unwrap();
+        store.publish_run(run, &RunCounts::default(), None).unwrap();
+        assert_eq!(store.manifest_hash().unwrap().as_deref(), Some("ab12"));
     }
 
     #[test]

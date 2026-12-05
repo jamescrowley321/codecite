@@ -1,0 +1,29 @@
+[package]
+name = "codecite-spec"
+description = "The spec adapter for codecite: RFC and OpenID parsing, BCP 14, requirements and diff"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords = ["specifications", "rfc", "citations", "bcp14"]
+categories = ["development-tools", "parsing"]
+
+[lints]
+workspace = true
+
+[dependencies]
+codecite-core.workspace = true
+ego-tree.workspace = true
+regex.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+scraper.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+rusqlite.workspace = true
+tempfile.workspace = true

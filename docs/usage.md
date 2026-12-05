@@ -11,7 +11,7 @@ in the [reference](reference.md), and RFCs and other specs have
 
 | I want to… | Run |
 | --- | --- |
-| Index my repository | [`codecite index <corpus>`](#index-a-repository) |
+| Index my repository | [`codecite index`](#index-a-repository) |
 | Find code or docs by what they do | [`codecite search <corpus> "<words>"`](#search) |
 | Find an exact string or pattern | [`codecite grep <corpus> '<regex>'`](#grep) |
 | See the text a citation points at | [`codecite read <corpus> '<citation>'`](#read) |
@@ -35,7 +35,25 @@ in the [reference](reference.md), and RFCs and other specs have
 
 ## Index a repository
 
-Create `corpora/<corpus>.toml` in your repository:
+Inside the repository, with no manifest:
+
+```console
+$ cd ~/repos/myservice
+$ codecite index
+indexed corpus `myservice` into ~/.local/share/codecite/myservice.db
+```
+
+The corpus is named after the repository's directory. Inside the tree, leave
+it out: `codecite search "..."`, `def`, `read` and the other queries use the
+corpus that indexes the current directory
+([reference](reference.md#leave-the-corpus-out)); from anywhere else, name
+it: `codecite search myservice "..."`. An optional `.codecite.toml` at
+the root sets its name and which paths to index
+([reference](reference.md#index-a-work-tree-without-a-manifest)).
+
+To pin git repositories and documents, or to put several sources in one
+corpus, write a manifest instead. Create `corpora/<corpus>.toml` in your
+repository:
 
 ```toml
 name = "myrepo"
@@ -43,7 +61,6 @@ name = "myrepo"
 [[source]]
 kind = "local"
 path = "~/repos/myrepo"   # the top of a git checkout
-use = "adapt"             # your own code
 ```
 
 Then index it, from the directory that holds `corpora/`:
@@ -59,9 +76,14 @@ elapsed: 4.76s
 
 - A local source is indexed as its `HEAD` plus your uncommitted changes.
   Re-run `codecite index` after you edit. Later runs only rewrite what
-  changed.
+  changed. Until then a query still answers, and prints a `stale` line
+  saying what changed ([reference](reference.md#a-stale-local-checkout)).
+  `codecite index --if-stale` from a git hook keeps it current
+  ([recipe](reference.md#keep-it-current-from-git-hooks)).
 - What git ignores, secrets (`.env*`, keys, certificates), symlinks,
-  binaries and files over 1 MiB are never indexed.
+  binaries and files over 1 MiB are never indexed, and by default neither
+  are lockfiles and generated, vendored or minified files
+  ([reference](reference.md#index)).
 - `codecite corpora` lists what's indexed, with its size and age.
 - To index a repository you don't have checked out, run
   `codecite add <corpus> <git-url>`. It adds the repository to the manifest,
@@ -69,7 +91,8 @@ elapsed: 4.76s
 
 The [manifest reference](reference.md#write-a-manifest) covers everything
 else a manifest can hold: several repositories, include and exclude globs,
-fetched documents, house rules and SCIP indexes.
+fetched documents, house rules, SCIP indexes and an opt-in
+[license policy](reference.md#opt-in-to-the-license-policy).
 
 ## Search
 
@@ -79,16 +102,18 @@ codecite search myrepo "retry backoff" --language rust --limit 10
 codecite search myrepo "nonce" --path "src/auth/*" --json
 ```
 
+<!-- example: search-vfs-read -->
 ```console
-$ codecite search codecite "detect license file" --limit 3
-3 results · adapt · indexed 2026-12-03T03:25:20Z
-codecite@18975fee4cce:crates/codecite-index/src/license.rs#L126-L159 · function detect_license · /// Matches the license files at `dir`'s top level. Only regular files
-codecite@18975fee4cce:crates/codecite-index/src/license.rs#L274-L282 · function detect · fn detect(files: &[(&str, &str)]) -> DetectedLicense {
-codecite@18975fee4cce:crates/codecite-index/src/manifest.rs#L219-L227 · function license · /// The license as the manifest writes it, when it gives one.
+$ codecite search linux vfs_read --limit 3
+3 results · indexed 2026-12-05T06:26:53Z
+linux@7d0a66e4bb90:fs/read_write.c#L552-L581 · function vfs_read · ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
+linux@7d0a66e4bb90:drivers/net/netdevsim/dev.c#L227-L238 · function nsim_bus_dev_max_vfs_read · static ssize_t nsim_bus_dev_max_vfs_read(struct file *file, char __user *data,
+linux@7d0a66e4bb90:fs/smb/server/vfs.c#L355-L406 · function ksmbd_vfs_read · /**
 ```
 
-Each line is a citation, what the hit is (a function, class, doc section…)
-and its first line. Results come best first.
+That's a search of the Linux kernel. Each line is a citation, what the hit is
+(a function, class, doc section…) and its first line. Results come best
+first.
 
 - **Use the words the code would use**, such as names, error text and
   headings, not the question's phrasing. Search matches words, not meaning.
@@ -100,13 +125,16 @@ and its first line. Results come best first.
 
 ## Grep
 
-For an exact string or a pattern: an error message, a config key, a header.
+For an exact string or a pattern: an error message, a config key, or a
+definition a macro writes, which no symbol index sees. The kernel defines its
+`preadv2` system call with `SYSCALL_DEFINE6`:
 
+<!-- example: grep-preadv2 -->
 ```console
-$ codecite grep codecite 'not a git work tree' --fixed
-2 matches · adapt · indexed 2026-12-03T03:25:20Z
-codecite@18975fee4cce:crates/codecite-index/src/walk.rs#L18: #[error("{path}: not a git work tree; a local source must be a git checkout")]
-codecite@18975fee4cce:docs/superpowers/plans/2026-10-19-local-source-walk.md#L281: #[error("{path}: not a git work tree; a local source must be a git checkout")]
+$ codecite grep linux 'SYSCALL_DEFINE\d\(preadv2'
+2 matches · indexed 2026-12-05T06:26:53Z
+linux@7d0a66e4bb90:fs/read_write.c#L1182: SYSCALL_DEFINE6(preadv2, unsigned long, fd, const struct iovec __user *, vec,
+linux@7d0a66e4bb90:fs/read_write.c#L1249: COMPAT_SYSCALL_DEFINE6(preadv2, compat_ulong_t, fd,
 ```
 
 The pattern is a [Rust regex](https://docs.rs/regex/latest/regex/#syntax)
@@ -120,14 +148,18 @@ when you want citations you can `read` back.
 `read` prints the exact text a citation points at. Paste a citation from
 any result:
 
+<!-- example: read-vfs-read -->
 ```console
-$ codecite read codecite 'codecite@18975fee4cce:crates/codecite-index/src/license.rs#L126-L159' --max-lines 3
-codecite@18975fee4cced56cfe447d0e17db9e29f17baa4f:crates/codecite-index/src/license.rs#L126-L159
-code · adapt · indexed 2026-12-03T03:25:20Z
+$ codecite read linux 'linux@7d0a66e4bb90:fs/read_write.c#L552-L581' --max-lines 6
+linux@7d0a66e4bb9081d75c82ec4957c50034cb0ea449:fs/read_write.c#L552-L581
+code · indexed 2026-12-05T06:26:53Z
 
-/// Matches the license files at `dir`'s top level. Only regular files
-/// count: a link is never followed, so nothing outside `dir` is read.
-pub fn detect_license(dir: &Path) -> io::Result<DetectedLicense> {
+ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
+{
+	ssize_t ret;
+
+	if (!(file->f_mode & FMODE_READ))
+		return -EBADF;
 … (truncated)
 ```
 
@@ -145,13 +177,16 @@ Error: codecite@18975fee4cced56cfe447d0e17db9e29f17baa4f:README.md has no headin
 
 ## Find a definition
 
+<!-- example: def-probe -->
 ```console
-$ codecite def codecite open
-4 definitions of open · ambiguous · adapt · indexed 2026-12-03T03:25:20Z
-codecite@18975fee4cce:crates/codecite-index/src/spec/render.rs#L192-L249 · function open · source · fn open(
-codecite@18975fee4cce:crates/codecite-mcp/src/server.rs#L428-L436 · function open · source · /// Opens a corpus for a query, as [`Store::open_corpus_or_only`] does,
-codecite@18975fee4cce:crates/codecite/src/main.rs#L1608-L1611 · function open · source · fn open() -> anyhow::Result<()> {
-codecite@18975fee4cce:experiments/graph-reuse/test_graph_reuse.py#L139-L140 · method open · test · def open(self, **overrides):
+$ codecite def linux probe
+49 definitions of probe · ambiguous · indexed 2026-12-05T06:26:53Z
+linux@7d0a66e4bb90:drivers/base/map.c#L20-L28 · struct probe · source · struct probe {
+linux@7d0a66e4bb90:drivers/block/aoe/aoecmd.c#L584-L629 · function probe · source · static void
+linux@7d0a66e4bb90:drivers/cpufreq/rcpufreq_dt.rs#L207-L213 · method probe · source · fn probe(
+linux@7d0a66e4bb90:drivers/gpu/drm/nova/driver.rs#L48-L55 · method probe · source · fn probe(adev: &auxiliary::Device<Core>, _info: &Self::IdInfo) -> Result<Pin<KBox<Self>>> {
+linux@7d0a66e4bb90:drivers/gpu/drm/tyr/driver.rs#L103-L152 · method probe · source · fn probe(
+…
 ```
 
 The name is matched exactly, as the code writes it. A dotted name, such as

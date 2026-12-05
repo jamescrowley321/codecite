@@ -1,0 +1,8 @@
+$ codecite read codecite 'codecite@18975fee4cce:crates/codecite-index/src/license.rs#L126-L159' --max-lines 3
+codecite@18975fee4cced56cfe447d0e17db9e29f17baa4f:crates/codecite-index/src/license.rs#L126-L159
+code · indexed 2026-12-05T06:26:43Z
+
+/// Matches the license files at `dir`'s top level. Only regular files
+/// count: a link is never followed, so nothing outside `dir` is read.
+pub fn detect_license(dir: &Path) -> io::Result<DetectedLicense> {
+… (truncated)

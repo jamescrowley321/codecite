@@ -7,7 +7,7 @@ use streaming_iterator::StreamingIterator;
 use tree_sitter::{Node, Parser, Query, QueryCursor};
 
 use super::text::Lines;
-use super::{Chunk, ChunkKind, Language, Symbol, SymbolKind};
+use super::{CHUNK_BYTES_FACTOR, Chunk, ChunkKind, Language, Symbol, SymbolKind};
 
 /// A bundled grammar or query failed to load: a bug in codecite, or a
 /// grammar crate built for an incompatible tree-sitter.
@@ -140,16 +140,27 @@ impl CodeChunker {
     /// position. A language without a grammar (Markdown), or a file the
     /// parser gives up on, gives no chunks, so the file falls back to
     /// windows.
-    pub(super) fn chunk<'a>(&mut self, language: Language, lines: &Lines<'a>) -> Vec<Chunk<'a>> {
+    ///
+    /// Chunks spend a budget of [`CHUNK_BYTES_FACTOR`] times the file's
+    /// size in definition order, parents first. A nested definition whose
+    /// text would overrun it gives no chunk, and neither does anything
+    /// nested in it, so its lines stay in its parent's chunk; the `bool` is
+    /// true when that happened. Top-level definitions are always kept: they
+    /// don't overlap, so they sum to about the file's size.
+    pub(super) fn chunk<'a>(
+        &mut self,
+        language: Language,
+        lines: &Lines<'a>,
+    ) -> (Vec<Chunk<'a>>, bool) {
         let Some((grammar, query)) = self.grammars.get(&language) else {
-            return Vec::new();
+            return (Vec::new(), false);
         };
         if self.parser.set_language(grammar).is_err() {
-            return Vec::new();
+            return (Vec::new(), false);
         }
         let source = lines.text().as_bytes();
         let Some(tree) = self.parser.parse(source, None) else {
-            return Vec::new();
+            return (Vec::new(), false);
         };
 
         let defs = definitions(
@@ -165,8 +176,22 @@ impl CodeChunker {
         let mut full: Vec<Option<String>> = Vec::with_capacity(defs.len());
         let mut seen: HashMap<String, u32> = HashMap::new();
         let mut budget = DESCRIPTOR_BUDGET;
+        let mut bytes_left = CHUNK_BYTES_FACTOR * source.len();
+        // Whether each definition was left inside its parent.
+        let mut dropped: Vec<bool> = Vec::with_capacity(defs.len());
         let mut out = Vec::new();
         for def in &defs {
+            let text = lines.span(def.start_line, def.end_line);
+            let drop = match def.parent {
+                None => false,
+                Some(p) => dropped[p] || text.len() > bytes_left,
+            };
+            dropped.push(drop);
+            if drop {
+                full.push(None);
+                continue;
+            }
+            bytes_left = bytes_left.saturating_sub(text.len());
             let parent = def.parent.map(|p| (full[p].as_deref(), defs[p].kind));
             // Inside a definition without a descriptor, nothing gets one.
             let prefix = match parent {
@@ -190,7 +215,7 @@ impl CodeChunker {
                     kind: ChunkKind::Class,
                     start_line: def.start_line,
                     end_line: def.end_line,
-                    text: lines.span(def.start_line, def.end_line),
+                    text,
                     symbol: None,
                     title: None,
                     anchor: None,
@@ -236,7 +261,7 @@ impl CodeChunker {
                 },
                 start_line: def.start_line,
                 end_line: def.end_line,
-                text: lines.span(def.start_line, def.end_line),
+                text,
                 symbol: named.and_then(|(descriptor, symbol)| {
                     symbol.then(|| Symbol {
                         name: def.name.clone(),
@@ -248,7 +273,8 @@ impl CodeChunker {
                 anchor: None,
             });
         }
-        out
+        let flattened = dropped.contains(&true);
+        (out, flattened)
     }
 }
 

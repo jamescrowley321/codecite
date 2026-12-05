@@ -31,8 +31,6 @@ fn exact_class_search_returns_declaration_among_short_same_file_matches() {
             kind: "local",
             url: "/demo",
             revision: "0123456789abcdef0123456789abcdef01234567",
-            license_spdx: Some("MIT"),
-            license_class: "adapt",
             is_current: true,
             obsoleted_by: None,
             updated_by: None,

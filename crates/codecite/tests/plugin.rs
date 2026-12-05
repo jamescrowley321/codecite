@@ -98,6 +98,28 @@ fn tool_hooks_are_the_subcommands_and_parse() {
     }
 }
 
+/// Claude Code kills a hook that runs past its `timeout` and carries on with
+/// the tool call, so every hook needs a short one.
+#[test]
+fn every_hook_has_a_short_timeout() {
+    let hooks = json("plugins/codecite/hooks/hooks.json");
+    let mut seen = 0;
+    for (event, entries) in hooks["hooks"].as_object().unwrap() {
+        for entry in entries.as_array().unwrap() {
+            for hook in entry["hooks"].as_array().unwrap() {
+                let timeout = hook["timeout"].as_u64();
+                assert!(
+                    matches!(timeout, Some(1..=10)),
+                    "{event}: timeout {:?}",
+                    hook["timeout"]
+                );
+                seen += 1;
+            }
+        }
+    }
+    assert_eq!(seen, 3);
+}
+
 #[test]
 fn skill_is_short_and_named() {
     let s = text("plugins/codecite/skills/codecite/SKILL.md");

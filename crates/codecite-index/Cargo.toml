@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 codecite-core.workspace = true
+codecite-spec.workspace = true
 thiserror.workspace = true
 serde.workspace = true
 toml.workspace = true
@@ -34,9 +35,10 @@ tree-sitter-java.workspace = true
 streaming-iterator.workspace = true
 scraper.workspace = true
 pulldown-cmark.workspace = true
-ego-tree.workspace = true
-spdx.workspace = true
 prost.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
 
 [dev-dependencies]
 rusqlite.workspace = true

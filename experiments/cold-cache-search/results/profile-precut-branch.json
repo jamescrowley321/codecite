@@ -1,0 +1,1457 @@
+{
+  "binary": "/var/tmp/r342/codecite-branch",
+  "results": [
+    {
+      "corpus": "linux",
+      "query": "vfs_read",
+      "page_reads": 9322,
+      "sequential": 1881,
+      "seconds_under_strace": 0.934,
+      "btrees": [
+        {
+          "btree": "chunk_fts_docsize",
+          "pagetype": "leaf",
+          "reads": 6267,
+          "share": 0.6723
+        },
+        {
+          "btree": "source_freshness",
+          "pagetype": "overflow",
+          "reads": 1517,
+          "share": 0.1627
+        },
+        {
+          "btree": "chunk_fts_data",
+          "pagetype": "leaf",
+          "reads": 1134,
+          "share": 0.1216
+        },
+        {
+          "btree": "chunk",
+          "pagetype": "leaf",
+          "reads": 93,
+          "share": 0.01
+        },
+        {
+          "btree": "document",
+          "pagetype": "leaf",
+          "reads": 60,
+          "share": 0.0064
+        },
+        {
+          "btree": "chunk_fts_data",
+          "pagetype": "internal",
+          "reads": 51,
+          "share": 0.0055
+        },
+        {
+          "btree": "document_text",
+          "pagetype": "overflow",
+          "reads": 49,
+          "share": 0.0053
+        },
+        {
+          "btree": "chunk_fts_idx",
+          "pagetype": "leaf",
+          "reads": 30,
+          "share": 0.0032
+        },
+        {
+          "btree": "chunk_fts_docsize",
+          "pagetype": "internal",
+          "reads": 29,
+          "share": 0.0031
+        },
+        {
+          "btree": "chunk",
+          "pagetype": "internal",
+          "reads": 26,
+          "share": 0.0028
+        },
+        {
+          "btree": "document",
+          "pagetype": "internal",
+          "reads": 7,
+          "share": 0.0008
+        },
+        {
+          "btree": "sqlite_autoindex_symbol_1",
+          "pagetype": "internal",
+          "reads": 7,
+          "share": 0.0008
+        },
+        {
+          "btree": "chunk_fts_idx",
+          "pagetype": "internal",
+          "reads": 6,
+          "share": 0.0006
+        },
+        {
+          "btree": "document_text",
+          "pagetype": "leaf",
+          "reads": 6,
+          "share": 0.0006
+        },
+        {
+          "btree": "symbol",
+          "pagetype": "internal",
+          "reads": 5,
+          "share": 0.0005
+        },
+        {
+          "btree": "document_text",
+          "pagetype": "internal",
+          "reads": 5,
+          "share": 0.0005
+        },
+        {
+          "btree": "symbol_name_key",
+          "pagetype": "internal",
+          "reads": 4,
+          "share": 0.0004
+        },
+        {
+          "btree": "symbol",
+          "pagetype": "leaf",
+          "reads": 4,
+          "share": 0.0004
+        },
+        {
+          "btree": "sqlite_autoindex_symbol_1",
+          "pagetype": "leaf",
+          "reads": 4,
+          "share": 0.0004
+        },
+        {
+          "btree": "sqlite_schema",
+          "pagetype": "internal",
+          "reads": 3,
+          "share": 0.0003
+        },
+        {
+          "btree": "chunk_symbol",
+          "pagetype": "internal",
+          "reads": 3,
+          "share": 0.0003
+        },
+        {
+          "btree": "sqlite_schema",
+          "pagetype": "leaf",
+          "reads": 2,
+          "share": 0.0002
+        },
+        {
+          "btree": "source",
+          "pagetype": "leaf",
+          "reads": 2,
+          "share": 0.0002
+        },
+        {
+          "btree": "symbol_name_key",
+          "pagetype": "leaf",
+          "reads": 2,
+          "share": 0.0002
+        },
+        {
+          "btree": "chunk_symbol",
+          "pagetype": "leaf",
+          "reads": 2,
+          "share": 0.0002
+        },
+        {
+          "btree": "sqlite_autoindex_meta_1",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0001
+        },
+        {
+          "btree": "meta",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0001
+        },
+        {
+          "btree": "source_freshness",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0001
+        },
+        {
+          "btree": "chunk_fts_config",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0001
+        }
+      ]
+    },
+    {
+      "corpus": "linux",
+      "query": "vfs_write",
+      "page_reads": 9028,
+      "sequential": 1558,
+      "seconds_under_strace": 0.896,
+      "btrees": [
+        {
+          "btree": "chunk_fts_docsize",
+          "pagetype": "leaf",
+          "reads": 6053,
+          "share": 0.6705
+        },
+        {
+          "btree": "source_freshness",
+          "pagetype": "overflow",
+          "reads": 1517,
+          "share": 0.168
+        },
+        {
+          "btree": "chunk_fts_data",
+          "pagetype": "leaf",
+          "reads": 942,
+          "share": 0.1043
+        },
+        {
+          "btree": "document_text",
+          "pagetype": "overflow",
+          "reads": 162,
+          "share": 0.0179
+        },
+        {
+          "btree": "chunk",
+          "pagetype": "leaf",
+          "reads": 87,
+          "share": 0.0096
+        },
+        {
+          "btree": "document",
+          "pagetype": "leaf",
+          "reads": 56,
+          "share": 0.0062
+        },
+        {
+          "btree": "chunk_fts_data",
+          "pagetype": "internal",
+          "reads": 49,
+          "share": 0.0054
+        },
+        {
+          "btree": "chunk_fts_docsize",
+          "pagetype": "internal",
+          "reads": 30,
+          "share": 0.0033
+        },
+        {
+          "btree": "chunk_fts_idx",
+          "pagetype": "leaf",
+          "reads": 28,
+          "share": 0.0031
+        },
+        {
+          "btree": "chunk",
+          "pagetype": "internal",
+          "reads": 26,
+          "share": 0.0029
+        },
+        {
+          "btree": "sqlite_autoindex_symbol_1",
+          "pagetype": "internal",
+          "reads": 10,
+          "share": 0.0011
+        },
+        {
+          "btree": "symbol",
+          "pagetype": "leaf",
+          "reads": 8,
+          "share": 0.0009
+        },
+        {
+          "btree": "sqlite_autoindex_symbol_1",
+          "pagetype": "leaf",
+          "reads": 8,
+          "share": 0.0009
+        },
+        {
+          "btree": "symbol",
+          "pagetype": "internal",
+          "reads": 7,
+          "share": 0.0008
+        },
+        {
+          "btree": "document",
+          "pagetype": "internal",
+          "reads": 7,
+          "share": 0.0008
+        },
+        {
+          "btree": "chunk_fts_idx",
+          "pagetype": "internal",
+          "reads": 6,
+          "share": 0.0007
+        },
+        {
+          "btree": "document_text",
+          "pagetype": "leaf",
+          "reads": 6,
+          "share": 0.0007
+        },
+        {
+          "btree": "document_text",
+          "pagetype": "internal",
+          "reads": 5,
+          "share": 0.0006
+        },
+        {
+          "btree": "symbol_name_key",
+          "pagetype": "internal",
+          "reads": 4,
+          "share": 0.0004
+        },
+        {
+          "btree": "sqlite_schema",
+          "pagetype": "internal",
+          "reads": 3,
+          "share": 0.0003
+        },
+        {
+          "btree": "chunk_symbol",
+          "pagetype": "internal",
+          "reads": 3,
+          "share": 0.0003
+        },
+        {
+          "btree": "sqlite_schema",
+          "pagetype": "leaf",
+          "reads": 2,
+          "share": 0.0002
+        },
+        {
+          "btree": "source",
+          "pagetype": "leaf",
+          "reads": 2,
+          "share": 0.0002
+        },
+        {
+          "btree": "symbol_name_key",
+          "pagetype": "leaf",
+          "reads": 2,
+          "share": 0.0002
+        },
+        {
+          "btree": "sqlite_autoindex_meta_1",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0001
+        },
+        {
+          "btree": "meta",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0001
+        },
+        {
+          "btree": "source_freshness",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0001
+        },
+        {
+          "btree": "chunk_fts_config",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0001
+        },
+        {
+          "btree": "chunk_symbol",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0001
+        }
+      ]
+    },
+    {
+      "corpus": "linux",
+      "query": "do_sys_openat2",
+      "page_reads": 8910,
+      "sequential": 1449,
+      "seconds_under_strace": 0.912,
+      "btrees": [
+        {
+          "btree": "chunk_fts_docsize",
+          "pagetype": "leaf",
+          "reads": 6297,
+          "share": 0.7067
+        },
+        {
+          "btree": "source_freshness",
+          "pagetype": "overflow",
+          "reads": 1517,
+          "share": 0.1703
+        },
+        {
+          "btree": "chunk_fts_data",
+          "pagetype": "leaf",
+          "reads": 659,
+          "share": 0.074
+        },
+        {
+          "btree": "chunk",
+          "pagetype": "leaf",
+          "reads": 95,
+          "share": 0.0107
+        },
+        {
+          "btree": "document",
+          "pagetype": "leaf",
+          "reads": 69,
+          "share": 0.0077
+        },
+        {
+          "btree": "chunk_fts_data",
+          "pagetype": "internal",
+          "reads": 63,
+          "share": 0.0071
+        },
+        {
+          "btree": "document_text",
+          "pagetype": "overflow",
+          "reads": 44,
+          "share": 0.0049
+        },
+        {
+          "btree": "chunk_fts_idx",
+          "pagetype": "leaf",
+          "reads": 40,
+          "share": 0.0045
+        },
+        {
+          "btree": "chunk",
+          "pagetype": "internal",
+          "reads": 31,
+          "share": 0.0035
+        },
+        {
+          "btree": "chunk_fts_docsize",
+          "pagetype": "internal",
+          "reads": 29,
+          "share": 0.0033
+        },
+        {
+          "btree": "document",
+          "pagetype": "internal",
+          "reads": 7,
+          "share": 0.0008
+        },
+        {
+          "btree": "sqlite_autoindex_symbol_1",
+          "pagetype": "internal",
+          "reads": 7,
+          "share": 0.0008
+        },
+        {
+          "btree": "symbol",
+          "pagetype": "internal",
+          "reads": 6,
+          "share": 0.0007
+        },
+        {
+          "btree": "chunk_fts_idx",
+          "pagetype": "internal",
+          "reads": 6,
+          "share": 0.0007
+        },
+        {
+          "btree": "symbol",
+          "pagetype": "leaf",
+          "reads": 5,
+          "share": 0.0006
+        },
+        {
+          "btree": "document_text",
+          "pagetype": "internal",
+          "reads": 5,
+          "share": 0.0006
+        },
+        {
+          "btree": "document_text",
+          "pagetype": "leaf",
+          "reads": 5,
+          "share": 0.0006
+        },
+        {
+          "btree": "symbol_name_key",
+          "pagetype": "internal",
+          "reads": 4,
+          "share": 0.0004
+        },
+        {
+          "btree": "sqlite_autoindex_symbol_1",
+          "pagetype": "leaf",
+          "reads": 4,
+          "share": 0.0004
+        },
+        {
+          "btree": "sqlite_schema",
+          "pagetype": "internal",
+          "reads": 3,
+          "share": 0.0003
+        },
+        {
+          "btree": "chunk_symbol",
+          "pagetype": "internal",
+          "reads": 3,
+          "share": 0.0003
+        },
+        {
+          "btree": "sqlite_schema",
+          "pagetype": "leaf",
+          "reads": 2,
+          "share": 0.0002
+        },
+        {
+          "btree": "source",
+          "pagetype": "leaf",
+          "reads": 2,
+          "share": 0.0002
+        },
+        {
+          "btree": "symbol_name_key",
+          "pagetype": "leaf",
+          "reads": 2,
+          "share": 0.0002
+        },
+        {
+          "btree": "sqlite_autoindex_meta_1",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0001
+        },
+        {
+          "btree": "meta",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0001
+        },
+        {
+          "btree": "source_freshness",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0001
+        },
+        {
+          "btree": "chunk_fts_config",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0001
+        },
+        {
+          "btree": "chunk_symbol",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0001
+        }
+      ]
+    },
+    {
+      "corpus": "linux",
+      "query": "tcp_v4_connect",
+      "page_reads": 5438,
+      "sequential": 1464,
+      "seconds_under_strace": 0.532,
+      "btrees": [
+        {
+          "btree": "chunk_fts_docsize",
+          "pagetype": "leaf",
+          "reads": 3008,
+          "share": 0.5531
+        },
+        {
+          "btree": "source_freshness",
+          "pagetype": "overflow",
+          "reads": 1517,
+          "share": 0.279
+        },
+        {
+          "btree": "chunk_fts_data",
+          "pagetype": "leaf",
+          "reads": 365,
+          "share": 0.0671
+        },
+        {
+          "btree": "document_text",
+          "pagetype": "overflow",
+          "reads": 187,
+          "share": 0.0344
+        },
+        {
+          "btree": "chunk",
+          "pagetype": "leaf",
+          "reads": 90,
+          "share": 0.0166
+        },
+        {
+          "btree": "chunk_fts_data",
+          "pagetype": "internal",
+          "reads": 58,
+          "share": 0.0107
+        },
+        {
+          "btree": "document",
+          "pagetype": "leaf",
+          "reads": 51,
+          "share": 0.0094
+        },
+        {
+          "btree": "chunk_fts_idx",
+          "pagetype": "leaf",
+          "reads": 40,
+          "share": 0.0074
+        },
+        {
+          "btree": "chunk_fts_docsize",
+          "pagetype": "internal",
+          "reads": 28,
+          "share": 0.0051
+        },
+        {
+          "btree": "chunk",
+          "pagetype": "internal",
+          "reads": 20,
+          "share": 0.0037
+        },
+        {
+          "btree": "sqlite_autoindex_symbol_1",
+          "pagetype": "internal",
+          "reads": 10,
+          "share": 0.0018
+        },
+        {
+          "btree": "symbol",
+          "pagetype": "leaf",
+          "reads": 7,
+          "share": 0.0013
+        },
+        {
+          "btree": "document_text",
+          "pagetype": "leaf",
+          "reads": 7,
+          "share": 0.0013
+        },
+        {
+          "btree": "symbol",
+          "pagetype": "internal",
+          "reads": 6,
+          "share": 0.0011
+        },
+        {
+          "btree": "chunk_fts_idx",
+          "pagetype": "internal",
+          "reads": 6,
+          "share": 0.0011
+        },
+        {
+          "btree": "document",
+          "pagetype": "internal",
+          "reads": 6,
+          "share": 0.0011
+        },
+        {
+          "btree": "sqlite_autoindex_symbol_1",
+          "pagetype": "leaf",
+          "reads": 6,
+          "share": 0.0011
+        },
+        {
+          "btree": "document_text",
+          "pagetype": "internal",
+          "reads": 5,
+          "share": 0.0009
+        },
+        {
+          "btree": "symbol_name_key",
+          "pagetype": "internal",
+          "reads": 4,
+          "share": 0.0007
+        },
+        {
+          "btree": "sqlite_schema",
+          "pagetype": "internal",
+          "reads": 3,
+          "share": 0.0006
+        },
+        {
+          "btree": "chunk_symbol",
+          "pagetype": "internal",
+          "reads": 3,
+          "share": 0.0006
+        },
+        {
+          "btree": "sqlite_schema",
+          "pagetype": "leaf",
+          "reads": 2,
+          "share": 0.0004
+        },
+        {
+          "btree": "source",
+          "pagetype": "leaf",
+          "reads": 2,
+          "share": 0.0004
+        },
+        {
+          "btree": "symbol_name_key",
+          "pagetype": "leaf",
+          "reads": 2,
+          "share": 0.0004
+        },
+        {
+          "btree": "sqlite_autoindex_meta_1",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0002
+        },
+        {
+          "btree": "meta",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0002
+        },
+        {
+          "btree": "source_freshness",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0002
+        },
+        {
+          "btree": "chunk_fts_config",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0002
+        },
+        {
+          "btree": "chunk_symbol",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0002
+        }
+      ]
+    },
+    {
+      "corpus": "linux",
+      "query": "task_struct",
+      "page_reads": 17541,
+      "sequential": 6050,
+      "seconds_under_strace": 1.547,
+      "btrees": [
+        {
+          "btree": "chunk_fts_data",
+          "pagetype": "leaf",
+          "reads": 9008,
+          "share": 0.5135
+        },
+        {
+          "btree": "chunk_fts_docsize",
+          "pagetype": "leaf",
+          "reads": 6362,
+          "share": 0.3627
+        },
+        {
+          "btree": "source_freshness",
+          "pagetype": "overflow",
+          "reads": 1517,
+          "share": 0.0865
+        },
+        {
+          "btree": "chunk_fts_data",
+          "pagetype": "internal",
+          "reads": 160,
+          "share": 0.0091
+        },
+        {
+          "btree": "chunk",
+          "pagetype": "leaf",
+          "reads": 134,
+          "share": 0.0076
+        },
+        {
+          "btree": "document",
+          "pagetype": "leaf",
+          "reads": 91,
+          "share": 0.0052
+        },
+        {
+          "btree": "document_text",
+          "pagetype": "overflow",
+          "reads": 69,
+          "share": 0.0039
+        },
+        {
+          "btree": "chunk_fts_idx",
+          "pagetype": "leaf",
+          "reads": 52,
+          "share": 0.003
+        },
+        {
+          "btree": "chunk",
+          "pagetype": "internal",
+          "reads": 30,
+          "share": 0.0017
+        },
+        {
+          "btree": "chunk_fts_docsize",
+          "pagetype": "internal",
+          "reads": 29,
+          "share": 0.0017
+        },
+        {
+          "btree": "symbol",
+          "pagetype": "leaf",
+          "reads": 13,
+          "share": 0.0007
+        },
+        {
+          "btree": "symbol",
+          "pagetype": "internal",
+          "reads": 12,
+          "share": 0.0007
+        },
+        {
+          "btree": "chunk_fts_idx",
+          "pagetype": "internal",
+          "reads": 12,
+          "share": 0.0007
+        },
+        {
+          "btree": "sqlite_autoindex_symbol_1",
+          "pagetype": "internal",
+          "reads": 11,
+          "share": 0.0006
+        },
+        {
+          "btree": "document",
+          "pagetype": "internal",
+          "reads": 7,
+          "share": 0.0004
+        },
+        {
+          "btree": "document_text",
+          "pagetype": "internal",
+          "reads": 7,
+          "share": 0.0004
+        },
+        {
+          "btree": "sqlite_autoindex_symbol_1",
+          "pagetype": "leaf",
+          "reads": 7,
+          "share": 0.0004
+        },
+        {
+          "btree": "document_text",
+          "pagetype": "leaf",
+          "reads": 6,
+          "share": 0.0003
+        },
+        {
+          "btree": "sqlite_schema",
+          "pagetype": "internal",
+          "reads": 3,
+          "share": 0.0002
+        },
+        {
+          "btree": "sqlite_schema",
+          "pagetype": "leaf",
+          "reads": 2,
+          "share": 0.0001
+        },
+        {
+          "btree": "source",
+          "pagetype": "leaf",
+          "reads": 2,
+          "share": 0.0001
+        },
+        {
+          "btree": "symbol_name_key",
+          "pagetype": "internal",
+          "reads": 2,
+          "share": 0.0001
+        },
+        {
+          "btree": "sqlite_autoindex_meta_1",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0001
+        },
+        {
+          "btree": "meta",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0001
+        },
+        {
+          "btree": "source_freshness",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0001
+        },
+        {
+          "btree": "symbol_name_key",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0001
+        },
+        {
+          "btree": "chunk_fts_config",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0001
+        }
+      ]
+    },
+    {
+      "corpus": "linux",
+      "query": "sock_create",
+      "page_reads": 7361,
+      "sequential": 1532,
+      "seconds_under_strace": 0.731,
+      "btrees": [
+        {
+          "btree": "chunk_fts_docsize",
+          "pagetype": "leaf",
+          "reads": 4890,
+          "share": 0.6643
+        },
+        {
+          "btree": "source_freshness",
+          "pagetype": "overflow",
+          "reads": 1517,
+          "share": 0.2061
+        },
+        {
+          "btree": "chunk_fts_data",
+          "pagetype": "leaf",
+          "reads": 424,
+          "share": 0.0576
+        },
+        {
+          "btree": "chunk",
+          "pagetype": "leaf",
+          "reads": 124,
+          "share": 0.0168
+        },
+        {
+          "btree": "document_text",
+          "pagetype": "overflow",
+          "reads": 102,
+          "share": 0.0139
+        },
+        {
+          "btree": "document",
+          "pagetype": "leaf",
+          "reads": 81,
+          "share": 0.011
+        },
+        {
+          "btree": "chunk_fts_data",
+          "pagetype": "internal",
+          "reads": 50,
+          "share": 0.0068
+        },
+        {
+          "btree": "chunk",
+          "pagetype": "internal",
+          "reads": 33,
+          "share": 0.0045
+        },
+        {
+          "btree": "chunk_fts_docsize",
+          "pagetype": "internal",
+          "reads": 32,
+          "share": 0.0043
+        },
+        {
+          "btree": "chunk_fts_idx",
+          "pagetype": "leaf",
+          "reads": 30,
+          "share": 0.0041
+        },
+        {
+          "btree": "sqlite_autoindex_symbol_1",
+          "pagetype": "internal",
+          "reads": 9,
+          "share": 0.0012
+        },
+        {
+          "btree": "sqlite_autoindex_symbol_1",
+          "pagetype": "leaf",
+          "reads": 8,
+          "share": 0.0011
+        },
+        {
+          "btree": "symbol",
+          "pagetype": "internal",
+          "reads": 7,
+          "share": 0.001
+        },
+        {
+          "btree": "symbol",
+          "pagetype": "leaf",
+          "reads": 7,
+          "share": 0.001
+        },
+        {
+          "btree": "document",
+          "pagetype": "internal",
+          "reads": 7,
+          "share": 0.001
+        },
+        {
+          "btree": "chunk_fts_idx",
+          "pagetype": "internal",
+          "reads": 6,
+          "share": 0.0008
+        },
+        {
+          "btree": "document_text",
+          "pagetype": "internal",
+          "reads": 6,
+          "share": 0.0008
+        },
+        {
+          "btree": "document_text",
+          "pagetype": "leaf",
+          "reads": 6,
+          "share": 0.0008
+        },
+        {
+          "btree": "symbol_name_key",
+          "pagetype": "internal",
+          "reads": 4,
+          "share": 0.0005
+        },
+        {
+          "btree": "sqlite_schema",
+          "pagetype": "internal",
+          "reads": 3,
+          "share": 0.0004
+        },
+        {
+          "btree": "chunk_symbol",
+          "pagetype": "internal",
+          "reads": 3,
+          "share": 0.0004
+        },
+        {
+          "btree": "sqlite_schema",
+          "pagetype": "leaf",
+          "reads": 2,
+          "share": 0.0003
+        },
+        {
+          "btree": "source",
+          "pagetype": "leaf",
+          "reads": 2,
+          "share": 0.0003
+        },
+        {
+          "btree": "symbol_name_key",
+          "pagetype": "leaf",
+          "reads": 2,
+          "share": 0.0003
+        },
+        {
+          "btree": "chunk_symbol",
+          "pagetype": "leaf",
+          "reads": 2,
+          "share": 0.0003
+        },
+        {
+          "btree": "sqlite_autoindex_meta_1",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0001
+        },
+        {
+          "btree": "meta",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0001
+        },
+        {
+          "btree": "source_freshness",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0001
+        },
+        {
+          "btree": "chunk_fts_config",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0001
+        }
+      ]
+    },
+    {
+      "corpus": "fhir",
+      "query": "FhirContext",
+      "page_reads": 2503,
+      "sequential": 414,
+      "seconds_under_strace": 0.247,
+      "btrees": [
+        {
+          "btree": "chunk_fts_data",
+          "pagetype": "leaf",
+          "reads": 1176,
+          "share": 0.4698
+        },
+        {
+          "btree": "chunk_fts_docsize",
+          "pagetype": "leaf",
+          "reads": 893,
+          "share": 0.3568
+        },
+        {
+          "btree": "chunk",
+          "pagetype": "leaf",
+          "reads": 87,
+          "share": 0.0348
+        },
+        {
+          "btree": "document_text",
+          "pagetype": "overflow",
+          "reads": 72,
+          "share": 0.0288
+        },
+        {
+          "btree": "document",
+          "pagetype": "leaf",
+          "reads": 56,
+          "share": 0.0224
+        },
+        {
+          "btree": "symbol",
+          "pagetype": "leaf",
+          "reads": 52,
+          "share": 0.0208
+        },
+        {
+          "btree": "chunk_fts_data",
+          "pagetype": "internal",
+          "reads": 46,
+          "share": 0.0184
+        },
+        {
+          "btree": "chunk_fts_idx",
+          "pagetype": "leaf",
+          "reads": 26,
+          "share": 0.0104
+        },
+        {
+          "btree": "symbol",
+          "pagetype": "internal",
+          "reads": 15,
+          "share": 0.006
+        },
+        {
+          "btree": "symbol_document",
+          "pagetype": "leaf",
+          "reads": 13,
+          "share": 0.0052
+        },
+        {
+          "btree": "chunk",
+          "pagetype": "internal",
+          "reads": 12,
+          "share": 0.0048
+        },
+        {
+          "btree": "sqlite_autoindex_symbol_1",
+          "pagetype": "internal",
+          "reads": 10,
+          "share": 0.004
+        },
+        {
+          "btree": "document_text",
+          "pagetype": "leaf",
+          "reads": 6,
+          "share": 0.0024
+        },
+        {
+          "btree": "sqlite_autoindex_symbol_1",
+          "pagetype": "leaf",
+          "reads": 6,
+          "share": 0.0024
+        },
+        {
+          "btree": "chunk_fts_docsize",
+          "pagetype": "internal",
+          "reads": 5,
+          "share": 0.002
+        },
+        {
+          "btree": "document_text",
+          "pagetype": "internal",
+          "reads": 5,
+          "share": 0.002
+        },
+        {
+          "btree": "sqlite_schema",
+          "pagetype": "internal",
+          "reads": 3,
+          "share": 0.0012
+        },
+        {
+          "btree": "source",
+          "pagetype": "leaf",
+          "reads": 3,
+          "share": 0.0012
+        },
+        {
+          "btree": "document",
+          "pagetype": "internal",
+          "reads": 3,
+          "share": 0.0012
+        },
+        {
+          "btree": "sqlite_schema",
+          "pagetype": "leaf",
+          "reads": 2,
+          "share": 0.0008
+        },
+        {
+          "btree": "source",
+          "pagetype": "internal",
+          "reads": 2,
+          "share": 0.0008
+        },
+        {
+          "btree": "symbol_name_key",
+          "pagetype": "internal",
+          "reads": 2,
+          "share": 0.0008
+        },
+        {
+          "btree": "symbol_document",
+          "pagetype": "internal",
+          "reads": 2,
+          "share": 0.0008
+        },
+        {
+          "btree": "chunk_fts_idx",
+          "pagetype": "internal",
+          "reads": 2,
+          "share": 0.0008
+        },
+        {
+          "btree": "sqlite_autoindex_meta_1",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0004
+        },
+        {
+          "btree": "meta",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0004
+        },
+        {
+          "btree": "symbol_name_key",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0004
+        },
+        {
+          "btree": "chunk_fts_config",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0004
+        }
+      ]
+    },
+    {
+      "corpus": "fhir",
+      "query": "RestfulServer",
+      "page_reads": 1462,
+      "sequential": 115,
+      "seconds_under_strace": 0.155,
+      "btrees": [
+        {
+          "btree": "chunk_fts_docsize",
+          "pagetype": "leaf",
+          "reads": 817,
+          "share": 0.5588
+        },
+        {
+          "btree": "chunk_fts_data",
+          "pagetype": "leaf",
+          "reads": 245,
+          "share": 0.1676
+        },
+        {
+          "btree": "document_text",
+          "pagetype": "overflow",
+          "reads": 200,
+          "share": 0.1368
+        },
+        {
+          "btree": "chunk",
+          "pagetype": "leaf",
+          "reads": 52,
+          "share": 0.0356
+        },
+        {
+          "btree": "document",
+          "pagetype": "leaf",
+          "reads": 32,
+          "share": 0.0219
+        },
+        {
+          "btree": "chunk_fts_data",
+          "pagetype": "internal",
+          "reads": 30,
+          "share": 0.0205
+        },
+        {
+          "btree": "chunk_fts_idx",
+          "pagetype": "leaf",
+          "reads": 26,
+          "share": 0.0178
+        },
+        {
+          "btree": "chunk",
+          "pagetype": "internal",
+          "reads": 8,
+          "share": 0.0055
+        },
+        {
+          "btree": "symbol_name_key",
+          "pagetype": "internal",
+          "reads": 4,
+          "share": 0.0027
+        },
+        {
+          "btree": "symbol",
+          "pagetype": "internal",
+          "reads": 4,
+          "share": 0.0027
+        },
+        {
+          "btree": "symbol",
+          "pagetype": "leaf",
+          "reads": 4,
+          "share": 0.0027
+        },
+        {
+          "btree": "chunk_fts_docsize",
+          "pagetype": "internal",
+          "reads": 4,
+          "share": 0.0027
+        },
+        {
+          "btree": "sqlite_autoindex_symbol_1",
+          "pagetype": "internal",
+          "reads": 4,
+          "share": 0.0027
+        },
+        {
+          "btree": "sqlite_schema",
+          "pagetype": "internal",
+          "reads": 3,
+          "share": 0.0021
+        },
+        {
+          "btree": "source",
+          "pagetype": "leaf",
+          "reads": 3,
+          "share": 0.0021
+        },
+        {
+          "btree": "chunk_symbol",
+          "pagetype": "internal",
+          "reads": 3,
+          "share": 0.0021
+        },
+        {
+          "btree": "sqlite_autoindex_symbol_1",
+          "pagetype": "leaf",
+          "reads": 3,
+          "share": 0.0021
+        },
+        {
+          "btree": "sqlite_schema",
+          "pagetype": "leaf",
+          "reads": 2,
+          "share": 0.0014
+        },
+        {
+          "btree": "source",
+          "pagetype": "internal",
+          "reads": 2,
+          "share": 0.0014
+        },
+        {
+          "btree": "symbol_name_key",
+          "pagetype": "leaf",
+          "reads": 2,
+          "share": 0.0014
+        },
+        {
+          "btree": "symbol_document",
+          "pagetype": "internal",
+          "reads": 2,
+          "share": 0.0014
+        },
+        {
+          "btree": "chunk_fts_idx",
+          "pagetype": "internal",
+          "reads": 2,
+          "share": 0.0014
+        },
+        {
+          "btree": "document",
+          "pagetype": "internal",
+          "reads": 2,
+          "share": 0.0014
+        },
+        {
+          "btree": "document_text",
+          "pagetype": "internal",
+          "reads": 2,
+          "share": 0.0014
+        },
+        {
+          "btree": "sqlite_autoindex_meta_1",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0007
+        },
+        {
+          "btree": "meta",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0007
+        },
+        {
+          "btree": "symbol_document",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0007
+        },
+        {
+          "btree": "chunk_fts_config",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0007
+        },
+        {
+          "btree": "chunk_symbol",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0007
+        },
+        {
+          "btree": "document_text",
+          "pagetype": "leaf",
+          "reads": 1,
+          "share": 0.0007
+        }
+      ]
+    }
+  ]
+}

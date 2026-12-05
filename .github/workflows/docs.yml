@@ -57,6 +57,34 @@ jobs:
         with:
           path: website/build
 
+  # The docs' marked example blocks and the site's examples.json must match
+  # scripts/docs-examples/output. The check only compares files and needs no
+  # corpus, so it runs on every PR, docs-only ones included. It is its own job,
+  # apart from docs-build, so the PyPI packages it installs never run where the
+  # deployed site is built. How it works's "Speed against rg" section must
+  # match what experiments/cli-vs-rg generates from its committed results.
+  docs-examples:
+    name: docs-examples
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        run: pipx install uv==0.12.5
+      - name: Test the harness and check the examples
+        working-directory: scripts/docs-examples
+        run: |
+          uv run --locked pytest -q
+          uv run --locked docs_examples.py check
+      - name: Test the cli-vs-rg harness and check its docs section
+        working-directory: experiments/cli-vs-rg
+        run: |
+          uv run --locked pytest -q
+          uv run --locked cli-vs-rg docs --check
+
   # Deploys every push to main. Pages deploys through OIDC; there is no
   # secret.
   docs-deploy:

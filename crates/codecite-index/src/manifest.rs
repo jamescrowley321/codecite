@@ -1,5 +1,7 @@
 //! Corpus manifests: the committed TOML file that says what a corpus indexes,
-//! at which commit or hash, and how agents may use each source.
+//! and at which commit or hash. The license keys (`[policy]`, and a
+//! source's `use` and `license`) belong to `codecite-policy`; this parser
+//! takes them and keeps nothing of them.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -47,11 +49,6 @@ pub struct GitSource {
     pub url: String,
     /// The pinned commit: 40 lowercase hex digits.
     pub commit: String,
-    /// The license as written by a person (an SPDX expression or a name).
-    pub license: Option<String>,
-    /// How agents may use this source.
-    #[serde(rename = "use")]
-    pub license_class: LicenseClass,
     /// Globs of paths to index; empty means everything.
     #[serde(default)]
     pub include: Vec<String>,
@@ -68,6 +65,10 @@ pub struct GitSource {
     /// example and docs roles (`[source.roles]`); the default keeps them.
     #[serde(default)]
     pub roles: RoleGlobs,
+    /// Index lockfiles, minified files and files `.gitattributes` marks
+    /// generated or vendored, which are skipped by default.
+    #[serde(default)]
+    pub include_generated: bool,
 }
 
 /// A working tree indexed in place, without fetching.
@@ -78,11 +79,6 @@ pub struct LocalSource {
     pub name: Option<String>,
     /// The working tree's root, with a leading `~` expanded.
     pub path: PathBuf,
-    /// The license as written by a person (an SPDX expression or a name).
-    pub license: Option<String>,
-    /// How agents may use this source.
-    #[serde(rename = "use")]
-    pub license_class: LicenseClass,
     /// Globs of paths to index; empty means everything.
     #[serde(default)]
     pub include: Vec<String>,
@@ -99,6 +95,10 @@ pub struct LocalSource {
     /// example and docs roles (`[source.roles]`); the default keeps them.
     #[serde(default)]
     pub roles: RoleGlobs,
+    /// Index lockfiles, minified files and files `.gitattributes` marks
+    /// generated or vendored, which are skipped by default.
+    #[serde(default)]
+    pub include_generated: bool,
 }
 
 /// A document (a spec, an RFC) fetched by URL and pinned by its hash.
@@ -111,11 +111,6 @@ pub struct DocumentSource {
     pub url: String,
     /// The pinned content hash: 64 lowercase hex digits.
     pub sha256: String,
-    /// The license as written by a person (an SPDX expression or a name).
-    pub license: Option<String>,
-    /// How agents may use this source.
-    #[serde(rename = "use")]
-    pub license_class: LicenseClass,
     /// Whether this is the version queries cite by default.
     #[serde(default)]
     pub current: bool,
@@ -126,6 +121,35 @@ pub struct DocumentSource {
     pub obsoleted_by: Option<String>,
     /// A document that amends this one.
     pub updated_by: Option<String>,
+    /// How the page is split. `None` splits it at its own headings like a
+    /// file in a repository; `Some(Adapter::Spec)` reads it as an IETF or
+    /// OpenID specification, split into numbered sections and steps.
+    #[serde(default)]
+    pub adapter: Option<Adapter>,
+}
+
+/// A document adapter (`adapter` in the manifest): a reader that splits a
+/// page by a layout it knows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Adapter {
+    /// An IETF RFC or OpenID specification, split into numbered sections
+    /// and the steps of their numbered lists (`adapter = "spec"`).
+    Spec,
+}
+
+// Written by hand rather than derived so that an unknown adapter's error
+// names the `adapter` key: serde's derived message names only the value.
+impl<'de> Deserialize<'de> for Adapter {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        match value.as_str() {
+            "spec" => Ok(Self::Spec),
+            other => Err(serde::de::Error::custom(format!(
+                "`adapter` must be `spec`, got {other:?}"
+            ))),
+        }
+    }
 }
 
 /// A team's rules: a Markdown document whose headings are rules, each
@@ -145,11 +169,6 @@ pub struct GuidanceSource {
     /// The pinned content hash: 64 lowercase hex digits. Required with
     /// `url`; with `path`, an optional pin that a changed file fails.
     pub sha256: Option<String>,
-    /// The license as written by a person (an SPDX expression or a name).
-    pub license: Option<String>,
-    /// How agents may use this source.
-    #[serde(rename = "use")]
-    pub license_class: LicenseClass,
     /// Other names citations use for this document.
     #[serde(default)]
     pub aliases: Vec<String>,
@@ -169,43 +188,26 @@ impl GuidanceSource {
             name: self.name.clone(),
             url: self.url.clone()?,
             sha256: self.sha256.clone()?,
-            license: self.license.clone(),
-            license_class: self.license_class,
             current: true,
             aliases: self.aliases.clone(),
             obsoleted_by: None,
             updated_by: None,
+            adapter: None,
         })
     }
 }
 
-/// How agents may use a source (`use` in the manifest).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LicenseClass {
-    /// May adapt code, keeping attribution and the license notice.
-    Adapt,
-    /// Describe the approach in your own words; never copy code.
-    ApproachOnly,
-    /// Normative text: quote it exactly with its pinned citation.
-    Quote,
-    /// Not indexed.
-    Excluded,
-}
-
-impl LicenseClass {
-    /// The value written in the manifest and stored in `source.license_class`.
-    pub fn as_str(self) -> &'static str {
+impl Source {
+    /// The source's `kind`, as the manifest writes it.
+    pub fn kind(&self) -> &'static str {
         match self {
-            Self::Adapt => "adapt",
-            Self::ApproachOnly => "approach_only",
-            Self::Quote => "quote",
-            Self::Excluded => "excluded",
+            Source::Git(_) => "git",
+            Source::Local(_) => "local",
+            Source::Document(_) => "document",
+            Source::Guidance(_) => "guidance",
         }
     }
-}
 
-impl Source {
     /// The source's name, when the manifest gives one.
     pub fn name(&self) -> Option<&str> {
         match self {
@@ -213,26 +215,6 @@ impl Source {
             Source::Local(local) => local.name.as_deref(),
             Source::Document(doc) => Some(&doc.name),
             Source::Guidance(rules) => Some(&rules.name),
-        }
-    }
-
-    /// The license as the manifest writes it, when it gives one.
-    pub fn license(&self) -> Option<&str> {
-        match self {
-            Source::Git(git) => git.license.as_deref(),
-            Source::Local(local) => local.license.as_deref(),
-            Source::Document(doc) => doc.license.as_deref(),
-            Source::Guidance(rules) => rules.license.as_deref(),
-        }
-    }
-
-    /// How agents may use this source.
-    pub fn license_class(&self) -> LicenseClass {
-        match self {
-            Source::Git(git) => git.license_class,
-            Source::Local(local) => local.license_class,
-            Source::Document(doc) => doc.license_class,
-            Source::Guidance(rules) => rules.license_class,
         }
     }
 }
@@ -307,21 +289,6 @@ pub enum ManifestError {
         message: String,
     },
 
-    /// A source says `use = "adapt"`, but its `license` can't be met
-    /// without a copyleft or source-available license.
-    #[error(
-        "source {source_name}: `use` is \"adapt\", but `license` {license:?} needs {}, which keeps code from being adapted; use \"approach_only\", or leave `license` out for a source you hold the rights to",
-        forbidding.join(", ")
-    )]
-    LicenseForbidsAdapt {
-        /// The source's label: its name, URL or path, else its position.
-        source_name: String,
-        /// The license as written.
-        license: String,
-        /// The licenses in it that forbid adapting.
-        forbidding: Vec<String>,
-    },
-
     /// Several versions of one document are marked current.
     #[error("document `{name}`: {count} versions have `current = true`; mark exactly one")]
     SeveralCurrent {
@@ -357,6 +324,9 @@ struct RawManifest {
     max_age_days: u32,
     #[serde(default)]
     source: Vec<toml::Table>,
+    /// `codecite-policy`'s table, taken and ignored.
+    #[serde(default, rename = "policy")]
+    _policy: Option<serde::de::IgnoredAny>,
 }
 
 fn default_max_age_days() -> u32 {
@@ -416,6 +386,9 @@ fn parse_source(
     home: Option<&Path>,
 ) -> Result<Source, ManifestError> {
     let source_name = label(index, &table);
+    // `codecite-policy`'s keys, which the index never reads.
+    table.remove("use");
+    table.remove("license");
     table.entry("kind").or_insert_with(|| "git".into());
     let mut source = Source::deserialize(table).map_err(|e| ManifestError::Source {
         source_name: source_name.clone(),
@@ -533,23 +506,13 @@ fn parse_source(
             })?,
         );
     }
-    if source.license_class() == LicenseClass::Adapt
-        && let Some(license) = source.license()
-        && let Some(forbidding) = crate::license::forbids_adapting(license)
-    {
-        return Err(ManifestError::LicenseForbidsAdapt {
-            source_name,
-            license: license.to_owned(),
-            forbidding,
-        });
-    }
     Ok(source)
 }
 
 /// Whether `s` is exactly `len` digits of lowercase hex.
 /// Compiles each role's globs on its own, so an error names the role whose
 /// glob is bad.
-fn check_roles(roles: &RoleGlobs) -> Result<(), (&'static str, String)> {
+pub(crate) fn check_roles(roles: &RoleGlobs) -> Result<(), (&'static str, String)> {
     let one = [
         (
             "test",
@@ -675,8 +638,6 @@ max_age_days = 7
 [[source]]
 url = "https://github.com/panva/openid-client"
 commit = "{COMMIT}"
-license = "MIT"
-use = "adapt"
 include = ["lib/**", "docs/**"]
 exclude = ["lib/vendor/**"]
 
@@ -684,15 +645,12 @@ exclude = ["lib/vendor/**"]
 kind = "local"
 name = "identity-model"
 path = "/srv/identity-model"
-use = "approach_only"
 
 [[source]]
 kind = "document"
 name = "openid-connect-core-1_0"
 url = "https://openid.net/specs/openid-connect-core-1_0.html"
 sha256 = "{SHA256}"
-license = "OpenID Foundation"
-use = "quote"
 current = true
 aliases = ["OIDC Core", "Core"]
 updated_by = "openid-connect-core-1_0-errata2"
@@ -709,8 +667,6 @@ updated_by = "openid-connect-core-1_0-errata2"
         assert_eq!(git.url, "https://github.com/panva/openid-client");
         assert_eq!(git.commit, COMMIT);
         assert_eq!(git.name, None);
-        assert_eq!(git.license.as_deref(), Some("MIT"));
-        assert_eq!(git.license_class, LicenseClass::Adapt);
         assert_eq!(git.include, ["lib/**", "docs/**"]);
         assert_eq!(git.exclude, ["lib/vendor/**"]);
 
@@ -718,9 +674,7 @@ updated_by = "openid-connect-core-1_0-errata2"
             panic!("{:?}", m.sources[1])
         };
         assert_eq!(local.path, Path::new("/srv/identity-model"));
-        assert_eq!(local.license, None);
         assert_eq!(m.sources[1].name(), Some("identity-model"));
-        assert_eq!(m.sources[1].license_class(), LicenseClass::ApproachOnly);
 
         let Source::Document(doc) = &m.sources[2] else {
             panic!("{:?}", m.sources[2])
@@ -734,7 +688,40 @@ updated_by = "openid-connect-core-1_0-errata2"
             doc.updated_by.as_deref(),
             Some("openid-connect-core-1_0-errata2")
         );
-        assert_eq!(doc.license_class, LicenseClass::Quote);
+        assert_eq!(doc.adapter, None);
+    }
+
+    /// A document source with `extra` lines after its required keys.
+    fn document_with(extra: &str) -> Result<Manifest, ManifestError> {
+        Manifest::parse(&manifest(&format!(
+            "[[source]]\nkind = \"document\"\nname = \"rfc9449\"\nurl = \"u\"\n\
+             sha256 = \"{SHA256}\"\ncurrent = true\n{extra}"
+        )))
+    }
+
+    #[test]
+    fn a_document_names_its_adapter() {
+        let m = document_with("adapter = \"spec\"\n").unwrap();
+        let Source::Document(doc) = &m.sources[0] else {
+            panic!("{:?}", m.sources[0])
+        };
+        assert_eq!(doc.adapter, Some(Adapter::Spec));
+
+        let m = document_with("").unwrap();
+        let Source::Document(doc) = &m.sources[0] else {
+            panic!("{:?}", m.sources[0])
+        };
+        assert_eq!(doc.adapter, None);
+
+        // An adapter codecite has no reader for fails the manifest rather
+        // than indexing the page generically.
+        let err = document_with("adapter = \"openapi\"\n").unwrap_err();
+        assert!(matches!(err, ManifestError::Source { .. }), "{err:?}");
+        let message = err.to_string();
+        assert!(
+            message.contains("`adapter` must be `spec`, got \"openapi\""),
+            "{message}"
+        );
     }
 
     #[test]
@@ -744,14 +731,13 @@ updated_by = "openid-connect-core-1_0-errata2"
         assert!(m.sources.is_empty());
 
         let m = Manifest::parse(&manifest(&format!(
-            "[[source]]\nurl = \"u\"\ncommit = \"{COMMIT}\"\nuse = \"excluded\"\n"
+            "[[source]]\nurl = \"u\"\ncommit = \"{COMMIT}\"\n"
         )))
         .unwrap();
         let Source::Git(git) = &m.sources[0] else {
             panic!()
         };
         assert!(git.include.is_empty() && git.exclude.is_empty());
-        assert_eq!(git.license_class, LicenseClass::Excluded);
     }
 
     #[test]
@@ -763,20 +749,20 @@ updated_by = "openid-connect-core-1_0-errata2"
         // `commit` belongs to git sources, so a document rejects it.
         let err = Manifest::parse(&manifest(&format!(
             "[[source]]\nkind = \"document\"\nname = \"rfc9449\"\nurl = \"u\"\n\
-             sha256 = \"{SHA256}\"\ncommit = \"{COMMIT}\"\nuse = \"quote\"\ncurrent = true\n"
+             sha256 = \"{SHA256}\"\ncommit = \"{COMMIT}\"\ncurrent = true\n"
         )))
         .unwrap_err();
         assert_eq!(
             err.to_string(),
             "source `rfc9449`: unknown field `commit`, expected one of `name`, `url`, \
-             `sha256`, `license`, `use`, `current`, `aliases`, `obsoleted_by`, `updated_by`"
+             `sha256`, `current`, `aliases`, `obsoleted_by`, `updated_by`, `adapter`"
         );
     }
 
     #[test]
     fn source_errors_name_the_source() {
         let err = Manifest::parse(&manifest(
-            "[[source]]\nkind = \"svn\"\nurl = \"https://example.com/r\"\nuse = \"adapt\"\n",
+            "[[source]]\nkind = \"svn\"\nurl = \"https://example.com/r\"\n",
         ))
         .unwrap_err();
         assert_eq!(
@@ -786,21 +772,11 @@ updated_by = "openid-connect-core-1_0-errata2"
         );
 
         let err = Manifest::parse(&manifest(
-            "[[source]]\nkind = \"local\"\npath = \"/a\"\nuse = \"adapt\"\n\
-             [[source]]\ncommit = \"x\"\nuse = \"adapt\"\n",
+            "[[source]]\nkind = \"local\"\npath = \"/a\"\n\
+             [[source]]\ncommit = \"x\"\n",
         ))
         .unwrap_err();
         assert_eq!(err.to_string(), "source #2: missing field `url`");
-
-        let err = Manifest::parse(&manifest(
-            "[[source]]\nkind = \"local\"\nname = \"me\"\npath = \"/a\"\nuse = \"copy\"\n",
-        ))
-        .unwrap_err();
-        assert!(
-            err.to_string()
-                .starts_with("source `me`: unknown variant `copy`"),
-            "{err}"
-        );
     }
 
     #[test]
@@ -834,9 +810,9 @@ updated_by = "openid-connect-core-1_0-errata2"
             &path,
             format!(
                 "name = \"s\"\n\
-                 [[source]]\nkind = \"local\"\npath = \"/src/app\"\nuse = \"adapt\"\nscip = \"../app.scip\"\n\
-                 [[source]]\nurl = \"https://example.com/r.git\"\ncommit = \"{}\"\nuse = \"adapt\"\nscip = \"/abs/r.scip\"\n\
-                 [[source]]\nkind = \"local\"\npath = \"/src/other\"\nuse = \"adapt\"\n",
+                 [[source]]\nkind = \"local\"\npath = \"/src/app\"\nscip = \"../app.scip\"\n\
+                 [[source]]\nurl = \"https://example.com/r.git\"\ncommit = \"{}\"\nscip = \"/abs/r.scip\"\n\
+                 [[source]]\nkind = \"local\"\npath = \"/src/other\"\n",
                 "a".repeat(40)
             ),
         )
@@ -862,7 +838,7 @@ updated_by = "openid-connect-core-1_0-errata2"
         // A pin needs an index, and is 64 lowercase hex digits.
         let local = |extra: &str| {
             Manifest::parse(&format!(
-                "name = \"p\"\n[[source]]\nkind = \"local\"\npath = \"/a\"\nuse = \"adapt\"\n{extra}"
+                "name = \"p\"\n[[source]]\nkind = \"local\"\npath = \"/a\"\n{extra}"
             ))
         };
         let err = local(&format!("scip_sha256 = \"{}\"\n", "a".repeat(64))).unwrap_err();
@@ -880,7 +856,7 @@ updated_by = "openid-connect-core-1_0-errata2"
         let err = Manifest::parse(
             "name = \"d\"\n[[source]]\nkind = \"document\"\nname = \"x\"\nurl = \"https://x\"\n\
              sha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\n\
-             use = \"quote\"\ncurrent = true\nscip = \"x.scip\"\n",
+             current = true\nscip = \"x.scip\"\n",
         )
         .unwrap_err();
         assert!(err.to_string().contains("scip"), "{err}");
@@ -901,8 +877,8 @@ updated_by = "openid-connect-core-1_0-errata2"
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(
             &path,
-            "name = \"g\"\n[[source]]\nkind = \"guidance\"\nname = \"r\"\npath = \"../RULES.md\"\nuse = \"quote\"\n\
-             [[source]]\nkind = \"guidance\"\nname = \"a\"\npath = \"/abs/RULES.md\"\nuse = \"quote\"\n",
+            "name = \"g\"\n[[source]]\nkind = \"guidance\"\nname = \"r\"\npath = \"../RULES.md\"\n\
+             [[source]]\nkind = \"guidance\"\nname = \"a\"\npath = \"/abs/RULES.md\"\n",
         )
         .unwrap();
         let m = Manifest::load(&path).unwrap();
@@ -928,7 +904,7 @@ updated_by = "openid-connect-core-1_0-errata2"
 
     fn git(commit: &str) -> String {
         manifest(&format!(
-            "[[source]]\nname = \"client\"\nurl = \"u\"\ncommit = \"{commit}\"\nuse = \"adapt\"\n"
+            "[[source]]\nname = \"client\"\nurl = \"u\"\ncommit = \"{commit}\"\n"
         ))
     }
 
@@ -938,8 +914,32 @@ updated_by = "openid-connect-core-1_0-errata2"
             .unwrap_or_default();
         format!(
             "[[source]]\nkind = \"document\"\nname = \"{name}\"\nurl = \"u\"\n\
-             sha256 = \"{sha256}\"\nuse = \"quote\"\n{current}"
+             sha256 = \"{sha256}\"\n{current}"
         )
+    }
+
+    #[test]
+    fn include_generated_defaults_off_and_parses() {
+        let generated = |m: &Manifest| match &m.sources[..] {
+            [Source::Git(g), Source::Local(l)] => (g.include_generated, l.include_generated),
+            other => panic!("{other:?}"),
+        };
+        let both = |extra: &str| {
+            Manifest::parse(&format!(
+                "name = \"p\"\n[[source]]\nurl = \"u\"\ncommit = \"{COMMIT}\"\n{extra}\
+                 [[source]]\nkind = \"local\"\npath = \"/a\"\n{extra}"
+            ))
+        };
+        assert_eq!(generated(&both("").unwrap()), (false, false));
+        assert_eq!(
+            generated(&both("include_generated = true\n").unwrap()),
+            (true, true)
+        );
+        let err = both("include_generate = true\n").unwrap_err();
+        assert!(
+            err.to_string().contains("unknown field `include_generate`"),
+            "{err}"
+        );
     }
 
     #[test]
@@ -1038,7 +1038,7 @@ updated_by = "openid-connect-core-1_0-errata2"
     fn parses_a_guidance_source() {
         let m = Manifest::parse(&manifest(
             "[[source]]\nkind = \"guidance\"\nname = \"house-rules\"\npath = \"/srv/app/RULES.md\"\n\
-             use = \"quote\"\naliases = [\"House Rules\"]\nscope = { languages = [\"python\"] }\n\
+             aliases = [\"House Rules\"]\nscope = { languages = [\"python\"] }\n\
              [source.rules.\"3.1\"]\npaths = [\"app/**/handlers/*.py\"]\nimports = [\"requests\"]\n",
         ))
         .unwrap();
@@ -1054,7 +1054,7 @@ updated_by = "openid-connect-core-1_0-errata2"
         assert_eq!(m.sources[0].name(), Some("house-rules"));
 
         let m = Manifest::parse(&manifest(&format!(
-            "[[source]]\nkind = \"guidance\"\nname = \"g\"\nurl = \"https://x/R.md\"\nsha256 = \"{SHA256}\"\nuse = \"adapt\"\n"
+            "[[source]]\nkind = \"guidance\"\nname = \"g\"\nurl = \"https://x/R.md\"\nsha256 = \"{SHA256}\"\n"
         )))
         .unwrap();
         let Source::Guidance(rules) = &m.sources[0] else {
@@ -1076,14 +1076,14 @@ updated_by = "openid-connect-core-1_0-errata2"
             format!("path = \"/a\"\nurl = \"u\"\nsha256 = \"{SHA256}\"\n"),
         ] {
             let err = Manifest::parse(&manifest(&format!(
-                "[[source]]\nkind = \"guidance\"\nname = \"g\"\n{origin}use = \"quote\"\n"
+                "[[source]]\nkind = \"guidance\"\nname = \"g\"\n{origin}"
             )))
             .unwrap_err();
             assert_eq!(err.to_string(), want, "{origin:?}");
         }
         // A file may be pinned too.
         let pinned = Manifest::parse(&manifest(&format!(
-            "[[source]]\nkind = \"guidance\"\nname = \"g\"\npath = \"/a\"\nsha256 = \"{SHA256}\"\nuse = \"quote\"\n"
+            "[[source]]\nkind = \"guidance\"\nname = \"g\"\npath = \"/a\"\nsha256 = \"{SHA256}\"\n"
         )))
         .unwrap();
         let Source::Guidance(rules) = &pinned.sources[0] else {
@@ -1091,7 +1091,7 @@ updated_by = "openid-connect-core-1_0-errata2"
         };
         assert!(rules.as_document().is_none());
         let err = Manifest::parse(&manifest(
-            "[[source]]\nkind = \"guidance\"\nname = \"g\"\nurl = \"u\"\nsha256 = \"abc\"\nuse = \"quote\"\n",
+            "[[source]]\nkind = \"guidance\"\nname = \"g\"\nurl = \"u\"\nsha256 = \"abc\"\n",
         ))
         .unwrap_err();
         assert!(
@@ -1103,8 +1103,7 @@ updated_by = "openid-connect-core-1_0-errata2"
 
     #[test]
     fn guidance_scopes_are_checked() {
-        let base =
-            "[[source]]\nkind = \"guidance\"\nname = \"g\"\npath = \"/a\"\nuse = \"quote\"\n";
+        let base = "[[source]]\nkind = \"guidance\"\nname = \"g\"\npath = \"/a\"\n";
         let err = Manifest::parse(&manifest(&format!(
             "{base}scope = {{ paths = [\"a/[\"] }}\n"
         )))
@@ -1140,12 +1139,12 @@ updated_by = "openid-connect-core-1_0-errata2"
     #[test]
     fn git_and_local_sources_take_role_globs() {
         let m = Manifest::parse(&manifest(&format!(
-            "[[source]]\nurl = \"u\"\ncommit = \"{COMMIT}\"\nuse = \"adapt\"\n\
+            "[[source]]\nurl = \"u\"\ncommit = \"{COMMIT}\"\n\
              [source.roles]\ntest = [\"spec/**\", \"**/*_spec.rb\"]\nexample = []\n\
              docs = [\"notes/**\"]\n\
-             [[source]]\nkind = \"local\"\npath = \"/a\"\nuse = \"adapt\"\n\
+             [[source]]\nkind = \"local\"\npath = \"/a\"\n\
              [source.roles]\nexample = [\"playground/**\"]\n\
-             [[source]]\nkind = \"local\"\npath = \"/b\"\nuse = \"adapt\"\n"
+             [[source]]\nkind = \"local\"\npath = \"/b\"\n"
         )))
         .unwrap();
         let Source::Git(git) = &m.sources[0] else {
@@ -1177,7 +1176,7 @@ updated_by = "openid-connect-core-1_0-errata2"
 
     #[test]
     fn role_globs_are_checked() {
-        let base = "[[source]]\nkind = \"local\"\nname = \"me\"\npath = \"/a\"\nuse = \"adapt\"\n";
+        let base = "[[source]]\nkind = \"local\"\nname = \"me\"\npath = \"/a\"\n";
         let err = Manifest::parse(&manifest(&format!(
             "{base}[source.roles]\ntests = [\"t/**\"]\n"
         )))
@@ -1196,14 +1195,14 @@ updated_by = "openid-connect-core-1_0-errata2"
 
         let err = Manifest::parse(&manifest(&format!(
             "[[source]]\nkind = \"document\"\nname = \"rfc\"\nurl = \"u\"\n\
-             sha256 = \"{SHA256}\"\nuse = \"quote\"\ncurrent = true\n\
+             sha256 = \"{SHA256}\"\ncurrent = true\n\
              [source.roles]\ntest = []\n"
         )))
         .unwrap_err();
         assert!(err.to_string().contains("unknown field `roles`"), "{err}");
 
         let err = Manifest::parse(&manifest(
-            "[[source]]\nkind = \"guidance\"\nname = \"g\"\npath = \"/a\"\nuse = \"quote\"\n\
+            "[[source]]\nkind = \"guidance\"\nname = \"g\"\npath = \"/a\"\n\
              [source.roles]\ntest = []\n",
         ))
         .unwrap_err();
@@ -1211,69 +1210,25 @@ updated_by = "openid-connect-core-1_0-errata2"
     }
 
     #[test]
-    fn adapt_with_a_copyleft_license_is_refused() {
-        let err = Manifest::parse(&manifest(&format!(
-            "[[source]]\nname = \"lib\"\nurl = \"u\"\ncommit = \"{COMMIT}\"\n\
-             license = \"MIT AND GPL-3.0-only\"\nuse = \"adapt\"\n"
-        )))
-        .unwrap_err();
-        assert!(
-            matches!(&err, ManifestError::LicenseForbidsAdapt { source_name, forbidding, .. }
-                if source_name == "`lib`" && *forbidding == ["GPL-3.0-only"]),
-            "{err:?}"
-        );
-        assert_eq!(
-            err.to_string(),
-            "source `lib`: `use` is \"adapt\", but `license` \"MIT AND GPL-3.0-only\" needs \
-             GPL-3.0-only, which keeps code from being adapted; use \"approach_only\", or \
-             leave `license` out for a source you hold the rights to"
-        );
-
-        // So is a license that names a copyleft id beside other text.
-        let err = Manifest::parse(&manifest(&format!(
-            "[[source]]\nname = \"lib\"\nurl = \"u\"\ncommit = \"{COMMIT}\"\n\
-             license = \"GPL-3.0-only AND IETF Trust\"\nuse = \"adapt\"\n"
-        )))
-        .unwrap_err();
-        assert!(
-            matches!(&err, ManifestError::LicenseForbidsAdapt { forbidding, .. }
-                if *forbidding == ["GPL-3.0-only"]),
-            "{err:?}"
-        );
-
-        // A local source is held to it too.
-        let err = Manifest::parse(&manifest(
-            "[[source]]\nkind = \"local\"\npath = \"/a\"\nlicense = \"AGPL-3.0-only\"\nuse = \"adapt\"\n",
+    fn use_and_license_keys_are_ignored_by_the_index_parser() {
+        // They belong to codecite-policy, which reads the same text.
+        let m = Manifest::parse(&format!(
+            "name = \"test\"\n[policy]\nlicense = true\n\
+             [[source]]\nurl = \"u\"\ncommit = \"{COMMIT}\"\nuse = \"quote\"\nlicense = \"MIT\"\n\
+             [[source]]\nkind = \"local\"\npath = \"/a\"\nuse = \"excluded\"\n\
+             [[source]]\nkind = \"document\"\nname = \"d\"\nurl = \"u\"\nsha256 = \"{SHA256}\"\n\
+             current = true\nlicense = \"IETF Trust\"\n\
+             [[source]]\nkind = \"guidance\"\nname = \"g\"\npath = \"/r.md\"\nuse = \"quote\"\n"
         ))
-        .unwrap_err();
-        assert!(
-            matches!(err, ManifestError::LicenseForbidsAdapt { .. }),
-            "{err:?}"
-        );
-    }
+        .unwrap();
+        assert_eq!(m.sources.len(), 4);
 
-    #[test]
-    fn adapt_stands_where_the_license_allows_it_or_is_not_spdx() {
-        for license in [
-            Some("MIT OR GPL-3.0-only"),
-            Some("Apache-2.0"),
-            Some("IETF Trust"),
-            None,
-        ] {
-            let line = license.map_or(String::new(), |l| format!("license = \"{l}\"\n"));
-            let m = Manifest::parse(&manifest(&format!(
-                "[[source]]\nurl = \"u\"\ncommit = \"{COMMIT}\"\n{line}use = \"adapt\"\n"
-            )));
-            assert!(m.is_ok(), "{license:?}: {m:?}");
-        }
-        // A copyleft license with any other use is the person's call.
-        for class in ["approach_only", "quote", "excluded"] {
-            let m = Manifest::parse(&manifest(&format!(
-                "[[source]]\nurl = \"u\"\ncommit = \"{COMMIT}\"\n\
-                 license = \"GPL-3.0-only\"\nuse = \"{class}\"\n"
-            )));
-            assert!(m.is_ok(), "{class}: {m:?}");
-        }
+        // An unknown key is still refused.
+        let err = Manifest::parse(&manifest(&format!(
+            "[[source]]\nurl = \"u\"\ncommit = \"{COMMIT}\"\nuse = \"quote\"\ncolour = 1\n"
+        )))
+        .unwrap_err();
+        assert!(err.to_string().contains("unknown field `colour`"), "{err}");
     }
 
     #[test]

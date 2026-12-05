@@ -11,7 +11,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::Store;
-use super::read::{instruction, pinned};
+use super::read::source_row;
 use super::search::{MAX_SEARCH_LIMIT, MAX_SNIPPET_BYTES, snippet};
 use crate::{Keyword, Language, Result, imports, imports_dependency};
 
@@ -343,8 +343,6 @@ pub struct Rule {
     pub strength: Vec<String>,
     /// What the rule applies to; empty when it applies to every file.
     pub scope: RuleScope,
-    /// How agents may use the source: `adapt`, `approach_only` or `quote`.
-    pub license_class: String,
     /// When the guidance was last indexed.
     pub indexed_at: String,
     /// The rule's first 40 lines, cut to 4 KiB, as a search snippet is.
@@ -352,10 +350,6 @@ pub struct Rule {
     /// Whether the text stops before the end of the rule. `read` its
     /// citation for all of it.
     pub truncated: bool,
-    /// For a `quote` source: quote the rule exactly, with its citation.
-    /// For an `approach_only` one: never copy it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub instruction: Option<String>,
 }
 
 /// A rule row before scope matching.
@@ -421,7 +415,7 @@ impl Store {
     /// keyword, by document name and in document order, with no scope yet.
     fn guidance_rules(&self) -> Result<Vec<RuleRow>> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT s.id, s.name, s.revision, s.license_class, s.indexed_at,
+            "SELECT s.id, s.name, s.revision, s.indexed_at, s.is_current, s.obsoleted_by,
                     c.number, c.title, c.strength,
                     coalesce(c.text, codecite_lines(t.text, c.start_line, c.end_line))
              FROM source s
@@ -433,30 +427,22 @@ impl Store {
              ORDER BY s.name, c.id",
         )?;
         let rows = stmt.query_map([], |row| {
-            let source = super::read::SourceRow {
-                id: row.get(0)?,
-                name: row.get(1)?,
-                revision: row.get(2)?,
-                license_class: row.get(3)?,
-                indexed_at: row.get(4)?,
-            };
-            let number: String = row.get(5)?;
-            let strength: String = row.get(7)?;
-            let text: String = row.get(8)?;
+            let source = source_row(row)?;
+            let number: String = row.get(6)?;
+            let strength: String = row.get(8)?;
+            let text: String = row.get(9)?;
             let (text, truncated) = snippet(&text);
             debug_assert!(text.len() <= MAX_SNIPPET_BYTES);
             let keywords: Vec<Keyword> =
                 strength.split(',').filter_map(|k| k.parse().ok()).collect();
             Ok(RuleRow {
-                source_id: source.id,
+                source_id: source.id(),
                 rule: Rule {
-                    citation: format!("{}#section-{number}", pinned(&source)),
-                    title: row.get(6)?,
+                    citation: format!("{}#section-{number}", source.pinned()),
+                    title: row.get(7)?,
                     strength: keywords.iter().map(|k| k.as_str().to_owned()).collect(),
                     scope: RuleScope::default(),
-                    instruction: instruction(&source.license_class, truncated),
-                    license_class: source.license_class,
-                    indexed_at: source.indexed_at,
+                    indexed_at: source.indexed_at().to_owned(),
                     text,
                     truncated,
                 },
@@ -574,8 +560,6 @@ mod tests {
                     kind: "document",
                     url: "https://example.com",
                     revision: RULES,
-                    license_spdx: None,
-                    license_class: "quote",
                     is_current: true,
                     obsoleted_by: None,
                     updated_by: None,
@@ -702,8 +686,6 @@ mod tests {
         assert_eq!(first.citation, "house-rules@sha256:1a2b3c4d5e6f#section-2");
         assert_eq!(first.strength, ["MUST"]);
         assert_eq!(first.scope.languages, ["python"]);
-        assert_eq!(first.license_class, "quote");
-        assert!(first.instruction.is_some());
         assert!(context.rules[2].scope.is_empty());
     }
 
@@ -762,8 +744,6 @@ mod tests {
                 kind: "document",
                 url: "u",
                 revision: RULES,
-                license_spdx: None,
-                license_class: "adapt",
                 is_current: true,
                 obsoleted_by: None,
                 updated_by: None,
@@ -803,7 +783,6 @@ mod tests {
         assert_eq!(context.omitted.len(), 5);
         assert_eq!(context.omitted[0], "big@sha256:1a2b3c4d5e6f#section-17");
         assert_eq!(context.omitted[4], "big@sha256:1a2b3c4d5e6f#section-21");
-        assert!(context.rules[0].instruction.is_none());
     }
 
     #[test]
@@ -816,8 +795,6 @@ mod tests {
             kind: "document",
             url: "u",
             revision: RULES,
-            license_spdx: None,
-            license_class: "quote",
             is_current: true,
             obsoleted_by: None,
             updated_by: None,

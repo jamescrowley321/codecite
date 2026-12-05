@@ -8,7 +8,7 @@ use rusqlite::{OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::read::{byte_prefix, copy_instruction, file_lines};
+use super::read::{byte_prefix, file_lines};
 use super::search::{MAX_SNIPPET_BYTES, Scope, code_citation, document_citation, spec_citation};
 use super::{Store, stored_role};
 use crate::{Error, Result, Role, SectionNumber};
@@ -61,8 +61,6 @@ pub struct GrepMatch {
     /// What the line's document is for: `source`, `test`, `example`,
     /// `docs` or `spec`.
     pub role: &'static str,
-    /// How agents may use the source: `adapt`, `approach_only` or `quote`.
-    pub license_class: String,
     /// When the line's source was last indexed.
     pub indexed_at: String,
     /// For code, whether the file differed from the cited commit when it
@@ -76,10 +74,6 @@ pub struct GrepMatch {
     pub text: String,
     /// Whether the byte budget cut `text` short of the whole line.
     pub truncated: bool,
-    /// For an `approach_only` source: describe the approach in your own
-    /// words, never copy the code.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub instruction: Option<String>,
 }
 
 /// A document row, as `grep` needs it.
@@ -90,7 +84,6 @@ struct DocRow {
     source: String,
     source_kind: String,
     revision: String,
-    license_class: String,
     indexed_at: String,
     /// Whether the document is stored with its text: every file, and a
     /// fetched document that is not a spec.
@@ -112,12 +105,10 @@ impl DocRow {
             citation,
             kind: kind.into(),
             role: self.role.as_str(),
-            license_class: self.license_class.clone(),
             indexed_at: self.indexed_at.clone(),
             dirty: (!self.is_fetched()).then_some(self.dirty),
             text: text.to_owned(),
             truncated,
-            instruction: copy_instruction(&self.license_class),
         }
     }
 }
@@ -159,7 +150,7 @@ impl Store {
         // file before the first one is scanned.
         let mut docs = self.conn.prepare_cached(
             "SELECT d.id, d.path, d.dirty, s.name, s.kind, s.revision,
-               s.license_class, s.indexed_at, t.document_id IS NOT NULL, d.role
+               s.indexed_at, t.document_id IS NOT NULL, d.role
              FROM document d JOIN source s ON s.id = d.source_id
              LEFT JOIN document_text t ON t.document_id = d.id
              WHERE s.is_current
@@ -177,10 +168,9 @@ impl Store {
                 source: row.get(3)?,
                 source_kind: row.get(4)?,
                 revision: row.get(5)?,
-                license_class: row.get(6)?,
-                indexed_at: row.get(7)?,
-                has_text: row.get(8)?,
-                role: stored_role(row, 9)?,
+                indexed_at: row.get(6)?,
+                has_text: row.get(7)?,
+                role: stored_role(row, 8)?,
             };
             if doc.is_fetched() && !doc.has_text {
                 self.grep_spec(&doc, &re, limit, &mut matches)?;
@@ -374,8 +364,6 @@ mod tests {
             kind,
             url: "https://example.com",
             revision,
-            license_spdx: None,
-            license_class: if kind == "document" { "quote" } else { "adapt" },
             is_current: current,
             obsoleted_by: None,
             updated_by: None,
@@ -526,7 +514,6 @@ mod tests {
         let first = &matches[0];
         assert_eq!(first.kind, "code");
         assert_eq!(first.role, "source");
-        assert_eq!(first.license_class, "adapt");
         assert_eq!(first.dirty, Some(true));
         assert_eq!(first.text, "    jti.len() > 8");
         assert!(matches!(first.citation.parse(), Ok(Citation::Code(_))));
@@ -621,7 +608,6 @@ mod tests {
         assert_eq!(matches[0].text, "2. The jti MUST be unique.");
         assert_eq!(matches[0].kind, "step");
         assert_eq!(matches[0].role, "spec");
-        assert_eq!(matches[0].license_class, "quote");
         assert_eq!(matches[0].dirty, None);
         assert_eq!(matches[2].kind, "section");
         assert!(matches!(matches[0].citation.parse(), Ok(Citation::Spec(_))));
@@ -879,7 +865,6 @@ mod tests {
                 "dirty",
                 "indexed_at",
                 "kind",
-                "license_class",
                 "role",
                 "text",
                 "truncated"

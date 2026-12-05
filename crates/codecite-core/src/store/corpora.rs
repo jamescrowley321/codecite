@@ -65,10 +65,17 @@ pub struct CorpusInfo {
     /// The manifest's `max_age_days` at that run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_age_days: Option<u32>,
-    /// Whether the index is older than its maximum age, so that queries
-    /// refuse it without `allow_stale`.
+    /// Whether any source is stale by its own rule: a git or document
+    /// source when the index is older than its maximum age, which queries
+    /// refuse without `allow_stale`; a local source when its checkout
+    /// changed since the index run, which queries only report
+    /// ([`Store::staleness`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stale: Option<bool>,
+    /// Why the corpus is stale, when it is: the index's age, or the first
+    /// changed local source and its change (`app: src/lib.rs changed`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stale_reason: Option<String>,
     /// Whether the manifest the corpus was last indexed from pins a
     /// revision the corpus doesn't hold, so it needs indexing again. Left
     /// out when that manifest can't be read. Queries still answer.
@@ -125,27 +132,54 @@ pub fn corpus_info(dir: &Path, corpus: &str, pins: Option<PinReader>) -> Result<
 /// sorted by name, in the shape [`corpora`] returns. Each carries the
 /// matched `local_root` and its `source_names`. `path` need not exist: its
 /// longest existing ancestor is resolved through symlinks. A corpus that
-/// can't be opened is left out.
+/// can't be opened is left out; [`corpora_for_skipping`] says which.
 pub fn corpora_for(dir: &Path, path: &Path, pins: Option<PinReader>) -> Result<Corpora> {
+    corpora_for_skipping(dir, path, pins).map(|(found, _)| found)
+}
+
+/// A corpus [`corpora_for_skipping`] couldn't read, so couldn't ask
+/// whether it holds the path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkippedCorpus {
+    /// The corpus's name.
+    pub corpus: String,
+    /// Why it couldn't be read.
+    pub error: String,
+}
+
+/// [`corpora_for`], plus each corpus it couldn't read (a corrupt file, or
+/// a schema this build can't read), sorted by name, so a caller can say
+/// why none matched rather than only that none did.
+pub fn corpora_for_skipping(
+    dir: &Path,
+    path: &Path,
+    pins: Option<PinReader>,
+) -> Result<(Corpora, Vec<SkippedCorpus>)> {
     let path = resolve(path);
     let mut found = Vec::new();
+    let mut skipped = Vec::new();
     for corpus in known_corpora(dir)? {
-        let Ok(store) = Store::open_read_only(&dir.join(format!("{corpus}.db"))) else {
-            continue;
+        let read = Store::open_read_only(&dir.join(format!("{corpus}.db"))).and_then(|store| {
+            let roots = store.local_roots()?;
+            let root = roots
+                .into_iter()
+                .find(|root| path.starts_with(resolve(Path::new(root))));
+            match root {
+                Some(root) => Ok(Some((root, store.all_source_names()?))),
+                None => Ok(None),
+            }
+        });
+        let (root, source_names) = match read {
+            Ok(Some(matched)) => matched,
+            Ok(None) => continue,
+            Err(e) => {
+                skipped.push(SkippedCorpus {
+                    corpus,
+                    error: e.to_string(),
+                });
+                continue;
+            }
         };
-        let Ok(roots) = store.local_roots() else {
-            continue;
-        };
-        let Some(root) = roots
-            .into_iter()
-            .find(|root| path.starts_with(resolve(Path::new(root))))
-        else {
-            continue;
-        };
-        let Ok(source_names) = store.all_source_names() else {
-            continue;
-        };
-        drop(store);
         // A file that vanished since the listing is skipped.
         let Ok(mut info) = describe(dir, corpus, pins) else {
             continue;
@@ -154,7 +188,7 @@ pub fn corpora_for(dir: &Path, path: &Path, pins: Option<PinReader>) -> Result<C
         info.source_names = Some(source_names);
         found.push(info);
     }
-    Ok(Corpora { corpora: found })
+    Ok((Corpora { corpora: found }, skipped))
 }
 
 /// `path` made absolute and resolved through symlinks as far as it exists:
@@ -190,6 +224,7 @@ fn describe(dir: &Path, corpus: String, pins: Option<PinReader>) -> Result<Corpu
         age_days: None,
         max_age_days: None,
         stale: None,
+        stale_reason: None,
         pins_stale: None,
         stale_pins: None,
         warning: None,
@@ -205,14 +240,16 @@ fn describe(dir: &Path, corpus: String, pins: Option<PinReader>) -> Result<Corpu
         };
         Ok((
             store.freshness()?,
+            store.staleness()?,
             store.source_count()?,
             stale_pins,
             store.schema_warning().map(str::to_owned),
         ))
     });
     match described {
-        Ok((freshness, sources, stale_pins, warning)) => {
-            info.stale = Some(freshness.is_stale());
+        Ok((freshness, staleness, sources, stale_pins, warning)) => {
+            info.stale = Some(staleness.stale);
+            info.stale_reason = staleness.reason;
             info.age_days = Some((freshness.age_days * 100.0).round() / 100.0);
             info.max_age_days = Some(freshness.max_age_days);
             info.indexed_at = Some(freshness.indexed_at);
@@ -240,12 +277,17 @@ fn with_causes(err: &dyn std::error::Error) -> String {
 }
 
 impl Store {
-    /// Records the manifest an index run read, as an absolute path, so the
-    /// freshness check can read its pins later without being told where it
-    /// is. A path that isn't UTF-8 can't be stored as text exactly, so it
-    /// clears the record instead, and the pins go unchecked.
+    /// Records `path` as the manifest the corpus was indexed from, outside
+    /// any run, for a fixture. An index run records it itself, in its one
+    /// transaction (see [`Store::publish_run`]). A path that isn't UTF-8
+    /// clears the record, as a run's does.
     pub fn set_manifest_path(&mut self, path: &Path) -> Result<()> {
-        match path.to_str() {
+        self.write_manifest_path(path.to_str())
+    }
+
+    /// Writes `meta.manifest_path`, or deletes it for `None`.
+    pub(crate) fn write_manifest_path(&self, path: Option<&str>) -> Result<()> {
+        match path {
             Some(path) => self.conn.execute(
                 "INSERT INTO meta (key, value) VALUES ('manifest_path', ?1)
                  ON CONFLICT (key) DO UPDATE SET value = excluded.value",
@@ -342,14 +384,13 @@ mod tests {
     use crate::SourceRecord;
     use std::fs;
 
+    /// A git source `name`, judged by the index's age.
     fn source(name: &str) -> SourceRecord<'_> {
         SourceRecord {
             name,
-            kind: "local",
+            kind: "git",
             url: "/src/app",
             revision: "0123456789abcdef0123456789abcdef01234567",
-            license_spdx: Some("MIT"),
-            license_class: "adapt",
             is_current: true,
             obsoleted_by: None,
             updated_by: None,
@@ -461,6 +502,7 @@ mod tests {
             age_days: None,
             max_age_days: None,
             stale: None,
+            stale_reason: None,
             pins_stale: None,
             stale_pins: None,
             warning: None,
@@ -480,6 +522,7 @@ mod tests {
             age_days: Some(1.25),
             max_age_days: Some(30),
             stale: Some(false),
+            stale_reason: None,
             pins_stale: None,
             stale_pins: None,
             warning: None,
@@ -607,6 +650,21 @@ mod tests {
     }
 
     #[test]
+    fn writing_no_manifest_path_forgets_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_read_write(&dir.path().join("app.db")).unwrap();
+        // Forgetting when nothing is recorded is fine.
+        store.write_manifest_path(None).unwrap();
+        store.write_manifest_path(Some("/m/app.toml")).unwrap();
+        assert_eq!(
+            store.manifest_path().unwrap(),
+            Some(PathBuf::from("/m/app.toml"))
+        );
+        store.write_manifest_path(None).unwrap();
+        assert_eq!(store.manifest_path().unwrap(), None);
+    }
+
+    #[test]
     fn a_corpus_from_before_the_scip_layer_reports_an_error() {
         // Version 13 lacks migration 14, which isn't read-compatible, so
         // `corpora` reports the file as unreadable rather than warning.
@@ -642,6 +700,7 @@ mod tests {
         let mut store = Store::open_read_write(&data.join(format!("{name}.db"))).unwrap();
         store
             .upsert_source(&SourceRecord {
+                kind: "local",
                 url: &canon(root.to_path_buf()),
                 ..source(name)
             })
@@ -723,6 +782,12 @@ mod tests {
         fs::write(data.join("broken.db"), "not a database at all").unwrap();
         let found = corpora_for(&data, &tmp.join("app/src"), None).unwrap();
         assert_eq!(names(&found), ["app"]);
+        // `corpora_for_skipping` says which it skipped, and why.
+        let (found, skipped) = corpora_for_skipping(&data, &tmp.join("app/src"), None).unwrap();
+        assert_eq!(names(&found), ["app"]);
+        assert_eq!(skipped.len(), 1, "{skipped:?}");
+        assert_eq!(skipped[0].corpus, "broken");
+        assert!(!skipped[0].error.is_empty());
         // A missing data directory holds none.
         assert!(
             corpora_for(&tmp.join("nowhere"), &tmp, None)

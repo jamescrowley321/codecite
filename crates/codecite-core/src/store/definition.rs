@@ -5,7 +5,6 @@ use rusqlite::params;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::read::copy_instruction;
 use super::search::{MAX_SEARCH_LIMIT, code_citation, name_key, snippet};
 use super::{Store, stored_role};
 use crate::{Error, Result, Role};
@@ -64,8 +63,6 @@ pub struct Definition {
     /// What the definition's file is for: `source`, `test`, `example` or
     /// `docs`.
     pub role: &'static str,
-    /// How agents may use the source: `adapt`, `approach_only` or `quote`.
-    pub license_class: String,
     /// When the definition's source was last indexed.
     pub indexed_at: String,
     /// Whether the file differed from the cited commit when it was indexed.
@@ -81,10 +78,6 @@ pub struct Definition {
     pub providers: Vec<&'static str>,
     /// How sure they are: 3 exact, 2 extracted, 1 inferred, 0 ambiguous.
     pub confidence: u8,
-    /// For an `approach_only` source: describe the approach in your own
-    /// words, never copy the code.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub instruction: Option<String>,
 }
 
 /// A matching definition, with what ranking and the qualified lookup need.
@@ -182,24 +175,21 @@ impl Store {
             let path: String = row.get(4)?;
             let source: String = row.get(6)?;
             let revision: String = row.get(7)?;
-            let text: String = row.get(10)?;
-            let role = stored_role(row, 14)?;
+            let text: String = row.get(9)?;
+            let role = stored_role(row, 13)?;
             let (snippet, snippet_truncated) = snippet(&text);
-            let provider: String = row.get(12)?;
-            let local_id: Option<String> = row.get(13)?;
+            let provider: String = row.get(11)?;
+            let local_id: Option<String> = row.get(12)?;
             let (providers, confidence) = provenance(&provider, local_id.as_deref());
-            let license_class: String = row.get(8)?;
             let start: u32 = row.get(2)?;
             let end: u32 = row.get(3)?;
             let definition = Definition {
                 citation: code_citation(&source, &revision, &path, start, end),
-                symbol: row.get(11)?,
+                symbol: row.get(10)?,
                 id: row.get(0)?,
                 kind: row.get(1)?,
                 role: role.as_str(),
-                instruction: copy_instruction(&license_class),
-                license_class,
-                indexed_at: row.get(9)?,
+                indexed_at: row.get(8)?,
                 dirty: row.get(5)?,
                 snippet,
                 snippet_truncated,
@@ -261,7 +251,7 @@ const SIMILAR_GRAPH_NAMES: &str = "SELECT DISTINCT sym.display_name FROM symbol 
 /// The definitions with one name as written, `?1`. A symbol's lines are its
 /// chunk's, which the index run wrote with it.
 const DEFINITIONS: &str = "SELECT sym.id, coalesce(sym.kind, c.kind), c.start_line, c.end_line,
-       d.path, d.dirty, s.name, s.revision, s.license_class, s.indexed_at,
+       d.path, d.dirty, s.name, s.revision, s.indexed_at,
        coalesce(c.text, codecite_lines(t.text, c.start_line, c.end_line)),
        sym.display_name, sym.provider, sym.local_id, d.role
      FROM symbol sym
@@ -499,11 +489,6 @@ mod tests {
     }
 
     fn fixture() -> (tempfile::TempDir, Store) {
-        fixture_licensed("adapt")
-    }
-
-    /// The fixture, its one source of `license_class`.
-    fn fixture_licensed(license_class: &str) -> (tempfile::TempDir, Store) {
         let dir = tempfile::tempdir().unwrap();
         let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
         let app = store
@@ -512,8 +497,6 @@ mod tests {
                 kind: "local",
                 url: "/src/app",
                 revision: HEAD,
-                license_spdx: Some("MIT"),
-                license_class,
                 is_current: true,
                 obsoleted_by: None,
                 updated_by: None,
@@ -569,7 +552,6 @@ mod tests {
         assert_eq!(def.id, "codecite . app . src/`client.rs`/Client#");
         assert_eq!(def.kind, "struct");
         assert_eq!(def.role, "source");
-        assert_eq!(def.license_class, "adapt");
         assert!(!def.dirty);
         assert_eq!(def.snippet, "pub struct Client;");
         assert_eq!(def.providers, ["treesitter"]);
@@ -585,7 +567,6 @@ mod tests {
                 "id",
                 "indexed_at",
                 "kind",
-                "license_class",
                 "providers",
                 "role",
                 "snippet",
@@ -668,9 +649,10 @@ mod tests {
         let (dir, store) = fixture();
         rusqlite::Connection::open(dir.path().join("demo.db"))
             .unwrap()
-            .execute(
-                "UPDATE meta SET value = '2026-01-01T00:00:00Z' WHERE key = 'indexed_at'",
-                [],
+            // Age decides only for a git (or document) source.
+            .execute_batch(
+                "UPDATE meta SET value = '2026-01-01T00:00:00Z' WHERE key = 'indexed_at';
+                 UPDATE source SET kind = 'git';",
             )
             .unwrap();
         let err = store.definition("Client", false).unwrap_err();
@@ -688,8 +670,6 @@ mod tests {
                 kind: "local",
                 url: "/src/app",
                 revision: HEAD,
-                license_spdx: None,
-                license_class: "adapt",
                 is_current: true,
                 obsoleted_by: None,
                 updated_by: None,
@@ -723,8 +703,6 @@ mod tests {
                 kind: "local",
                 url: "/src/app",
                 revision: HEAD,
-                license_spdx: None,
-                license_class: "adapt",
                 is_current: true,
                 obsoleted_by: None,
                 updated_by: None,
@@ -900,73 +878,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn approach_only_code_comes_with_the_instruction_not_to_copy_it() {
-        use crate::{
-            APPROACH_ONLY_INSTRUCTION, CiteOptions, GrepQuery, QUOTE_INSTRUCTION, ReadOptions,
-            SearchQuery,
-        };
-        for (class, expected) in [
-            ("approach_only", Some(APPROACH_ONLY_INSTRUCTION)),
-            ("adapt", None),
-            // A quote source's snippets carry none; its text is quoted
-            // from `read`, whose instruction says how.
-            ("quote", None),
-        ] {
-            let (_dir, store) = fixture_licensed(class);
-            let def = &store.definition("Client", false).unwrap().results[0];
-            assert_eq!(def.instruction.as_deref(), expected, "{class} definition");
-            let search = store
-                .search(&SearchQuery {
-                    text: "callback",
-                    language: None,
-                    path: None,
-                    only: None,
-                    limit: 5,
-                    allow_stale: false,
-                })
-                .unwrap();
-            assert!(!search.is_empty());
-            for hit in &search {
-                assert_eq!(hit.instruction.as_deref(), expected, "{class} search");
-            }
-            let grep = store
-                .grep(&GrepQuery {
-                    pattern: "callback",
-                    fixed: true,
-                    ignore_case: false,
-                    language: None,
-                    path: None,
-                    only: None,
-                    limit: 5,
-                    allow_stale: false,
-                })
-                .unwrap();
-            assert!(!grep.is_empty());
-            for found in &grep {
-                assert_eq!(found.instruction.as_deref(), expected, "{class} grep");
-            }
-            // The field is left out of the JSON when there is none.
-            let json = serde_json::to_value(def).unwrap();
-            assert_eq!(json.get("instruction").is_some(), expected.is_some());
-            let options = ReadOptions {
-                max_lines: 80,
-                allow_stale: false,
-            };
-            let read = store.read(&def.citation, &options).unwrap();
-            let cite = store
-                .cite(&def.citation, &CiteOptions { allow_stale: false })
-                .unwrap();
-            if class == "quote" {
-                assert_eq!(read.instruction.as_deref(), Some(QUOTE_INSTRUCTION));
-                assert_eq!(cite.instruction.as_deref(), Some(QUOTE_INSTRUCTION));
-                continue;
-            }
-            assert_eq!(read.instruction.as_deref(), expected, "{class} read");
-            assert_eq!(cite.instruction.as_deref(), expected, "{class} cite");
-        }
-    }
-
     /// A source whose globs make `spec/` its tests, so `spec/client.rs`
     /// is a test though no convention says so, and `tests/client.rs` is
     /// source.
@@ -983,8 +894,6 @@ mod tests {
                 kind: "local",
                 url: "/src/app",
                 revision: HEAD,
-                license_spdx: Some("MIT"),
-                license_class: "adapt",
                 is_current: true,
                 obsoleted_by: None,
                 updated_by: None,

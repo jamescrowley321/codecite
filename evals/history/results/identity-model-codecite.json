@@ -76,7 +76,7 @@
       "id": "identity-model-pr899-title",
       "rank": 1,
       "text": "refactor(fastapi)!: move OIDCSettings.from_env to an optional helper; accept http_client",
-      "top": "identity-model@f1456691dd86029efaa4424d6080508b93d940df:py/packages/fastapi-identity-model/fastapi_identity_model/config.py#L16-L86"
+      "top": "identity-model@f1456691dd86029efaa4424d6080508b93d940df:py/packages/fastapi-identity-model/fastapi_identity_model/config.py#L56-L86"
     },
     {
       "class": "history-title",

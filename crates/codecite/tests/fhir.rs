@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use codecite_index::{LicenseClass, Manifest, Source};
+use codecite_index::{Manifest, Source};
 
 #[test]
 fn the_manifest_lists_the_servers_and_the_r4_pages() {
@@ -18,13 +18,9 @@ fn the_manifest_lists_the_servers_and_the_r4_pages() {
     for source in &manifest.sources {
         match source {
             Source::Git(git) => {
-                assert_eq!(git.license_class, LicenseClass::Adapt, "{}", git.url);
-                assert!(git.license.is_some(), "{}", git.url);
                 repositories.push(git.url.as_str());
             }
             Source::Document(doc) => {
-                assert_eq!(doc.license_class, LicenseClass::Quote, "{}", doc.name);
-                assert_eq!(doc.license.as_deref(), Some("CC0-1.0"), "{}", doc.name);
                 assert!(doc.current, "{}", doc.name);
                 assert!(
                     doc.url.starts_with("https://hl7.org/fhir/R4/"),

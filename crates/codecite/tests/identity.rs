@@ -13,7 +13,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use codecite_index::{LicenseClass, Manifest, Source};
+use codecite_index::{Manifest, Source};
 
 /// The workspace root, where `corpora/` lives.
 fn workspace() -> PathBuf {
@@ -33,8 +33,6 @@ fn the_manifest_lists_identity_model_and_the_specs() {
         panic!("the first source is identity-model's checkout");
     };
     assert!(local.path.ends_with("repos/auth/identity-model"));
-    assert_eq!(local.license.as_deref(), Some("Apache-2.0"));
-    assert_eq!(local.license_class, LicenseClass::Adapt);
 
     let documents: Vec<_> = manifest
         .sources
@@ -45,10 +43,6 @@ fn the_manifest_lists_identity_model_and_the_specs() {
         })
         .collect();
     assert_eq!(documents.len() + 1, manifest.sources.len());
-    for doc in &documents {
-        assert_eq!(doc.license_class, LicenseClass::Quote, "{}", doc.name);
-        assert!(doc.license.is_some(), "{}", doc.name);
-    }
 
     // The final FAPI, CIBA, JARM and eKYC & IDA specs, one version each.
     for name in [

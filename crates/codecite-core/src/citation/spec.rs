@@ -7,10 +7,20 @@ use super::{CitationError, parse_number};
 
 /// Whether `s` is a spec document name: non-empty ASCII letters, digits,
 /// `-`, `_` and `.`.
-pub(super) fn is_doc_name(s: &str) -> bool {
+pub fn is_doc_name(s: &str) -> bool {
     !s.is_empty()
         && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+/// What a spec citation points at inside its document.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum SpecTarget {
+    /// A numbered section, such as `3.1.3.7`.
+    Section(SectionNumber),
+    /// The document's own anchor, such as `IDTokenValidation` or
+    /// `appendix-B`, from a URL.
+    Anchor(String),
 }
 
 /// The first 12 lowercase hex digits of a spec document's SHA-256.

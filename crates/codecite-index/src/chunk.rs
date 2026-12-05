@@ -7,15 +7,16 @@ mod text;
 
 pub use code::ChunkerError;
 pub use codecite_core::Language;
-pub(crate) use text::{Heading, Lines, Slugs, markdown_headings, sections, sections_at};
+pub(crate) use text::{Heading, Lines, markdown_headings, sections, sections_at};
 
 /// The version of the chunker's output. Raise it whenever the same file
 /// splits into different chunks, so each index run records which chunker
 /// wrote the corpus. Prerelease builds used 4–6 for earlier C typedef behavior;
 /// 8 adds class properties holding a function, prototype methods, C
 /// function-like macros and file-scope tables, and drops methods of unnamed
-/// object literals.
-pub const CHUNKER_VERSION: u32 = 8;
+/// object literals; 9 leaves nested definitions inside their parent once a
+/// file's chunks pass [`CHUNK_BYTES_FACTOR`] times its size.
+pub const CHUNKER_VERSION: u32 = 9;
 
 /// The longest window, in lines.
 pub const WINDOW_LINES: u32 = 60;
@@ -159,15 +160,42 @@ impl Chunker {
     /// section, which is every line in a file of another language, become
     /// windows.
     pub fn chunk<'a>(&mut self, path: &str, text: &'a str) -> Vec<Chunk<'a>> {
-        let lines = text::Lines::new(text);
-        let chunks = match Language::detect(path, text) {
-            Some(Language::Markdown) => text::sections(&lines),
-            Some(Language::Html) => text::html_sections(&lines),
-            Some(language) => self.code.chunk(language, &lines),
-            None => Vec::new(),
-        };
-        with_windows(&lines, chunks)
+        self.chunk_file(path, text).chunks
     }
+
+    /// [`Chunker::chunk`], plus whether any nested definition stayed inside
+    /// its parent because the chunks' text would have passed
+    /// [`CHUNK_BYTES_FACTOR`] times the file's size.
+    pub fn chunk_file<'a>(&mut self, path: &str, text: &'a str) -> Chunks<'a> {
+        let lines = text::Lines::new(text);
+        let (chunks, flattened) = match Language::detect(path, text) {
+            Some(Language::Markdown) => (text::sections(&lines), false),
+            Some(Language::Html) => (text::html_sections(&lines), false),
+            Some(language) => self.code.chunk(language, &lines),
+            None => (Vec::new(), false),
+        };
+        Chunks {
+            chunks: with_windows(&lines, chunks),
+            flattened,
+        }
+    }
+}
+
+/// How many times its file's size a code file's chunks may hold between
+/// them. Nested chunks repeat their parent's text, so a minified bundle of
+/// deeply nested functions on a few long lines would otherwise store the
+/// file once per function.
+pub const CHUNK_BYTES_FACTOR: usize = 4;
+
+/// What [`Chunker::chunk_file`] gives: the chunks, and whether the
+/// chunk-byte cap folded any nested definition into its parent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chunks<'a> {
+    /// The chunks, ordered as [`Chunker::chunk`] orders them.
+    pub chunks: Vec<Chunk<'a>>,
+    /// Whether a nested definition was left inside its parent because of
+    /// [`CHUNK_BYTES_FACTOR`].
+    pub flattened: bool,
 }
 
 /// `chunks` plus a window over every run of lines no chunk covers, ordered
@@ -936,15 +964,45 @@ mod tests {
     }
 
     #[test]
-    fn deep_nesting_stops_at_the_depth_limit() {
-        // 20,000 nested functions, 180 KB: quadratic memory would need gigabytes.
+    fn deep_nesting_stops_at_the_depth_limit_and_the_cap() {
+        // 20,000 nested functions, 180 KB: quadratic memory would need
+        // gigabytes. Each nested chunk repeats most of the file, so the
+        // chunk-byte cap stops them well before the depth limit does.
         let depth = 20_000;
         let text = "fn f() {\n".repeat(depth) + &"}\n".repeat(depth);
         let mut chunker = Chunker::new().unwrap();
-        let chunks = chunker.chunk("deep.rs", &text);
-        assert_eq!(chunks.len(), code::MAX_DEPTH);
-        let deepest = chunks.last().unwrap().symbol.as_ref().unwrap();
-        assert_eq!(deepest.descriptor, "f().".repeat(code::MAX_DEPTH));
+        let got = chunker.chunk_file("deep.rs", &text);
+        assert!(got.flattened);
+        assert!(got.chunks.len() <= code::MAX_DEPTH);
+        let bytes: usize = got.chunks.iter().map(|c| c.text.len()).sum();
+        assert!(bytes <= CHUNK_BYTES_FACTOR * text.len(), "{bytes}");
+        let deepest = got.chunks.last().unwrap().symbol.as_ref().unwrap();
+        assert_eq!(deepest.descriptor, "f().".repeat(got.chunks.len()));
+    }
+
+    #[test]
+    fn nested_chunks_stop_at_four_times_the_file_size() {
+        // A minified bundle: one line holding 200 nested functions. Every
+        // nested chunk's text is that whole line, so keeping them all would
+        // store the file 200 times over.
+        let text = "function f(){".repeat(200) + &"}".repeat(200) + "\n";
+        let mut chunker = Chunker::new().unwrap();
+        let got = chunker.chunk_file("bundle.js", &text);
+        assert!(got.flattened);
+        let bytes: usize = got.chunks.iter().map(|c| c.text.len()).sum();
+        assert!(
+            bytes <= CHUNK_BYTES_FACTOR * text.len(),
+            "{bytes} > 4 x {}",
+            text.len()
+        );
+        // The top-level definition is always kept.
+        assert_eq!(got.chunks[0].symbol.as_ref().unwrap().descriptor, "f().");
+        // An ordinary file stays under the cap and keeps its outline.
+        let text = "function a() {\n  function b() {}\n}\n";
+        let got = chunker.chunk_file("small.js", text);
+        assert!(!got.flattened);
+        assert_eq!(got.chunks, chunker.chunk("small.js", text));
+        assert_eq!(got.chunks.len(), 2);
     }
 
     #[test]

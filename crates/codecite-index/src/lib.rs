@@ -8,16 +8,17 @@
 //! and [`Clones`] keeps a partial clone of each git source's repository.
 //! [`index_corpus`] fetches a corpus's documents and pinned commits, runs the
 //! other steps over its local sources and git sources' checkouts, splits
-//! each document into spec sections and steps, and writes the result into
-//! its store.
+//! each document source with `adapter = "spec"` into spec sections and steps
+//! through `codecite-spec` (any other page splits at its own headings), and
+//! writes the result into its store.
 
 mod add;
-pub use add::{Added, add_sources};
+pub use add::{Added, Detector, add_sources};
 
 mod chunk;
 pub use chunk::{
-    CHUNKER_VERSION, Chunk, ChunkKind, Chunker, ChunkerError, Language, Symbol, SymbolKind,
-    WINDOW_LINES,
+    CHUNK_BYTES_FACTOR, CHUNKER_VERSION, Chunk, ChunkKind, Chunker, ChunkerError, Chunks, Language,
+    Symbol, SymbolKind, WINDOW_LINES,
 };
 
 mod clone;
@@ -35,15 +36,20 @@ mod guidance;
 pub use guidance::{GuidanceError, GuidanceRule, split_guidance};
 
 mod index;
-pub use index::{IndexSummary, MAX_MANIFEST_SIZE, index_corpus, manifest_pins, pins};
-
-mod license;
-pub use license::{DetectedLicense, detect_license};
+pub use index::{
+    IndexSummary, MAX_MANIFEST_SIZE, SkipSet, index_corpus, manifest_pins, manifest_pins_skipping,
+    pins,
+};
 
 mod manifest;
 pub use manifest::{
-    DocumentSource, GitSource, GuidanceSource, LicenseClass, LocalSource, Manifest, ManifestError,
+    Adapter, DocumentSource, GitSource, GuidanceSource, LocalSource, Manifest, ManifestError,
     Source,
+};
+
+mod repo;
+pub use repo::{
+    CONFIG_FILE, NamedBy, RepoConfig, RepoCorpus, RepoError, main_checkout, work_tree_root,
 };
 
 #[cfg(test)]
@@ -54,11 +60,6 @@ mod test_server;
 
 mod scip;
 pub use scip::{MAX_SCIP_SIZE, ScipError, decode_scip, read_scip, read_scip_bytes};
-
-mod spec;
-pub use spec::{
-    SpecDocument, SpecError, SpecFormat, SpecRelations, SpecSection, SpecStep, split_spec,
-};
 
 mod walk;
 pub use walk::{

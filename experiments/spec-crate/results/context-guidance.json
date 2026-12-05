@@ -1,0 +1,5 @@
+{
+ "exit": 0,
+ "stdout": "{\"imports\":[\"requests\"],\"language\":\"python\",\"path\":\"src/app.py\",\"rules\":[{\"citation\":\"house-rules@sha256:67906972707a#section-1\",\"indexed_at\":\"<indexed_at>\",\"instruction\":\"Quote this text exactly, with its citation; never paraphrase it.\",\"license_class\":\"quote\",\"scope\":{\"languages\":[\"python\"]},\"strength\":[\"MUST\"],\"text\":\"## 1. Use httpx for HTTP\\n\\n<!-- codecite-scope\\nlanguages = [\\\"python\\\"]\\n-->\\n\\nCode MUST use `httpx`, not `requests`, for outbound HTTP.\",\"title\":\"Use httpx for HTTP\",\"truncated\":false},{\"citation\":\"house-rules@sha256:67906972707a#section-2\",\"indexed_at\":\"<indexed_at>\",\"instruction\":\"Quote this text exactly, with its citation; never paraphrase it.\",\"license_class\":\"quote\",\"scope\":{},\"strength\":[\"SHOULD\"],\"text\":\"## 2. Log with structlog\\n\\nServices SHOULD log through `structlog`.\",\"title\":\"Log with structlog\",\"truncated\":false}],\"total\":2}\n",
+ "stderr": ""
+}
