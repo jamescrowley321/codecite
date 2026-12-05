@@ -122,14 +122,22 @@ if [[ "$KIND" == repo-questions ]]; then
   # the image (ONE_COMMIT), and the `eval` corpus is that commit. The
   # repository is the local clone the env named by repo.env holds, else
   # repo.default. No CodeGraph index (CODEGRAPH_INDEX=0): the task refuses
-  # CodeGraph arms.
-  read -r NAME COMMIT REPO < <(python3 -c '
+  # CodeGraph arms. When task.json names `changes`, the tree is changed on
+  # purpose first (changed_tree.py apply, then check), so an answer from
+  # memory of the real tree is wrong; the changes file stays out of build/.
+  read -r NAME COMMIT REPO CHANGES < <(python3 -c '
 import json, os, sys
-r = json.load(open(sys.argv[1]))["repo"]
-print(r["name"], r["commit"], os.path.expanduser(os.environ.get(r["env"]) or r["default"]))' "$TASK/task.json")
+t = json.load(open(sys.argv[1])); r = t["repo"]
+print(r["name"], r["commit"], os.path.expanduser(os.environ.get(r["env"]) or r["default"]), t.get("changes") or "-")' "$TASK/task.json")
   git -C "$REPO" cat-file -e "$COMMIT^{commit}" 2>/dev/null || { echo "prepare: $REPO has no commit $COMMIT" >&2; exit 1; }
   mkdir "$HERE/build/project"
   git -C "$REPO" archive "$COMMIT" | tar -x -C "$HERE/build/project"
+  if [[ "$CHANGES" != - ]]; then
+    for step in apply check; do
+      python3 -I "$REPO_ROOT/evals/src/codecite_evals/changed_tree.py" "$step" "$TASK/$CHANGES" "$HERE/build/project" >&2 \
+        || { echo "prepare: changed_tree.py $step failed for $TASK_ID" >&2; exit 1; }
+    done
+  fi
   : >"$HERE/build/documents.toml"; : >"$HERE/build/specs.tsv"; : >"$HERE/build/warm.sh"
   echo "$COMMIT" >"$HERE/build/COMMIT"
   printf 'name = "eval"\n\n[[source]]\nkind = "git"\nname = "%s"\nurl = "/work/project"\ncommit = "@COMMIT@"\n' "$NAME" >"$HERE/build/corpus.toml"

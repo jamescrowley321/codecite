@@ -123,15 +123,16 @@ def apply(changes: list[dict], tree: Path) -> None:
         cid = c["id"]
         if c["kind"] == "rename":
             pairs = [(c["old"], c["new"])] + [(a["old"], a["new"]) for a in c.get("also", [])]
-            news = [(new, word(new)) for _, new in pairs]
+            news = [(new, new.encode(), word(new)) for _, new in pairs]
             for rel, data in files(tree):
-                for new, pat in news:
-                    if pat.search(data):
+                for new, raw, pat in news:
+                    # The plain find first: the whole-word regex is slow over a kernel.
+                    if raw in data and pat.search(data):
                         raise ChangeError(f"{cid}: `{new}` is already in {rel}")
             for old, new in pairs:
-                pat = word(old)
+                pat, raw = word(old), old.encode()
                 for rel, data in files(tree):
-                    if pat.search(data):
+                    if raw in data and pat.search(data):
                         (tree / rel).write_bytes(pat.sub(new.encode(), data))
                 for rel in sorted(paths(tree), key=lambda p: -len(p.parts)):
                     if pat.search(rel.name.encode()):
@@ -202,8 +203,10 @@ def check(changes: list[dict], tree: Path) -> list[str]:
                 elif not e["replace"] and e["find"].encode() in data:
                     failures.append(f"{cid}: {e['path']} still has `{e['find'][:60]}`")
         if c["kind"] == "value":
-            name, old = word(c["name"]), word(c["old"])
+            name, old, raw = word(c["name"]), word(c["old"]), c["name"].encode()
             for rel, data in files(tree):
+                if raw not in data:
+                    continue
                 for line in data.splitlines():
                     if name.search(line) and old.search(line):
                         failures.append(f"{cid}: {rel} states `{c['name']}` with the old value {c['old']}")
