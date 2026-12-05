@@ -69,6 +69,10 @@ pub struct GitSource {
     /// generated or vendored, which are skipped by default.
     #[serde(default)]
     pub include_generated: bool,
+    /// The size in bytes above which a file is skipped; `None` keeps the
+    /// walk's default ([`crate::DEFAULT_MAX_FILE_SIZE`]).
+    #[serde(default, deserialize_with = "crate::walk::deserialize_file_size")]
+    pub max_file_size: Option<u64>,
 }
 
 /// A working tree indexed in place, without fetching.
@@ -99,6 +103,10 @@ pub struct LocalSource {
     /// generated or vendored, which are skipped by default.
     #[serde(default)]
     pub include_generated: bool,
+    /// The size in bytes above which a file is skipped; `None` keeps the
+    /// walk's default ([`crate::DEFAULT_MAX_FILE_SIZE`]).
+    #[serde(default, deserialize_with = "crate::walk::deserialize_file_size")]
+    pub max_file_size: Option<u64>,
 }
 
 /// A document (a spec, an RFC) fetched by URL and pinned by its hash.
@@ -940,6 +948,54 @@ updated_by = "openid-connect-core-1_0-errata2"
             err.to_string().contains("unknown field `include_generate`"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn max_file_size_defaults_off_and_parses_bytes_or_units() {
+        let sizes = |m: &Manifest| match &m.sources[..] {
+            [Source::Git(g), Source::Local(l)] => (g.max_file_size, l.max_file_size),
+            other => panic!("{other:?}"),
+        };
+        let both = |extra: &str| {
+            Manifest::parse(&format!(
+                "name = \"p\"\n[[source]]\nurl = \"u\"\ncommit = \"{COMMIT}\"\n{extra}\
+                 [[source]]\nkind = \"local\"\npath = \"/a\"\n{extra}"
+            ))
+        };
+        assert_eq!(sizes(&both("").unwrap()), (None, None));
+        for (value, bytes) in [
+            ("4096", 4096),
+            ("\"4096\"", 4096),
+            ("\"12 B\"", 12),
+            ("\"512 KiB\"", 512 * 1024),
+            ("\"100MiB\"", 100 * 1024 * 1024),
+            ("\"0.5 GiB\"", 512 * 1024 * 1024),
+            ("\"100 MB\"", 100_000_000),
+            ("\"1GB\"", 1_000_000_000),
+            ("\"1.005 KB\"", 1005),
+            ("\".5 KB\"", 500),
+        ] {
+            let m = both(&format!("max_file_size = {value}\n")).unwrap();
+            assert_eq!(sizes(&m), (Some(bytes), Some(bytes)), "{value}");
+        }
+        for value in [
+            "0",
+            "-1",
+            "\"0 MiB\"",
+            "\"100 mb\"",
+            "\"1.5 GB\"",
+            "\"MiB\"",
+            "\"1 GiB\"",
+            &(crate::MAX_FILE_SIZE_LIMIT + 1).to_string(),
+            "1.5",
+            "\"1.0005 KB\"",
+            "\"1. KB\"",
+            "\". KB\"",
+            "\"1.2.3 KB\"",
+        ] {
+            let err = both(&format!("max_file_size = {value}\n")).unwrap_err();
+            assert!(err.to_string().contains("max_file_size"), "{value}: {err}");
+        }
     }
 
     #[test]

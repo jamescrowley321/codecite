@@ -561,6 +561,7 @@ fn walk_git(
         scip_sha256: None,
         roles: git.roles.clone(),
         include_generated: git.include_generated,
+        max_file_size: git.max_file_size,
     };
     let mut tree = walk_local(&checkout, options)?;
     for file in &mut tree.files {
@@ -619,10 +620,14 @@ fn index_tree(
     let stored = store.stored_documents(source_id)?;
     let mut kept = HashSet::new();
     for file in &tree.files {
-        let bytes = match read(&tree.root, &file.path)? {
-            Some(bytes) => bytes,
-            None => {
+        let bytes = match read(&tree.root, &file.path, tree.max_file_size)? {
+            Read::Bytes(bytes) => bytes,
+            Read::Gone => {
                 *summary.skipped.entry(SkipReason::Deleted).or_default() += 1;
+                continue;
+            }
+            Read::TooBig => {
+                *summary.skipped.entry(SkipReason::Oversized).or_default() += 1;
                 continue;
             }
         };
@@ -683,7 +688,17 @@ fn index_tree(
                 })
                 .collect(),
         };
-        summary.chunks += store.write_split_document(source_id, &document, CHUNKER_VERSION)?;
+        // A row SQLite can't hold (its limit is 1 GB, and a chunk's search
+        // terms can run to twice its text) skips the file: the write's own
+        // savepoint has rolled it back, so the rest of the run goes on.
+        match store.write_split_document(source_id, &document, CHUNKER_VERSION) {
+            Ok(chunks) => summary.chunks += chunks,
+            Err(err) if err.is_too_big() => {
+                *summary.skipped.entry(SkipReason::Oversized).or_default() += 1;
+                continue;
+            }
+            Err(err) => return Err(err.into()),
+        }
         summary.written += 1;
         kept.insert(file.path.as_str());
     }
@@ -1063,15 +1078,37 @@ fn spec_chunks<'a>(
 }
 
 /// Reads a walked file, or `None` when it was deleted after the walk.
-fn read(root: &Path, path: &str) -> Result<Option<Vec<u8>>> {
-    match std::fs::read(root.join(path)) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(source) => Err(Error::ReadFile {
-            path: root.join(path),
-            source,
-        }),
-    }
+/// What reading a walked file found.
+enum Read {
+    Bytes(Vec<u8>),
+    /// Deleted since the walk.
+    Gone,
+    /// Grew past the source's `max_file_size` since the walk.
+    TooBig,
+}
+
+/// Reads a walked file, never more than `max` bytes of it.
+fn read(root: &Path, path: &str, max: u64) -> Result<Read> {
+    use std::io::Read as _;
+
+    let failed = |source| Error::ReadFile {
+        path: root.join(path),
+        source,
+    };
+    let file = match std::fs::File::open(root.join(path)) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Read::Gone),
+        Err(source) => return Err(failed(source)),
+    };
+    let mut bytes = Vec::new();
+    file.take(max.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(failed)?;
+    Ok(if bytes.len() as u64 > max {
+        Read::TooBig
+    } else {
+        Read::Bytes(bytes)
+    })
 }
 
 impl fmt::Display for IndexSummary {
@@ -1199,6 +1236,7 @@ mod tests {
             scip_sha256: None,
             roles: Default::default(),
             include_generated: false,
+            max_file_size: None,
         })
     }
 
@@ -1246,6 +1284,7 @@ mod tests {
             scip_sha256: None,
             roles: Default::default(),
             include_generated: false,
+            max_file_size: None,
         })
     }
 
@@ -2237,6 +2276,64 @@ mod tests {
         assert!(
             matches!(&err, Error::DuplicateSource { name } if name == "app"),
             "{err:?}"
+        );
+    }
+
+    #[test]
+    fn a_git_source_max_file_size_skips_larger_files() {
+        let repo = fixture();
+        repo.write("big.txt", "word ".repeat(40));
+        repo.commit_all(&["big.txt"]);
+        let remote = Remote::new();
+        let commit = repo.push(&remote, "main");
+        let mut source = git(&remote, &commit);
+        let Source::Git(ref mut g) = source else {
+            unreachable!()
+        };
+        g.max_file_size = Some(150);
+        let corpus = Corpus::new();
+        let summary = corpus.index(&manifest(vec![source]));
+
+        assert_eq!(summary.skipped[&SkipReason::Oversized], 1);
+        assert!(!corpus.chunk_ids().contains_key("big.txt"));
+
+        let corpus = Corpus::new();
+        corpus.index(&manifest(vec![git(&remote, &commit)]));
+        assert!(corpus.chunk_ids().contains_key("big.txt"));
+    }
+
+    #[test]
+    fn a_file_read_stops_past_the_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("f"), "12345").unwrap();
+        assert!(matches!(read(dir.path(), "f", 5).unwrap(), Read::Bytes(b) if b == b"12345"));
+        assert!(matches!(read(dir.path(), "f", 4).unwrap(), Read::TooBig));
+        assert!(matches!(read(dir.path(), "gone", 4).unwrap(), Read::Gone));
+    }
+
+    #[test]
+    fn a_row_too_big_for_sqlite_skips_the_file_and_the_run_goes_on() {
+        let repo = fixture();
+        repo.write("big.txt", "word ".repeat(400));
+        repo.commit_all(&["big.txt"]);
+        let corpus = Corpus::new();
+        let mut store = Store::open_read_write(&corpus.path()).unwrap();
+        store.set_length_limit(1000).unwrap();
+        let summary = index_corpus(
+            &mut store,
+            &manifest(vec![local(&repo, Some("app"))]),
+            None,
+            &WalkOptions::default(),
+            &Fetcher::new(corpus.dir.path().join("cache")),
+            &Clones::new(corpus.dir.path().join("repos")),
+            &BTreeSet::new(),
+        )
+        .unwrap();
+
+        assert_eq!(summary.skipped[&SkipReason::Oversized], 1);
+        assert_eq!(
+            corpus.chunk_ids().keys().collect::<Vec<_>>(),
+            ["README.md", "notes.txt", "src/lib.rs"]
         );
     }
 
