@@ -38,7 +38,6 @@ Every source is handled the same way. Code splits at its definitions and documen
 ## Prior art
 
 - [CodeGraph](https://github.com/colbymchenry/codegraph), a local SQLite symbol and call graph with an MCP server, is the graph tool codecite benchmarks against.
-- [XERJ](https://github.com/xerj-org/xerj), a Rust search engine with an MCP server, covers similar ground with more features. It is a target to beat.
 - [Graphify](https://github.com/Graphify-Labs/Graphify) tags each edge with how it was found, the model for codecite's confidence-tagged edges.
 
 ## Architecture
