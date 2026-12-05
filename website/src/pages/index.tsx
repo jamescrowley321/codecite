@@ -91,8 +91,8 @@ const POINTS: {title: string; body: ReactNode}[] = [
     title: 'The definition, not every mention',
     body: (
       <>
-        Code is split at its definitions, and a name that matches a
-        definition ranks it first. <code>validate token</code> also finds{' '}
+        Code is split at its definitions, and a definition whose name
+        matches the query is lifted toward the top. <code>validate token</code> also finds{' '}
         <code>validateToken</code> and <code>validate_token</code>.
       </>
     ),
@@ -101,7 +101,7 @@ const POINTS: {title: string; body: ReactNode}[] = [
     title: 'A short list, not every match',
     body: (
       <>
-        A search returns the best five results by default, each with a capped
+        A search returns the top five results by default, each with a capped
         snippet, so a common name doesn&rsquo;t print thousands of lines.
         Agents use it over the CLI, an MCP server or the Claude Code plugin.
         It doesn&rsquo;t yet cut an agent&rsquo;s total tokens: in the A/B
@@ -116,7 +116,9 @@ const POINTS: {title: string; body: ReactNode}[] = [
         One binary and one SQLite file per index, no server and no
         telemetry. The Linux kernel ({fmt(N.linux_files)} files,{' '}
         {millions(N.linux_chunks)} chunks) indexes in about {minutes} minutes,
-        and a search there answers in about {N.linux_search_p50_ms} ms.
+        and a search there for <code>vfs_read</code> takes about{' '}
+        {N.linux_search_p50_ms} ms with the index in memory, and about one
+        to two seconds from a cold cache.
       </>
     ),
   },
@@ -124,10 +126,11 @@ const POINTS: {title: string; body: ReactNode}[] = [
     title: 'Measured, losses included',
     body: (
       <>
-        Changes are judged on benchmarks that give the same answer every run:
-        retrieval recall on labelled queries, file history against{' '}
-        <code>git grep</code>, and speed against <code>rg</code>. Where
-        codecite loses, the results say so.
+        CI reports benchmarks that give the same answer every run on each
+        code change: retrieval recall on labelled queries and file history
+        against <code>git grep</code>. They don&rsquo;t block a merge yet.
+        Speed against <code>rg</code> is measured on large and small
+        repositories. Where codecite loses, the results say so.
       </>
     ),
   },
@@ -157,7 +160,7 @@ const DOCS: {to: string; title: string; body: string}[] = [
   {
     to: '/docs/evals',
     title: 'Evaluation',
-    body: 'How codecite is tested against agents working without it.',
+    body: 'The retrieval and file-history benchmarks, and the A/B eval of agents with and without codecite.',
   },
   {
     to: '/docs/design',
@@ -179,7 +182,7 @@ export default function Home(): ReactNode {
             </h1>
             <p className={styles.lede}>
               codecite indexes a repository and answers with the functions,
-              types and doc sections that match, best first. Every hit cites
+              types and doc sections whose words match, ranked. Every hit cites
               its file, commit and lines, and <code>read</code> turns that
               citation back into the exact text. Below, it searches the Linux
               kernel.
@@ -228,9 +231,10 @@ export default function Home(): ReactNode {
               No guessing
             </h2>
             <p className={styles.prose}>
-              When a name has several definitions, codecite lists every one
-              and says so, rather than picking one. A citation that doesn&rsquo;t
-              name exactly one span is an error listing the candidates.
+              When a name has several definitions, codecite counts them, lists
+              them (up to 50) and marks the name ambiguous, rather than picking
+              one. A citation that doesn&rsquo;t name exactly one span is an
+              error, never a guess, and lists the candidates it can find.
             </p>
             <Terminal names={['def-probe']} label="codecite def listing the definitions of probe, marked ambiguous" />
           </div>
@@ -250,9 +254,11 @@ export default function Home(): ReactNode {
               ))}
             </p>
             <p className={styles.prose}>
-              A citation names the commit, so it means the same lines tomorrow
-              as today. An agent builds on that text instead of a paraphrase,
-              and a reviewer can check it.
+              A citation names the commit it was indexed at. Once the index
+              moves to another commit, <code>read</code> refuses the old
+              citation rather than return other lines, and a file with
+              uncommitted changes is marked <code>dirty</code>. An agent builds
+              on that text instead of a paraphrase, and a reviewer can check it.
             </p>
           </div>
         </section>
@@ -298,7 +304,7 @@ export default function Home(): ReactNode {
               </h2>
               <p className={styles.prose}>
                 Build the binary from the repository. No release has been cut
-                yet. It needs Rust 1.99.1 or newer and a C compiler.
+                yet. It needs Rust 1.99.1 or newer, a C compiler and <code>git</code>.
               </p>
             </div>
             <div className={styles.installSteps}>

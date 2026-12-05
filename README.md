@@ -14,7 +14,7 @@ linux@7d0a66e4bb90:fs/smb/server/vfs.c#L355-L406 · function ksmbd_vfs_read · /
 ```
 
 That's codecite searching the Linux kernel. You get back the functions, types
-and doc sections that match, best first, one line each. Each line starts with
+and doc sections whose words match the query, ranked, one line each. Each line starts with
 a **citation** (`source@commit:path#lines`), and `codecite read` turns that
 citation back into the exact text.
 
