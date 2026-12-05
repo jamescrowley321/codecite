@@ -667,11 +667,15 @@ codecite earns its place only if agents using it do no worse than agents without
 **Success criteria**
 
 - **Deterministic results decide (#388).** A change is judged on measurements that give the same answer on every run of the same inputs:
-  - the retrieval benchmark's recall@10;
+  - the retrieval benchmark's recall@10, with a floor of 0.8 for BM25 alone;
   - the history benchmark against `git grep` and the popular-files floor;
   - the cli-vs-rg harness for latency and output size, reported with its machine and date.
+- Losses are reported alongside wins, with the tasks or queries where retrieval hurt.
 
-  The agent A/B gate below is paused until the agent evals give usable results at a cost the owner accepts. It stays as written for when it resumes, and the eval workflow runs only on dispatch. The paused gate:
+**Paused: the agent A/B gate**
+
+The agent A/B gate is paused until the agent evals give usable results at a cost the owner accepts. It stays as written for when it resumes, and the eval workflow runs only on dispatch. While it is paused, none of the bullets below decides anything.
+
 - Correctness is the gate, with a ceiling on wall time; tokens are reported only. Each measure is a difference between the arms: pass rate in points (codecite minus baseline), and median total tokens and median wall time relative to baseline's median (codecite / baseline - 1). Each gets a 95% percentile bootstrap interval over the usable runs (each arm resampled on its own, 10 000 times, with a fixed seed, so a scorecard is reproducible). A loss is an interval past its line at its favourable end:
   - any correctness loss, on any task, corpus or model of the gating panel, blocks: the pass rate's upper bound below 0;
   - a change stops if codecite's median wall time per task is more than 25% above baseline's, by the same interval at its favourable end: the time's lower bound more than 25% above 0;
@@ -679,8 +683,6 @@ codecite earns its place only if agents using it do no worse than agents without
 
   The gate is the gating panel's (Evaluation plan): a pair that loses on the gate run (5 epochs by default) is rerun at the rerun's epochs (10 by default, or what the task's `task.json` sets), and blocks only if it loses again. This replaces the harness design's plain comparison of the numbers, which at 20 runs per arm stops on noise most of the time, and the earlier rule of no loss on correctness, tokens or time with a 5% margin on each (the owner's decisions). Any loss stops feature work until it is understood. A pair short of the planned usable runs in an arm, or with an unknown measure, is incomplete, not a pass. A pair whose codecite arm called codecite in fewer than half its usable runs is `not measured`, never `no loss` or a loss: an arm that doesn't use codecite says nothing about it.
 - Usable runs are scored samples: passed or failed. An agent past its 600 s limit, or whose sandbox fails while it runs, fails and is scored on what it left behind, since retrying would keep only the runs that survive. The scorecard counts agent timeouts and sandbox errors in separate columns, lists each sandbox error, and names them in the verdict of any model that had them. Hidden tests or checks that hang fail the same way. A provider error that pi reports (its last turn ending in an error, or pi exiting non-zero) is infrastructure, not the agent's work: the sample errors, Inspect retries it up to twice, and an errored sample is never scored. `codecite-eval-report` (`evals/src/codecite_evals/report.py`) computes the verdicts.
-- Recall@10 of at least 0.8 with BM25 alone.
-- Losses are reported alongside wins, with the tasks where retrieval hurt.
 
 ## Milestones
 
