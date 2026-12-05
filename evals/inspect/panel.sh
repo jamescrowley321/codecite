@@ -47,9 +47,11 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 TIER="${1:-}"
 shift || true
+# The quick tier's epochs, also the opt-in guard's fallback below.
+QUICK_TIER_EPOCHS=5
 case "$TIER" in
   quick)
-    TIER_EPOCHS=5
+    TIER_EPOCHS="$QUICK_TIER_EPOCHS"
     CLAUDE_PANEL=(claude-haiku-5-5 claude-sonnet-5-5 claude-opus-5-5)
     # The fastest pi model by round one's medians
     # (docs/superpowers/specs/2026-10-21-fast-eval-design.md), and Amazon
@@ -128,7 +130,8 @@ EPOCHS="${EPOCHS:-${TASK_EPOCHS:-$TIER_EPOCHS}}"
 # OpenRouter on the full tier, or at more epochs than the task's quick tier,
 # is the costliest run there is, billed per token. It runs only when asked
 # for by name. A replay task has no OpenRouter panel, so it needs no opt-in.
-QUICK_EPOCHS="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("epochs", {}).get("quick", 5))' "tasks/$TASK_ID/task.json")"
+QUICK_EPOCHS="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("epochs", {}).get("quick", sys.argv[2]))' "tasks/$TASK_ID/task.json" "$QUICK_TIER_EPOCHS")"
+[[ "$QUICK_EPOCHS" =~ ^[1-9][0-9]*$ ]] || { echo "task.json's epochs.quick must be a positive whole number, not '$QUICK_EPOCHS'" >&2; exit 2; }
 if ((${#OPENROUTER_MODELS[@]} > 0)) && [[ "$TIER" == full ]] || ((${#OPENROUTER_MODELS[@]} > 0 && EPOCHS > QUICK_EPOCHS)); then
   if [[ "${OPENROUTER_FULL:-0}" != 1 ]]; then
     echo "OpenRouter at the $TIER tier bills per token for ${#OPENROUTER_MODELS[@]} models at $EPOCHS epochs: set OPENROUTER_FULL=1 to run it, or run OpenRouter on the quick tier at its own epochs" >&2

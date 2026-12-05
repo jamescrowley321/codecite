@@ -176,6 +176,16 @@ jobs:
           kind=$(jq -r '.kind // ""' "evals/tasks/$TASK_ID/task.json")
           [[ "$OPENROUTER" != 1 || "$TIER" != full || "$OPENROUTER_FULL" == 1 || "$kind" == replay ]] \
             || { echo "OpenRouter on the full tier is the costliest run: dispatch with openrouter_full_tier to run it" >&2; exit 1; }
+          # The same on the quick tier at more epochs than the task's quick
+          # tier (5 when task.json sets none, panel.sh's QUICK_TIER_EPOCHS).
+          qe=$(jq -r '.epochs.quick // 5' "evals/tasks/$TASK_ID/task.json")
+          [[ "$qe" =~ ^[1-9][0-9]*$ ]] || { echo "task.json's epochs.quick must be a positive whole number" >&2; exit 1; }
+          # A non-numeric EPOCHS is left for panel.sh to refuse.
+          if [[ "$OPENROUTER" == 1 && "$OPENROUTER_FULL" != 1 && "$kind" != replay && "$EPOCHS" =~ ^[1-9][0-9]*$ ]] \
+            && (( EPOCHS > qe )); then
+            echo "OpenRouter past the quick tier's epochs bills per token: dispatch with openrouter_full_tier to run it" >&2
+            exit 1
+          fi
           # A size-dial task logs under <task>-<size> (panel.sh); LOG_TASK
           # names that directory and the artifacts.
           task="evals/tasks/$TASK_ID/task.json"

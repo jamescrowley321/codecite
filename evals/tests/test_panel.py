@@ -1,6 +1,7 @@
 """The panel keeps each arm set's logs and retries apart."""
 
 import os
+import re
 import shutil
 import subprocess
 
@@ -38,14 +39,14 @@ def test_panel_logs_and_retries_only_its_arm_set(tmp_path, arms, run_name):
 
 
 
-def openrouter_panel(tmp_path, tier, **extra):
+def openrouter_panel(tmp_path, tier, task_json="{}", **extra):
     """Run panel.sh with OpenRouter on and a stub uv; return the result and the OpenRouter models it ran."""
     inspect = tmp_path / "inspect"
     inspect.mkdir()
     shutil.copy(config.EVALS_DIR / "inspect/panel.sh", inspect / "panel.sh")
     task = tmp_path / "tasks/fastapi-middleware"
     task.mkdir(parents=True)
-    (task / "task.json").write_text("{}")
+    (task / "task.json").write_text(task_json)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     uv = bin_dir / "uv"
@@ -128,3 +129,38 @@ def test_replay_task_on_the_full_tier_needs_no_opt_in(tmp_path):
 def test_dispatches_differing_only_in_the_opt_in_never_share_a_concurrency_group():
     workflow = (config.ROOT / ".github/workflows/evals.yml").read_text()
     assert "inputs.openrouter_full_tier && 'orfull'" in workflow
+
+
+def test_quick_tier_epochs_are_defined_once():
+    # The opt-in guard's fallback and the quick tier's own epochs must not
+    # drift apart, or a quick OpenRouter run past them would skip the opt-in.
+    script = (config.EVALS_DIR / "inspect/panel.sh").read_text()
+    assert len(re.findall(r"^QUICK_TIER_EPOCHS=[1-9][0-9]*$", script, re.M)) == 1
+    assert 'TIER_EPOCHS="$QUICK_TIER_EPOCHS"' in script
+    assert '"$QUICK_TIER_EPOCHS"' in script.split("QUICK_EPOCHS=", 1)[1].split("\n", 1)[0]
+
+
+def test_quick_tier_runs_openrouter_at_its_own_epochs(tmp_path):
+    result, models = openrouter_panel(tmp_path, "quick")
+    assert result.returncode == 0, result.stderr
+    assert models
+
+
+def test_quick_epochs_from_task_json_must_be_a_whole_number(tmp_path):
+    # A non-numeric value would reach bash arithmetic, which expands $(...)
+    # inside an array subscript.
+    marker = tmp_path / "pwned"
+    task_json = '{"epochs": {"quick": "a[$(touch %s)]"}}' % marker
+    # EPOCHS set by hand skips the task's quick epochs as EPOCHS, so only the
+    # opt-in guard reads them.
+    result, models = openrouter_panel(tmp_path, "quick", task_json=task_json, EPOCHS="5")
+    assert result.returncode == 2
+    assert "epochs.quick" in result.stderr
+    assert not marker.exists()
+    assert models == []
+
+
+def test_dispatch_refuses_quick_openrouter_past_the_quick_epochs_before_building():
+    workflow = (config.ROOT / ".github/workflows/evals.yml").read_text()
+    assert ".epochs.quick //" in workflow
+    assert "OpenRouter past the quick tier's epochs" in workflow
