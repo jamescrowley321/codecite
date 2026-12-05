@@ -95,7 +95,7 @@ RUN if [ -s /tmp/corpus.toml ]; then \
  && git init -q /tmp/src && cp -r /opt/identity-model/. /tmp/src/ \
  && git -C /tmp/src add -A \
  && git -C /tmp/src -c user.name=eval -c user.email=eval@localhost commit -qm export \
- && printf 'name = "eval"\n\n[[source]]\nkind = "git"\nname = "identity-model"\nurl = "/tmp/src"\ncommit = "%s"\nlicense = "Apache-2.0"\nuse = "adapt"\n' "$(git -C /tmp/src rev-parse HEAD)" > /tmp/corpus.toml \
+ && printf 'name = "eval"\n\n[[source]]\nkind = "git"\nname = "identity-model"\nurl = "/tmp/src"\ncommit = "%s"\n' "$(git -C /tmp/src rev-parse HEAD)" > /tmp/corpus.toml \
  && { echo; cat /tmp/documents.toml; } >> /tmp/corpus.toml \
  && /opt/codecite/bin/codecite index eval --manifest /tmp/corpus.toml \
  && while read -r name sha; do \
