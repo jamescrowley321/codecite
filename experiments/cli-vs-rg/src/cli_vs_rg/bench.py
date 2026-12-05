@@ -7,6 +7,7 @@ classified, page-cache eviction, and the prepare, validate and measure steps.
 
 import json
 import os
+import platform
 import random
 import re
 import shutil
@@ -479,6 +480,25 @@ def versions(tools):
                 codegraph=first_line([tools['codegraph'], '--version']))
 
 
+def machine():
+    """What the numbers were measured on: CPU, hardware threads, memory and OS."""
+    cpu = platform.processor() or platform.machine()
+    memory_gb = None
+    try:
+        for line in Path('/proc/cpuinfo').read_text().splitlines():
+            if line.startswith('model name'):
+                cpu = line.split(':', 1)[1].strip()
+                break
+        for line in Path('/proc/meminfo').read_text().splitlines():
+            if line.startswith('MemTotal:'):
+                memory_gb = round(int(line.split()[1]) / 1024 / 1024)
+                break
+    except OSError:
+        pass
+    return dict(cpu=cpu, threads=os.cpu_count(), memory_gb=memory_gb,
+                os=f'{platform.system()} {platform.release()}')
+
+
 def measure_state(repo, state, rounds, work, ctx, run, emit):
     """One state's untimed round 0 and `rounds` timed rounds; `emit` takes each row."""
     tree = ctx['tree']
@@ -546,7 +566,7 @@ def measure(run, data, repos, tools, rounds, states, out=RESULTS, wait=None):
         meta = dict(commit=entry['commit'], measured_at=datetime.now(UTC).isoformat(
             timespec='seconds'), load_before=load_before, load_after=os.getloadavg(),
             rounds={s: rounds[repo][s] for s in states}, versions=versions(tools),
-            quiet=quiet_record)
+            machine=machine(), quiet=quiet_record)
         results.merge_metadata(Path(out) / 'metadata.json', repo, meta, states)
 
 
