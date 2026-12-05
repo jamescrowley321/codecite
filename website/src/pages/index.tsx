@@ -117,8 +117,8 @@ const POINTS: {title: string; body: ReactNode}[] = [
         telemetry. The Linux kernel ({fmt(N.linux_files)} files,{' '}
         {millions(N.linux_chunks)} chunks) indexes in about {minutes} minutes,
         and a search there for <code>vfs_read</code> takes about{' '}
-        {N.linux_search_p50_ms} ms with the index in memory, and over a
-        second from a cold cache.
+        {N.linux_search_p50_ms} ms with the index in memory, and about one
+        to two seconds from a cold cache.
       </>
     ),
   },
