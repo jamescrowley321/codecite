@@ -1,5 +1,5 @@
 //! Licensing lives in `codecite-policy` alone: no other crate's source or
-//! tests name a license class, outside the allowlist below.
+//! tests name a license class, outside the exemptions below.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,16 +8,16 @@ use std::path::{Path, PathBuf};
 /// `codecite-policy`.
 const NEEDLES: [&str; 3] = ["license_class", "LicenseClass", "APPROACH_ONLY"];
 
-/// Paths under `crates/` that may name a license class, and why.
-const ALLOWED: [&str; 3] = [
-    // The crate that owns licensing.
-    "codecite-policy",
-    // Old migrations created the columns that 0019 drops.
-    "codecite-core/migrations",
-    // Its old-schema fixtures fill the class column, NOT NULL before
-    // version 17, and it includes 0017 by name.
-    "codecite-core/src/store.rs",
-];
+/// The crate that owns licensing, scanned not at all.
+const POLICY_CRATE: &str = "codecite-policy";
+
+/// The file whose tests build old-schema corpus files, which fill the class
+/// column (NOT NULL before version 17): only its text before its test
+/// module is scanned.
+const OLD_SCHEMA_FIXTURES: &str = "codecite-core/src/store.rs";
+
+/// Where [`OLD_SCHEMA_FIXTURES`]'s test module starts.
+const TEST_MODULE: &str = "#[cfg(test)]\nmod tests {";
 
 /// Every file under `dir`, recursively.
 fn files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -34,9 +34,32 @@ fn files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-#[test]
-fn no_license_reaches_the_core() {
-    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+/// The text of `path` the scan reads: all of it, but for
+/// [`OLD_SCHEMA_FIXTURES`], whose test module is left out, and without the
+/// lines that include a migration by file name, since an old migration's
+/// name says which column it changed.
+fn scanned_text(relative: &Path, path: &Path) -> String {
+    let text = String::from_utf8_lossy(&fs::read(path).unwrap()).into_owned();
+    let text = if relative == Path::new(OLD_SCHEMA_FIXTURES) {
+        let (production, _) = text
+            .split_once(TEST_MODULE)
+            .expect("store.rs has a test module");
+        production.to_owned()
+    } else {
+        text
+    };
+    text.lines()
+        .filter(|line| !line.contains("include_str!(\"../migrations/"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The needle each file's scanned text holds, as `<path>: <needle>`.
+fn hits(text_of: impl Fn(&Path, &Path) -> String) -> Vec<String> {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let crates = manifest_dir.parent().unwrap();
+    // This file names what it looks for.
+    let this = manifest_dir.join("tests").join("no_license.rs");
     let mut scanned = Vec::new();
     for krate in fs::read_dir(crates).unwrap() {
         let krate = krate.unwrap().path();
@@ -44,23 +67,44 @@ fn no_license_reaches_the_core() {
             files(&krate.join(dir), &mut scanned);
         }
     }
-    let this = Path::new(file!()).file_name().unwrap();
     scanned.retain(|path| {
-        let relative = path.strip_prefix(crates).unwrap();
-        // This file names what it looks for.
-        path.file_name() != Some(this)
-            && !ALLOWED.iter().any(|allowed| relative.starts_with(allowed))
+        *path != this && !path.strip_prefix(crates).unwrap().starts_with(POLICY_CRATE)
     });
-    assert!(!scanned.is_empty());
-    let hits: Vec<String> = scanned
+    assert!(
+        scanned
+            .iter()
+            .any(|path| path.ends_with(OLD_SCHEMA_FIXTURES)),
+        "{OLD_SCHEMA_FIXTURES} is not scanned"
+    );
+    scanned
         .iter()
         .filter_map(|path| {
-            let text = String::from_utf8_lossy(&fs::read(path).unwrap()).into_owned();
+            let text = text_of(path.strip_prefix(crates).unwrap(), path);
             NEEDLES
                 .iter()
                 .find(|needle| text.contains(**needle))
                 .map(|needle| format!("{}: {needle}", path.display()))
         })
-        .collect();
+        .collect()
+}
+
+#[test]
+fn no_license_reaches_the_core() {
+    let hits = hits(scanned_text);
     assert!(hits.is_empty(), "{hits:#?}");
+}
+
+#[test]
+fn the_old_schema_fixtures_are_exempt_only_in_the_test_module() {
+    // Read whole, store.rs's fixtures are a hit: the exemption is what
+    // keeps them out, so the rest of the file is still scanned.
+    let hits = hits(|relative, path| {
+        if relative == Path::new(OLD_SCHEMA_FIXTURES) {
+            fs::read_to_string(path).unwrap()
+        } else {
+            scanned_text(relative, path)
+        }
+    });
+    assert_eq!(hits.len(), 1, "{hits:#?}");
+    assert!(hits[0].contains("store.rs"), "{hits:#?}");
 }

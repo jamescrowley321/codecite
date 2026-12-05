@@ -1332,7 +1332,9 @@ mod tests {
     fn search_json_has_no_license_or_instruction() {
         let f = fixture();
         for query in ["validate", "jti"] {
-            for result in f.search(query) {
+            let results = f.search(query);
+            assert!(!results.is_empty(), "{query}");
+            for result in results {
                 let json = serde_json::to_value(&result).unwrap();
                 let object = json.as_object().unwrap();
                 let named = |key: &String| key.starts_with("license") || key == "instruction";

@@ -176,7 +176,7 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0016_document_text.sql"),
         read_compatible: false,
     },
-    // Makes `source.license_class` nullable. Every value an older file
+    // Makes the source's license class nullable. Every value an older file
     // holds is still valid, and queries read the column the same way.
     Migration {
         sql: include_str!("../migrations/0017_optional_license_class.sql"),
