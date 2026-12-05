@@ -179,6 +179,62 @@ fn index_refuses_use_without_the_policy() {
 }
 
 #[test]
+fn index_under_the_policy_skips_an_excluded_source() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (url, commit) = remote(tmp.path());
+    // A second checkout whose file only the excluded source holds.
+    let secret = tmp.path().join("secret");
+    fs::create_dir_all(&secret).unwrap();
+    git(&secret, &["init", "-q"]);
+    fs::write(secret.join("hidden.rs"), "pub fn secret_marker_fn() {}\n").unwrap();
+    git(&secret, &["add", "."]);
+    git(&secret, &["commit", "-q", "-m", "init"]);
+    let work = tmp.path().join("work");
+    fs::create_dir_all(work.join("corpora")).unwrap();
+    // The excluded sources: a local checkout, and a git source whose pin
+    // the freshness check must leave out too.
+    fs::write(
+        work.join("corpora/mywork.toml"),
+        format!(
+            "name = \"mywork\"\n\n[policy]\nlicense = true\n\n\
+             [[source]]\nkind = \"local\"\nname = \"app\"\npath = {:?}\n\n\
+             [[source]]\nkind = \"local\"\nname = \"secret\"\npath = {:?}\nuse = \"excluded\"\n\n\
+             [[source]]\nname = \"upstream\"\nurl = \"{url}\"\ncommit = \"{commit}\"\nuse = \"excluded\"\n",
+            tmp.path().join("app").to_str().unwrap(),
+            secret.to_str().unwrap(),
+        ),
+    )
+    .unwrap();
+
+    let out = stdout(&codecite(&work, tmp.path(), &["index", "mywork"]));
+    assert!(
+        out.contains("source secret not indexed: use = \"excluded\""),
+        "{out}"
+    );
+    assert!(
+        out.contains("source upstream not indexed: use = \"excluded\""),
+        "{out}"
+    );
+    let hits = stdout(&codecite(
+        &work,
+        tmp.path(),
+        &["search", "mywork", "secret_marker_fn"],
+    ));
+    assert!(!hits.contains("secret"), "{hits}");
+    let hits = stdout(&codecite(
+        &work,
+        tmp.path(),
+        &["search", "mywork", "validate_token"],
+    ));
+    assert!(hits.contains("app@"), "{hits}");
+
+    // The excluded git source's pin is not one the corpus must hold.
+    let listed: serde_json::Value =
+        serde_json::from_str(&stdout(&codecite(tmp.path(), tmp.path(), &["corpora"]))).unwrap();
+    assert_eq!(listed["corpora"][0]["pins_stale"], false, "{listed}");
+}
+
+#[test]
 fn add_errors_write_no_manifest() {
     let tmp = tempfile::tempdir().unwrap();
 

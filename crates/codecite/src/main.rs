@@ -763,6 +763,27 @@ fn load_policy(manifest_path: &Path) -> anyhow::Result<Policy> {
         .with_context(|| format!("reading manifest {}", manifest_path.display()))
 }
 
+/// The license policy of the manifest at `manifest_path`, read from the
+/// same text as `manifest`, so a pass never skips by another version of
+/// the file than the one it indexes.
+///
+/// # Errors
+///
+/// As [`load_policy`], and when the file no longer holds the text
+/// `manifest` was read from.
+fn policy_of(manifest_path: &Path, manifest: &Manifest) -> anyhow::Result<Policy> {
+    let text = fs::read_to_string(manifest_path)
+        .with_context(|| format!("reading manifest {}", manifest_path.display()))?;
+    if Manifest::parse(&text).map(|read| read.sha256).ok() != Some(manifest.sha256.clone()) {
+        bail!(
+            "manifest {} changed while it was read; run codecite index again",
+            manifest_path.display()
+        );
+    }
+    Policy::from_manifest(&text)
+        .with_context(|| format!("reading manifest {}", manifest_path.display()))
+}
+
 /// [`codecite_index::manifest_pins`] with the sources the manifest's policy
 /// excludes left out, since no run indexes them: the
 /// [`PinReader`](codecite_core::PinReader) the freshness check uses.
@@ -879,10 +900,11 @@ fn run_index(manifest: &Manifest, from: IndexFrom<'_>, if_stale: bool) -> anyhow
                 // checked.
                 IndexFrom::WorkTree(_) => None,
             };
-            // Read again with each pass's manifest. A work tree's
-            // `.codecite.toml` has no license keys, so it skips nothing.
+            // Read again with each pass's manifest, from its own text. A
+            // work tree's `.codecite.toml` has no license keys, so it
+            // skips nothing.
             let skip = match manifest_path {
-                Some(manifest_path) => load_policy(manifest_path)?.skipped(),
+                Some(manifest_path) => policy_of(manifest_path, manifest)?.skipped(),
                 None => BTreeSet::new(),
             };
             let summary = index_corpus(
@@ -1876,6 +1898,24 @@ mod tests {
         let err = index_manifest("demo", Some(path), false, false).unwrap_err();
         let message = format!("{err:#}");
         assert!(message.contains("[policy] license = true"), "{message}");
+    }
+
+    #[test]
+    fn a_pass_takes_its_policy_from_the_text_its_manifest_was_read_from() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("demo.toml");
+        let text = "name = \"demo\"\n\n[policy]\nlicense = true\n\n[[source]]\n\
+                    kind = \"local\"\nname = \"app\"\npath = \".\"\nuse = \"excluded\"\n";
+        fs::write(&path, text).unwrap();
+        let manifest = Manifest::load(&path).unwrap();
+        let policy = policy_of(&path, &manifest).unwrap();
+        assert_eq!(policy.skipped(), BTreeSet::from(["app".to_owned()]));
+
+        // Edited after the manifest was read: the pass is refused rather
+        // than run with another text's policy.
+        fs::write(&path, text.replace("use = \"excluded\"\n", "")).unwrap();
+        let err = policy_of(&path, &manifest).unwrap_err();
+        assert!(format!("{err:#}").contains("changed"), "{err:#}");
     }
 
     #[test]
