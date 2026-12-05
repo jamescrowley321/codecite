@@ -84,7 +84,16 @@ case "$TIER" in
     exit 2
     ;;
 esac
-[[ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]] || { echo "CLAUDE_CODE_OAUTH_TOKEN must be set (claude setup-token)" >&2; exit 2; }
+# The token comes from the environment, else from the file
+# inspect/claude-token.sh writes. The file is parsed, never sourced.
+if [[ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]]; then
+  token_file="${CODECITE_CLAUDE_ENV:-$HOME/.config/codecite/claude.env}"
+  if [[ -r "$token_file" ]]; then
+    CLAUDE_CODE_OAUTH_TOKEN="$(sed -n 's/^CLAUDE_CODE_OAUTH_TOKEN=//p' "$token_file" | head -n 1)"
+    export CLAUDE_CODE_OAUTH_TOKEN
+  fi
+fi
+[[ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]] || { echo "CLAUDE_CODE_OAUTH_TOKEN must be set: run inspect/claude-token.sh once" >&2; exit 2; }
 # Each agent's panel runs in its own Inspect process and log directory
 # (<log dir>/claude-code/, <log dir>/openrouter/), at the same time, sharing
 # MAX_SANDBOXES. The pi process never holds the Claude token, so no pi sample's
