@@ -379,14 +379,15 @@ The **gating panel** always runs: Claude Code
 and claude-opus-5-5, billed to the Claude subscription behind
 `CLAUDE_CODE_OAUTH_TOKEN`. The **OpenRouter panel** is pi on the models below,
 billed per token to `OPENROUTER_API_KEY`, and runs beside it only when
-`OPENROUTER=1` (in CI, only a dispatch with the `openrouter` input); its verdicts are reported, never part of the gate. The
+`OPENROUTER=1` (in CI, only a dispatch with the `openrouter` input); its verdicts are reported, never part of the gate. It runs no
+Anthropic model, because the gating panel already runs those on the subscription. The
 two agents' results are reported apart, a row per model each:
 `claude-code/<model>` and `openrouter/<model>`.
 
 | Tier | OpenRouter panel | Epochs per sample | Use it |
 | --- | --- | --- | --- |
-| `quick` | claude-haiku-5.5, claude-sonnet-5.5, gpt-6.1-sol, amazon/ergo-1.0 | 5; spec-questions 1 | the gate run, on a PR that touches indexing, search, ranking or the CLI's output |
-| `full` | all 10 models, amazon/ergo-1.0 among them | 10; spec-questions 3 | the rerun of a pair that lost on `quick`, before it blocks |
+| `quick` | gpt-6.1-sol, amazon/ergo-1.0 | 5; spec-questions 1 | the gate run, on a PR that touches indexing, search, ranking or the CLI's output |
+| `full` | gemini-4-argon, gpt-6.1-sol, gpt-6-luna-pro, glm-5.3, mistral-large-4-0, amazon/ergo-1.0; only with `OPENROUTER_FULL=1` | 10; spec-questions 3 | the rerun of a pair that lost on `quick`, before it blocks |
 
 A code task has one sample per arm, so its runs per arm are its epochs. The
 spec-question task has one sample per question per arm, so its runs per arm
@@ -398,7 +399,7 @@ even when switched on. A task's
 `EPOCHS` overrides both.
 
 At 5 runs per arm the intervals are wide, so a quick loss is rerun at the full
-tier's epochs (the table's, or the task's own) before it blocks. The quick OpenRouter panel's third model is the fastest pi model by round one's medians; change it in
+tier's epochs (the table's, or the task's own) before it blocks. The quick OpenRouter panel's first model is the fastest pi model by round one's medians; change it in
 `panel.sh` when a full run's medians say another is faster.
 
 ### In CI
@@ -420,7 +421,8 @@ agent evals are paused (#388). It is advisory and never a required check.
   `epochs` to run more epochs than the tier's own (a quick tier at more than
   its 5 epochs gets the full tier's time limits).
 - **OpenRouter:** off unless a dispatch asks for it with `openrouter: true`.
-  A labelled PR's run never bills OpenRouter.
+  A labelled PR's run never bills OpenRouter. On the full tier it also needs
+  `openrouter_full_tier: true`; without it the run stops before it starts.
 
 ### Spend limits
 
@@ -431,6 +433,8 @@ These limits keep that from happening again (#297):
 | --- | --- | --- | --- |
 | Eval runs started in any 24 hours | 6 | repository variable `EVALS_DAILY_MAX` | dispatch with `ignore_daily_cap: true` |
 | OpenRouter | off | only the `openrouter` dispatch input | dispatch with `openrouter: true` |
+| OpenRouter on the full tier, or past the quick tier's epochs | refused | `OPENROUTER_FULL` in `panel.sh`, the `openrouter_full_tier` dispatch input | dispatch with both |
+| OpenRouter spend a month | the key's cap | oss-admin, `codecite_evals_key_limit_usd` | raise it there |
 | A PR's runs | none: the `eval` label starts nothing while the agent evals are paused (#388) | the workflow's trigger | dispatch by hand |
 
 The `budget` job counts the runs whose eval job started, so runs skipped by
@@ -551,7 +555,7 @@ inspect/panel.sh quick               # or: TASK_ID=spec-questions inspect/panel.
 # pi on OpenRouter as well, billed per token:
 set -a; . ~/.config/codecite/evals.env; set +a
 export OPENROUTER_API_KEY="$OPENROUTER_EVAL_API_KEY"
-uv run --locked inspect eval codecite_evals/fastapi_middleware --model openrouter/anthropic/claude-haiku-5.5 -M strict_tools=false --epochs 2
+uv run --locked inspect eval codecite_evals/fastapi_middleware --model openrouter/openai/gpt-6.1-sol -M strict_tools=false --epochs 2
 OPENROUTER=1 inspect/panel.sh quick
 uv run --locked codecite-eval-report --tier quick
 ```
