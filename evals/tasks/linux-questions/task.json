@@ -1,0 +1,18 @@
+{
+  "id": "linux-questions",
+  "kind": "repo-questions",
+  "repo": {
+    "name": "linux",
+    "commit": "7d0a66e4bb9081d75c82ec4957c50034cb0ea449",
+    "env": "LINUX_REPO",
+    "default": "~/repos/linux"
+  },
+  "prompt": "prompt.md",
+  "questions": "questions.toml",
+  "answer": "/work/answer.txt",
+  "tree": "/work/project",
+  "epochs": {
+    "quick": 1,
+    "full": 3
+  }
+}

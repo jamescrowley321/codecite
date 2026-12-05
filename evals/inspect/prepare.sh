@@ -116,6 +116,29 @@ PY
   grep -q "^ARG LANGUAGE=$LANGUAGE$" "$HERE/build/Dockerfile" || { echo "prepare: the Dockerfile has no ARG LANGUAGE=none line" >&2; exit 1; }
   exit 0
 fi
+if [[ "$KIND" == repo-questions ]]; then
+  # A question task over one repository (linux-questions): the agent reads its
+  # tree at the pin in /work/project, which becomes a one-commit repository in
+  # the image (ONE_COMMIT), and the `eval` corpus is that commit. The
+  # repository is the local clone the env named by repo.env holds, else
+  # repo.default. No CodeGraph index (CODEGRAPH_INDEX=0): the task refuses
+  # CodeGraph arms.
+  read -r NAME COMMIT REPO < <(python3 -c '
+import json, os, sys
+r = json.load(open(sys.argv[1]))["repo"]
+print(r["name"], r["commit"], os.path.expanduser(os.environ.get(r["env"]) or r["default"]))' "$TASK/task.json")
+  git -C "$REPO" cat-file -e "$COMMIT^{commit}" 2>/dev/null || { echo "prepare: $REPO has no commit $COMMIT" >&2; exit 1; }
+  mkdir "$HERE/build/project"
+  git -C "$REPO" archive "$COMMIT" | tar -x -C "$HERE/build/project"
+  : >"$HERE/build/documents.toml"; : >"$HERE/build/specs.tsv"; : >"$HERE/build/warm.sh"
+  echo "$COMMIT" >"$HERE/build/COMMIT"
+  printf 'name = "eval"\n\n[[source]]\nkind = "git"\nname = "%s"\nurl = "/work/project"\ncommit = "@COMMIT@"\n' "$NAME" >"$HERE/build/corpus.toml"
+  sed -e 's/^ARG ONE_COMMIT=0$/ARG ONE_COMMIT=1/' -e 's/^ARG CODEGRAPH_INDEX=1$/ARG CODEGRAPH_INDEX=0/' "$HERE/Dockerfile" >"$HERE/build/Dockerfile"
+  grep -q '^ARG ONE_COMMIT=1$' "$HERE/build/Dockerfile" && grep -q '^ARG CODEGRAPH_INDEX=0$' "$HERE/build/Dockerfile" \
+    || { echo "prepare: the Dockerfile has no ARG ONE_COMMIT=0 or ARG CODEGRAPH_INDEX=1 line" >&2; exit 1; }
+  echo "staged build/ for $TASK_ID: $NAME at $COMMIT" >&2
+  exit 0
+fi
 if [[ "$KIND" == replay ]]; then
   read -r NAME BASE LANGUAGE < <(python3 -c 'import json,sys; t=json.load(open(sys.argv[1])); print(t["repo"].split("/")[1], t["base"], t["language"])' "$TASK/task.json")
   REPLAY_REPO="${REPLAY_REPO:-$HOME/.cache/codecite/history/$NAME}"

@@ -1,0 +1,238 @@
+# Questions for the linux-questions task (#378): where a definition is in the
+# Linux kernel at 7d0a66e4bb9081d75c82ec4957c50034cb0ea449, asked the way an
+# agent asks, without naming it. `python -m codecite_evals.repo_questions`
+# checks every label against the tree.
+#
+# Each question has:
+# - `text`: the question as the agent gets it;
+# - `name`: the definition's identifier, for the checks only;
+# - `accepted`: the whole definitions that answer it, as `{path, start, end}`
+#   lines at the pin, read from source by a person (any line inside counts).
+#   A range starts at the comment attached above the definition, where
+#   codecite's chunk starts, and `def` is the line naming it (default `start`);
+# - `source`: `cases.json:<id>` for a case kept from
+#   experiments/retrieval-generalization, `draw:378:<n>` for draw n of
+#   draws.json (sample.py, seed 378).
+#
+# This file holds the answers. It never goes into the sandbox image: the agent
+# gets only `text`, and the scorer reads `accepted` after the agent exits.
+# Labels were written from source alone; no codecite or CodeGraph run was
+# looked at while writing them.
+
+# Kept from the retrieval benchmark's Linux cases.
+
+[[question]]
+id = "vfs-read-into-user-buffer"
+text = "When a process reads from an open file into its own memory, which function on the generic read path refuses files not opened for reading, checks the destination memory, caps the byte count, calls the file's read method (or the iterator-based one through a synchronous wrapper), and on success notifies watchers and adds to the task's read-byte counters?"
+name = "vfs_read"
+source = "cases.json:linux-f255-linux-read-behaviour"
+accepted = [{ path = "fs/read_write.c", start = 552, end = 581 }]
+
+[[question]]
+id = "tcp-ipv4-outgoing-connect"
+text = "Where does the kernel begin actively opening a stream connection to a remote IPv4 address: it checks the address length and family, honours a source route, looks up a route and refuses multicast or broadcast, moves the socket to the state that waits for the peer's answer, picks a local port, derives a secure initial sequence number and timestamp offset, then sends the opening segment?"
+name = "tcp_v4_connect"
+source = "cases.json:linux-f255-linux-tcp-behaviour"
+accepted = [{ path = "net/ipv4/tcp_ipv4.c", start = 223, def = 224, end = 365 }]
+
+[[question]]
+id = "asahi-gpu-timestamp-ioctl-args"
+text = "Which userspace API structure carries the arguments of a GPU driver's ioctl that does nothing but return the GPU's current timestamp in nanoseconds, alongside a flags field that must be zero?"
+name = "drm_asahi_get_time"
+source = "cases.json:linux-behaviour-0"
+accepted = [{ path = "include/uapi/drm/asahi_drm.h", start = 1149, def = 1152, end = 1158 }]
+
+[[question]]
+id = "crash-dump-disk-encryption-key"
+text = "Which structure keeps a saved volume key, as its length, a description string and the raw key bytes, so that the kernel booted after a crash can still open an encrypted disk?"
+name = "dm_crypt_key"
+source = "cases.json:linux-behaviour-3"
+accepted = [{ path = "kernel/crash_dump_dm_crypt.c", start = 16, end = 20 }]
+
+[[question]]
+id = "crash-dump-disk-encryption-key-in-kernel-dir"
+text = "Somewhere under kernel/, not in a driver or filesystem, a structure keeps the bytes of a key, its length and a lookup description, so the capture kernel loaded after a panic can open an encrypted volume. Where is it defined?"
+name = "dm_crypt_key"
+source = "cases.json:linux-path-3"
+accepted = [{ path = "kernel/crash_dump_dm_crypt.c", start = 16, end = 20 }]
+
+[[question]]
+id = "vectored-positional-read-with-flags-syscall"
+text = "Which system call reads into an array of buffers at an explicit file offset and also takes per-call behaviour flags, reading at the current position instead when the offset is -1?"
+name = "preadv2"
+source = "cases.json:linux-f255-linux-rare-frozen"
+accepted = [
+  { path = "fs/read_write.c", start = 1182, end = 1192 },
+  { path = "fs/read_write.c", start = 1249, end = 1259 },
+]
+
+# New, from draws.json (seed 378), in draw order. README.md lists the draws
+# left out and why.
+
+[[question]]
+id = "davinci-deep-sleep-config"
+text = "On one family of 32-bit ARM media processor boards, which structure hands the low-level suspend code the memory controller, its power-sleep and PLL register bases, the deepest-sleep control register, the CPU PLL base and an oscillator settle count, with a warning that the assembly depends on the order of its members?"
+name = "davinci_pm_config"
+source = "draw:378:0"
+accepted = [{ path = "arch/arm/mach-davinci/pm.h", start = 10, def = 14, end = 41 }]
+
+[[question]]
+id = "highbank-sata-led-sgpio"
+text = "In a SATA host driver for an ARM server platform, which function sends a port's enclosure LED state by bit-banging a serial pattern of activity, locate and fault bits out over general-purpose I/O pins, with a load pulse and extra clock cycles before and after, all under a spinlock?"
+name = "ecx_transmit_led_message"
+source = "draw:378:1"
+accepted = [{ path = "drivers/ata/sata_highbank.c", start = 128, end = 175 }]
+
+[[question]]
+id = "tc-ematch-compare-params"
+text = "Which userspace structure configures the packet classifier's extended match that compares a masked header field against a constant: a 32-bit value and mask, a 16-bit offset, and 4-bit fields for alignment, flags, header layer and operator?"
+name = "tcf_em_cmp"
+source = "draw:378:3"
+accepted = [{ path = "include/uapi/linux/tc_ematch/tc_em_cmp.h", start = 8, end = 16 }]
+
+[[question]]
+id = "arm-memory-mapped-timer-frame"
+text = "For the memory-mapped variant of the CPU architecture's own system timer, which structure describes one timer frame: whether it is usable, its physical base address and size, and its physical and virtual interrupt numbers?"
+name = "arch_timer_mem_frame"
+source = "draw:378:4"
+accepted = [{ path = "include/clocksource/arm_arch_timer.h", start = 73, end = 79 }]
+
+[[question]]
+id = "ipset-target-revision-two"
+text = "In the packet filter's userspace API, which structure is the second revision of the target that adds packets' addresses to one named set and removes them from another, the revision that adds flags and an entry timeout?"
+name = "xt_set_info_target_v2"
+source = "draw:378:5"
+accepted = [{ path = "include/uapi/linux/netfilter/xt_set.h", start = 59, end = 64 }]
+
+[[question]]
+id = "sn9c2028-send-six-byte-command"
+text = "In a USB webcam driver whose camera takes every command as a six-byte vendor control message to the interface, which function copies the six bytes into the transfer buffer, logs them, sends them with a 500 ms timeout and reports a failed write?"
+name = "sn9c2028_command"
+source = "draw:378:6"
+accepted = [{ path = "drivers/media/usb/gspca/sn9c2028.c", start = 58, def = 59, end = 80 }]
+
+[[question]]
+id = "adv7393-register-write"
+text = "Which inline helper writes one byte to a register of a standard-definition video encoder chip through the SMBus byte-data call, in the encoder driver whose hardware lacks one of the three analog colour TV systems and that was written from an older, near-identical encoder driver (the newer one, not the older)?"
+name = "adv7393_write"
+source = "draw:378:8"
+accepted = [{ path = "drivers/media/i2c/adv7393.c", start = 70, end = 75 }]
+
+[[question]]
+id = "mptcp-infinite-mapping-check"
+text = "For TCP connections that spread one byte stream over several subflows, which inline helper says whether a packet's extension data carries the mapping that covers the rest of the stream, the sign that the connection has fallen back to one ordinary flow?"
+name = "mptcp_check_infinite_map"
+source = "draw:378:9"
+accepted = [{ path = "net/mptcp/protocol.h", start = 1276, end = 1285 }]
+
+[[question]]
+id = "atari-mfp-timer-tick"
+text = "On the port to a 1980s 68000-based home computer, which interrupt handler drives the periodic tick from a timer in the machine's general-purpose peripheral chip, re-reading the counter until it isn't 1, then adding to a running total and calling the legacy tick and a heartbeat with interrupts off?"
+name = "mfp_timer_c_handler"
+source = "draw:378:12"
+accepted = [{ path = "arch/m68k/atari/time.c", start = 44, end = 58 }]
+
+[[question]]
+id = "s390-3270-terminal-geometry"
+text = "On the mainframe architecture, which userspace structure does the full-screen terminal driver's get-characteristics ioctl fill with the terminal's model, its rows and columns, its programmable function key count and two more counts?"
+name = "raw3270_iocb"
+source = "draw:378:14"
+accepted = [{ path = "arch/s390/include/uapi/asm/fs3270.h", start = 15, def = 16, end = 23 }]
+
+[[question]]
+id = "ahash-tfm-to-instance"
+text = "In the crypto API's internal headers, which inline helper takes an asynchronous message-digest transform and returns the template instance it was created from?"
+name = "ahash_alg_instance"
+source = "draw:378:15"
+accepted = [{ path = "include/crypto/internal/hash.h", start = 225, end = 229 }]
+
+[[question]]
+id = "aquantia-a2-firmware-init"
+text = "In a multi-gigabit Ethernet driver that covers two generations of its controller, which function, for the newer generation, reads the running firmware's version, picks the firmware operations (complaining but carrying on when the version is unexpected), runs their init and sets a chip feature flag?"
+name = "hw_atl2_utils_initfw"
+source = "draw:378:16"
+accepted = [{ path = "drivers/net/ethernet/aquantia/atlantic/hw_atl2/hw_atl2_utils.c", start = 33, end = 53 }]
+
+[[question]]
+id = "amlogic-efuse-probe"
+text = "Which platform driver's probe registers a SoC's one-time-programmable fuse area as non-volatile memory, finding the secure firmware through a device-tree phandle, enabling a gate clock, asking the firmware for the user area's size, and reading and writing it a byte at a time through firmware calls?"
+name = "meson_efuse_probe"
+source = "draw:378:17"
+accepted = [{ path = "drivers/nvmem/meson-efuse.c", start = 47, end = 93 }]
+
+[[question]]
+id = "ath5k-report-ring-sizes"
+text = "In the driver for the oldest generation of a wireless chipset family's 802.11a/b/g parts, which callback reports the data transmit queue's current and maximum length, and a fixed receive buffer count as both the current and maximum receive size?"
+name = "ath5k_get_ringparam"
+source = "draw:378:21"
+accepted = [{ path = "drivers/net/wireless/ath/ath5k/mac80211-ops.c", start = 744, end = 753 }]
+
+[[question]]
+id = "max5432-potentiometer-probe"
+text = "Which I2C probe creates the industrial-I/O device for a family of 32-tap volatile digital potentiometers, taking the end-to-end resistance from the matched device data?"
+name = "max5432_probe"
+source = "draw:378:22"
+accepted = [{ path = "drivers/iio/potentiometer/max5432.c", start = 88, end = 110 }]
+
+[[question]]
+id = "tc358767-displayport-source-control"
+text = "In a bridge chip driver that turns parallel or DSI video into embedded DisplayPort, which function builds the main channel's source control value: no training pattern, a lane skew and 8b/10b coding, plus scrambler-off, spread-spectrum, two-lane and 2.7 Gbps bits depending on the link?"
+name = "tc_srcctrl"
+source = "draw:378:24"
+accepted = [{ path = "drivers/gpu/drm/bridge/tc358767.c", start = 562, end = 579 }]
+
+[[question]]
+id = "m68k-virt-nmi-dump"
+text = "On the 68000-family virtual machine platform an emulator provides, which handler answers a non-maskable interrupt by printing a warning and dumping the registers, ignoring nested calls with a static flag?"
+name = "virt_nmi_handler"
+source = "draw:378:25"
+accepted = [{ path = "arch/m68k/virt/ints.c", start = 90, end = 103 }]
+
+[[question]]
+id = "adau1701-register-widths"
+text = "In an audio DSP codec driver whose control registers aren't all the same width, which function returns each register's width in bytes (3 for the pin configuration ones, 2 for most control registers, 1 for the serial input control) and logs an error for any other?"
+name = "adau1701_register_size"
+source = "draw:378:27"
+accepted = [{ path = "sound/soc/codecs/adau1701.c", start = 150, end = 169 }]
+
+[[question]]
+id = "pds-vdpa-virtqueue-state"
+text = "In a driver that hands a SmartNIC's virtio queues to the host through the kernel's data-path acceleration bus, which structure holds one queue's state: a ready flag, descriptor, available and used ring addresses, length, id, interrupt and its name, notify mapping, doorbell, ring indexes and event callback?"
+name = "pds_vdpa_vq_info"
+source = "draw:378:29"
+accepted = [{ path = "drivers/vdpa/pds/vdpa_dev.h", start = 10, end = 29 }]
+
+[[question]]
+id = "at91-pll-divider-rate"
+text = "For one ARM SoC family's power management controller clocks, which function sets a PLL output divider's rate, accepting only the parent rate or exactly half of it, and sets or clears a divide-by-two bit in the master clock register?"
+name = "clk_plldiv_set_rate"
+source = "draw:378:30"
+accepted = [{ path = "drivers/clk/at91/clk-plldiv.c", start = 65, end = 77 }]
+
+[[question]]
+id = "ltc2664-dac-channel-setup"
+text = "In the driver for a family of quad 16-bit SPI digital-to-analog converters with software-selectable output ranges, which function reads the firmware properties for a manual span mode, the full-scale adjust resistor and, per output child node, toggle mode and a voltage or current range, and programs each output's span?"
+name = "ltc2664_channel_config"
+source = "draw:378:31"
+accepted = [{ path = "drivers/iio/dac/ltc2664.c", start = 514, end = 601 }]
+
+[[question]]
+id = "tvaudio-timer-wakes-thread"
+text = "In a driver for simple I2C TV sound decoder chips, which timer callback only wakes the per-chip kernel thread that re-checks whether the broadcast audio is mono, stereo or bilingual?"
+name = "chip_thread_wake"
+source = "draw:378:32"
+accepted = [{ path = "drivers/media/i2c/tvaudio.c", start = 319, end = 323 }]
+
+[[question]]
+id = "ssif-bmc-response-sent"
+text = "In the driver for a server management controller that answers management requests arriving over SMBus, which function, called with the context lock held, marks the reply as sent by zeroing its length and progress counters, clearing the busy flags and waking every waiter?"
+name = "complete_response"
+source = "draw:378:35"
+accepted = [{ path = "drivers/char/ipmi/ssif_bmc.c", start = 286, def = 287, end = 296 }]
+
+[[question]]
+id = "rtc-chardev-exclusive-open"
+text = "Which open handler for the real-time clock's character device lets only one process hold it at a time, failing the others as busy, and clears any pending interrupt data when it opens?"
+name = "rtc_dev_open"
+source = "draw:378:37"
+accepted = [{ path = "drivers/rtc/dev.c", start = 23, end = 38 }]

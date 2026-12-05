@@ -582,3 +582,14 @@ def test_codegraph_scoring_cleanup_failure_aborts(monkeypatch):
             return await super().exec(cmd, **kwargs)
     with pytest.raises(RuntimeError, match="failed to remove codegraph index"):
         score_with(monkeypatch, Store(condition="codegraph"), sb=Broken())
+
+
+def test_dockerfile_project_commit_never_starts_a_background_gc():
+    # A one-commit Linux tree is ~90k files: the export commit sets off git's
+    # auto gc in the background, and the explicit `git gc` after it then dies
+    # with "gc is already running". The commit must run with gc.auto=0.
+    dockerfile = (config.EVALS_DIR / "inspect" / "Dockerfile").read_text()
+    joined = re.sub(r"\\\n\s*", " ", dockerfile)
+    m = re.search(r'git init -q \.\s+&&\s+git add -A\s+&&\s+(git [^&]*commit -qm export)', joined)
+    assert m, "Dockerfile has no project export commit"
+    assert "-c gc.auto=0" in m.group(1)
