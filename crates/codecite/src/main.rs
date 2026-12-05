@@ -6,6 +6,7 @@ mod corpus_arg;
 mod graph;
 mod hook;
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -22,6 +23,7 @@ use codecite_index::{
     CONFIG_FILE, Clones, Fetcher, Manifest, NamedBy, RepoCorpus, Source, WalkOptions, add_sources,
     index_corpus,
 };
+use codecite_policy::Policy;
 use codecite_spec::{DiffOptions, DiffResult, Requirements, RequirementsOptions};
 
 /// Command-line arguments.
@@ -730,6 +732,9 @@ fn index_manifest(
             manifest.name
         );
     }
+    // Checked before anything runs, so a manifest whose license keys are
+    // refused never indexes, and never indexes an excluded source.
+    let policy = load_policy(&manifest_path)?;
     // Where the freshness check reads the pins from later, resolved now,
     // while the file is known to be there.
     let manifest_path = fs::canonicalize(&manifest_path)
@@ -738,9 +743,35 @@ fn index_manifest(
     if print_hashes {
         let dirs = project_dirs()?;
         let fetcher = Fetcher::new(dirs.cache_dir().join("documents"));
-        return print_document_hashes(&manifest, &fetcher);
+        return print_document_hashes(&manifest, &fetcher, &policy.skipped());
     }
     run_index(&manifest, IndexFrom::Manifest(&manifest_path), if_stale)
+}
+
+/// The license policy of the manifest at `manifest_path`: what
+/// `codecite-policy` reads from `[policy]` and each source's `use` and
+/// `license`.
+///
+/// # Errors
+///
+/// When the file can't be read, or the policy refuses it: a source sets
+/// `use` or `license` without `[policy] license = true`.
+fn load_policy(manifest_path: &Path) -> anyhow::Result<Policy> {
+    let text = fs::read_to_string(manifest_path)
+        .with_context(|| format!("reading manifest {}", manifest_path.display()))?;
+    Policy::from_manifest(&text)
+        .with_context(|| format!("reading manifest {}", manifest_path.display()))
+}
+
+/// [`codecite_index::manifest_pins`] with the sources the manifest's policy
+/// excludes left out, since no run indexes them: the
+/// [`PinReader`](codecite_core::PinReader) the freshness check uses.
+fn policy_pins(path: &Path) -> Option<Vec<codecite_core::ManifestPin>> {
+    codecite_index::manifest_pins_skipping(path, |text| {
+        Policy::from_manifest(text)
+            .ok()
+            .map(|policy| policy.skipped())
+    })
 }
 
 /// `codecite index` with no corpus: indexes the git work tree holding the
@@ -848,6 +879,12 @@ fn run_index(manifest: &Manifest, from: IndexFrom<'_>, if_stale: bool) -> anyhow
                 // checked.
                 IndexFrom::WorkTree(_) => None,
             };
+            // Read again with each pass's manifest. A work tree's
+            // `.codecite.toml` has no license keys, so it skips nothing.
+            let skip = match manifest_path {
+                Some(manifest_path) => load_policy(manifest_path)?.skipped(),
+                None => BTreeSet::new(),
+            };
             let summary = index_corpus(
                 store,
                 manifest,
@@ -855,6 +892,7 @@ fn run_index(manifest: &Manifest, from: IndexFrom<'_>, if_stale: bool) -> anyhow
                 &WalkOptions::default(),
                 &fetcher,
                 &clones,
+                &skip,
             )
             .with_context(|| format!("indexing corpus `{corpus}`"))?;
             println!("indexed corpus `{corpus}` into {}", path.display());
@@ -1014,9 +1052,15 @@ fn add(corpus: &str, urls: &[String], manifest: Option<PathBuf>) -> anyhow::Resu
     check_corpus_name(corpus)?;
     let manifest_path =
         manifest.unwrap_or_else(|| Path::new("corpora").join(format!("{corpus}.toml")));
+    // A manifest `add` is about to create has no policy.
+    let policy = if manifest_path.exists() {
+        load_policy(&manifest_path)?
+    } else {
+        Policy::default()
+    };
     let dirs = project_dirs()?;
     let clones = Clones::new(dirs.cache_dir().join("repos"));
-    let added = add_sources(&manifest_path, corpus, urls, &clones)
+    let added = add_sources(&manifest_path, corpus, urls, &clones, policy.detector())
         .with_context(|| format!("adding to manifest {}", manifest_path.display()))?;
     for source in &added {
         // A commit is 40 hex digits, so the first 12 are always there.
@@ -1028,11 +1072,18 @@ fn add(corpus: &str, urls: &[String], manifest: Option<PathBuf>) -> anyhow::Resu
                 manifest_path.display()
             );
         } else {
-            let license = source.license.as_deref().unwrap_or("no license detected");
-            println!("added {} @ {commit} · {license}", source.url);
+            match (&source.license, policy.license) {
+                (Some(license), _) => println!("added {} @ {commit} · {license}", source.url),
+                (None, true) => println!("added {} @ {commit} · no license detected", source.url),
+                (None, false) => println!("added {} @ {commit}", source.url),
+            }
         }
     }
-    println!("check each license, then run: codecite index {corpus}");
+    if policy.license {
+        println!("check each license, then run: codecite index {corpus}");
+    } else {
+        println!("run: codecite index {corpus}");
+    }
     Ok(())
 }
 
@@ -1294,7 +1345,7 @@ pub(crate) fn answer(
 /// them, byte for byte. With `--for`, only those indexing that path.
 fn corpora(for_path: Option<&Path>) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
-    let pins = Some(codecite_index::manifest_pins as codecite_core::PinReader);
+    let pins = Some(policy_pins as codecite_core::PinReader);
     let corpora = match for_path {
         Some(path) => codecite_core::corpora_for(dirs.data_dir(), path, pins)?,
         None => codecite_core::corpora(dirs.data_dir(), pins)?,
@@ -1314,7 +1365,7 @@ fn mcp() -> anyhow::Result<()> {
         env!("CARGO_PKG_VERSION"),
         data_dir.display()
     );
-    codecite_mcp::serve_stdio(data_dir, Some(codecite_index::manifest_pins))?;
+    codecite_mcp::serve_stdio(data_dir, Some(policy_pins))?;
     Ok(())
 }
 
@@ -1774,7 +1825,11 @@ fn provenance(license_class: Option<&str>, indexed_at: &str) -> String {
 /// each guidance source fetched by URL, that is not `excluded` and prints `<sha256>  <name>  <url>`, plus `(pinned)` when
 /// the hash is the one the manifest pins, so the owner can pin a new or
 /// changed document on purpose.
-fn print_document_hashes(manifest: &Manifest, fetcher: &Fetcher) -> anyhow::Result<()> {
+fn print_document_hashes(
+    manifest: &Manifest,
+    fetcher: &Fetcher,
+    skip: &BTreeSet<String>,
+) -> anyhow::Result<()> {
     for source in &manifest.sources {
         let doc = match source {
             Source::Document(doc) => doc.clone(),
@@ -1784,7 +1839,7 @@ fn print_document_hashes(manifest: &Manifest, fetcher: &Fetcher) -> anyhow::Resu
             },
             _ => continue,
         };
-        if source.is_excluded() {
+        if skip.contains(&doc.name) {
             continue;
         }
         let hash = fetcher.fetch_hash(&doc)?;
@@ -1806,6 +1861,22 @@ pub(crate) fn project_dirs() -> anyhow::Result<directories::ProjectDirs> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn index_refuses_use_without_policy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("demo.toml");
+        fs::write(
+            &path,
+            "name = \"demo\"\n\n[[source]]\nkind = \"local\"\nname = \"app\"\n\
+             path = \".\"\nuse = \"quote\"\n",
+        )
+        .unwrap();
+
+        let err = index_manifest("demo", Some(path), false, false).unwrap_err();
+        let message = format!("{err:#}");
+        assert!(message.contains("[policy] license = true"), "{message}");
+    }
 
     #[test]
     fn every_command_has_examples_in_its_help() {
@@ -2213,6 +2284,7 @@ mod tests {
                     &WalkOptions::default(),
                     &fetcher,
                     &clones,
+                    &BTreeSet::new(),
                 )?;
                 runs += 1;
                 if runs == 1 {
@@ -2301,6 +2373,7 @@ mod tests {
                     &WalkOptions::default(),
                     &fetcher,
                     &clones,
+                    &BTreeSet::new(),
                 )?;
                 indexed.push(manifest.sha256.clone());
                 if indexed.len() == 1 {

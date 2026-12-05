@@ -115,12 +115,11 @@ def test_a_pr_without_an_issue_gets_only_a_title_query():
 
 
 def test_the_manifest_pins_one_git_source():
-    data = tomllib.loads(manifest_toml("o/r", "abc123", "MIT"))
+    data = tomllib.loads(manifest_toml("o/r", "abc123"))
     assert data["name"] == "history-r"
     assert data["source"] == [
-        {"kind": "git", "name": "r", "url": "https://github.com/o/r", "commit": "abc123", "license": "MIT", "use": "adapt"}
+        {"kind": "git", "name": "r", "url": "https://github.com/o/r", "commit": "abc123"}
     ]
-    assert "license" not in tomllib.loads(manifest_toml("o/r", "abc123", None))["source"][0]
 
 
 def bench(engine, title, issue):

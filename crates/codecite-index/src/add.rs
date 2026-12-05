@@ -1,12 +1,17 @@
 //! `codecite add`: appends git sources to a corpus manifest, each pinned at
-//! its remote's current commit with its license detected, keeping every
-//! comment and the layout of what the manifest already says.
+//! its remote's current commit, keeping every comment and the layout of
+//! what the manifest already says.
 
 use std::fs;
-use std::io::{ErrorKind, Write as _};
+use std::io::{self, ErrorKind, Write as _};
 use std::path::Path;
 
-use crate::{Clones, Error, GitSource, Manifest, Source, detect_license, remote_head};
+use crate::{Clones, Error, GitSource, Manifest, Source, remote_head};
+
+/// Finds the license in a checkout, as an SPDX expression; the same shape
+/// as `codecite_policy::Detector`, which `codecite add` passes under the
+/// license policy.
+pub type Detector = fn(&Path) -> io::Result<Option<String>>;
 
 /// One URL [`add_sources`] handled.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,15 +20,17 @@ pub struct Added {
     pub url: String,
     /// The pinned commit; for a skipped URL, the manifest's pin.
     pub commit: String,
-    /// The SPDX ID of the license found in the checkout; for a skipped URL,
-    /// what the manifest says. `None` when no license was recognised.
+    /// The SPDX ID of the license the detector found in the checkout.
+    /// `None` with no detector, when it recognised no license, and for a
+    /// skipped URL.
     pub license: Option<String>,
     /// Already in the manifest, so left as it was.
     pub skipped: bool,
 }
 
 /// Adds each URL in `urls` to the manifest at `path` as a git source, pinned
-/// at the remote's current commit, with the license found in its checkout.
+/// at the remote's current commit. With `detect`, each source gets the
+/// `license` it finds in the checkout, when it finds one.
 ///
 /// A missing manifest is created for `corpus`. A URL already in the manifest
 /// is skipped. The checkouts go through `clones`, so the next index run finds
@@ -33,6 +40,7 @@ pub fn add_sources(
     corpus: &str,
     urls: &[String],
     clones: &Clones,
+    detect: Option<Detector>,
 ) -> crate::Result<Vec<Added>> {
     let mut text = match fs::read_to_string(path) {
         Ok(text) => text,
@@ -57,7 +65,7 @@ pub fn add_sources(
             Source::Git(git) => Some(Added {
                 url: git.url.clone(),
                 commit: git.commit.clone(),
-                license: git.license.clone(),
+                license: None,
                 skipped: true,
             }),
             _ => None,
@@ -80,8 +88,6 @@ pub fn add_sources(
                 name: None,
                 url: url.clone(),
                 commit: commit.clone(),
-                license: None,
-                license_class: None,
                 include: Vec::new(),
                 exclude: Vec::new(),
                 scip: None,
@@ -89,9 +95,12 @@ pub fn add_sources(
                 roles: Default::default(),
                 include_generated: false,
             })?;
-            // Only the SPDX ID goes in the manifest; the class it suggests
-            // is left for the owner to set as `use` if they want one.
-            detect_license(checkout.path())?.spdx
+            // Only the SPDX ID goes in the manifest; a `use` is left for
+            // the owner to set if they want one.
+            match detect {
+                Some(detect) => detect(checkout.path())?,
+                None => None,
+            }
         };
         if !text.ends_with('\n') {
             text.push('\n');
@@ -154,7 +163,12 @@ mod tests {
     use super::*;
     use crate::test_repo::{Remote, Repo};
 
-    const MIT: &str = include_str!("../licenses/MIT.txt");
+    const MIT: &str = "MIT License\n";
+
+    /// A detector that finds MIT in every checkout.
+    fn finds_mit(_: &Path) -> std::io::Result<Option<String>> {
+        Ok(Some("MIT".into()))
+    }
 
     /// A remote whose default branch holds `files`; returns it and its head.
     fn remote(files: &[(&str, &str)]) -> (Remote, String) {
@@ -188,7 +202,17 @@ mod tests {
         }
 
         fn add(&self, urls: &[String]) -> crate::Result<Vec<Added>> {
-            add_sources(&self.manifest(), "demo", urls, &self.clones)
+            add_sources(&self.manifest(), "demo", urls, &self.clones, None)
+        }
+
+        fn add_detecting(&self, urls: &[String]) -> crate::Result<Vec<Added>> {
+            add_sources(
+                &self.manifest(),
+                "demo",
+                urls,
+                &self.clones,
+                Some(finds_mit),
+            )
         }
     }
 
@@ -204,7 +228,7 @@ mod tests {
     }
 
     #[test]
-    fn add_creates_a_missing_manifest_with_pinned_licensed_sources() {
+    fn add_creates_a_missing_manifest_with_pinned_sources() {
         let (mit, mit_commit) = remote(&[("LICENSE", MIT), ("a.rs", "fn a() {}\n")]);
         let (bare, bare_commit) = remote(&[("a.rs", "fn a() {}\n")]);
         let setup = Setup::new();
@@ -217,7 +241,7 @@ mod tests {
                 Added {
                     url: mit.url(),
                     commit: mit_commit.clone(),
-                    license: Some("MIT".into()),
+                    license: None,
                     skipped: false,
                 },
                 Added {
@@ -236,17 +260,43 @@ mod tests {
             (git[0].url.as_str(), git[0].commit.as_str()),
             (mit.url().as_str(), mit_commit.as_str())
         );
-        assert_eq!(git[0].license.as_deref(), Some("MIT"));
-        assert_eq!(git[0].license_class, None);
         assert_eq!(git[1].commit, bare_commit);
-        assert_eq!(git[1].license, None);
-        assert_eq!(git[1].license_class, None);
-        // `add` proposes no `use`: the owner sets one only to restrict how
-        // agents may use a source.
-        let text = fs::read_to_string(setup.manifest()).unwrap();
-        assert!(!text.lines().any(|l| l.starts_with("use")), "{text}");
         // The clone is where the next index run looks for it.
         assert!(setup.clones.path(&mit.url()).join("LICENSE").is_file());
+    }
+
+    #[test]
+    fn add_without_a_detector_writes_no_license() {
+        let (mit, _) = remote(&[("LICENSE", MIT)]);
+        let setup = Setup::new();
+
+        let added = setup.add(&[mit.url()]).unwrap();
+
+        assert_eq!(added[0].license, None);
+        let text = fs::read_to_string(setup.manifest()).unwrap();
+        assert!(
+            !text
+                .lines()
+                .any(|l| l.starts_with("license") || l.starts_with("use")),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn add_with_a_detector_writes_its_license() {
+        let (mit, _) = remote(&[("LICENSE", MIT)]);
+        let setup = Setup::new();
+
+        let added = setup.add_detecting(&[mit.url()]).unwrap();
+
+        assert_eq!(added[0].license.as_deref(), Some("MIT"));
+        let text = fs::read_to_string(setup.manifest()).unwrap();
+        assert!(text.ends_with("license = \"MIT\"\n"), "{text}");
+        // `add` proposes no `use`: the owner sets one only to restrict how
+        // agents may use a source.
+        assert!(!text.lines().any(|l| l.starts_with("use")), "{text}");
+        // The index parser takes the key it leaves to the policy.
+        assert_eq!(git_sources(&Manifest::parse(&text).unwrap()).len(), 1);
     }
 
     #[test]
@@ -283,7 +333,7 @@ mod tests {
             [Added {
                 url: mit.url(),
                 commit,
-                license: Some("MIT".into()),
+                license: None,
                 skipped: true,
             }]
         );

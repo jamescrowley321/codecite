@@ -53,8 +53,11 @@ pub struct SourcePolicy {
 pub struct Policy {
     /// Whether the manifest opted in with `[policy] license = true`.
     pub license: bool,
-    /// Each named source's settings, by name.
+    /// Each named source's settings, by name. Versions of a document share
+    /// a name, and the last one's settings are the ones kept here.
     pub sources: BTreeMap<String, SourcePolicy>,
+    /// The names any `[[source]]` entry marks `use = "excluded"`.
+    excluded: BTreeSet<String>,
 }
 
 /// Why a manifest's license settings are refused.
@@ -66,6 +69,13 @@ pub enum PolicyError {
     /// A source sets `use` or `license` without the opt-in.
     NotOptedIn {
         /// The source's name.
+        source: String,
+    },
+
+    /// A source says `use = "excluded"` but has no `name`, which is how the
+    /// index knows which source to skip.
+    ExcludedUnnamed {
+        /// The source's place in the manifest, as `#<n>`.
         source: String,
     },
 
@@ -90,6 +100,10 @@ impl fmt::Display for PolicyError {
             Self::NotOptedIn { source } => write!(
                 f,
                 "source {source}: `use` and `license` need `[policy] license = true` in the manifest"
+            ),
+            Self::ExcludedUnnamed { source } => write!(
+                f,
+                "source {source}: `use = \"excluded\"` needs a `name`, so the index knows which source to skip"
             ),
             Self::AdaptForbidden {
                 source,
@@ -137,6 +151,7 @@ impl Policy {
             toml::from_str(text).map_err(|e| PolicyError::Toml(e.to_string()))?;
         let license = raw.policy.is_some_and(|p| p.license);
         let mut sources = BTreeMap::new();
+        let mut excluded = BTreeSet::new();
         for (i, s) in raw.source.into_iter().enumerate() {
             let label = s.name.clone().unwrap_or_else(|| format!("#{}", i + 1));
             if s.class.is_none() && s.license.is_none() {
@@ -155,7 +170,13 @@ impl Policy {
                     forbidding,
                 });
             }
+            if s.class == Some(LicenseClass::Excluded) && s.name.is_none() {
+                return Err(PolicyError::ExcludedUnnamed { source: label });
+            }
             if let Some(name) = s.name {
+                if s.class == Some(LicenseClass::Excluded) {
+                    excluded.insert(name.clone());
+                }
                 sources.insert(
                     name,
                     SourcePolicy {
@@ -165,16 +186,18 @@ impl Policy {
                 );
             }
         }
-        Ok(Policy { license, sources })
+        Ok(Policy {
+            license,
+            sources,
+            excluded,
+        })
     }
 
-    /// The names of sources whose class is `Excluded`.
+    /// The names of sources whose class is `Excluded`: a name is skipped
+    /// when any entry with it is excluded, so another version of the same
+    /// document never lets it back in.
     pub fn skipped(&self) -> BTreeSet<String> {
-        self.sources
-            .iter()
-            .filter(|(_, s)| s.class == Some(LicenseClass::Excluded))
-            .map(|(name, _)| name.clone())
-            .collect()
+        self.excluded.clone()
     }
 
     /// A license detector, only when the manifest opted in.
@@ -219,6 +242,31 @@ mod tests {
         let text = format!("[policy]\nlicense = true\n{BASE}use = \"excluded\"\n");
         let p = Policy::from_manifest(&text).unwrap();
         assert_eq!(p.skipped(), BTreeSet::from(["a".to_owned()]));
+    }
+
+    #[test]
+    fn excluded_wins_over_a_same_named_version() {
+        let text = "[policy]\nlicense = true\n\
+            [[source]]\nname = \"rfc\"\nuse = \"excluded\"\n\
+            [[source]]\nname = \"rfc\"\nuse = \"quote\"\n";
+        let p = Policy::from_manifest(text).unwrap();
+        assert_eq!(p.skipped(), BTreeSet::from(["rfc".to_owned()]));
+    }
+
+    #[test]
+    fn excluded_without_a_name_is_refused() {
+        // The index skips sources by name, so an unnamed excluded source
+        // would be indexed.
+        let text = "[policy]\nlicense = true\n\
+            [[source]]\nurl = \"https://example.com/lib.git\"\nuse = \"excluded\"\n";
+        let err = Policy::from_manifest(text).unwrap_err();
+        assert_eq!(
+            err,
+            PolicyError::ExcludedUnnamed {
+                source: "#1".into()
+            }
+        );
+        assert!(err.to_string().contains("`name`"), "{err}");
     }
 
     #[test]

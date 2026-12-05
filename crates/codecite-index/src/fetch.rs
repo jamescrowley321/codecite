@@ -279,7 +279,6 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::LicenseClass;
     use crate::test_server::Server;
 
     const SPEC: &[u8] = b"<html><h1>RFC 9449</h1></html>\n";
@@ -293,8 +292,6 @@ mod tests {
             name: "rfc9449".into(),
             url,
             sha256,
-            license: None,
-            license_class: Some(LicenseClass::Quote),
             current: true,
             aliases: Vec::new(),
             obsoleted_by: None,

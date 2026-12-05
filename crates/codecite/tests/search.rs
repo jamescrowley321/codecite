@@ -96,7 +96,7 @@ impl Demo {
         fs::write(
             work.join("corpora/demo.toml"),
             format!(
-                "name = \"demo\"\nmax_age_days = 7\n\n[[source]]\nkind = \"local\"\npath = {:?}\nuse = \"adapt\"\n",
+                "name = \"demo\"\nmax_age_days = 7\n\n[[source]]\nkind = \"local\"\npath = {:?}\n",
                 repo.to_str().unwrap()
             ),
         )
@@ -155,7 +155,7 @@ fn search_prints_cited_results_as_json() {
     let top = &results[0];
     assert_eq!(top["symbol"], "validate");
     assert_eq!(top["kind"], "function");
-    assert_eq!(top["license_class"], "adapt");
+    assert!(top.get("license_class").is_none(), "{top}");
     assert_eq!(top["dirty"], true);
     assert!(top["indexed_at"].as_str().unwrap().ends_with('Z'));
     assert!(top["snippet"].as_str().unwrap().contains("token.len() > 8"));
@@ -230,7 +230,7 @@ fn the_human_form_is_short() {
     let text = String::from_utf8(output.stdout).unwrap();
     let lines: Vec<&str> = text.lines().collect();
     // One header, since every result shares its license and index time.
-    assert!(lines[0].contains(" · adapt · indexed "), "{text}");
+    assert!(lines[0].contains(" · indexed "), "{text}");
     assert!(lines[0].contains(" result"), "{text}");
     // The commit is abbreviated to 12 characters, and a hit is one line.
     let (citation, rest) = lines[1].split_once(" · ").unwrap();
@@ -267,12 +267,20 @@ fn the_human_form_counts_hits_whose_provenance_differs() {
     let manifest = demo.tmp.path().join("work/corpora/demo.toml");
     let mut text = fs::read_to_string(&manifest).unwrap();
     text.push_str(&format!(
-        "\n[[source]]\nkind = \"local\"\npath = {:?}\nuse = \"quote\"\n",
+        "\n[[source]]\nkind = \"local\"\npath = {:?}\n",
         notes.to_str().unwrap()
     ));
     fs::write(&manifest, text).unwrap();
     let indexed = demo.run(&["index", "demo"]);
     assert!(indexed.status.success(), "{}", stderr(&indexed));
+    // The classes the core still stores, set by hand: the index writes none.
+    rusqlite::Connection::open(demo.db())
+        .unwrap()
+        .execute_batch(
+            "UPDATE source SET license_class = 'adapt' WHERE name = 'app';
+             UPDATE source SET license_class = 'quote' WHERE name = 'notes';",
+        )
+        .unwrap();
 
     let json = demo.json(&["check token", "--limit", "2"]);
     let classes: Vec<&str> = json
@@ -389,7 +397,7 @@ fn grep_prints_cited_lines() {
     let output = demo.run(&["grep", "demo", "validate"]);
     assert!(output.status.success(), "{}", stderr(&output));
     let text = String::from_utf8(output.stdout).unwrap();
-    assert!(text.starts_with("2 matches · adapt · indexed "), "{text}");
+    assert!(text.starts_with("2 matches · indexed "), "{text}");
     assert!(
         text.contains(":src/lib.rs#L1 · dirty: pub fn validate("),
         "{text}"

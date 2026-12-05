@@ -2,7 +2,7 @@
 //! its pinned commit, chunk the files whose content changed, split each new document version into its sections and steps,
 //! and write them into the store, all in one transaction that publishes the run.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::io;
 use std::path::Path;
@@ -17,9 +17,9 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     Adapter, CHUNKER_VERSION, Checkout, Chunker, Chunks, Clones, DocumentSource, Error, Fetcher,
-    GitSource, GuidanceError, GuidanceRule, GuidanceSource, Language, LicenseClass, LocalSource,
-    LocalTree, MAX_DOCUMENT_SIZE, Manifest, Result, SkipReason, Source, WalkOptions, decode_scip,
-    document::split_document, manifest::excluded, read_scip_bytes, split_guidance, walk_local,
+    GitSource, GuidanceError, GuidanceRule, GuidanceSource, Language, LocalSource, LocalTree,
+    MAX_DOCUMENT_SIZE, Manifest, Result, SkipReason, Source, WalkOptions, decode_scip,
+    document::split_document, read_scip_bytes, split_guidance, walk_local,
 };
 use codecite_spec::{SpecError, SpecSection, split_spec};
 
@@ -81,7 +81,8 @@ pub struct IndexSummary {
 /// A file whose content hash matches the stored one is not rewritten, and a
 /// stored file that is gone, or is now skipped, is deleted, so re-indexing
 /// a git source at a new commit rewrites only the files that changed between
-/// the two commits. Sources marked `excluded` are reported in
+/// the two commits. Sources named in `skip`, which the manifest's policy
+/// marks `excluded`, are neither fetched nor indexed, and are reported in
 /// [`IndexSummary::skipped_sources`]. Every source the run did not index, a document version no
 /// longer pinned included, is then deleted from the store.
 ///
@@ -105,6 +106,7 @@ pub fn index_corpus(
     options: &WalkOptions,
     fetcher: &Fetcher,
     clones: &Clones,
+    skip: &BTreeSet<String>,
 ) -> Result<IndexSummary> {
     store.lock_for_index()?;
     let run = store.start_run(&IndexRun {
@@ -112,16 +114,17 @@ pub fn index_corpus(
         manifest_sha256: &manifest.sha256,
         chunker_version: CHUNKER_VERSION,
     })?;
-    let published = index_sources(store, manifest, options, fetcher, clones).and_then(|summary| {
-        let counts = RunCounts {
-            written: summary.written,
-            unchanged: summary.unchanged,
-            removed: summary.removed,
-            chunks: summary.chunks,
-        };
-        store.publish_run(run, &counts, manifest_path)?;
-        Ok(summary)
-    });
+    let published =
+        index_sources(store, manifest, options, fetcher, clones, skip).and_then(|summary| {
+            let counts = RunCounts {
+                written: summary.written,
+                unchanged: summary.unchanged,
+                removed: summary.removed,
+                chunks: summary.chunks,
+            };
+            store.publish_run(run, &counts, manifest_path)?;
+            Ok(summary)
+        });
     published.map_err(
         |err| match store.fail_run(run, &crate::error::error_chain(&err)) {
             Ok(()) => err,
@@ -141,13 +144,15 @@ fn index_sources(
     options: &WalkOptions,
     fetcher: &Fetcher,
     clones: &Clones,
+    skip: &BTreeSet<String>,
 ) -> Result<IndexSummary> {
     let started = Instant::now();
     let mut summary = IndexSummary::default();
+    let skipped = |source: &Source| is_skipped(source, skip);
     let mut documents = Vec::new();
     for source in &manifest.sources {
         if let Source::Document(doc) = source
-            && !excluded(doc.license_class)
+            && !skipped(source)
         {
             let fetched = fetcher.fetch_pinned(doc)?;
             if fetched.from_cache {
@@ -165,7 +170,7 @@ fn index_sources(
         let Source::Guidance(rules) = source else {
             continue;
         };
-        if excluded(rules.license_class) {
+        if skipped(source) {
             continue;
         }
         if let Some(doc) = rules.as_document() {
@@ -202,10 +207,10 @@ fn index_sources(
     let mut scip: Vec<Option<Vec<ScipDocument>>> = Vec::with_capacity(manifest.sources.len());
     for source in &manifest.sources {
         let (name, path, pin) = match source {
-            Source::Git(git) if !excluded(git.license_class) => {
+            Source::Git(git) if !skipped(source) => {
                 (git_name(git), git.scip.as_ref(), git.scip_sha256.as_ref())
             }
-            Source::Local(local) if !excluded(local.license_class) => (
+            Source::Local(local) if !skipped(source) => (
                 local
                     .name
                     .clone()
@@ -242,12 +247,12 @@ fn index_sources(
     }
     for source in &manifest.sources {
         if let Source::Git(git) = source
-            && !excluded(git.license_class)
+            && !skipped(source)
         {
             clones.fetch(git)?;
         }
     }
-    let aliases = document_aliases(manifest)?;
+    let aliases = document_aliases(manifest, skip)?;
     let mut chunker = Chunker::new()?;
     // Everything above only reads; every write from here on is in one
     // transaction, published by `index_corpus`.
@@ -260,7 +265,7 @@ fn index_sources(
     store.clear_all_scip()?;
     for (source, scip) in manifest.sources.iter().zip(&scip) {
         let walked = match source {
-            Source::Local(local) if !excluded(local.license_class) => {
+            Source::Local(local) if !skipped(source) => {
                 // Taken before the walk, so a file edited during the run
                 // makes the source stale rather than fresh. A checkout git
                 // can't read fails the walk with the clearer error, so the
@@ -274,22 +279,18 @@ fn index_sources(
                     name: source_name(local, &tree),
                     kind: "local",
                     url: tree.root.to_string_lossy().into_owned(),
-                    license: local.license.as_deref(),
-                    license_class: local.license_class,
                     roles: &local.roles,
                     tree,
                     checkout: None,
                 }
             }
-            Source::Git(git) if !excluded(git.license_class) => {
+            Source::Git(git) if !skipped(source) => {
                 let (tree, checkout) = walk_git(clones, git, options)?;
                 Walked {
                     snapshot: None,
                     name: git_name(git),
                     kind: "git",
                     url: git.url.clone(),
-                    license: git.license.as_deref(),
-                    license_class: git.license_class,
                     roles: &git.roles,
                     tree,
                     checkout: Some(checkout),
@@ -310,7 +311,7 @@ fn index_sources(
                 continue;
             }
             Source::Document(doc) => {
-                if excluded(doc.license_class) {
+                if skipped(source) {
                     summary
                         .skipped_sources
                         .push((doc.name.clone(), "use = \"excluded\""));
@@ -318,7 +319,7 @@ fn index_sources(
                 continue;
             }
             Source::Guidance(rules) => {
-                if excluded(rules.license_class) {
+                if skipped(source) {
                     summary
                         .skipped_sources
                         .push((rules.name.clone(), "use = \"excluded\""));
@@ -380,7 +381,10 @@ fn index_sources(
 
 /// The aliases of every document the run indexes. An alias that names two
 /// documents is [`Error::DuplicateAlias`], found before anything is written.
-fn document_aliases(manifest: &Manifest) -> Result<codecite_spec::SpecAliases> {
+fn document_aliases(
+    manifest: &Manifest,
+    skip: &BTreeSet<String>,
+) -> Result<codecite_spec::SpecAliases> {
     let mut aliases = codecite_spec::SpecAliases::new();
     for source in &manifest.sources {
         let (name, names) = match source {
@@ -388,7 +392,7 @@ fn document_aliases(manifest: &Manifest) -> Result<codecite_spec::SpecAliases> {
             Source::Guidance(rules) => (&rules.name, &rules.aliases),
             _ => continue,
         };
-        if source.is_excluded() {
+        if is_skipped(source, skip) {
             continue;
         }
         for alias in names {
@@ -407,6 +411,12 @@ fn document_aliases(manifest: &Manifest) -> Result<codecite_spec::SpecAliases> {
     Ok(aliases)
 }
 
+/// Whether `source` is one the run skips: its manifest name is in `skip`.
+/// An unnamed source is never skipped; the policy refuses to exclude one.
+fn is_skipped(source: &Source, skip: &BTreeSet<String>) -> bool {
+    source.name().is_some_and(|name| skip.contains(name))
+}
+
 /// The manifest's `name`, else the checkout directory's name.
 fn source_name(local: &LocalSource, tree: &LocalTree) -> String {
     local.name.clone().unwrap_or_else(|| {
@@ -419,8 +429,8 @@ fn source_name(local: &LocalSource, tree: &LocalTree) -> String {
 /// The revisions the manifest pins, under the names an index run stores
 /// their sources by: each git source's commit, each document version's
 /// sha256, and each pinned guidance file's. A local source, an unpinned
-/// guidance file and an excluded source pin nothing.
-pub fn pins(manifest: &Manifest) -> Vec<ManifestPin> {
+/// guidance file and a source named in `skip` pin nothing.
+pub fn pins(manifest: &Manifest, skip: &BTreeSet<String>) -> Vec<ManifestPin> {
     let pin = |source: String, revision: &str| ManifestPin {
         source,
         revision: revision.to_owned(),
@@ -428,14 +438,11 @@ pub fn pins(manifest: &Manifest) -> Vec<ManifestPin> {
     manifest
         .sources
         .iter()
+        .filter(|source| !is_skipped(source, skip))
         .filter_map(|source| match source {
-            Source::Git(git) if !excluded(git.license_class) => {
-                Some(pin(git_name(git), &git.commit))
-            }
-            Source::Document(doc) if !excluded(doc.license_class) => {
-                Some(pin(doc.name.clone(), &doc.sha256))
-            }
-            Source::Guidance(rules) if !excluded(rules.license_class) => rules
+            Source::Git(git) => Some(pin(git_name(git), &git.commit)),
+            Source::Document(doc) => Some(pin(doc.name.clone(), &doc.sha256)),
+            Source::Guidance(rules) => rules
                 .sha256
                 .as_deref()
                 .map(|sha256| pin(rules.name.clone(), sha256)),
@@ -459,6 +466,15 @@ pub const MAX_MANIFEST_SIZE: u64 = 1024 * 1024;
 /// opened; the open is non-blocking and the opened handle is checked again,
 /// so a FIFO swapped in after the first check can't hang the caller.
 pub fn manifest_pins(path: &Path) -> Option<Vec<ManifestPin>> {
+    manifest_pins_skipping(path, |_| Some(BTreeSet::new()))
+}
+
+/// [`manifest_pins`], leaving out the sources `skipped` names when given
+/// the manifest's text, or `None` when it refuses the text.
+pub fn manifest_pins_skipping(
+    path: &Path,
+    skipped: fn(&str) -> Option<BTreeSet<String>>,
+) -> Option<Vec<ManifestPin>> {
     use std::io::Read as _;
 
     if !path.is_absolute() {
@@ -472,7 +488,8 @@ pub fn manifest_pins(path: &Path) -> Option<Vec<ManifestPin>> {
     if text.len() as u64 > MAX_MANIFEST_SIZE {
         return None;
     }
-    Manifest::parse(&text).ok().map(|manifest| pins(&manifest))
+    let manifest = Manifest::parse(&text).ok()?;
+    Some(pins(&manifest, &skipped(&text)?))
 }
 
 /// Opens `path` for reading when it names a regular file, else `None`.
@@ -531,8 +548,6 @@ fn walk_git(
     let checkout = LocalSource {
         name: git.name.clone(),
         path: locked.path().to_owned(),
-        license: git.license.clone(),
-        license_class: git.license_class,
         include: git.include.clone(),
         exclude: git.exclude.clone(),
         scip: None,
@@ -556,8 +571,6 @@ struct Walked<'a> {
     /// The checkout's root for a local source, the repository URL for a git
     /// source.
     url: String,
-    license: Option<&'a str>,
-    license_class: Option<LicenseClass>,
     /// The source's role globs, which replace the path conventions.
     roles: &'a RoleGlobs,
     /// A local source's snapshot, taken before the walk, which queries
@@ -586,8 +599,8 @@ fn index_tree(
         kind: walked.kind,
         url: &walked.url,
         revision: &tree.head,
-        license_spdx: walked.license,
-        license_class: walked.license_class.map(LicenseClass::as_str),
+        license_spdx: None,
+        license_class: None,
         is_current: true,
         obsoleted_by: None,
         updated_by: None,
@@ -695,8 +708,8 @@ fn index_document(
         kind: "document",
         url: &doc.url,
         revision: &doc.sha256,
-        license_spdx: doc.license.as_deref(),
-        license_class: doc.license_class.map(LicenseClass::as_str),
+        license_spdx: None,
+        license_class: None,
         is_current: doc.current,
         obsoleted_by: doc.obsoleted_by.as_deref(),
         updated_by: doc.updated_by.as_deref(),
@@ -887,8 +900,8 @@ fn index_guidance(
         kind: "document",
         url: &url,
         revision,
-        license_spdx: rules.license.as_deref(),
-        license_class: rules.license_class.map(LicenseClass::as_str),
+        license_spdx: None,
+        license_class: None,
         is_current: true,
         obsoleted_by: None,
         updated_by: None,
@@ -1179,8 +1192,6 @@ mod tests {
         Source::Local(LocalSource {
             name: name.map(str::to_owned),
             path: repo.path().to_owned(),
-            license: Some("MIT".into()),
-            license_class: Some(LicenseClass::Adapt),
             include: Vec::new(),
             exclude: Vec::new(),
             scip: None,
@@ -1195,8 +1206,6 @@ mod tests {
             name: "rfc9449".into(),
             url,
             sha256: sha256.into(),
-            license: Some("IETF Trust".into()),
-            license_class: Some(LicenseClass::Quote),
             current: true,
             aliases: Vec::new(),
             obsoleted_by: None,
@@ -1230,8 +1239,6 @@ mod tests {
             name: None,
             url: remote.url(),
             commit: commit.into(),
-            license: Some("Apache-2.0".into()),
-            license_class: Some(LicenseClass::Adapt),
             include: Vec::new(),
             exclude: Vec::new(),
             scip: None,
@@ -1296,6 +1303,20 @@ mod tests {
         }
 
         fn try_index(&self, manifest: &Manifest) -> Result<IndexSummary> {
+            self.try_index_skipping(manifest, &BTreeSet::new())
+        }
+
+        /// Indexes `manifest`, skipping the sources named in `skip`.
+        fn index_skipping(&self, manifest: &Manifest, skip: &[&str]) -> IndexSummary {
+            let skip = skip.iter().map(|&n| n.to_owned()).collect();
+            self.try_index_skipping(manifest, &skip).unwrap()
+        }
+
+        fn try_index_skipping(
+            &self,
+            manifest: &Manifest,
+            skip: &BTreeSet<String>,
+        ) -> Result<IndexSummary> {
             let mut store = Store::open_read_write(&self.path()).unwrap();
             let fetcher = Fetcher::new(self.dir.path().join("cache"));
             let clones = Clones::new(self.dir.path().join("repos"));
@@ -1306,6 +1327,7 @@ mod tests {
                 &WalkOptions::default(),
                 &fetcher,
                 &clones,
+                skip,
             )
         }
 
@@ -1617,8 +1639,6 @@ mod tests {
             path,
             url,
             sha256,
-            license: None,
-            license_class: Some(LicenseClass::Quote),
             aliases: vec!["House Rules".into()],
             scope: RuleScope::default(),
             rules: BTreeMap::new(),
@@ -1980,18 +2000,13 @@ mod tests {
             )
             .unwrap();
         assert_eq!(text, "pub fn validate_token() {}\n\npub struct Client;\n");
-        let (name, kind, revision, class): (String, String, String, String) = corpus
+        let (name, kind, revision): (String, String, String) = corpus
             .sql()
-            .query_row(
-                "SELECT name, kind, revision, license_class FROM source",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-            )
+            .query_row("SELECT name, kind, revision FROM source", [], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
             .unwrap();
-        assert_eq!(
-            (name.as_str(), kind.as_str(), class.as_str()),
-            ("app", "local", "adapt")
-        );
+        assert_eq!((name.as_str(), kind.as_str()), ("app", "local"));
         assert_eq!(revision.len(), 40);
         let symbol: String = corpus
             .sql()
@@ -2005,22 +2020,22 @@ mod tests {
     }
 
     #[test]
-    fn a_source_without_use_is_indexed_with_no_class() {
+    fn sources_are_stored_with_no_license() {
         let repo = fixture();
         let corpus = Corpus::new();
-        let mut source = local(&repo, Some("app"));
-        if let Source::Local(l) = &mut source {
-            l.license_class = None;
-        }
-        let summary = corpus.index(&manifest(vec![source]));
+        let summary = corpus.index(&manifest(vec![local(&repo, Some("app"))]));
 
         assert_eq!(summary.written, 3);
         assert!(summary.skipped_sources.is_empty());
-        let class: Option<String> = corpus
+        let license: (Option<String>, Option<String>) = corpus
             .sql()
-            .query_row("SELECT license_class FROM source", [], |row| row.get(0))
+            .query_row(
+                "SELECT license_class, license_spdx FROM source",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
             .unwrap();
-        assert_eq!(class, None);
+        assert_eq!(license, (None, None));
     }
 
     #[test]
@@ -2192,11 +2207,7 @@ mod tests {
         let corpus = Corpus::new();
         corpus.index(&manifest(vec![local(&repo, Some("app"))]));
 
-        let mut excluded = local(&repo, Some("app"));
-        if let Source::Local(l) = &mut excluded {
-            l.license_class = Some(LicenseClass::Excluded);
-        }
-        let summary = corpus.index(&manifest(vec![excluded]));
+        let summary = corpus.index_skipping(&manifest(vec![local(&repo, Some("app"))]), &["app"]);
         assert_eq!(summary.removed_sources, ["app"]);
         assert_eq!(
             summary.skipped_sources,
@@ -2239,28 +2250,15 @@ mod tests {
 
         assert_eq!((summary.written, summary.chunks), (3, 4));
         assert!(summary.skipped_sources.is_empty());
-        let source: (String, String, String, String, String) = corpus
+        let source: (String, String, String, String) = corpus
             .sql()
-            .query_row(
-                "SELECT name, kind, url, revision, license_spdx FROM source",
-                [],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                    ))
-                },
-            )
+            .query_row("SELECT name, kind, url, revision FROM source", [], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })
             .unwrap();
         // The name is the URL's last segment: the remote's directory name.
         let dir = remote.url().rsplit('/').next().unwrap().to_owned();
-        assert_eq!(
-            source,
-            (dir, "git".into(), remote.url(), commit, "Apache-2.0".into())
-        );
+        assert_eq!(source, (dir, "git".into(), remote.url(), commit));
         assert_eq!(corpus.matches("symbol:validate"), 1);
         assert_eq!(corpus.matches("symbol:unpushed"), 0);
         assert!(dirty(&corpus).iter().all(|(_, dirty)| !dirty));
@@ -2342,7 +2340,6 @@ mod tests {
         let mut excluded = git(&remote, &commit);
         if let Source::Git(g) = &mut excluded {
             g.name = Some("skipped".into());
-            g.license_class = Some(LicenseClass::Excluded);
         }
         let pinned = guidance(None, Some("https://x/rules.md".into()), Some("cc".into()));
         let mut unpinned = guidance(Some("RULES.md".into()), None, None);
@@ -2364,7 +2361,7 @@ mod tests {
             revision: revision.into(),
         };
         assert_eq!(
-            pins(&manifest),
+            pins(&manifest, &BTreeSet::from(["skipped".to_owned()])),
             [
                 pin("upstream", &commit),
                 pin("rfc9449", "aa"),
@@ -2379,7 +2376,7 @@ mod tests {
     fn manifest_pins_reads_only_a_small_regular_file_at_an_absolute_path() {
         let dir = tempfile::tempdir().unwrap();
         let text = "name = \"demo\"\n\n[[source]]\nurl = \"https://x/app.git\"\n\
-                    commit = \"0123456789abcdef0123456789abcdef01234567\"\nuse = \"adapt\"\n";
+                    commit = \"0123456789abcdef0123456789abcdef01234567\"\n";
         let good = dir.path().join("demo.toml");
         std::fs::write(&good, text).unwrap();
         assert_eq!(
@@ -2856,9 +2853,8 @@ mod tests {
         g.name = Some("client".into());
         assert_eq!(git_name(g), "client");
 
-        g.license_class = Some(LicenseClass::Excluded);
         let corpus = Corpus::new();
-        let summary = corpus.index(&manifest(vec![source]));
+        let summary = corpus.index_skipping(&manifest(vec![source]), &["client"]);
         assert_eq!(
             summary.skipped_sources,
             [("client".to_owned(), "use = \"excluded\"")]
@@ -2878,21 +2874,12 @@ mod tests {
         // Six sections, and two steps in §4.3.
         assert_eq!(summary.chunks, 8);
         assert!(summary.skipped_sources.is_empty());
-        let source: (String, String, String, bool, String, Option<String>) = corpus
+        let source: (String, String, String, bool) = corpus
             .sql()
             .query_row(
-                "SELECT name, kind, revision, is_current, license_class, license_spdx FROM source",
+                "SELECT name, kind, revision, is_current FROM source",
                 [],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                        row.get(5)?,
-                    ))
-                },
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .unwrap();
         assert_eq!(
@@ -2902,8 +2889,6 @@ mod tests {
                 "document".to_owned(),
                 sha256(SPEC),
                 true,
-                "quote".to_owned(),
-                Some("IETF Trust".to_owned())
             )
         );
 
@@ -3317,19 +3302,40 @@ mod tests {
     }
 
     #[test]
-    fn excluded_documents_are_not_fetched() {
+    fn skipped_documents_are_not_fetched() {
         let server = Server::start();
         let corpus = Corpus::new();
-        let mut doc = document(server.url("/rfc9449.html"), &sha256(SPEC));
-        if let Source::Document(d) = &mut doc {
-            d.license_class = Some(LicenseClass::Excluded);
-        }
-        let summary = corpus.index(&manifest(vec![doc]));
+        let doc = document(server.url("/rfc9449.html"), &sha256(SPEC));
+        let summary = corpus.index_skipping(&manifest(vec![doc]), &["rfc9449"]);
         assert_eq!(server.requests(), 0);
         assert_eq!(
             summary.skipped_sources,
             [("rfc9449".to_owned(), "use = \"excluded\"")]
         );
+    }
+
+    #[test]
+    fn an_empty_skip_set_indexes_every_source() {
+        let server = Server::start();
+        server.set("/rfc9449.html", SPEC);
+        let repo = fixture();
+        let corpus = Corpus::new();
+        let manifest = manifest(vec![
+            local(&repo, Some("app")),
+            document(server.url("/rfc9449.html"), &sha256(SPEC)),
+        ]);
+        let summary = corpus.index_skipping(&manifest, &[]);
+        assert!(summary.skipped_sources.is_empty());
+        assert_eq!(summary.written, 4);
+        let names: Vec<String> = corpus
+            .sql()
+            .prepare("SELECT name FROM source ORDER BY name")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(names, ["app", "rfc9449"]);
     }
 
     #[test]
@@ -3550,11 +3556,7 @@ mod tests {
         let root = repo.path().canonicalize().unwrap();
         assert_eq!(after[0].1.check(&root).unwrap(), None);
 
-        let mut excluded = local(&repo, Some("app"));
-        if let Source::Local(l) = &mut excluded {
-            l.license_class = Some(LicenseClass::Excluded);
-        }
-        corpus.index(&manifest(vec![excluded]));
+        corpus.index_skipping(&manifest(vec![local(&repo, Some("app"))]), &["app"]);
         assert!(freshness(&corpus).is_empty());
     }
 

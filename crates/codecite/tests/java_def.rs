@@ -47,7 +47,7 @@ impl JavaCorpus {
         fs::write(
             work.join("corpora/demo.toml"),
             format!(
-                "name = \"demo\"\n\n[[source]]\nkind = \"local\"\npath = {:?}\nuse = \"adapt\"\n",
+                "name = \"demo\"\n\n[[source]]\nkind = \"local\"\npath = {:?}\n",
                 repo.to_str().unwrap()
             ),
         )

@@ -642,7 +642,7 @@ fn scip_data_home() -> tempfile::TempDir {
         work.join("corpora/demo.toml"),
         format!(
             "name = \"demo\"\n\n[[source]]\nkind = \"local\"\nname = \"app\"\npath = {:?}\n\
-             use = \"adapt\"\nscip = \"../app.scip\"\n",
+             scip = \"../app.scip\"\n",
             repo.to_str().unwrap()
         ),
     )

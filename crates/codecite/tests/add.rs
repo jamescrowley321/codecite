@@ -7,7 +7,7 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
-const MIT: &str = include_str!("../../codecite-index/licenses/MIT.txt");
+const MIT: &str = include_str!("../../codecite-policy/licenses/MIT.txt");
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let output = Command::new("git")
@@ -75,18 +75,18 @@ fn remote(tmp: &Path) -> (String, String) {
 }
 
 #[test]
-fn add_pins_and_licenses_a_repository_that_index_then_cites() {
+fn add_pins_a_repository_that_index_then_cites() {
     let tmp = tempfile::tempdir().unwrap();
     let (url, commit) = remote(tmp.path());
     let work = tmp.path().join("work");
     fs::create_dir_all(&work).unwrap();
 
     let out = stdout(&codecite(&work, tmp.path(), &["add", "mywork", &url]));
+    // Without `[policy] license = true`, no license is detected or written.
     assert_eq!(
         out,
         format!(
-            "added {url} @ {} · MIT\n\
-             check each license, then run: codecite index mywork\n",
+            "added {url} @ {}\nrun: codecite index mywork\n",
             &commit[..12]
         )
     );
@@ -95,7 +95,7 @@ fn add_pins_and_licenses_a_repository_that_index_then_cites() {
         manifest,
         format!(
             "name = \"mywork\"\n\n[[source]]\nkind = \"git\"\nurl = \"{url}\"\n\
-             commit = \"{commit}\"\nlicense = \"MIT\"\n"
+             commit = \"{commit}\"\n"
         )
     );
 
@@ -125,6 +125,57 @@ fn add_pins_and_licenses_a_repository_that_index_then_cites() {
     );
     // A source with no `use` has no class, so none is printed.
     assert!(hits.starts_with("1 result · indexed "), "{hits}");
+}
+
+#[test]
+fn add_under_the_license_policy_writes_the_detected_license() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (url, commit) = remote(tmp.path());
+    let work = tmp.path().join("work");
+    fs::create_dir_all(work.join("corpora")).unwrap();
+    let before = "name = \"mywork\"\n\n[policy]\nlicense = true\n";
+    fs::write(work.join("corpora/mywork.toml"), before).unwrap();
+
+    let out = stdout(&codecite(&work, tmp.path(), &["add", "mywork", &url]));
+    assert_eq!(
+        out,
+        format!(
+            "added {url} @ {} · MIT\n\
+             check each license, then run: codecite index mywork\n",
+            &commit[..12]
+        )
+    );
+    let manifest = fs::read_to_string(work.join("corpora/mywork.toml")).unwrap();
+    assert_eq!(
+        manifest,
+        format!(
+            "{before}\n[[source]]\nkind = \"git\"\nurl = \"{url}\"\n\
+             commit = \"{commit}\"\nlicense = \"MIT\"\n"
+        )
+    );
+    stdout(&codecite(&work, tmp.path(), &["index", "mywork"]));
+}
+
+#[test]
+fn index_refuses_use_without_the_policy() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (url, commit) = remote(tmp.path());
+    let work = tmp.path().join("work");
+    fs::create_dir_all(work.join("corpora")).unwrap();
+    fs::write(
+        work.join("corpora/mywork.toml"),
+        format!(
+            "name = \"mywork\"\n\n[[source]]\nname = \"app\"\nurl = \"{url}\"\n\
+             commit = \"{commit}\"\nuse = \"excluded\"\n"
+        ),
+    )
+    .unwrap();
+
+    let out = codecite(&work, tmp.path(), &["index", "mywork"]);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("[policy] license = true"), "{stderr}");
+    assert!(!tmp.path().join("data/codecite/mywork.db").exists());
 }
 
 #[test]

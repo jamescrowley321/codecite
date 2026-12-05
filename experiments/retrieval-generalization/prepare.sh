@@ -23,11 +23,10 @@ export XDG_DATA_HOME=$run/data XDG_CACHE_HOME=$run/cache
 export DO_NOT_TRACK=1 CODEGRAPH_NO_UPDATE_CHECK=1 CODEGRAPH_TELEMETRY=0
 
 for repo in "${repos[@]}"; do
-  read -r commit license use < <(python3 -c '
+  read -r commit < <(python3 -c '
 import sys, tomllib
 r = {r["name"]: r for r in tomllib.load(open(sys.argv[1], "rb"))["repo"]}[sys.argv[2]]
-print(r["commit"], r["license"].replace(" ", "_"), r["use"])' "$here/corpora.toml" "$repo")
-  license=${license//_/ }
+print(r["commit"])' "$here/corpora.toml" "$repo")
   checkout=$src/$repo
   test "$(git -C "$checkout" rev-parse HEAD)" = "$commit" || { echo "$repo: not at $commit" >&2; exit 1; }
   test -z "$(git -C "$checkout" status --porcelain --untracked-files=all)" || { echo "$repo: checkout not clean" >&2; exit 1; }
@@ -40,8 +39,6 @@ max_age_days = 365
 kind = "local"
 name = "$repo"
 path = "$checkout"
-license = "$license"
-use = "$use"
 exclude = [".codegraph/**"]
 EOF
   echo "== $repo codecite index" >&2
