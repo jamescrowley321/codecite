@@ -142,7 +142,7 @@ There is no cross-corpus query. BM25 statistics are per table, so scores from tw
 
 ## Provider model
 
-Every source of code knowledge is a provider that writes chunks, symbols and edges into the same schema, so adding one never changes the query layer.
+Every source of code knowledge is a provider that writes chunks, symbols and edges into the same schema, so adding one never changes the query layer. The trait below is a sketch of that contract; the code has no `Provider` type yet.
 
 ```rust
 pub trait Provider: Send + Sync {
@@ -252,7 +252,7 @@ Unknown keys are errors, and every error names the source and the field. Every f
 
 - `codecite add` detects a repository's license with SPDX matching and proposes `license` and `use`. A person confirms them in the manifest.
 - The parser refuses `use = "adapt"` when the license expression can't be met without a copyleft or source-available license.
-- Every result carries its license class. Results from `approach_only` and `quote` sources also carry an `instruction` saying how they may be used.
+- A result from a source with `use` carries its license class; a source without `use` has none. Every result from an `approach_only` source carries an `instruction` saying how it may be used, and a `quote` source's instruction comes with `read`, `cite`, `context` and `requirements`.
 - A shared manifest lists URLs and revisions only. Each user fetches the sources themselves.
 
 ## Interfaces
@@ -327,7 +327,7 @@ codecite earns its place only if it helps. Every change is judged on determinist
 
 ### Benchmarks
 
-- **Retrieval benchmark.** 100 labelled queries over the identity corpus (`evals/retrieval/`), about half of them spec queries. It reports Recall@1, Recall@10 and MRR per class, with a floor of 0.8 Recall@10 for BM25 alone.
+- **Retrieval benchmark.** 100 labelled queries over the identity corpus (`evals/retrieval/`), about half of them spec queries. It reports Recall@1, Recall@10 and MRR per class, with a target, not a CI gate, of 0.8 Recall@10 for BM25 alone.
 - **History benchmark.** Queries mined from merged PRs in five repositories (`evals/history/`). The PR's title and the issue it closes are the question, and the files it changed are the answer, so no label is written by hand. It is scored against a `git grep` ranking and a query-blind popular-files floor. A ranking or indexing change that loses on any repository doesn't merge.
 - **CLI against `rg`** (`experiments/cli-vs-rg/`). It measures latency and output size against `rg`, `git grep` and CodeGraph, cold and warm, on small and large repositories.
 - **Observational studies** (`experiments/retrieval-generalization/`, `experiments/rework/`). These classify misses on held-out repositories and count review rework. They inform decisions and never gate.
