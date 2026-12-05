@@ -109,8 +109,8 @@ loop.
    indexing, search, ranking or the CLI's output, the deterministic benchmarks
    come first: say in the PR what the `bench` job's retrieval benchmark
    (recall@10) and history benchmark (against git grep and the popular-files
-   floor) report and how that compares with `main`; a drop is a finding to fix
-   or explain. For speed, run `experiments/cli-vs-rg` and give its numbers
+   floor) report and how that compares with `main`; a drop blocks the merge
+   until it is fixed or James accepts it. For speed, run `experiments/cli-vs-rg` and give its numbers
    with the machine. Then add the `eval` label. The eval workflow runs the
    quick A/B eval, the gate run, once, on the gating panel (Claude Code on
    Haiku, Sonnet and Opus), and keeps its scorecard in one PR comment; to
