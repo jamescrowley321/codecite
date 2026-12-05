@@ -55,10 +55,13 @@ if size not in task["corpus"]["sizes"]:
     sys.exit(f"prepare: CORPUS must be one of {', '.join(task['corpus']['sizes'])}, not {size!r}")
 manifest_text = (task_dir / task["corpus"]["sizes"][size]).read_text()
 # A manifest from before codecite's `adapter` key gets `adapter = "spec"` on
-# its documents, the reading they had then (codecite_evals/manifest.py).
+# its documents, the reading they had then, and every manifest loses its
+# sources' `use` and `license`, which codecite refuses without the policy
+# opt-in (codecite_evals/manifest.py).
 sys.path.insert(0, str(task_dir.parents[1] / "src"))
-from codecite_evals.manifest import with_spec_adapter
+from codecite_evals.manifest import with_spec_adapter, without_license_keys
 manifest_text = with_spec_adapter(manifest_text)
+manifest_text = without_license_keys(manifest_text)
 manifest = tomllib.loads(manifest_text)
 
 

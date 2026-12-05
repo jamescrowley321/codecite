@@ -58,7 +58,17 @@ for repo in "$@"; do
     git clone -q --filter=blob:none "$url" "$clone" 2>/dev/null || { fail "cannot clone $url"; continue; }
   fi
   git -C "$clone" cat-file -e "$commit^{commit}" 2>/dev/null || git -C "$clone" fetch -q origin
-  if ! out="$("$bin/codecite" index "history-$repo" --manifest "$dir/manifest.toml" 2>&1)"; then
+  # Indexed from a staged copy without the sources' `use` and `license`,
+  # which codecite refuses without the policy opt-in; the committed
+  # manifests are frozen (codecite_evals/manifest.py).
+  staged="$checkout/$repo.toml"
+  if ! (cd "$root/evals" && uv run --locked -q python -c \
+    'import sys; from codecite_evals.manifest import without_license_keys; sys.stdout.write(without_license_keys(open(sys.argv[1]).read()))' \
+    "$dir/manifest.toml") >"$staged"; then
+    fail "cannot stage $dir/manifest.toml"
+    continue
+  fi
+  if ! out="$("$bin/codecite" index "history-$repo" --manifest "$staged" 2>&1)"; then
     fail "$(printf '%s\n' "$out" | grep -m1 -i error || printf '%s\n' "$out" | tail -n 1)"
     continue
   fi

@@ -3,7 +3,7 @@
 import tomllib
 
 from codecite_evals import config
-from codecite_evals.manifest import with_spec_adapter
+from codecite_evals.manifest import with_spec_adapter, without_license_keys
 
 
 def sources(text):
@@ -47,3 +47,48 @@ sha256 = "11"
 def test_prepare_stages_the_size_dial_manifest_through_it():
     prepare = (config.EVALS_DIR / "inspect" / "prepare.sh").read_text()
     assert "manifest_text = with_spec_adapter(manifest_text)" in prepare
+
+
+def test_frozen_manifests_lose_their_license_keys_and_nothing_else():
+    paths = [config.task_dir("house-rules") / "corpus" / f"{size}.toml" for size in ("s", "m", "l")]
+    paths += sorted((config.EVALS_DIR / "history").glob("*/manifest.toml"))
+    assert paths
+    for path in paths:
+        text = path.read_text()
+        before, after = tomllib.loads(text), tomllib.loads(without_license_keys(text))
+        assert any("use" in s or "license" in s for s in before["source"]), path
+        strip = lambda s: {k: v for k, v in s.items() if k not in ("use", "license")}
+        assert after == {**before, "source": [strip(s) for s in before["source"]]}, path
+
+
+def test_only_source_keys_are_stripped():
+    text = """name = "eval"
+# use = "adapt" in a comment stays
+description = "use = x"
+
+[[source]]
+kind = "git"
+name = "a"
+url = "u"
+commit = "c"
+license = "MIT OR Apache-2.0"
+use = "adapt"
+include = ["license/**"]
+"""
+    out = without_license_keys(text)
+    assert tomllib.loads(out)["source"] == [{"kind": "git", "name": "a", "url": "u", "commit": "c", "include": ["license/**"]}]
+    assert '# use = "adapt" in a comment stays' in out
+    assert tomllib.loads(out)["description"] == "use = x"
+
+
+def test_a_manifest_without_license_keys_is_unchanged():
+    text = 'name = "eval"\n\n[[source]]\nkind = "git"\nname = "a"\nurl = "u"\ncommit = "c"\n'
+    assert without_license_keys(text) == text
+
+
+def test_staging_strips_the_license_keys():
+    prepare = (config.EVALS_DIR / "inspect" / "prepare.sh").read_text()
+    assert "manifest_text = without_license_keys(manifest_text)" in prepare
+    run = (config.EVALS_DIR / "history" / "run.sh").read_text()
+    assert "without_license_keys" in run
+    assert '--manifest "$dir/manifest.toml"' not in run
