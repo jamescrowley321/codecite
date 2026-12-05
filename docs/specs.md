@@ -13,7 +13,7 @@ codecite then:
 - lists a section's MUST and SHOULD rules (`requirements`), and what changed
   between two pinned versions of a spec (`diff`).
 
-Pin a spec as a `document` source with `use = "quote"` and `adapter = "spec"`
+Pin a spec as a `document` source with `adapter = "spec"`
 (without the adapter a page is a generic document), as the
 [manifest reference](reference.md#write-a-manifest) shows. `search --only spec`
 and `grep --only spec` keep spec results only.
@@ -77,7 +77,7 @@ SHOULD-level rules:
 
 ```text
 $ codecite requirements identity "Back-Channel Logout §2.6"
-openid-connect-backchannel-1_0@sha256:3b5c933d5269#section-2.6 · Logout Token Validation · quote · indexed 2026-10-28T04:36:10Z
+openid-connect-backchannel-1_0@sha256:3b5c933d5269#section-2.6 · Logout Token Validation · indexed 2026-10-28T04:36:10Z
 
 openid-connect-backchannel-1_0@sha256:3b5c933d5269#section-2.6 · Logout Token Validation (asked)
   [MUST] Upon receiving a logout request at the back-channel logout URI, the RP MUST validate the Logout Token as follows:
@@ -92,8 +92,8 @@ openid-connect-backchannel-1_0@sha256:3b5c933d5269#section-2.4 · Logout Token (
   …
 ```
 
-`--json` prints `{"citation", "title", "license_class", "indexed_at",
-"sections", "truncated", "instruction"}`; each section has `citation`, `title`,
+`--json` prints `{"citation", "title", "indexed_at", "sections",
+"truncated"}`; each section has `citation`, `title`,
 `relation` and `statements`, and each statement `citation` (its section or
 step), `kind` (`sentence`, `row` or `step`), `keywords` and `text`. The
 statements' text is capped at 64 KiB; past it the rest is left out and
@@ -123,7 +123,7 @@ pinned version as `older_versions` and errors list it
 ```text
 $ codecite diff identity "Back-Channel Logout"
 openid-connect-backchannel-1_0@sha256:02343424f9e5 → openid-connect-backchannel-1_0@sha256:3b5c933d5269
-2 normative changes · quote · indexed 2026-10-22T17:11:46Z
+2 normative changes · indexed 2026-10-22T17:11:46Z
 
 1. added · section 2.4 · REQUIRED
    from openid-connect-backchannel-1_0@sha256:02343424f9e5#section-2.4
@@ -156,8 +156,7 @@ statement. A document with no older version,
 or a version or section it doesn't have, is an error with candidates.
 
 `--json` prints `{"document", "from", "to", "section", "changes", "reworded",
-"total", "reworded_total", "truncated", "license_class", "indexed_at",
-"instruction"}`, the
+"total", "reworded_total", "truncated", "indexed_at"}`, the
 `diff` tool's JSON.
 
 ## Example corpora

@@ -36,3 +36,44 @@ def test_detach_refuses_pid_0(monkeypatch, tmp_path):
     result = CliRunner().invoke(cli.main, ['run', '--run-dir', str(tmp_path / 'r'), '--detach'])
     assert result.exit_code == 1
     assert 'did not start' in result.output
+
+
+def test_docs_writes_then_checks_the_page(tmp_path):
+    from cli_vs_rg import docs
+    out = tmp_path / 'results'
+    out.mkdir()
+    (out / 'calls-codecite.jsonl').write_text(json.dumps(dict(
+        repo='codecite', id='q', tool='codecite-def', state='warm', round=1, ms=3.0, bytes=9,
+        lines=1, exit=0, **{'class': 'exact-symbol'})) + '\n')
+    (out / 'metadata.json').write_text(json.dumps({'repos': {'codecite': dict(
+        commit='c', measured_at='2026-12-03T00:00:00+00:00', versions={'rg': 'ripgrep 15.1.0'},
+        machine=dict(cpu='CPU', threads=2, memory_gb=4, os='Linux 6'))}}))
+    page = tmp_path / 'page.md'
+    page.write_text(f'# Page\n{docs.BEGIN}\n{docs.END}\n')
+    args = ['docs', '--results', str(out), '--page', str(page)]
+    stale = CliRunner().invoke(cli.main, [*args, '--check'])
+    assert stale.exit_code == 1 and 'out of date' in stale.output
+    assert CliRunner().invoke(cli.main, args).exit_code == 0
+    assert 'CPU, 2 threads' in page.read_text()
+    assert CliRunner().invoke(cli.main, [*args, '--check']).exit_code == 0
+
+
+def test_machine_names_cpu_threads_memory_and_os():
+    from cli_vs_rg import bench
+    m = bench.machine()
+    assert set(m) == {'cpu', 'threads', 'memory_gb', 'os'}
+    assert m['threads'] >= 1 and m['os']
+
+
+def test_machine_reads_memory_even_without_cpuinfo(monkeypatch):
+    from cli_vs_rg import bench
+    real = bench.Path.read_text
+
+    def read_text(self, *args, **kwargs):
+        if str(self) == '/proc/cpuinfo':
+            raise OSError('no cpuinfo')
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(bench.Path, 'read_text', read_text)
+    m = bench.machine()
+    assert m['memory_gb'] is not None and m['cpu']

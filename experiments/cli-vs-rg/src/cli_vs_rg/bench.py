@@ -7,6 +7,7 @@ classified, page-cache eviction, and the prepare, validate and measure steps.
 
 import json
 import os
+import platform
 import random
 import re
 import shutil
@@ -14,7 +15,6 @@ import subprocess
 import sys
 import sysconfig
 import time
-import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -283,20 +283,14 @@ def exclude_codegraph(tree):
             stream.write('.codegraph/\n')
 
 
-def write_manifest(run, repo, tree, use):
+def write_manifest(run, repo, tree):
     """A one-source local manifest; the corpus is named for the repository."""
     path = Path(run) / 'manifests' / f'{repo}.toml'
     path.parent.mkdir(parents=True, exist_ok=True)
-    source = dict(kind='local', name=repo, path=str(tree), use=use)
+    source = dict(kind='local', name=repo, path=str(tree))
     path.write_text(f'name = "{repo}"\n\n[[source]]\n' + ''.join(
         f'{key} = {json.dumps(value)}\n' for key, value in source.items()))
     return path
-
-
-def local_uses():
-    """The `use` of each large repository, from experiments/fts-tuning/corpora.toml."""
-    corpora = tomllib.loads((REPO_ROOT / 'experiments/fts-tuning/corpora.toml').read_text())
-    return {c['name']: c['use'] for c in corpora['corpus']}
 
 
 def timed(cmd, **kwargs):
@@ -312,11 +306,10 @@ def log(message):
 def prepare(run, data, repos, out=RESULTS, tools=None, index=True, roots=CLONE_ROOTS):
     """Work trees and manifests for `repos`; with `index`, both indexes too, recording each
     repository's index timings in `out`/index.jsonl (its row only)."""
-    uses = local_uses()
     for repo in repos:
         entry = data['repos'][repo]
         tree = make_tree(clone_for(repo, entry, roots), run, repo, entry['commit'])
-        manifest = write_manifest(run, repo, tree, uses.get(repo, 'adapt'))
+        manifest = write_manifest(run, repo, tree)
         if not index:
             continue
         env = dict(codecite_env(run), XDG_CACHE_HOME=str(Path(run) / 'cache'))
@@ -479,6 +472,30 @@ def versions(tools):
                 codegraph=first_line([tools['codegraph'], '--version']))
 
 
+def machine():
+    """What the numbers were measured on: CPU, hardware threads, memory and OS."""
+    cpu = platform.processor() or platform.machine()
+    memory_gb = None
+    # Each file on its own, so a missing one doesn't skip the other; what stays None is left
+    # out of the published sentence.
+    try:
+        for line in Path('/proc/cpuinfo').read_text().splitlines():
+            if line.startswith('model name'):
+                cpu = line.split(':', 1)[1].strip()
+                break
+    except OSError:
+        pass
+    try:
+        for line in Path('/proc/meminfo').read_text().splitlines():
+            if line.startswith('MemTotal:'):
+                memory_gb = round(int(line.split()[1]) / 1024 / 1024)
+                break
+    except OSError:
+        pass
+    return dict(cpu=cpu, threads=os.cpu_count(), memory_gb=memory_gb,
+                os=f'{platform.system()} {platform.release()}')
+
+
 def measure_state(repo, state, rounds, work, ctx, run, emit):
     """One state's untimed round 0 and `rounds` timed rounds; `emit` takes each row."""
     tree = ctx['tree']
@@ -546,7 +563,7 @@ def measure(run, data, repos, tools, rounds, states, out=RESULTS, wait=None):
         meta = dict(commit=entry['commit'], measured_at=datetime.now(UTC).isoformat(
             timespec='seconds'), load_before=load_before, load_after=os.getloadavg(),
             rounds={s: rounds[repo][s] for s in states}, versions=versions(tools),
-            quiet=quiet_record)
+            machine=machine(), quiet=quiet_record)
         results.merge_metadata(Path(out) / 'metadata.json', repo, meta, states)
 
 

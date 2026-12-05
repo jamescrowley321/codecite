@@ -99,9 +99,9 @@ impl Demo {
                 corpora.join("demo.toml"),
                 format!(
                     "name = \"demo\"\n\n\
-                     [[source]]\nkind = \"local\"\npath = {:?}\nuse = \"adapt\"\n\n\
+                     [[source]]\nkind = \"local\"\npath = {:?}\n\n\
                      [[source]]\nkind = \"document\"\nname = \"notes\"\nurl = {url:?}\n\
-                     sha256 = {sha256:?}\nuse = \"quote\"\ncurrent = true\n",
+                     sha256 = {sha256:?}\ncurrent = true\n",
                     repo.to_str().unwrap()
                 ),
             )
@@ -220,7 +220,7 @@ fn an_rfc_without_the_spec_adapter_is_a_generic_document() {
         format!(
             "name = \"specs\"\n\n[[source]]\nkind = \"document\"\nname = \"rfc9449\"\n\
              url = \"https://example.invalid/rfc9449.html\"\nsha256 = \"{RFC_SHA256}\"\n\
-             use = \"quote\"\ncurrent = true\n"
+             current = true\n"
         ),
     )
     .unwrap();

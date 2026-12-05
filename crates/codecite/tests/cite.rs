@@ -24,8 +24,6 @@ fn document<'a>(name: &'a str, revision: &'a str) -> SourceRecord<'a> {
         kind: "document",
         url: "https://example.com",
         revision,
-        license_spdx: None,
-        license_class: Some("quote"),
         is_current: true,
         obsoleted_by: None,
         updated_by: None,
@@ -91,7 +89,6 @@ fn data_home() -> tempfile::TempDir {
     let app = store
         .upsert_source(&SourceRecord {
             kind: "local",
-            license_class: Some("adapt"),
             ..document("app", HEAD)
         })
         .unwrap();
@@ -293,16 +290,8 @@ candidates:
     let text = String::from_utf8(output.stdout).unwrap();
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines[0], "rfc2616@sha256:261600000000#section-14.9");
-    assert!(lines[1].starts_with("section · Cache-Control · quote · indexed "));
-    assert_eq!(
-        &lines[2..],
-        [
-            "superseded by rfc9110",
-            "instruction: Quote this text exactly, with its citation; never paraphrase it.",
-            "",
-            "Cache-Control"
-        ]
-    );
+    assert!(lines[1].starts_with("section · Cache-Control · indexed "));
+    assert_eq!(&lines[2..], ["superseded by rfc9110", "", "Cache-Control"]);
 }
 
 #[test]

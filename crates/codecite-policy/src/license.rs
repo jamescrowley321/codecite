@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 use spdx::detection::{Store, TextData};
 use spdx::{Expression, LicenseItem, ParseMode};
 
-use crate::LicenseClass;
+use crate::manifest::LicenseClass;
 
 /// What `add` proposes for a source's `license` and `use`.
 #[derive(Debug, Clone, PartialEq, Eq)]

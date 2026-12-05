@@ -111,9 +111,9 @@ def fixtures(work: Path) -> tuple[Path, Path, Path]:
         (fx / "notes.md").write_text(NOTES)
         (fx / "rules.toml").write_text(
             'name = "rules"\n\n'
-            f'[[source]]\nkind = "local"\npath = "{repo}"\nuse = "adapt"\n\n'
+            f'[[source]]\nkind = "local"\npath = "{repo}"\n\n'
             '[[source]]\nkind = "guidance"\nname = "house-rules"\n'
-            f'path = "{fx / "rules.md"}"\nuse = "quote"\naliases = ["House Rules"]\n'
+            f'path = "{fx / "rules.md"}"\naliases = ["House Rules"]\n'
         )
     return repo, fx / "rules.toml", fx / "notes.md"
 

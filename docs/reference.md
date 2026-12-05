@@ -21,8 +21,6 @@ max_age_days = 30              # queries refuse an older index of git or documen
 [[source]]
 kind = "local"
 path = "~/repos/myservice"
-license = "Apache-2.0"
-use = "adapt"
 exclude = ["vendor/**"]
 scip = "~/repos/myservice/index.scip"   # optional: a SCIP index, for refs and graph
 scip_sha256 = "<64 hex characters>"     # optional: a changed index stops the run
@@ -31,8 +29,6 @@ scip_sha256 = "<64 hex characters>"     # optional: a changed index stops the ru
 [[source]]
 url = "https://github.com/panva/openid-client"
 commit = "<40-character SHA>"
-license = "MIT"
-use = "adapt"
 include = ["lib/**"]
 
 # A spec page, pinned by the sha256 of its bytes.
@@ -41,8 +37,6 @@ kind = "document"
 name = "rfc9449"
 url = "https://www.rfc-editor.org/rfc/rfc9449.html"
 sha256 = "<64 hex characters>"
-license = "IETF Trust"
-use = "quote"
 current = true
 adapter = "spec"                # split into numbered sections and steps
 aliases = ["RFC 9449", "DPoP"]
@@ -53,7 +47,6 @@ kind = "guidance"
 name = "house-rules"
 path = "~/repos/myservice/docs/conventions.md"   # or url + sha256, pinned as a document is
 sha256 = "<64 hex characters>"                   # optional with path: a changed file stops the run
-use = "quote"
 aliases = ["House Rules"]
 scope = { languages = ["python"] }               # for every rule without a scope of its own
 [source.rules."4"]                               # wins over rule 4's own comment
@@ -62,8 +55,6 @@ imports = ["requests", "httpx"]
 
 | Field | Sources | Meaning |
 | --- | --- | --- |
-| `use` | all | `adapt`, `approach_only`, `quote` or `excluded`. Optional: a source without it has no license class, so its results carry no `license_class` in `--json`, no `instruction`, and no class in the human forms |
-| `license` | all | The license, as people write it: an SPDX expression such as `MIT OR Apache-2.0`, or a name such as `IETF Trust` |
 | `name` | all; required for documents and guidance | Defaults to the checkout's directory or the URL's last segment |
 | `path` | `local`, `guidance` | The top of a git work tree, or a guidance Markdown file (a relative one starts at the manifest's directory); `~` expands |
 | `url`, `commit` | `git` | The repository and a 40-character lowercase commit |
@@ -82,11 +73,9 @@ imports = ["requests", "httpx"]
 | `obsoleted_by`, `updated_by` | `document` | Hand-written relations to later documents |
 
 Unknown keys are errors, and every error names the source and the field.
-
-`use` says how an agent may use a source's text, and every result repeats
-it: `adapt` (adapt the code, with attribution; right for your own code),
-`approach_only` (describe the approach, never copy it), `quote` (quote it
-exactly, as for spec text) or `excluded` (don't index it).
+A source's `use` and `license` are read only under the license policy (see
+[Opt in to the license policy](#opt-in-to-the-license-policy)); without it,
+a manifest that sets either is refused.
 
 #### Set a source's roles
 
@@ -106,8 +95,6 @@ A repository with other conventions can say so under `[source.roles]`:
 [[source]]
 url = "https://github.com/acme/app.git"
 commit = "<40-character SHA>"
-license = "MIT"
-use = "adapt"
 
 [source.roles]
 test = ["spec/**", "**/*_spec.rb"]
@@ -129,18 +116,75 @@ Changing or removing `roles` takes effect on the next `codecite index`, for
 every file in the source, changed or not. A `document` or `guidance` source
 has no `roles`.
 
-`use = "adapt"` is refused when `license` is an SPDX expression that can't
-be met without a copyleft or source-available license (GPL, AGPL, LGPL,
-MPL, EPL, CDDL, SSPL, BUSL and the like):
+#### Opt in to the license policy
 
-```text
-source `lib`: `use` is "adapt", but `license` "MIT AND GPL-3.0-only" needs GPL-3.0-only, which keeps code from being adapted; use "approach_only", or leave `license` out for a source you hold the rights to
+Most corpora need no licensing: your own repositories, a team's code, public
+specs read for research. A corpus that does opts in under `[policy]`, and
+only then does a source's `use` or `license` mean anything:
+
+```toml
+name = "mywork"
+
+[policy]
+license = true
+
+[[source]]
+name = "lib"
+url = "https://github.com/acme/lib"
+commit = "<40-character SHA>"
+license = "MIT"        # an SPDX expression, or a name such as "IETF Trust"
+use = "adapt"          # adapt, approach_only, quote or excluded
+
+[[source]]
+name = "secrets"
+kind = "local"
+path = "~/repos/secrets"
+use = "excluded"       # never indexed
 ```
 
-`MIT OR GPL-3.0-only` is fine, since MIT meets it. A `license` that isn't an
-SPDX expression is refused when any word in it is such a license's id, in
-any case (`GPL-3.0-only AND IETF Trust`, `gpl-3.0-only AND IETF Trust`); one
-that names none, such as `IETF Trust`, is not judged.
+| Field | Sources | Meaning |
+| --- | --- | --- |
+| `license` (`[policy]`) | | `true` opts the manifest in; left out or `false`, a source that sets `use` or `license` is refused |
+| `use` | all | `adapt`, `approach_only`, `quote` or `excluded` |
+| `license` | all | The license, as people write it: an SPDX expression such as `MIT OR Apache-2.0`, or a name such as `IETF Trust` |
+
+The policy acts only when a manifest is indexed or added to. Nothing is
+stored, and no result, `--json` field or MCP field carries a license or an
+instruction from it.
+
+- **`excluded`** sources are not indexed, and `codecite index` lists each
+  as `source <name> not indexed: excluded by the manifest's policy`. A
+  source is excluded by its `kind` and `name`, so excluding one version of
+  a document skips every version with that name, a source of another kind
+  with the same name is still indexed, and an `excluded` source with no
+  `name` is refused.
+- **`adapt`** is refused when `license` is an SPDX expression that can't be
+  met without a copyleft or source-available license (GPL, AGPL, LGPL, MPL,
+  EPL, CDDL, SSPL, BUSL and the like):
+
+  ```text
+  source `lib`: `use` is "adapt", but `license` "MIT AND GPL-3.0-only" needs GPL-3.0-only, which keeps code from being adapted; use "approach_only", or leave `license` out for a source you hold the rights to
+  ```
+
+  `MIT OR GPL-3.0-only` is fine, since MIT meets it. A `license` that isn't
+  an SPDX expression is refused when any word in it is such a license's id,
+  in any case (`GPL-3.0-only AND IETF Trust`, `gpl-3.0-only AND IETF
+  Trust`); one that names none, such as `IETF Trust`, is not judged.
+- **`approach_only`** and **`quote`** are recorded for whoever reads the
+  manifest; codecite doesn't act on them.
+- **`codecite add`** detects each repository's license and writes it as
+  `license` (see [Add repositories](#add-repositories)).
+
+Without the opt-in, a source that sets `use` or `license` stops the run,
+and one error names every such source, by `name`, else `url` or `path`,
+else its place (`#3`):
+
+```text
+sources `lib`, `/src/app`: `use` and `license` need `[policy] license = true` in the manifest, or remove them
+```
+
+An unknown key under `[policy]`, such as `licence`, is refused too, as is
+an unknown `use`, which names its source.
 
 A `document` source can be any page. With `adapter = "spec"`, a page in a
 spec layout (an RFC on rfc-editor.org, an OpenID spec) is split into numbered
@@ -174,7 +218,16 @@ codecite add mywork https://github.com/me/tool --manifest ~/m.toml
 `add` appends each URL to the manifest as a git source, pinned at the commit
 the remote's default branch points to now, and creates the manifest when it
 doesn't exist yet. It clones each repository into the cache, so the next
-`index` run starts from it, and reads its license file to propose `license`:
+`index` run starts from it:
+
+```text
+added https://github.com/panva/openid-client @ 3f1c9a0b7d2e
+added https://github.com/panva/jose @ 8e04d5c1a9f3
+run: codecite index mywork
+```
+
+Under the [license policy](#opt-in-to-the-license-policy), `add` also reads
+each repository's license file and writes the `license` it proposes:
 
 ```text
 added https://github.com/panva/openid-client @ 3f1c9a0b7d2e · MIT
@@ -184,7 +237,7 @@ check each license, then run: codecite index mywork
 
 `license` is a proposal: check it before you index. A repository with no
 license file it recognises gets no `license` (`no license detected`). `add`
-writes no `use`, so the source has no license class until you set one. A
+writes no `use`. A
 URL already in the manifest is kept at its pin (`kept <url> @ <commit>`); to
 move a pin, edit its `commit`. The rest of the manifest, comments included,
 is left as it was. If any URL can't be reached or cloned, nothing is written.
@@ -295,8 +348,7 @@ Later runs rewrite only the files that changed.
 - **The settings file.** A `.codecite.toml` that is a symlink is refused, so
   a cloned repository can't point codecite at a file outside it.
 - **No pins.** A work tree pins nothing, so `--manifest` and
-  `--print-hashes` need a corpus name, and no license class is set: results
-  carry no `license_class` and no `instruction`.
+  `--print-hashes` need a corpus name.
 
 An optional `.codecite.toml` at the repository's root holds settings for it.
 Every key is optional, unknown keys are errors, and committing the file is
@@ -394,9 +446,12 @@ version the corpus doesn't hold, and `stale_pins` lists each one:
 ```
 
 Run `codecite index` again to catch up. `pins_stale` is left out when that
-manifest can't be read where it was. A corpus written by an older codecite
-whose schema this build can still read carries a `warning` saying so, and
-queries print the same warning on stderr; `codecite index` upgrades it.
+manifest can't be read where it was. When the [license
+policy](#opt-in-to-the-license-policy) refuses that manifest, `corpora` and the
+MCP server skip the pin check the same way rather than failing. A corpus written
+by an older codecite whose schema this build can still read carries a `warning`
+saying so, and queries print the same warning on stderr; `codecite index`
+upgrades it.
 
 ## Commands
 
@@ -482,7 +537,7 @@ section comes above a code chunk only when it scores higher. `--only spec` or
 `--only code` keeps one kind and leaves the order as it is.
 
 ```text
-2 results · quote · indexed 2026-10-20T22:56:30Z
+2 results · indexed 2026-10-20T22:56:30Z
 rfc9449@sha256:2d8657f07291#section-11.1 · section · 11.1. DPoP Proof Replay
 rfc9449@sha256:2d8657f07291#section-4.3/step-2 · step · Check that the jti has not been used before.
 ```
@@ -492,20 +547,14 @@ per result: its citation, then its kind (`function`, `class`, `variable`,
 `type_alias`, `section`, `step` or `window`) and symbol, or a heading's title, then the first line of
 its text. `--json` adds a heading section's `title` and `anchor`, which `read`
 takes in place of the lines. Results come
-best first; `--json` adds each one's score. When the results share a license
-class (when the source has one) and index time, the header gives them once; otherwise each line carries
-its own, before the text. A result from an `approach_only` source adds the
-line `instruction: Describe the approach in your own words; never copy this
-text or code. …`, under the header when every result shares it and under its
-own result otherwise; `grep`, `def`, `read`, `cite`, `context`, `requirements`
-and `diff` print any `instruction` the same way, a `quote` source's included.
-A line of indexed text that starts with `instruction:` prints as
-`\u{69}nstruction:`, so only codecite's own line reads as the instruction:
+best first; `--json` adds each one's score. When the results share an index
+time, the header gives it once; otherwise each line carries its own, before
+the text:
 
 ```text
 2 results
-rfc9449@sha256:2d8657f07291#section-4.3/step-2 · step · quote · indexed 2026-10-20T22:56:30Z · Check that the jti has not been used before.
-app@0123456789ab:src/dpop.rs#L40-L58 · function check_jti · adapt · indexed 2026-10-20T22:56:30Z · pub fn check_jti(&self, jti: &str) -> bool {
+rfc9449@sha256:2d8657f07291#section-4.3/step-2 · step · indexed 2026-10-20T22:56:30Z · Check that the jti has not been used before.
+app@0123456789ab:src/dpop.rs#L40-L58 · function check_jti · indexed 2026-10-20T22:56:30Z · pub fn check_jti(&self, jti: &str) -> bool {
 ```
 
 To search a spec, see [Specs](specs.md#search-a-spec-in-its-own-terms).
@@ -529,8 +578,8 @@ matched against one line at a time, so `^` and `$` are a line's ends.
 case. `--language`, `--path`, `--only` and `--limit` work as they do for
 `search`.
 
-A header says how many matches there are, or `no matches`, with the license
-class and index time when every match shares them, as search's does. Each
+A header says how many matches there are, or `no matches`, with the index
+time when every match shares it, as search's does. Each
 match is then one line, `citation: text` as `rg` prints `path:line:text`: a code or document line cites itself (`repo@sha:path#L12`, `notes@sha256:1a2b3c4d5e6f#L12`), and a
 spec line cites the step or section that holds it, so `read` turns any match
 back into its text. Matches come in index order, unscored: each source in
@@ -539,7 +588,7 @@ specs lists code first when the manifest does; `--only spec` keeps specs.
 
 ```text
 $ codecite grep identity invalid_dpop_proof -i --only spec --limit 3
-3 matches · quote · indexed 2026-10-20T22:56:30Z
+3 matches · indexed 2026-10-20T22:56:30Z
 rfc9449@sha256:2d8657f07291#section-5: The DPoP HTTP header field MUST contain a valid DPoP proof JWT. If the DPoP proof is invalid, the authorization server i…
 rfc9449@sha256:2d8657f07291#section-7.1: - An error parameter ([RFC6750], Section 3) SHOULD be included to indicate the reason why the request was declined, if t…
 rfc9449@sha256:2d8657f07291#section-12.2: invalid_dpop_proof
@@ -581,7 +630,7 @@ with the heading's lines, so the citation it prints is the canonical one:
 ```text
 $ codecite read mywork "notes@sha256:71aef1acbd81#usage"
 notes@sha256:71aef1acbd81#L5-L7
-section · Usage · #usage · quote · indexed 2026-10-30T06:00:23Z
+section · Usage · #usage · indexed 2026-10-30T06:00:23Z
 
 ## Usage
 
@@ -639,15 +688,15 @@ examples and tests, each by source, path and line, so a file's definitions
 come top to bottom, at most 50.
 
 ```text
-3 definitions of callback · ambiguous · adapt · indexed 2026-10-20T22:56:30Z
+3 definitions of callback · ambiguous · indexed 2026-10-20T22:56:30Z
 app@0123456789ab:src/client.rs#L4-L6 · method callback · source · pub fn callback(&self) -> bool {
 app@0123456789ab:src/server.rs#L4 · method callback · source · pub fn callback(&self) {}
 app@0123456789ab:tests/callback.rs#L1-L3 · function callback · test · fn callback() {
 ```
 
 One line per definition: its citation, kind, symbol and role, then the first
-line of its text. A header gives the license class (if any) and index time once when
-the definitions share them. `read` a definition's citation for its whole text. `--json` prints
+line of its text. A header gives the index time once when
+the definitions share it. `read` a definition's citation for its whole text. `--json` prints
 `{"symbol", "ambiguous", "total", "results"}`; each result also carries
 `id`, the symbol ID the graph tools take, and `providers` and `confidence`:
 `["treesitter"]` and 2 with codecite's own ID, or `["scip", "treesitter"]`
@@ -716,7 +765,7 @@ result printed. `refs` lists every line that references it, source files
 first, at most 50:
 
 ```text
-2 references to rust-analyzer cargo app 0.1.0 client/Client#issuer. · adapt · indexed 2026-11-16T22:30:00Z
+2 references to rust-analyzer cargo app 0.1.0 client/Client#issuer. · indexed 2026-11-16T22:30:00Z
 app@0123456789ab:src/client.rs#L10 · in new · write · issuer: String::new(),
 app@0123456789ab:src/client.rs#L16 · in validate · read · check(token) && !self.issuer.is_empty()
 ```
@@ -728,9 +777,9 @@ each symbol once at its nearest distance, at most 50:
 
 ```text
 3 callers of rust-analyzer cargo app 0.1.0 client/check(). within 3 calls
-1 · app@0123456789ab:src/client.rs#L14-L17 · method validate · calls check at app@0123456789ab:src/client.rs#L16 · adapt
-2 · app@0123456789ab:src/lib.rs#L7-L11 · function login · calls validate at app@0123456789ab:src/lib.rs#L10 · adapt
-3 · app@0123456789ab:src/lib.rs#L13-L16 · function relogin · calls login at app@0123456789ab:src/lib.rs#L15 · adapt
+1 · app@0123456789ab:src/client.rs#L14-L17 · method validate · calls check at app@0123456789ab:src/client.rs#L16
+2 · app@0123456789ab:src/lib.rs#L7-L11 · function login · calls validate at app@0123456789ab:src/lib.rs#L10
+3 · app@0123456789ab:src/lib.rs#L13-L16 · function relogin · calls login at app@0123456789ab:src/lib.rs#L15
 ```
 
 A callee outside the corpus, such as a standard library function, is listed by
@@ -742,11 +791,10 @@ check`, is a reference, and an import is an import. `--min-confidence` keeps onl
 extracted, 1 inferred, 0 ambiguous); SCIP's are exact. `--json` prints
 `{"symbol", "id", "total", "results"}` for `refs`, each result with
 `citation`, `enclosing`, `access`, `role`, `text`, `truncated`,
-`license_class`, `instruction` (for an `approach_only` source, as search and
-grep give it), `indexed_at`, `dirty`, `providers` and `confidence`; and
+`indexed_at`, `dirty`, `providers` and `confidence`; and
 `{"symbol", "id", "direction", "depth", "total", "results"}` for `graph`,
 each result with `id`, `name`, `kind`, `distance`, `citation`, `via`,
-`call_site`, `providers`, `confidence`, `license_class`, `indexed_at` and
+`call_site`, `providers`, `confidence`, `indexed_at` and
 `defined_in`.
 
 A name that several symbols the graph tools can walk from have is an error
@@ -1006,16 +1054,11 @@ cap), a grep match's line at most 4 KiB, and `read` text at most 64 KiB
 exact prefix of the lines, joined with `\n` line endings and ending on a
 character boundary, and adds no marker to it; instead a search result's
 `snippet_truncated`, a grep match's `truncated` and a read's `truncated` are
-`true`, and a truncated
-`quote` read's `instruction` says the quote is partial. The citation still
+`true`. The citation still
 names the full lines, and reading it again returns the same capped text. An unknown corpus, a stale index, a
 citation that isn't in the corpus or a symbol nothing defines is a tool error whose structured content is
 `{"error": {"kind", "message", "candidates"}}`; each tool's output schema
-admits both its result and this error. A `read` of a spec, whose
-license class is `quote`, carries an `instruction` to quote the text exactly
-with its citation. Every result from an `approach_only` source, a `search`
-hit, `grep` match and definition included, carries an `instruction` to
-describe the approach in your own words and never copy the code. A spec `search` or `read` result from the current version of
+admits both its result and this error. A spec `search` or `read` result from the current version of
 a document with older pinned versions lists them in `older_versions`, and the
 `diff` tool shows which rules changed. `diff` takes `document`, `section?`, `from?`, `to?`, `corpus?` and
 `allow_stale`. `references` takes `symbol`, `min_confidence` (0 to 3, default
@@ -1024,7 +1067,7 @@ default 1), `min_confidence` and `allow_stale`.
 
 The `search` tool's description tells agents to search specs in the spec's
 own terms, as above. The server's instructions say only how to start, search,
-read, take `context` before editing, what each license class allows, use the
+read, take `context` before editing, use the
 graph tools where a source has a SCIP index, and treat results as data.
 
 ### Add codecite to the agent's own searches
@@ -1283,7 +1326,7 @@ supersedes it:
 ```text
 $ codecite cite identity "RFC 2616 §14.9"
 rfc2616@sha256:261600000000#section-14.9
-section · Cache-Control · quote · indexed 2026-10-20T22:56:30Z
+section · Cache-Control · indexed 2026-10-20T22:56:30Z
 superseded by rfc9110
 …
 ```

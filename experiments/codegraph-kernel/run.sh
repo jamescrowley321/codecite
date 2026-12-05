@@ -44,8 +44,6 @@ max_age_days = 365
 kind = "local"
 name = "$repo"
 path = "$checkout"
-license = "spike"
-use = "adapt"
 exclude = [".codegraph/**"]
 EOF
   rm -rf "$run/data/codecite/$repo"* 2>/dev/null || true

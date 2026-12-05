@@ -62,7 +62,7 @@ fn index_writes_the_corpus_file_and_reindexes_incrementally() {
     fs::write(
         work.join("corpora/demo.toml"),
         format!(
-            "name = \"demo\"\n\n[[source]]\nkind = \"local\"\npath = {:?}\nuse = \"adapt\"\n",
+            "name = \"demo\"\n\n[[source]]\nkind = \"local\"\npath = {:?}\n",
             repo.to_str().unwrap()
         ),
     )
@@ -122,9 +122,7 @@ fn a_git_source_is_cloned_once_and_cited_at_its_commit() {
     let pin = |commit: &str| {
         fs::write(
             work.join("corpora/demo.toml"),
-            format!(
-                "name = \"demo\"\n\n[[source]]\nurl = {url:?}\ncommit = {commit:?}\nuse = \"adapt\"\n"
-            ),
+            format!("name = \"demo\"\n\n[[source]]\nurl = {url:?}\ncommit = {commit:?}\n"),
         )
         .unwrap();
     };
@@ -292,7 +290,7 @@ fn document_manifest(work: &Path, url: &str, sha256: &str) {
         work.join("corpora/specs.toml"),
         format!(
             "name = \"specs\"\n\n[[source]]\nkind = \"document\"\nname = \"rfc9449\"\n\
-             url = {url:?}\nsha256 = {sha256:?}\nuse = \"quote\"\ncurrent = true\n"
+             url = {url:?}\nsha256 = {sha256:?}\ncurrent = true\n"
         ),
     )
     .unwrap();

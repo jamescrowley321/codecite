@@ -190,8 +190,7 @@ def test_cut_lines():
 
 
 def test_first_citation():
-    out = ('3 results · approach_only · indexed 2026-12-03T00:00:00Z\n'
-           'instruction: Describe the approach in your own words\n'
+    out = ('3 results · indexed 2026-12-03T00:00:00Z\n'
            'linux@7d0a66e4bb90:fs/read_write.c#L552-L578 · function vfs_read · ssize_t x\n')
     assert de.first_citation(out) == 'linux@7d0a66e4bb90:fs/read_write.c#L552-L578'
 
@@ -349,7 +348,7 @@ def test_parse_markers_accepts_indented_or_spaced_closing_fence():
 def test_manifest_escapes_strings(tmp_path):
     import tomllib
     odd = tmp_path / 'we"ird\\path'
-    parsed = tomllib.loads(de.manifest('linux', odd, 'GPL-2.0-only', 'approach_only'))
+    parsed = tomllib.loads(de.manifest('linux', odd))
     assert parsed['source'][0]['path'] == str(odd)
 
 
@@ -376,7 +375,7 @@ def test_sanitise_matches_extra_paths_at_boundaries_only(tmp_path):
 def test_manifest_keeps_non_bmp_characters(tmp_path):
     import tomllib
     odd = tmp_path / 'emoji-\U0001F600'
-    parsed = tomllib.loads(de.manifest('linux', odd, 'GPL-2.0-only', 'approach_only'))
+    parsed = tomllib.loads(de.manifest('linux', odd))
     assert parsed['source'][0]['path'] == str(odd)
 
 
@@ -395,4 +394,4 @@ def test_sanitise_root_home_with_default_run_dir_allows_quoted_root(monkeypatch)
 
 def test_manifest_rejects_control_characters(tmp_path):
     with pytest.raises(click.ClickException, match='control'):
-        de.manifest('linux', tmp_path / 'a\x7fb', 'GPL-2.0-only', 'approach_only')
+        de.manifest('linux', tmp_path / 'a\x7fb')

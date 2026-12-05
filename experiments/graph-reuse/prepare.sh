@@ -31,22 +31,21 @@ mkdir -p "$run/manifests" "$run/data" "$run/cache" "$run/index"
 export XDG_DATA_HOME=$run/data XDG_CACHE_HOME=$run/cache
 export DO_NOT_TRACK=1 CODEGRAPH_NO_UPDATE_CHECK=1 CODEGRAPH_TELEMETRY=0
 
-manifest() { # name checkout license use [scip sha]
+manifest() { # name checkout [scip sha]
   local out=$run/manifests/$1.toml
   {
     printf 'name = "%s"\nmax_age_days = 365\n\n[[source]]\nkind = "local"\nname = "%s"\n' "$1" "${1%-scip}"
-    printf 'path = "%s"\nlicense = "%s"\nuse = "%s"\nexclude = [".codegraph/**"]\n' "$2" "$3" "$4"
-    if [ $# -ge 6 ]; then printf 'scip = "%s"\nscip_sha256 = "%s"\n' "$5" "$6"; fi
+    printf 'path = "%s"\nexclude = [".codegraph/**"]\n' "$2"
+    if [ $# -ge 4 ]; then printf 'scip = "%s"\nscip_sha256 = "%s"\n' "$3" "$4"; fi
   } > "$out"
   echo "$out"
 }
 
 for repo in "${repos[@]}"; do
-  read -r commit license use < <(python3 -I -c '
+  read -r commit < <(python3 -I -c '
 import sys, tomllib
 r = {r["name"]: r for r in tomllib.load(open(sys.argv[1], "rb"))["repo"]}[sys.argv[2]]
-print(r["commit"], r["license"].replace(" ", "_"), r["use"])' "$here/corpora.toml" "$repo")
-  license=${license//_/ }
+print(r["commit"])' "$here/corpora.toml" "$repo")
   checkout=$src/$repo
   test "$(git -C "$checkout" rev-parse HEAD)" = "$commit" || { echo "$repo: not at $commit" >&2; exit 1; }
   test -z "$(git -C "$checkout" status --porcelain --untracked-files=all)" || { echo "$repo: checkout not clean" >&2; exit 1; }
@@ -59,7 +58,7 @@ print(r["commit"], r["license"].replace(" ", "_"), r["use"])' "$here/corpora.tom
   cp "$cgsnap/$repo/.codegraph/.gitignore" "$checkout/.codegraph/.gitignore"
   sha256sum "$db" "$checkout/.codegraph/codegraph.db" > "$run/index/$repo.codegraph.sha256"
 
-  m=$(manifest "$repo" "$checkout" "$license" "$use")
+  m=$(manifest "$repo" "$checkout")
   echo "== $repo codecite index" >&2
   /usr/bin/time -f '%e %M' -o "$run/index/$repo.codecite.time" \
     unshare -rn "$codecite" index "$repo" --manifest "$m" \
@@ -68,7 +67,7 @@ print(r["commit"], r["license"].replace(" ", "_"), r["use"])' "$here/corpora.tom
   scip=$scipdir/$repo.scip
   if [ -f "$scip" ]; then
     sha=$(sha256sum "$scip" | cut -d' ' -f1)
-    m=$(manifest "$repo-scip" "$checkout" "$license" "$use" "$scip" "$sha")
+    m=$(manifest "$repo-scip" "$checkout" "$scip" "$sha")
     echo "== $repo-scip codecite index" >&2
     /usr/bin/time -f '%e %M' -o "$run/index/$repo-scip.codecite.time" \
       unshare -rn "$codecite" index "$repo-scip" --manifest "$m" \

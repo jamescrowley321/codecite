@@ -55,10 +55,13 @@ if size not in task["corpus"]["sizes"]:
     sys.exit(f"prepare: CORPUS must be one of {', '.join(task['corpus']['sizes'])}, not {size!r}")
 manifest_text = (task_dir / task["corpus"]["sizes"][size]).read_text()
 # A manifest from before codecite's `adapter` key gets `adapter = "spec"` on
-# its documents, the reading they had then (codecite_evals/manifest.py).
+# its documents, the reading they had then, and every manifest loses its
+# sources' `use` and `license`, which codecite refuses without the policy
+# opt-in (codecite_evals/manifest.py).
 sys.path.insert(0, str(task_dir.parents[1] / "src"))
-from codecite_evals.manifest import with_spec_adapter
+from codecite_evals.manifest import with_spec_adapter, without_license_keys
 manifest_text = with_spec_adapter(manifest_text)
+manifest_text = without_license_keys(manifest_text)
 manifest = tomllib.loads(manifest_text)
 
 
@@ -123,10 +126,10 @@ if [[ "$KIND" == replay ]]; then
   # warm.sh runs in the image while it still has the network, so scoring
   # can run offline: the task's setup, then a build of its tests that runs
   # none. corpus.toml's @COMMIT@ becomes the project's one commit there.
-  python3 - "$TASK/task.json" "$REPO_ROOT/evals/history/$NAME/manifest.toml" "$HERE/build" <<'PY'
-import json, shlex, sys, tomllib
+  python3 - "$TASK/task.json" "$HERE/build" <<'PY'
+import json, shlex, sys
 from pathlib import Path
-task, history, build = json.load(open(sys.argv[1])), Path(sys.argv[2]), Path(sys.argv[3])
+task, build = json.load(open(sys.argv[1])), Path(sys.argv[2])
 warm = {
     "python": [["uv", "run", "--with", "pytest==9.1.1", "pytest", "--version"]],
     "go": [["go", "test", "-count=1", "-run", "^$", "./..."]],
@@ -135,15 +138,10 @@ warm = {
 }[task["language"]]
 steps = ([task["setup"]] if task["setup"] else []) + warm
 (build / "warm.sh").write_text("\n".join(["set -eux", "cd " + shlex.quote(task["workdir"]), *map(shlex.join, steps)]) + "\n")
-license = ""
-if history.exists():
-    source = tomllib.loads(history.read_text())["source"][0]
-    if "license" in source:
-        license = f"license = {json.dumps(source['license'])}\n"
 name = task["repo"].split("/")[1]
 (build / "corpus.toml").write_text(
     f'name = "eval"\n\n[[source]]\nkind = "git"\nname = "{name}"\nurl = "/work/project"\n'
-    f'commit = "@COMMIT@"\n{license}use = "adapt"\n'
+    'commit = "@COMMIT@"\n'
 )
 PY
   sed "s/^ARG LANGUAGE=none$/ARG LANGUAGE=$LANGUAGE/" "$HERE/Dockerfile" >"$HERE/build/Dockerfile"

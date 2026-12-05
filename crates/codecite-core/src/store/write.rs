@@ -28,11 +28,6 @@ pub struct SourceRecord<'a> {
     pub url: &'a str,
     /// The commit SHA, or a document's sha256.
     pub revision: &'a str,
-    /// The license as the manifest writes it.
-    pub license_spdx: Option<&'a str>,
-    /// `adapt`, `approach_only`, `quote` or `excluded`, or `None` when the
-    /// manifest gives the source no `use`, which is stored as `NULL`.
-    pub license_class: Option<&'a str>,
     /// Whether this is the version of a document that queries cite by
     /// default. Always true for a source that isn't a document.
     pub is_current: bool,
@@ -170,14 +165,13 @@ impl Store {
         let id = tx.query_row(
             &format!(
                 "INSERT INTO source (name, kind, url, revision, is_current, obsoleted_by,
-                   updated_by, license_spdx, license_class, role_globs, indexed_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
+                   updated_by, role_globs, indexed_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
                          strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
                  ON CONFLICT {conflict} DO UPDATE SET
                    kind = excluded.kind, url = excluded.url, revision = excluded.revision,
                    is_current = excluded.is_current, obsoleted_by = excluded.obsoleted_by,
-                   updated_by = excluded.updated_by, license_spdx = excluded.license_spdx,
-                   license_class = excluded.license_class, role_globs = excluded.role_globs,
+                   updated_by = excluded.updated_by, role_globs = excluded.role_globs,
                    indexed_at = excluded.indexed_at
                  RETURNING id"
             ),
@@ -189,8 +183,6 @@ impl Store {
                 source.is_current,
                 source.obsoleted_by,
                 source.updated_by,
-                source.license_spdx,
-                source.license_class,
                 globs,
             ],
             |row| row.get(0),
@@ -673,8 +665,6 @@ mod tests {
             kind: "local",
             url: "/src/app",
             revision: "0123456789abcdef0123456789abcdef01234567",
-            license_spdx: Some("MIT"),
-            license_class: Some("adapt"),
             is_current: true,
             obsoleted_by: None,
             updated_by: None,
@@ -689,8 +679,6 @@ mod tests {
             kind: "document",
             url: "https://www.rfc-editor.org/rfc/rfc9449.html",
             revision: sha256,
-            license_spdx: Some("IETF Trust"),
-            license_class: Some("quote"),
             is_current,
             obsoleted_by: None,
             updated_by: None,

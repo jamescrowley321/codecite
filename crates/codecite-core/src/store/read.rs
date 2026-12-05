@@ -48,18 +48,6 @@ impl Default for ReadOptions {
     }
 }
 
-/// What a `quote` read tells the agent to do with its text.
-pub const QUOTE_INSTRUCTION: &str =
-    "Quote this text exactly, with its citation; never paraphrase it.";
-
-/// What a result from an `approach_only` source tells the agent: its
-/// license keeps the code from being copied.
-pub const APPROACH_ONLY_INSTRUCTION: &str = "Describe the approach in your own words; never copy this text or code. Its license class is approach_only.";
-
-/// What a `quote` read tells the agent when its text stops before the end
-/// of what was cited, so a partial quote is never passed off as the whole.
-pub const QUOTE_TRUNCATED_INSTRUCTION: &str = "Quote this text exactly, with its citation; never paraphrase it. It stops before the end of what the citation names, so say the quote is partial.";
-
 /// The text a citation points at, in the shape the CLI prints as JSON and
 /// the MCP server returns.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
@@ -84,9 +72,6 @@ pub struct ReadResult {
     /// Code has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub strength: Option<Vec<String>>,
-    /// How agents may use the source: `adapt`, `approach_only` or `quote`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub license_class: Option<String>,
     /// When the source was last indexed.
     pub indexed_at: String,
     /// For code, whether the file differed from the cited commit when it
@@ -100,13 +85,6 @@ pub struct ReadResult {
     /// Whether the text stops before the end of what was cited, at the
     /// line limit or the byte budget. The citation still names it all.
     pub truncated: bool,
-    /// What the license asks of the agent, when it asks more than
-    /// `license_class` says: a `quote` source's text is to be quoted
-    /// exactly, with its citation, and never paraphrased, and said to be
-    /// partial when `truncated` is set; an `approach_only` source's is
-    /// never to be copied.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub instruction: Option<String>,
     /// For the current version of a document that has older pinned
     /// versions, their pinned citations: `diff` shows how they differ.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -114,8 +92,8 @@ pub struct ReadResult {
 }
 
 impl fmt::Display for ReadResult {
-    /// The human form: the citation, a line saying what it is, any
-    /// instruction, a blank line, and the text.
+    /// The human form: the citation, a line saying what it is, a blank
+    /// line, and the text.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "{}", self.citation)?;
         write!(f, "{}", self.kind)?;
@@ -128,15 +106,11 @@ impl fmt::Display for ReadResult {
         if let Some(strength) = self.strength.as_ref().filter(|s| !s.is_empty()) {
             write!(f, " · {}", strength.join(", "))?;
         }
-        write_class(f, self.license_class.as_deref())?;
         write!(f, " · indexed {}", self.indexed_at)?;
         if self.dirty == Some(true) {
             write!(f, " · dirty")?;
         }
         writeln!(f)?;
-        if let Some(instruction) = &self.instruction {
-            writeln!(f, "instruction: {instruction}")?;
-        }
         writeln!(f)?;
         write_text(f, &self.text)?;
         if self.truncated {
@@ -163,7 +137,6 @@ pub struct DocumentVersion {
     id: i64,
     name: String,
     revision: String,
-    license_class: Option<String>,
     indexed_at: String,
     is_current: bool,
     obsoleted_by: Option<String>,
@@ -184,11 +157,6 @@ impl DocumentVersion {
     /// (64 hex digits) for a document.
     pub fn revision(&self) -> &str {
         &self.revision
-    }
-
-    /// The source's license class, such as `quote`, when it has one.
-    pub fn license_class(&self) -> Option<&str> {
-        self.license_class.as_deref()
     }
 
     /// When the version was last indexed (RFC 3339).
@@ -237,8 +205,7 @@ pub struct VersionChunk {
 }
 
 /// The `source` columns [`source_row`] reads, in its order.
-const SOURCE_COLUMNS: &str =
-    "id, name, revision, license_class, indexed_at, is_current, obsoleted_by";
+const SOURCE_COLUMNS: &str = "id, name, revision, indexed_at, is_current, obsoleted_by";
 
 /// A file or fetched document with stored text, whose lines a read cites.
 struct TextDocument {
@@ -427,12 +394,10 @@ impl Store {
             title,
             anchor,
             strength: None,
-            license_class: source.license_class.clone(),
             indexed_at: source.indexed_at.clone(),
             dirty: document.dirty,
             text,
             truncated,
-            instruction: instruction(source.license_class.as_deref(), truncated),
             older_versions,
         })
     }
@@ -646,12 +611,10 @@ impl Store {
                     .map(|s| s.split(',').map(str::to_owned).collect())
                     .unwrap_or_default(),
             ),
-            license_class: source.license_class.clone(),
             indexed_at: source.indexed_at.clone(),
             dirty: None,
             text,
             truncated,
-            instruction: instruction(source.license_class.as_deref(), truncated),
             older_versions: self.older_versions(&source.name, source.id)?,
         })
     }
@@ -680,8 +643,7 @@ impl Store {
         step: Option<u32>,
     ) -> Result<Vec<DocumentVersion>> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT s.id, s.name, s.revision, s.license_class, s.indexed_at, s.is_current,
-               s.obsoleted_by
+            "SELECT s.id, s.name, s.revision, s.indexed_at, s.is_current, s.obsoleted_by
              FROM source s
              JOIN document d ON d.source_id = s.id
              JOIN chunk c ON c.document_id = d.id
@@ -906,10 +868,9 @@ pub(super) fn source_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<DocumentVe
         id: row.get(0)?,
         name: row.get(1)?,
         revision: row.get(2)?,
-        license_class: row.get(3)?,
-        indexed_at: row.get(4)?,
-        is_current: row.get(5)?,
-        obsoleted_by: row.get(6)?,
+        indexed_at: row.get(3)?,
+        is_current: row.get(4)?,
+        obsoleted_by: row.get(5)?,
     })
 }
 
@@ -939,7 +900,7 @@ pub(super) fn file_lines(text: &str) -> Vec<&str> {
 /// `line` of indexed text as a human form prints it: when, after any
 /// indent, it starts with `instruction:` in any case, its first letter
 /// prints as a Rust escape (`\u{69}nstruction:`), so indexed text can never
-/// pass for the `instruction:` line codecite writes from the license class.
+/// pass for a line codecite writes itself.
 pub fn defuse_instruction(line: &str) -> Cow<'_, str> {
     let body = line.trim_start();
     let starts = body
@@ -958,7 +919,7 @@ pub fn defuse_instruction(line: &str) -> Cow<'_, str> {
     .into()
 }
 
-/// What starts the line a human form gives a result's instruction on.
+/// What starts a line indexed text must never pass for.
 const INSTRUCTION_LABEL: &str = "instruction:";
 
 /// Writes indexed `text` and a newline to `f`, each of its lines through
@@ -971,35 +932,6 @@ pub(super) fn write_text(f: &mut fmt::Formatter<'_>, text: &str) -> fmt::Result 
         write!(f, "{}", defuse_instruction(line))?;
     }
     writeln!(f)
-}
-
-/// Writes ` · <class>` for a source that has a license class, and
-/// nothing for one that has none.
-pub fn write_class(f: &mut fmt::Formatter<'_>, license_class: Option<&str>) -> fmt::Result {
-    match license_class {
-        Some(class) => write!(f, " · {class}"),
-        None => Ok(()),
-    }
-}
-
-/// The instruction a result from a source of `license_class` carries, when
-/// its text is `truncated` or whole: quote a `quote` source exactly, and
-/// never copy from an `approach_only` one. An `adapt` source, or one with
-/// no class, has none.
-pub fn instruction(license_class: Option<&str>, truncated: bool) -> Option<String> {
-    match license_class {
-        Some("quote") if truncated => Some(QUOTE_TRUNCATED_INSTRUCTION.into()),
-        Some("quote") => Some(QUOTE_INSTRUCTION.into()),
-        _ => copy_instruction(license_class),
-    }
-}
-
-/// The instruction a code snippet from a source of `license_class`
-/// carries: only an `approach_only` source's, never to copy it. Search,
-/// grep and definition results carry this one; a `quote` source's text is
-/// quoted from `read`.
-pub(super) fn copy_instruction(license_class: Option<&str>) -> Option<String> {
-    (license_class == Some("approach_only")).then(|| APPROACH_ONLY_INSTRUCTION.into())
 }
 
 /// The first `max_lines` of `lines` joined, cut to [`MAX_READ_BYTES`], and
@@ -1041,8 +973,6 @@ mod tests {
             kind,
             url: "https://example.com",
             revision,
-            license_spdx: None,
-            license_class: Some(if kind == "document" { "quote" } else { "adapt" }),
             is_current: current,
             obsoleted_by: None,
             updated_by: None,
@@ -1224,8 +1154,6 @@ mod tests {
         assert_eq!(r.kind, "code");
         assert_eq!(r.text, "    check();\n}");
         assert_eq!((r.dirty, r.truncated), (Some(true), false));
-        assert_eq!(r.license_class.as_deref(), Some("adapt"));
-        assert_eq!(r.instruction, None);
         assert_eq!((r.title, r.strength), (None, None));
         let r = f.ok(&format!("app@{HEAD}:src/lib.rs#L5"));
         assert_eq!(r.text, "pub fn check() {}");
@@ -1326,9 +1254,7 @@ mod tests {
         assert_eq!(r.title.as_deref(), Some("Checking DPoP Proofs"));
         assert!(r.text.starts_with("4.3.  Checking DPoP Proofs\n"));
         assert_eq!(r.strength, Some(vec![]));
-        assert_eq!((r.license_class.as_deref(), r.dirty), (Some("quote"), None));
-        // A quote source's text comes with the instruction to quote it.
-        assert_eq!(r.instruction.as_deref(), Some(QUOTE_INSTRUCTION));
+        assert_eq!(r.dirty, None);
         let r = f.ok("rfc9449@sha256:1a2b3c4d5e6f#section-4.3/step-12");
         assert_eq!(
             r.citation,
@@ -1518,8 +1444,6 @@ mod tests {
         assert_eq!(r.kind, "document");
         assert_eq!(r.text, "Intro.\n## Install\n\nRun it.");
         assert_eq!((r.title, r.anchor, r.dirty), (None, None, None));
-        assert_eq!(r.license_class.as_deref(), Some("quote"));
-        assert!(r.instruction.is_some());
 
         let err = f.read("notes@sha256:9a9b00000000#L9-L11").unwrap_err();
         assert!(
@@ -1636,8 +1560,7 @@ mod tests {
         assert_eq!(
             r.to_string(),
             "notes@sha256:9a9b00000000#L4-L8
-section · Install · #install · quote · indexed 2026-10-20T06:00:00Z
-instruction: Quote this text exactly, with its citation; never paraphrase it.
+section · Install · #install · indexed 2026-10-20T06:00:00Z
 
 ## Install
 
@@ -1664,7 +1587,6 @@ Then check.
         assert!(versions[0].id() < versions[1].id());
         assert_eq!(versions[0].name(), "rfc9449");
         assert_eq!(versions[0].revision(), RFC9449);
-        assert_eq!(versions[0].license_class(), Some("quote"));
         assert_eq!(versions[0].obsoleted_by(), None);
         assert!(!versions[0].indexed_at().is_empty());
         // A code source is no document.

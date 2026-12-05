@@ -14,7 +14,7 @@ use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use codecite_index::{Chunker, Language, LicenseClass, LocalSource, WalkOptions, walk_local};
+use codecite_index::{Chunker, Language, LocalSource, WalkOptions, walk_local};
 use serde_json::json;
 
 fn main() {
@@ -28,12 +28,12 @@ fn main() {
     let source = LocalSource {
         name: Some("spike".into()),
         path: PathBuf::from(root),
-        license: None,
-        license_class: LicenseClass::Adapt,
         include: vec![],
         exclude: vec![".codegraph/**".into()],
         scip: None,
         scip_sha256: None,
+        roles: Default::default(),
+        include_generated: false,
     };
     let t_walk = Instant::now();
     let tree = walk_local(&source, &WalkOptions::default()).expect("walk");
