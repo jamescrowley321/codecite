@@ -66,9 +66,8 @@ distinct files of a 50-result search. Recall@10 / Recall@1:
 - Probe panics on a YAML file holding `—` (`src/language/yaml.rs:203`, "byte
   index is not a char boundary"), so 24 of blind-peer-review's 36 searches
   returned nothing. Its row there measures that bug, not its ranking.
-- The word list does better than the raw text, and Probe does worse than the
-  `git grep` baseline. Its BM25 runs over the blocks one search finds, with no
-  corpus-wide statistics.
+- The word list does better than the raw text, and both do worse than the
+  `git grep` baseline.
 
 ## Re-running
 
@@ -76,4 +75,7 @@ distinct files of a 50-result search. Recall@10 / Recall@1:
     # index each history corpus into <scratch>/xdg as evals/history/run.sh does, then
     python3 -I sweep.py <scratch> <repo-root> target/release 0 0.5 1 2 4
 
-Per-query outcomes are in `results/prior-<repo>-a<alpha>.json`.
+Per-query outcomes are in `results/prior-<repo>-a<alpha>.json` and
+`results/probe-<raw|clean>-<repo>.json`. Probe, from npm `@probelabs/probe`:
+
+    REPO=<repo> [CLEAN=1] python3 -I probe.py <probe> evals/history <trees> <out.json> --allow-tests
