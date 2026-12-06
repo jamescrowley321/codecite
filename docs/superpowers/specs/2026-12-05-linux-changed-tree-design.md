@@ -49,8 +49,8 @@ sandbox gets it right, and that is the work codecite is for.
 - Repositories newer than the models' training cutoff. They test retrieval
   without memory, the same gap as a synthetic corpus, and they go stale with
   each model release.
-- A changed tree that builds or boots. Nothing compiles it; the questions ask
-  what the source says.
+- A changed tree that boots or passes the kernel's tests. It must build
+  (Rules for every change), but nothing runs it.
 - Changing other tasks. Whether `spec-questions`, the identity tasks and the
   replays are too easy is measured separately, by calibrating each.
 - Running it in CI. As before, CI runs only the task's unit tests.
@@ -101,13 +101,35 @@ the question ids it serves. Six kinds:
 | --- | --- | --- |
 | `rename` | Gives a function, struct, field, macro or enum constant a new name, everywhere: every C and assembly file, header, Kconfig, Makefile, `Documentation/` and comment | The name |
 | `value` | Changes one constant: a `#define`, an enum value, a default in an initialiser, a limit in a check | The number or the setting |
-| `errno` | Changes the error code one path returns (`-EINVAL` to `-EOPNOTSUPP`) | Which error comes back |
-| `remove` | Takes out one check or step, so a question whose usual answer is yes now has the answer no | Whether the code does something |
+| `errno` | Changes the error code an internal kernel function returns, where no system call passes it out unchanged | Which error comes back |
+| `remove` | Takes out one internal check or step that the rest of the code makes redundant, so a question whose usual answer is yes now has the answer no | Whether the code does something |
 | `move` | Moves a definition to another file that fits (a sibling `.c` in the same directory, with its prototype in the header it used) | Where it is |
 | `twin` | Adds a near copy of a definition, with a different name and one difference in behaviour, next to the original | Which of two look-alikes answers the question |
 
-Rules for every change:
+Rules for every change. The bar is the kernel's own: **a change must be one
+kernel review could accept.** James set it on 2026-12-05, after the first
+set left new functions without callers, a security hook without its call
+and a moved function without its includes. Broken or half-done code tells a
+careful reader the tree was altered, and real kernel work never looks like
+that.
 
+- **It builds.** The changed tree compiles: x86_64 `defconfig` with
+  `vmlinux` and modules, with no new errors or warnings
+  (`changed_tree.py build`, run in a container, since the host lacks the
+  kernel's build tools). The questions' files must be in that build.
+- **Complete.** A new function is declared where its siblings are and has
+  at least one real caller, converted from an existing call site it fits.
+  Nothing is left dangling: no hook without its call, no declaration
+  without a definition. Selftests, docs and comments that state the old
+  behaviour change with it.
+- **No userspace ABI break.** Linux never changes what a system call
+  returns or does for an existing input. So `remove` changes take out only
+  redundant internal assertions (a `BUG_ON` the code above already rules
+  out), as the kernel keeps doing. The `errno` kind stays in the tool but
+  has no questions: every error code reaches userspace somewhere, so no
+  change of one passes review.
+  Defaults that sysctls expose may change, as they have in real history
+  (`somaxconn` went from 128 to 4096).
 - **Plausible.** New names follow the surrounding file's style and prefix
   (`tcp_v4_connect` might become `tcp_v4_open_active`, never `foo_xyz`). New
   values are of the kind the kernel uses (powers of two for sizes, round
@@ -117,7 +139,7 @@ Rules for every change:
   updates any comment or doc in the tree that states the old value next to
   the same name. A `move` updates the `#include` and Makefile lines the
   build would need.
-- **Small.** About 40 changes over a tree of 57,000 files. Everything else is
+- **Small.** About 25–40 changes over a tree of 57,000 files. Everything else is
   the real kernel.
 - **Targeted.** A change exists to serve one or more questions. Nothing is
   changed for its own sake.
@@ -148,12 +170,11 @@ on at least one change. A rough mix, which the builder may shift:
 
 | Kind of question | Count | Example |
 | --- | --- | --- |
-| What is it called (`rename`) | 6 | "What is the function that starts an active IPv4 stream connection called?" |
-| What value (`value`) | 8 | "How many times does the kernel resend the first connection request before it gives up, by default?" |
-| Which error (`errno`) | 5 | "Which error does reading from a file not opened for reading return?" |
-| Does it (`remove`) | 4 | "When a process reads into its own buffer, does the generic read path check that the destination is writable user memory?" |
+| What is it called (`rename`) | 8 | "What is the function that starts an active IPv4 stream connection called?" |
+| What value (`value`) | 11 | "How many times does the kernel resend the first connection request before it gives up, by default?" |
+| Does it (`remove`) | 3 | "When a new descriptor number is allocated, does the allocator assert that the slot holds no file?" |
 | Where is it (`move`) | 3 | "Which file defines the function that …?" |
-| Which one (`twin`) | 4 | A behaviour only one of the two look-alikes has |
+| Which one (`twin`) | 3 | A behaviour only one of the two look-alikes has |
 
 The six questions kept from the retrieval benchmark and the 24 drawn with
 `sample.py` (seed 378) can be reused as starting points where their

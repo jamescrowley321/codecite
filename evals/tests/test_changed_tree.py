@@ -217,3 +217,22 @@ def test_cli(tmp_path):
     assert run("apply").returncode == 0
     out = run("check")
     assert out.returncode == 0, out.stderr
+
+
+def test_twin_edits_elsewhere_declare_and_call_it(tmp_path):
+    write(tmp_path, {"k.c": "static int y(int n)\n{\n\treturn n;\n}\n", "k.h": "int y(int n);\n", "u.c": "y(1, NOWARN);\n"})
+    twin = {**TWIN, "elsewhere": [
+        {"path": "k.h", "find": "int y(int n);\n", "replace": "int y(int n);\nint y_locked(int n);\n"},
+        {"path": "u.c", "find": "y(1, NOWARN)", "replace": "y_locked(1)"},
+    ]}
+    ct.apply([twin], tmp_path)
+    assert (tmp_path / "k.h").read_text() == "int y(int n);\nint y_locked(int n);\n"
+    assert (tmp_path / "u.c").read_text() == "y_locked(1);\n"
+    assert ct.check([twin], tmp_path) == []
+
+
+def test_check_fails_when_a_twin_edit_elsewhere_is_missing(tmp_path):
+    write(tmp_path, {"k.c": "static int y(int n)\n{\n\treturn n;\n}\n\nstatic int y_locked(int n)\n{\n\treturn n + 1;\n}\n", "k.h": "int y(int n);\n"})
+    twin = {**TWIN, "elsewhere": [{"path": "k.h", "find": "int y(int n);\n", "replace": "int y(int n);\nint y_locked(int n);\n"}]}
+    failures = ct.check([twin], tmp_path)
+    assert failures and "k.h" in failures[0]

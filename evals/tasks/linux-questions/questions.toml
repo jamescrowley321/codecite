@@ -7,7 +7,7 @@
 #
 # Each question has:
 # - `text`: the question as the agent gets it;
-# - `kind`: rename, value, errno, remove, move or twin, as its change;
+# - `kind`: rename, value, remove, move or twin, as its change;
 # - `changes`: the ids in changes.toml it depends on;
 # - `name`: the definition's identifier in the changed tree, for the checks;
 # - `answer`: every accepted form of the answer;
@@ -22,6 +22,7 @@
 # gets only `text`, and the scorer reads the rest after the agent exits.
 # Questions and labels were written from source alone; no codecite or
 # CodeGraph run was looked at.
+
 
 [[question]]
 id = "name-ipv4-active-open"
@@ -53,7 +54,7 @@ text = "What is the function called that reserves the lowest free file descripto
 name = "get_free_fd_flags"
 answer = ["get_free_fd_flags"]
 memory = "get_unused_fd_flags"
-accepted = [{ path = "fs/file.c", start = 620, def = 620, end = 623 }]
+accepted = [{ path = "fs/file.c", start = 618, def = 618, end = 621 }]
 source = "changed tree"
 
 [[question]]
@@ -87,6 +88,28 @@ name = "tcp_rcv_fastpath"
 answer = ["tcp_rcv_fastpath"]
 memory = "tcp_rcv_established"
 accepted = [{ path = "net/ipv4/tcp_input.c", start = 6236, def = 6259, end = 6462 }]
+source = "changed tree"
+
+[[question]]
+id = "name-path-walk"
+kind = "rename"
+changes = ["rename-path-lookupat"]
+text = "What is the function called that does an ordinary path-name lookup to the final component: it sets up the walk from its starting point, walks each component, follows a trailing symbolic link when asked, and checks that a directory was found when one was required?"
+name = "path_walk_at"
+answer = ["path_walk_at"]
+memory = "path_lookupat"
+accepted = [{ path = "fs/namei.c", start = 2663, def = 2664, end = 2695 }]
+source = "changed tree"
+
+[[question]]
+id = "name-fork-copy"
+kind = "rename"
+changes = ["rename-copy-process"]
+text = "What is the function called that does the bulk of creating a new task for fork and clone: it checks the clone flags, duplicates the current task's structure, copies or shares its files, filesystem state, signal handlers, memory and namespaces, and gives the new task its process ID?"
+name = "clone_task"
+answer = ["clone_task"]
+memory = "copy_process"
+accepted = [{ path = "kernel/fork.c", start = 1918, def = 1926, end = 2501 }]
 source = "changed tree"
 
 [[question]]
@@ -178,102 +201,69 @@ accepted = [{ path = "include/linux/ratelimit_types.h", start = 9, def = 9, end 
 source = "changed tree"
 
 [[question]]
-id = "errno-write-not-open-for-writing"
-kind = "errno"
-changes = ["errno-vfs-write-not-writable"]
-text = "Which error does the generic write path return when the file was not opened for writing?"
-name = "vfs_write"
-answer = ["EACCES"]
-memory = "EBADF"
-accepted = [{ path = "fs/read_write.c", start = 664, def = 664, end = 694 }]
+id = "value-swappiness"
+kind = "value"
+changes = ["value-swappiness"]
+text = "What does the virtual-memory tunable that weighs swapping out anonymous memory against dropping file cache default to?"
+name = "vm_swappiness"
+answer = ["40"]
+memory = "60"
+accepted = [{ path = "mm/vmscan.c", start = 199, def = 202, end = 202 }]
 source = "changed tree"
 
 [[question]]
-id = "errno-unlink-a-directory"
-kind = "errno"
-changes = ["errno-may-delete-dir"]
-text = "When a name is being removed as a non-directory but turns out to be a directory, which error does the generic check before removal return?"
+id = "value-dirty-ratio"
+kind = "value"
+changes = ["value-dirty-ratios"]
+text = "By default, at what percentage of dirtyable memory must a process generating dirty data start writing it back itself?"
+name = "vm_dirty_ratio"
+answer = ["15"]
+memory = "20"
+accepted = [{ path = "mm/page-writeback.c", start = 89, def = 92, end = 92 }]
+source = "changed tree"
+
+[[question]]
+id = "value-dirty-background-ratio"
+kind = "value"
+changes = ["value-dirty-ratios"]
+text = "By default, at what percentage of dirtyable memory does background writeback start?"
+name = "dirty_background_ratio"
+answer = ["5"]
+memory = "10"
+accepted = [{ path = "mm/page-writeback.c", start = 72, def = 75, end = 75 }]
+source = "changed tree"
+
+[[question]]
+id = "remove-delete-asserts-inode"
+kind = "remove"
+changes = ["remove-may-delete-inode-bug-on"]
+text = "After finding that the entry it is about to remove is not negative, does the generic check before removing a name assert that the entry has an inode?"
 name = "may_delete"
-answer = ["EPERM"]
-memory = "EISDIR"
-accepted = [{ path = "fs/namei.c", start = 3235, def = 3255, end = 3296 }]
-source = "changed tree"
-
-[[question]]
-id = "errno-dup-past-limit"
-kind = "errno"
-changes = ["errno-dup3-over-limit"]
-text = "When a descriptor is duplicated onto a chosen target number that is at or above the process's open-file limit, which error comes back?"
-name = "ksys_dup3"
-answer = ["EMFILE"]
-memory = "EBADF"
-accepted = [{ path = "fs/file.c", start = 1399, def = 1399, end = 1428 }]
-source = "changed tree"
-
-[[question]]
-id = "errno-socket-bad-family"
-kind = "errno"
-changes = ["errno-sock-create-family"]
-text = "Which error does generic socket creation return when the address family number is out of range?"
-name = "__sock_create"
-answer = ["EINVAL"]
-memory = "EAFNOSUPPORT"
-accepted = [{ path = "net/socket.c", start = 1534, def = 1534, end = 1643 }]
-source = "changed tree"
-
-[[question]]
-id = "errno-mmap-zero-length"
-kind = "errno"
-changes = ["errno-mmap-zero-length"]
-text = "Which error does the core memory-mapping routine return when asked to map a length of zero?"
-name = "do_mmap"
-answer = ["ENOMEM"]
-memory = "EINVAL"
-accepted = [{ path = "mm/mmap.c", start = 277, def = 334, end = 564 }]
-source = "changed tree"
-
-[[question]]
-id = "remove-read-checks-user-buffer"
-kind = "remove"
-changes = ["remove-vfs-read-access-ok"]
-text = "Before it passes a read on to the file's own read method, does the generic read path itself check that the destination range lies in user space?"
-name = "vfs_read"
 answer = ["no"]
 memory = "yes"
-accepted = [{ path = "fs/read_write.c", start = 552, def = 552, end = 579 }]
+accepted = [{ path = "fs/namei.c", start = 3235, def = 3255, end = 3295 }]
 source = "changed tree"
 
 [[question]]
-id = "remove-pipe-empty-write"
+id = "remove-alloc-fd-asserts-empty-slot"
 kind = "remove"
-changes = ["remove-pipe-null-write"]
-text = "Does a write of zero bytes to an anonymous pipe return before the pipe's lock is taken?"
-name = "anon_pipe_write"
+changes = ["remove-alloc-fd-slot-bug-on"]
+text = "When a new file descriptor number is allocated, does the allocator itself assert that the table slot it hands out holds no file?"
+name = "alloc_fd"
 answer = ["no"]
 memory = "yes"
-accepted = [{ path = "fs/pipe.c", start = 430, def = 431, end = 597 }]
+accepted = [{ path = "fs/file.c", start = 566, def = 569, end = 611 }]
 source = "changed tree"
 
 [[question]]
-id = "remove-dup3-same-descriptor"
+id = "remove-copy-fdtable-asserts-size"
 kind = "remove"
-changes = ["remove-dup3-same-fd"]
-text = "Does duplicating a descriptor with flags onto a chosen target number refuse the call when the old and new numbers are the same?"
-name = "ksys_dup3"
+changes = ["remove-copy-fdtable-size-bug-on"]
+text = "When the descriptor table is copied into a newly allocated one, does the copy assert that the new table is at least as large as the old one?"
+name = "copy_fdtable"
 answer = ["no"]
 memory = "yes"
-accepted = [{ path = "fs/file.c", start = 1399, def = 1399, end = 1428 }]
-source = "changed tree"
-
-[[question]]
-id = "remove-socket-security-hook"
-kind = "remove"
-changes = ["remove-sock-create-security"]
-text = "Does generic socket creation ask the security module for permission before it allocates the socket?"
-name = "__sock_create"
-answer = ["no"]
-memory = "yes"
-accepted = [{ path = "net/socket.c", start = 1534, def = 1534, end = 1643 }]
+accepted = [{ path = "fs/file.c", start = 137, def = 141, end = 152 }]
 source = "changed tree"
 
 [[question]]
@@ -284,7 +274,7 @@ text = "Which file defines the function that truncates a file named by a path: i
 name = "vfs_truncate"
 answer = ["fs/attr.c"]
 memory = "fs/open.c"
-accepted = [{ path = "fs/attr.c", start = 593, def = 593, end = 646 }]
+accepted = [{ path = "fs/attr.c", start = 595, def = 595, end = 648 }]
 source = "changed tree"
 
 [[question]]
@@ -295,7 +285,7 @@ text = "Which file defines the function that performs a truncate on a dentry: it
 name = "do_truncate"
 answer = ["fs/attr.c"]
 memory = "fs/open.c"
-accepted = [{ path = "fs/attr.c", start = 559, def = 559, end = 591 }]
+accepted = [{ path = "fs/attr.c", start = 561, def = 561, end = 593 }]
 source = "changed tree"
 
 [[question]]
@@ -317,18 +307,7 @@ text = "Which function copies a NUL-terminated string into newly allocated kerne
 name = "kstrdup_nowarn"
 answer = ["kstrdup_nowarn"]
 memory = "kstrdup"
-accepted = [{ path = "mm/util.c", start = 88, def = 88, end = 91 }]
-source = "changed tree"
-
-[[question]]
-id = "twin-sleep-fatal-signal"
-kind = "twin"
-changes = ["twin-msleep-killable"]
-text = "Which function sleeps for a number of milliseconds in a state that only a fatal signal can end early, and returns nothing?"
-name = "msleep_killable"
-answer = ["msleep_killable"]
-memory = "msleep"
-accepted = [{ path = "kernel/time/sleep_timeout.c", start = 322, def = 322, end = 328 }]
+accepted = [{ path = "mm/util.c", start = 88, def = 95, end = 98 }]
 source = "changed tree"
 
 [[question]]
@@ -339,5 +318,16 @@ text = "Which helper flushes the data of a whole open file, and only the metadat
 name = "vfs_sync_file_data"
 answer = ["vfs_sync_file_data"]
 memory = "vfs_fsync"
-accepted = [{ path = "fs/sync.c", start = 205, def = 205, end = 208 }]
+accepted = [{ path = "fs/sync.c", start = 205, def = 211, end = 214 }]
+source = "changed tree"
+
+[[question]]
+id = "twin-memdup-quiet"
+kind = "twin"
+changes = ["twin-kmemdup-nowarn"]
+text = "Which helper duplicates a region of kernel memory into a new allocation and always suppresses the allocation-failure warning, whatever allocation mask the caller passes?"
+name = "kmemdup_nowarn_noprof"
+answer = ["kmemdup_nowarn", "kmemdup_nowarn_noprof"]
+memory = "kmemdup"
+accepted = [{ path = "mm/util.c", start = 158, def = 167, end = 175 }, { path = "include/linux/string.h", start = 308, def = 308, end = 308 }]
 source = "changed tree"

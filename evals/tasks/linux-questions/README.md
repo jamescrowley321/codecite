@@ -21,18 +21,22 @@ its location.
 
 ## The changes
 
-`changes.toml` holds 28 changes, applied in order by
+`changes.toml` holds 26 changes, applied in order by
 `codecite_evals/changed_tree.py` (stdlib only; `prepare.sh` runs it on the
 `git archive` of the pin):
 
 | Kind | Changes | What it does |
 | --- | --- | --- |
-| `rename` | 6 | A function gets a new name in every file, comment, doc and path; related names that contain it are renamed too (`also`) |
-| `value` | 7 | A default changes: a `#define`, an initialiser; every comment and doc stating the old value changes with it |
-| `errno` | 5 | One path returns a different error |
-| `remove` | 4 | One check is taken out, so the usual "yes" becomes "no" |
-| `move` | 3 | A definition moves to another file in the same subsystem |
-| `twin` | 3 | A near copy, with a new name and one difference, sits next to the original |
+| `rename` | 8 | A function gets a new name in every file, comment, doc and path; related names that contain it are renamed too (`also`) |
+| `value` | 9 | A default changes: a `#define`, an initialiser, a sysctl's starting value; every comment and doc stating the old value changes with it |
+| `remove` | 3 | A redundant `BUG_ON` is taken out |
+| `move` | 3 | A definition moves to another file in the same subsystem, bringing the includes it needs |
+| `twin` | 3 | A near copy with a new name and one difference, declared in its header, documented, and given real callers converted from existing call sites |
+
+The bar is the kernel's own: every change must be one kernel review could
+accept. The changed tree builds (`build.sh`, below), nothing is left
+dangling, and nothing changes what a system call returns or does, so there
+are no error-code questions.
 
 Each change is meant to read like something the kernel could have done in
 another version: names in the file's style, values of the kind the kernel
@@ -48,8 +52,7 @@ survives:
 
 ## The questions
 
-`questions.toml` holds 29: 6 rename, 8 value, 5 errno, 4 remove, 3 move and
-3 twin. They were written from the changed source alone, asked the way an
+`questions.toml` holds 28: 8 rename, 11 value, 3 remove, 3 move and 3 twin. They were written from the changed source alone, asked the way an
 agent asks, without the definition's name. Each records its `kind`, the
 `changes` it depends on, the accepted `answer` forms, the real kernel's
 answer as `memory`, and the `accepted` definition range in the changed tree.
@@ -82,6 +85,11 @@ names the definition, and the range takes in the comment above it.
 `tests/test_changed_tree.py` covers the engine, and
 `tests/test_linux_questions.py` covers the scorer, the set's shape, and every
 question's reference and memory answers.
+
+`build.sh` builds the staged changed tree in a container (the host lacks
+the kernel's build tools): x86_64 `defconfig`, `vmlinux` and modules, with
+the kernel's warnings-as-errors. Run it after `prepare.sh` whenever
+`changes.toml` changes; a calibration runs only on a tree that builds.
 
 ## The image
 

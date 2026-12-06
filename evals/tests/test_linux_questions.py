@@ -172,7 +172,9 @@ def test_check_labels_refuses_an_unknown_change(tmp_path):
 
 
 CHANGES = __import__("codecite_evals.changed_tree", fromlist=["load"]).load(TASK_DIR / rq.spec(TASK_DIR)["changes"])
-KINDS = ("rename", "value", "errno", "remove", "move", "twin")
+# No errno kind: every error code reaches userspace somewhere, and Linux
+# never changes what a system call returns (the design's ABI rule).
+KINDS = ("rename", "value", "remove", "move", "twin")
 
 
 def test_question_set_shape():

@@ -56,6 +56,25 @@ questions = ["name-tcp-receive-fast-path"]
 old = "tcp_rcv_established"
 new = "tcp_rcv_fastpath"
 
+[[change]]
+id = "rename-path-lookupat"
+kind = "rename"
+questions = ["name-path-walk"]
+old = "path_lookupat"
+new = "path_walk_at"
+
+[[change]]
+id = "rename-copy-process"
+kind = "rename"
+questions = ["name-fork-copy"]
+old = "copy_process"
+new = "clone_task"
+also = [
+  { old = "rcu_copy_process", new = "rcu_clone_task" },
+  { old = "klp_copy_process", new = "klp_clone_task" },
+  { old = "uprobe_copy_process", new = "uprobe_clone_task" },
+]
+
 # --- value ----------------------------------------------------------------
 
 [[change]]
@@ -149,95 +168,56 @@ edits = [
   { path = "Documentation/admin-guide/sysctl/kernel.rst", find = "have elapsed, another burst of messages may be sent.\n\nThe default value is 10 messages.", replace = "have elapsed, another burst of messages may be sent.\n\nThe default value is 20 messages." },
 ]
 
-# --- errno ----------------------------------------------------------------
-
 [[change]]
-id = "errno-vfs-write-not-writable"
-kind = "errno"
-questions = ["errno-write-not-open-for-writing"]
-old = "EBADF"
-new = "EACCES"
-# Every write path in fs/read_write.c refuses a file not open for writing the
-# same way (write, writev, iter writes, copy_file_range, kernel_write).
+id = "value-swappiness"
+kind = "value"
+questions = ["value-swappiness"]
+name = "vm_swappiness"
+old = "60"
+new = "40"
 edits = [
-  { path = "fs/read_write.c", find = "& FMODE_WRITE))\n\t\treturn -EBADF;", replace = "& FMODE_WRITE))\n\t\treturn -EACCES;", count = 5 },
-  { path = "fs/read_write.c", find = "& FMODE_WRITE)))\n\t\treturn -EBADF;", replace = "& FMODE_WRITE)))\n\t\treturn -EACCES;" },
+  { path = "mm/vmscan.c", find = "int vm_swappiness = 60;", replace = "int vm_swappiness = 40;" },
+  { path = "Documentation/admin-guide/sysctl/vm.rst", find = "experimentation and will also be workload-dependent.\n\nThe default value is 60.", replace = "experimentation and will also be workload-dependent.\n\nThe default value is 40." },
 ]
 
 [[change]]
-id = "errno-may-delete-dir"
-kind = "errno"
-questions = ["errno-unlink-a-directory"]
-old = "EISDIR"
-new = "EPERM"
+id = "value-dirty-ratios"
+kind = "value"
+questions = ["value-dirty-ratio", "value-dirty-background-ratio"]
+name = "vm_dirty_ratio"
+old = "20"
+new = "15"
 edits = [
-  { path = "fs/namei.c", find = " *  9. If we were asked to remove a non-directory and victim isn't one - EISDIR.", replace = " *  9. If we were asked to remove a non-directory and victim isn't one - EPERM." },
-  { path = "fs/namei.c", find = "\t} else if (d_is_dir(victim))\n\t\treturn -EISDIR;\n\tif (IS_DEADDIR(dir))", replace = "\t} else if (d_is_dir(victim))\n\t\treturn -EPERM;\n\tif (IS_DEADDIR(dir))" },
-]
-
-[[change]]
-id = "errno-dup3-over-limit"
-kind = "errno"
-questions = ["errno-dup-past-limit"]
-old = "EBADF"
-new = "EMFILE"
-edits = [
-  { path = "fs/file.c", find = "\tif (newfd >= rlimit(RLIMIT_NOFILE))\n\t\treturn -EBADF;\n\n\tspin_lock(&files->file_lock);", replace = "\tif (newfd >= rlimit(RLIMIT_NOFILE))\n\t\treturn -EMFILE;\n\n\tspin_lock(&files->file_lock);" },
-]
-
-[[change]]
-id = "errno-sock-create-family"
-kind = "errno"
-questions = ["errno-socket-bad-family"]
-old = "EAFNOSUPPORT"
-new = "EINVAL"
-edits = [
-  { path = "net/socket.c", find = "\tif (family < 0 || family >= NPROTO)\n\t\treturn -EAFNOSUPPORT;\n\tif (type < 0 || type >= SOCK_MAX)", replace = "\tif (family < 0 || family >= NPROTO)\n\t\treturn -EINVAL;\n\tif (type < 0 || type >= SOCK_MAX)" },
-]
-
-[[change]]
-id = "errno-mmap-zero-length"
-kind = "errno"
-questions = ["errno-mmap-zero-length"]
-old = "EINVAL"
-new = "ENOMEM"
-edits = [
-  { path = "mm/mmap.c", find = "\tmmap_assert_write_locked(mm);\n\n\tif (!len)\n\t\treturn -EINVAL;", replace = "\tmmap_assert_write_locked(mm);\n\n\tif (!len)\n\t\treturn -ENOMEM;" },
-  { path = "mm/nommu.c", find = "\tif (!len)\n\t\treturn -EINVAL;", replace = "\tif (!len)\n\t\treturn -ENOMEM;" },
+  { path = "mm/page-writeback.c", find = "static int dirty_background_ratio = 10;", replace = "static int dirty_background_ratio = 5;" },
+  { path = "mm/page-writeback.c", find = "static int vm_dirty_ratio = 20;", replace = "static int vm_dirty_ratio = 15;" },
 ]
 
 # --- remove ---------------------------------------------------------------
+# Redundant assertions taken out, as the kernel keeps doing with BUG_ON: no
+# userspace-visible behaviour changes.
 
 [[change]]
-id = "remove-vfs-read-access-ok"
+id = "remove-may-delete-inode-bug-on"
 kind = "remove"
-questions = ["remove-read-checks-user-buffer"]
+questions = ["remove-delete-asserts-inode"]
 edits = [
-  { path = "fs/read_write.c", find = "\tif (!(file->f_mode & FMODE_CAN_READ))\n\t\treturn -EINVAL;\n\tif (unlikely(!access_ok(buf, count)))\n\t\treturn -EFAULT;\n\n\tret = rw_verify_area(READ, file, pos, count);", replace = "\tif (!(file->f_mode & FMODE_CAN_READ))\n\t\treturn -EINVAL;\n\n\tret = rw_verify_area(READ, file, pos, count);" },
+  { path = "fs/namei.c", find = "\tif (d_is_negative(victim))\n\t\treturn -ENOENT;\n\tBUG_ON(!inode);\n\n", replace = "\tif (d_is_negative(victim))\n\t\treturn -ENOENT;\n\n" },
 ]
 
 [[change]]
-id = "remove-pipe-null-write"
+id = "remove-alloc-fd-slot-bug-on"
 kind = "remove"
-questions = ["remove-pipe-empty-write"]
+questions = ["remove-alloc-fd-asserts-empty-slot"]
 edits = [
-  { path = "fs/pipe.c", find = "\t/* Null write succeeds. */\n\tif (unlikely(total_len == 0))\n\t\treturn 0;\n\n\tmutex_lock(&pipe->mutex);", replace = "\tmutex_lock(&pipe->mutex);" },
+  { path = "fs/file.c", find = "\terror = fd;\n\tVFS_BUG_ON(rcu_access_pointer(fdt->fd[fd]) != NULL);\n", replace = "\terror = fd;\n" },
 ]
 
 [[change]]
-id = "remove-dup3-same-fd"
+id = "remove-copy-fdtable-size-bug-on"
 kind = "remove"
-questions = ["remove-dup3-same-descriptor"]
+questions = ["remove-copy-fdtable-asserts-size"]
 edits = [
-  { path = "fs/file.c", find = "\tif (unlikely(oldfd == newfd))\n\t\treturn -EINVAL;\n\n\tif (newfd >= rlimit(RLIMIT_NOFILE))", replace = "\tif (newfd >= rlimit(RLIMIT_NOFILE))" },
-]
-
-[[change]]
-id = "remove-sock-create-security"
-kind = "remove"
-questions = ["remove-socket-security-hook"]
-edits = [
-  { path = "net/socket.c", find = "\terr = security_socket_create(family, type, protocol, kern);\n\tif (err)\n\t\treturn err;\n\n\t/*\n\t *\tAllocate the socket", replace = "\t/*\n\t *\tAllocate the socket" },
+  { path = "fs/file.c", find = "\tBUG_ON(nfdt->max_fds < ofdt->max_fds);\n", replace = "" },
 ]
 
 # --- move -----------------------------------------------------------------
@@ -261,6 +241,9 @@ begin = "\nint do_truncate(struct mnt_idmap *idmap, struct dentry *dentry,"
 end = "}"
 to = "fs/attr.c"
 after = "EXPORT_SYMBOL(notify_change);\n"
+edits = [
+  { path = "fs/attr.c", find = "#include <linux/security.h>\n", replace = "#include <linux/security.h>\n\n#include \"internal.h\"\n" },
+]
 
 [[change]]
 id = "move-strndup-user"
@@ -282,18 +265,31 @@ path = "mm/util.c"
 begin = "char *kstrdup(const char *s, gfp_t gfp)"
 end = "EXPORT_SYMBOL(kstrdup);"
 rename = { old = "kstrdup", new = "kstrdup_nowarn" }
-edits = [{ find = "__kmemdup_nul(s, strlen(s), gfp)", replace = "__kmemdup_nul(s, strlen(s), gfp | __GFP_NOWARN)" }]
+edits = [
+  { find = "char *kstrdup_nowarn(const char *s, gfp_t gfp)", replace = "/**\n * kstrdup_nowarn - kstrdup() that never warns when the allocation fails\n * @s: the string to duplicate\n * @gfp: the GFP mask used in the kmalloc() call when allocating memory\n *\n * Return: newly allocated copy of @s or %NULL in case of error\n */\nchar *kstrdup_nowarn(const char *s, gfp_t gfp)" },
+  { find = "__kmemdup_nul(s, strlen(s), gfp)", replace = "__kmemdup_nul(s, strlen(s), gfp | __GFP_NOWARN)" },
+]
+elsewhere = [
+  { path = "include/linux/string.h", find = "extern char *kstrdup(const char *s, gfp_t gfp) __malloc;\n", replace = "extern char *kstrdup(const char *s, gfp_t gfp) __malloc;\nextern char *kstrdup_nowarn(const char *s, gfp_t gfp) __malloc;\n" },
+  { path = "kernel/bpf/inode.c", find = "kstrdup(target, GFP_USER | __GFP_NOWARN)", replace = "kstrdup_nowarn(target, GFP_USER)" },
+]
 
 [[change]]
-id = "twin-msleep-killable"
+id = "twin-kmemdup-nowarn"
 kind = "twin"
-questions = ["twin-sleep-fatal-signal"]
-path = "kernel/time/sleep_timeout.c"
-begin = "void msleep(unsigned int msecs)"
-end = "EXPORT_SYMBOL(msleep);"
-rename = { old = "msleep", new = "msleep_killable" }
+questions = ["twin-memdup-quiet"]
+path = "mm/util.c"
+begin = "void *kmemdup_noprof(const void *src, size_t len, gfp_t gfp)"
+end = "EXPORT_SYMBOL(kmemdup_noprof);"
+rename = { old = "kmemdup_noprof", new = "kmemdup_nowarn_noprof" }
 edits = [
-  { find = "\twhile (timeout)\n\t\ttimeout = schedule_timeout_uninterruptible(timeout);", replace = "\twhile (timeout && !fatal_signal_pending(current))\n\t\ttimeout = schedule_timeout_killable(timeout);" },
+  { find = "void *kmemdup_nowarn_noprof(const void *src, size_t len, gfp_t gfp)", replace = "/**\n * kmemdup_nowarn - kmemdup() that never warns when the allocation fails\n *\n * @src: memory region to duplicate\n * @len: memory region length\n * @gfp: GFP mask to use\n *\n * Return: newly allocated copy of @src or %NULL in case of error\n */\nvoid *kmemdup_nowarn_noprof(const void *src, size_t len, gfp_t gfp)" },
+  { find = "kmalloc_node_track_caller_noprof(len, gfp, NUMA_NO_NODE, _RET_IP_)", replace = "kmalloc_node_track_caller_noprof(len, gfp | __GFP_NOWARN, NUMA_NO_NODE, _RET_IP_)" },
+]
+elsewhere = [
+  { path = "include/linux/string.h", find = "#define kmemdup(...)\talloc_hooks(kmemdup_noprof(__VA_ARGS__))\n", replace = "#define kmemdup(...)\talloc_hooks(kmemdup_noprof(__VA_ARGS__))\nextern void *kmemdup_nowarn_noprof(const void *src, size_t len, gfp_t gfp) __realloc_size(2);\n#define kmemdup_nowarn(...)\talloc_hooks(kmemdup_nowarn_noprof(__VA_ARGS__))\n" },
+  { path = "kernel/bpf/syscall.c", find = "kmemdup(rec, size, GFP_KERNEL | __GFP_NOWARN)", replace = "kmemdup_nowarn(rec, size, GFP_KERNEL)" },
+  { path = "fs/ntfs3/super.c", find = "kmemdup(boot, sizeof(*boot), GFP_NOFS | __GFP_NOWARN)", replace = "kmemdup_nowarn(boot, sizeof(*boot), GFP_NOFS)" },
 ]
 
 [[change]]
@@ -305,6 +301,13 @@ begin = "int vfs_sync_file(struct file *file, int datasync)"
 end = "EXPORT_SYMBOL(vfs_sync_file);"
 rename = { old = "vfs_sync_file", new = "vfs_sync_file_data" }
 edits = [
-  { find = "int vfs_sync_file_data(struct file *file, int datasync)", replace = "int vfs_sync_file_data(struct file *file)" },
+  { find = "int vfs_sync_file_data(struct file *file, int datasync)", replace = "/**\n * vfs_sync_file_data - perform an fdatasync on a whole file\n * @file:\t\tfile to sync\n *\n * Write back the data of @file and only the metadata needed to access it.\n */\nint vfs_sync_file_data(struct file *file)" },
   { find = "LLONG_MAX, datasync);", replace = "LLONG_MAX, 1);" },
+]
+elsewhere = [
+  { path = "include/linux/fs.h", find = "extern int vfs_sync_file(struct file *file, int datasync);\n", replace = "extern int vfs_sync_file(struct file *file, int datasync);\nextern int vfs_sync_file_data(struct file *file);\n" },
+  { path = "drivers/md/md-bitmap.c", find = "vfs_sync_file(file, 1);", replace = "vfs_sync_file_data(file);" },
+  { path = "drivers/usb/gadget/function/storage_common.c", find = "return vfs_sync_file(filp, 1);", replace = "return vfs_sync_file_data(filp);" },
+  { path = "drivers/nvme/target/io-cmd-file.c", find = "vfs_sync_file(req->ns->file, 1)", replace = "vfs_sync_file_data(req->ns->file)" },
+  { path = "fs/iomap/swapfile.c", find = "vfs_sync_file(swap_file, 1);", replace = "vfs_sync_file_data(swap_file);" },
 ]

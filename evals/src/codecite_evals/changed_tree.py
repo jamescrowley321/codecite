@@ -16,7 +16,9 @@ kernel is wrong. `changes.toml` holds `[[change]]` tables, applied in order:
   that is exactly `end` leaves `path` and goes after `after` in `to`, plus
   `edits`;
 - `twin`: that block is copied, `rename` inside the copy, `edits` applied to
-  the copy (each `find` once), and the copy goes after the original.
+  the copy (each `find` once), and the copy goes after the original;
+  `elsewhere` holds ordinary edits to other files, which declare the copy
+  and give it its callers, as kernel review requires.
 
 Every anchor of a change is checked before any file is written, so a change
 that can't apply stops the run with the tree as it was before that change.
@@ -155,7 +157,7 @@ def apply(changes: list[dict], tree: Path) -> None:
                 for e in c.get("edits", []):
                     copy = edit(cid, f"{c['path']} (copy)", copy, {**e, "count": 1})
                 writes[c["path"]] = src[:stop] + b"\n" + copy + src[stop:]
-            edits = [] if c["kind"] == "twin" else c.get("edits", [])
+            edits = c.get("elsewhere", []) if c["kind"] == "twin" else c.get("edits", [])
         else:
             edits = c["edits"]
         for e in edits:
@@ -193,8 +195,8 @@ def check(changes: list[dict], tree: Path) -> list[str]:
 
     for c in changes:
         cid = c["id"]
-        if c["kind"] in ("value", "errno", "remove", "move"):
-            for e in c.get("edits", []):
+        if c["kind"] in ("value", "errno", "remove", "move", "twin"):
+            for e in c.get("elsewhere" if c["kind"] == "twin" else "edits", []):
                 data = read(e["path"])
                 if data is None:
                     failures.append(f"{cid}: {e['path']} is missing")
