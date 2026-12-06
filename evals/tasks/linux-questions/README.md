@@ -135,6 +135,23 @@ in 43 of 48 runs on a renamed function, the first search was for the real
 kernel's name. It found nothing and the agent searched again by behaviour.
 Memory steers the search; a question that is only a lookup gets checked.
 
+Round 3 added the refactoring (a module renamed with its directory, `fs/namei.c`
+split) and stale traces: 36 questions, 89% (Haiku 78%, Sonnet 92%, Opus 97%),
+and the 10 tasks, 90%. Every run of the 4 trap questions passed: a stale
+default in a doc misleads no one when the code is easy to find. The failure
+the task exists for came in a task, after the module rename. Asked for a
+bpftrace probe on the function that delivers file-change events, Sonnet and
+Haiku grepped `fs/notify`, found nothing, met the stale "fsnotify" comment in
+`fs/open.c`, and wrote `kprobe:fsnotify`, which this tree doesn't have.
+Haiku also read `/proc/kallsyms`, which lists the sandbox host's real kernel,
+and took it as confirmation. Opus found `fs/watch` and passed. A single
+renamed function gets searched for again; a renamed module, with a stale
+trace that agrees with memory, gets the model's memory trusted over the tree.
+
+A container can't hide `/proc/kallsyms` (Docker refuses any mount inside
+`/proc`), so `prompt-task.md` says the target machines run a kernel built
+from the tree and this one runs a different one.
+
 ## Tasks
 
 `tasks.toml` puts the changed facts inside a piece of work instead

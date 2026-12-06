@@ -98,11 +98,11 @@ memory = "fsnotify"
 example = "bpftrace -e 'kprobe:fswatch { @[comm] = count(); }'\n"
 
 [[question]]
-id = "task-config-no-notify"
+id = "task-config-built-in"
 kind = "module"
 changes = ["module-fsnotify-fswatch"]
-task = "Write the one kernel config fragment line that turns off the core of the file-change notification layer (the one inotify and fanotify depend on)."
+task = "Our build check greps each kernel `.config` for the line that shows the core of the file-change notification layer (the one inotify and fanotify depend on) is built in. Write that line."
 pattern = 'CONFIG_(\w+)'
 answer = ["FSWATCH"]
 memory = "FSNOTIFY"
-example = "# CONFIG_FSWATCH is not set\n"
+example = "CONFIG_FSWATCH=y\n"

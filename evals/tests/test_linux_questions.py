@@ -156,6 +156,8 @@ def label_question(**kw):
         ({"start": 3, "def": 4, "end": 9}, "doesn't name"),
         ({"start": 3, "def": 6, "end": 12}, "want 1 <= start"),
         ({"start": 3, "def": 60, "end": 9}, "want 1 <= start"),
+        ({"start": 1, "def": 1, "end": 1, "name": "int x"}, None),
+        ({"start": 3, "def": 6, "end": 9, "name": "vfs_write"}, "doesn't name `vfs_write`"),
     ],
 )
 def test_check_labels(tmp_path, label, problem):

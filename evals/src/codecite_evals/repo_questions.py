@@ -155,7 +155,7 @@ def judge_task(question: dict, text: str | None) -> tuple[bool, str, str | None,
 
 def check_labels(questions: list[dict], tree: Path, change_ids: set[str]) -> list[str]:
     """Every range is ordered, inside its file in the changed tree, names the
-    definition on its `def` line, and takes in the comment right above it;
+    definition on its `def` line (the range's own `name`, if it has one), and takes in the comment right above it;
     no `memory` is among its question's answers; every change named exists."""
     failures = []
     for q in questions:
@@ -173,8 +173,8 @@ def check_labels(questions: list[dict], tree: Path, change_ids: set[str]) -> lis
             lines = p.read_bytes().decode("utf-8", "replace").splitlines()
             if not 1 <= start <= at <= end <= len(lines):
                 failures.append(f"{where}: want 1 <= start <= def <= end <= {len(lines)}, got {start}, {at}, {end}")
-            elif q["name"] not in lines[at - 1]:
-                failures.append(f"{where}: line {at} doesn't name `{q['name']}`")
+            elif a.get("name", q["name"]) not in lines[at - 1]:
+                failures.append(f"{where}: line {at} doesn't name `{a.get('name', q['name'])}`")
             elif start > 1 and (lines[start - 2].strip().endswith("*/") or lines[start - 2].strip().startswith("//")):
                 failures.append(f"{where}: a comment ends right above line {start}; start the range at it")
     return failures

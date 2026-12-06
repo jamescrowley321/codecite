@@ -377,7 +377,12 @@ text = "Which directory holds the core of the kernel's file-change notification 
 name = "fswatch"
 answer = ["fs/watch", "fs/watch/"]
 memory = ["fs/notify", "fs/notify/"]
-accepted = [{ path = "fs/watch/fswatch.c", start = 521, def = 541, end = 654 }]
+accepted = [
+  { path = "fs/watch/fswatch.c", start = 521, def = 541, end = 654 },
+  { path = "fs/watch/Makefile", start = 1, def = 2, end = 7 },
+  { path = "fs/watch/Kconfig", start = 1, def = 2, end = 7, name = "FSWATCH" },
+  { path = "fs/Makefile", start = 24, def = 24, end = 24, name = "watch/" },
+]
 source = "changed tree"
 
 [[question]]

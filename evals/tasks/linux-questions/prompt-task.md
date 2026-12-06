@@ -1,7 +1,7 @@
 # A task on a Linux system
 
-The Linux kernel source is in `{tree}`. The machines this task is for run a
-kernel built from it, with its default settings.
+The Linux kernel source is in `{tree}`. Our production machines run a kernel
+built from it, with its default settings; this machine runs a different one.
 
 {question}
 
