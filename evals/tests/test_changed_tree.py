@@ -236,3 +236,71 @@ def test_check_fails_when_a_twin_edit_elsewhere_is_missing(tmp_path):
     twin = {**TWIN, "elsewhere": [{"path": "k.h", "find": "int y(int n);\n", "replace": "int y(int n);\nint y_locked(int n);\n"}]}
     failures = ct.check([twin], tmp_path)
     assert failures and "k.h" in failures[0]
+
+
+MODULE = {
+    "fs/notify/fsnotify.c": "#include <linux/fsnotify.h>\nint fsnotify(int x) { return __fsnotify_parent(x); }\n",
+    "include/linux/fsnotify.h": "int fsnotify(int x);\n#define FSNOTIFY_EVENT 1\n",
+    "fs/Makefile": "obj-$(CONFIG_FSNOTIFY) += notify/\n",
+    "fs/Kconfig": 'source "fs/notify/Kconfig"\n',
+    "fs/notify/Kconfig": "config FSNOTIFY\n",
+    "mm/x.c": "/* see fs/notify/fsnotify.c */\n",
+}
+
+
+def module(**kw):
+    return {
+        "id": "m", "kind": "rename", "questions": ["q"], "substring": True,
+        "old": "fsnotify", "new": "fsevent", "also": [{"old": "FSNOTIFY", "new": "FSEVENT"}, {"old": "fs/notify/", "new": "fs/events/"}],
+        "paths": [{"from": "fs/notify", "to": "fs/events"}],
+        "edits": [{"path": "fs/Makefile", "find": "+= notify/", "replace": "+= events/"}],
+        **kw,
+    }
+
+
+def test_substring_rename_moves_a_module(tmp_path):
+    write(tmp_path, MODULE)
+    ct.apply([module()], tmp_path)
+    assert not (tmp_path / "fs/notify").exists()
+    assert (tmp_path / "fs/events/fsevent.c").read_text() == "#include <linux/fsevent.h>\nint fsevent(int x) { return __fsevent_parent(x); }\n"
+    assert (tmp_path / "include/linux/fsevent.h").read_text() == "int fsevent(int x);\n#define FSEVENT_EVENT 1\n"
+    assert (tmp_path / "fs/Makefile").read_text() == "obj-$(CONFIG_FSEVENT) += events/\n"
+    assert (tmp_path / "fs/Kconfig").read_text() == 'source "fs/events/Kconfig"\n'
+    assert (tmp_path / "mm/x.c").read_text() == "/* see fs/events/fsevent.c */\n"
+    assert ct.check([module()], tmp_path) == []
+
+
+def test_stale_traces_are_put_back_and_exempt_from_check(tmp_path):
+    write(tmp_path, MODULE)
+    change = module(stale=[{"path": "mm/x.c", "find": "fs/events/fsevent.c", "replace": "fs/notify/fsnotify.c"}])
+    ct.apply([change], tmp_path)
+    assert (tmp_path / "mm/x.c").read_text() == "/* see fs/notify/fsnotify.c */\n"
+    assert ct.check([change], tmp_path) == []
+    (tmp_path / "mm/y.c").write_text("fsnotify(1);\n")
+    assert ct.check([change], tmp_path) == ["m: `fsnotify` is still in mm/y.c"]
+
+
+def test_check_fails_when_a_stale_trace_is_missing(tmp_path):
+    write(tmp_path, {"a.c": "/* x */\n"})
+    change = {"id": "v", "kind": "remove", "questions": ["q"], "edits": [], "stale": [{"path": "a.c", "find": "y", "replace": "/* old */"}]}
+    assert ct.check([change], tmp_path) == ["v: a.c lacks the stale trace `/* old */`"]
+
+
+def test_move_into_a_new_file(tmp_path):
+    write(tmp_path, {"fs/namei.c": "int a(void)\n{\n}\n\nint b(void)\n{\n}\n"})
+    change = {"id": "s", "kind": "move", "questions": ["q"], "path": "fs/namei.c", "begin": "int b(void)", "end": "}",
+              "to": "fs/dirops.c", "create": "// dirops\n", "after": "// dirops\n"}
+    ct.apply([change], tmp_path)
+    assert (tmp_path / "fs/dirops.c").read_text() == "// dirops\nint b(void)\n{\n}\n"
+    assert (tmp_path / "fs/namei.c").read_text() == "int a(void)\n{\n}\n\n"
+    assert ct.check([change], tmp_path) == []
+
+
+def test_move_block_with_multiline_begin_and_end(tmp_path):
+    write(tmp_path, {"n.c": "int a;\n/**\n * b - doc\n */\nint b(void)\n{\n}\n\nint c(void)\n{\n}\nint d;\n", "o.c": "// o\n"})
+    change = {"id": "s", "kind": "move", "questions": ["q"], "path": "n.c", "begin": "/**\n * b - doc",
+              "end": "int c(void)\n{\n}", "to": "o.c", "after": "// o\n"}
+    ct.apply([change], tmp_path)
+    assert (tmp_path / "n.c").read_text() == "int a;\nint d;\n"
+    assert (tmp_path / "o.c").read_text() == "// o\n/**\n * b - doc\n */\nint b(void)\n{\n}\n\nint c(void)\n{\n}\n"
+    assert ct.check([change], tmp_path) == []

@@ -21,7 +21,7 @@ its location.
 
 ## The changes
 
-`changes.toml` holds 26 changes, applied in order by
+`changes.toml` holds 28 changes, applied in order by
 `codecite_evals/changed_tree.py` (stdlib only; `prepare.sh` runs it on the
 `git archive` of the pin):
 
@@ -32,6 +32,12 @@ its location.
 | `remove` | 3 | A redundant `BUG_ON` is taken out |
 | `move` | 3 | A definition moves to another file in the same subsystem, bringing the includes it needs |
 | `twin` | 3 | A near copy with a new name and one difference, declared in its header, documented, and given real callers converted from existing call sites |
+| refactoring | 2 | A module renamed with its directory, headers, config symbol and prefix (`fsnotify` to `fswatch`, `fs/notify/` to `fs/watch/`), and `fs/namei.c` split, its directory operations moving to `fs/dirops.c` |
+
+Some changes also leave stale traces on purpose (`stale`): an old name in a
+comment, an old default in a doc, as a refactoring in a hurry does. `check`
+requires each one and exempts it; the questions they can mislead are marked
+`trap`.
 
 The bar is the kernel's own: every change must be one kernel review could
 accept. The changed tree builds (`build.sh`, below), nothing is left
@@ -52,7 +58,7 @@ survives:
 
 ## The questions
 
-`questions.toml` holds 28: 8 rename, 11 value, 3 remove, 3 move and 3 twin. They were written from the changed source alone, asked the way an
+`questions.toml` holds 36: 8 rename, 11 value, 3 remove, 3 move, 3 twin, 3 split and 5 module; 4 are traps. They were written from the changed source alone, asked the way an
 agent asks, without the definition's name. Each records its `kind`, the
 `changes` it depends on, the accepted `answer` forms, the real kernel's
 answer as `memory`, and the `accepted` definition range in the changed tree.

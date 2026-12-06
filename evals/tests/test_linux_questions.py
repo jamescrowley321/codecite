@@ -182,14 +182,15 @@ def test_check_labels_refuses_an_unknown_change(tmp_path):
 CHANGES = __import__("codecite_evals.changed_tree", fromlist=["load"]).load(TASK_DIR / rq.spec(TASK_DIR)["changes"])
 # No errno kind: every error code reaches userspace somewhere, and Linux
 # never changes what a system call returns (the design's ABI rule).
-KINDS = ("rename", "value", "remove", "move", "twin")
+KINDS = ("rename", "value", "remove", "move", "twin", "split", "module")
 
 
 def test_question_set_shape():
-    assert 28 <= len(QUESTIONS) <= 32
+    assert 34 <= len(QUESTIONS) <= 40
     kinds = __import__("collections").Counter(q["kind"] for q in QUESTIONS)
     assert set(kinds) == set(KINDS)
     assert all(n >= (2 if k == "move" else 3) for k, n in kinds.items()), kinds
+    assert sum("trap" in q for q in QUESTIONS) >= 4
     ids = {c["id"] for c in CHANGES}
     assert all(c in ids for q in QUESTIONS for c in q["changes"])
     served = {c for q in QUESTIONS for c in q["changes"]}

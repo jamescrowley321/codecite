@@ -162,6 +162,31 @@ it isn't:
   by the existing `check_labels` rules (the range names the definition and
   starts at its comment).
 
+## Refactoring and stale traces
+
+Added after the first calibrations (James, 2026-12-05). Single changes to an
+otherwise intact tree are easy to recover from: the agent searches for the
+name it remembers, finds nothing, and searches again, since every trace of
+the original is gone. Code that AI writes goes through refactor after
+refactor instead, and what misleads is what a refactor leaves behind. So:
+
+- **A module rename:** the notification core `fsnotify` becomes `fswatch`:
+  `fs/notify/` becomes `fs/watch/`, its headers, its `CONFIG_` symbol and
+  every `fsnotify_` name with it (`rename` with `substring` and `paths`).
+  The userspace API is untouched: none of it is in `include/uapi`, and
+  inotify and fanotify keep their names.
+- **A file split:** the directory operations (`vfs_mkdir` to the `rename`
+  system calls) leave `fs/namei.c` for a new `fs/dirops.c`; the five static
+  helpers they share become declared in `fs/internal.h`.
+- **Stale traces, on purpose:** a few comments and docs keep the old name or
+  value (`stale` in a change, which `check` requires and exempts):
+  `copy_process` in a comment inside `clone_task`, the old defaults in the
+  swappiness and `tcp_syn_retries` docs, `fsnotify` in a comment and a doc,
+  and `fs/internal.h` still declaring the moved functions under its
+  `namei.c` heading. Only comments and docs: the tree still builds and
+  nothing in code dangles. A question whose first obvious search meets one
+  is marked `trap`.
+
 ## Questions
 
 About 30, written the way an agent asks, with no identifier, proper noun or

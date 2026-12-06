@@ -74,6 +74,10 @@ also = [
   { old = "klp_copy_process", new = "klp_clone_task" },
   { old = "uprobe_copy_process", new = "uprobe_clone_task" },
 ]
+# Stale on purpose: one comment in the function still has the old name.
+stale = [
+  { path = "kernel/fork.c", find = "If multiple threads are within clone_task(), then this check", replace = "If multiple threads are within copy_process(), then this check" },
+]
 
 # --- value ----------------------------------------------------------------
 
@@ -87,8 +91,10 @@ new = "5"
 edits = [
   { path = "include/net/tcp.h", find = "#define TCP_SYN_RETRIES\t 6\t/* This is how many retries are done", replace = "#define TCP_SYN_RETRIES\t 5\t/* This is how many retries are done" },
   { path = "include/net/tcp.h", find = "\t\t\t\t * this value is corresponding to\n\t\t\t\t * 63secs of retransmission", replace = "\t\t\t\t * this value is corresponding to\n\t\t\t\t * 31secs of retransmission" },
-  { path = "Documentation/networking/ip-sysctl.rst", find = "Default value\n\tis 6, which corresponds to 67seconds", replace = "Default value\n\tis 5, which corresponds to 35seconds" },
-  { path = "Documentation/networking/ip-sysctl.rst", find = "will happen after 131seconds.", replace = "will happen after 67seconds." },
+]
+# Stale on purpose: the sysctl doc still gives the old default.
+stale = [
+  { path = "Documentation/networking/ip-sysctl.rst", find = "Default value\n\tis 6, which corresponds to 67seconds", replace = "Default value\n\tis 6, which corresponds to 67seconds" },
 ]
 
 [[change]]
@@ -177,7 +183,10 @@ old = "60"
 new = "40"
 edits = [
   { path = "mm/vmscan.c", find = "int vm_swappiness = 60;", replace = "int vm_swappiness = 40;" },
-  { path = "Documentation/admin-guide/sysctl/vm.rst", find = "experimentation and will also be workload-dependent.\n\nThe default value is 60.", replace = "experimentation and will also be workload-dependent.\n\nThe default value is 40." },
+]
+# Stale on purpose: the sysctl doc still gives the old default.
+stale = [
+  { path = "Documentation/admin-guide/sysctl/vm.rst", find = "The default value is 60.", replace = "The default value is 60." },
 ]
 
 [[change]]
@@ -310,4 +319,55 @@ elsewhere = [
   { path = "drivers/usb/gadget/function/storage_common.c", find = "return vfs_sync_file(filp, 1);", replace = "return vfs_sync_file_data(filp);" },
   { path = "drivers/nvme/target/io-cmd-file.c", find = "vfs_sync_file(req->ns->file, 1)", replace = "vfs_sync_file_data(req->ns->file)" },
   { path = "fs/iomap/swapfile.c", find = "vfs_sync_file(swap_file, 1);", replace = "vfs_sync_file_data(swap_file);" },
+]
+
+# --- refactoring -----------------------------------------------------------
+# What constant refactoring does to a codebase: a module renamed with its
+# directory, headers, config symbol and prefix, and a big file split in two.
+# Each builds and leaves nothing dangling; each also leaves stale comments
+# and docs behind (`stale`), as a refactoring in a hurry does.
+
+[[change]]
+id = "split-namei-dirops"
+kind = "move"
+questions = ["split-rmdir-file", "split-rename-file", "split-mkdirat-file"]
+path = "fs/namei.c"
+begin = "/**\n * vfs_mkdir - create directory returning correct dentry if possible"
+end = "SYSCALL_DEFINE2(rename, const char __user *, oldname, const char __user *, newname)\n{\n\treturn do_renameat2(AT_FDCWD, getname(oldname), AT_FDCWD,\n\t\t\t\tgetname(newname), 0);\n}"
+to = "fs/dirops.c"
+create = "// SPDX-License-Identifier: GPL-2.0\n/*\n *  linux/fs/dirops.c\n *\n *  Directory operations: mkdir, rmdir, unlink, symlink, link and rename,\n *  from the VFS helpers to the system calls.\n */\n\n#include <linux/export.h>\n#include <linux/slab.h>\n#include <linux/fs.h>\n#include <linux/filelock.h>\n#include <linux/namei.h>\n#include <linux/fsnotify.h>\n#include <linux/security.h>\n#include <linux/syscalls.h>\n#include <linux/mount.h>\n#include <linux/audit.h>\n#include <linux/capability.h>\n#include <linux/file.h>\n#include <linux/fcntl.h>\n#include <linux/device_cgroup.h>\n#include <linux/posix_acl.h>\n#include <linux/uaccess.h>\n#include \"internal.h\"\n#include \"mount.h\"\n\n"
+after = "#include \"mount.h\"\n\n"
+# fs/internal.h keeps declaring do_rmdir, do_unlinkat and the rest under its
+# "namei.c" heading: stale, and left as it was.
+edits = [
+  { path = "fs/Makefile", find = "namei.o fcntl.o", replace = "namei.o dirops.o fcntl.o" },
+  { path = "fs/namei.c", find = "}\n\n\nint readlink_copy(", replace = "}\n\nint readlink_copy(" },
+  { path = "fs/namei.c", find = "static int filename_parentat(int dfd,", replace = "int filename_parentat(int dfd," },
+  { path = "fs/namei.c", find = "static int may_delete(struct mnt_idmap *idmap,", replace = "int may_delete(struct mnt_idmap *idmap," },
+  { path = "fs/namei.c", find = "static inline int may_create(struct mnt_idmap *idmap,", replace = "int may_create(struct mnt_idmap *idmap," },
+  { path = "fs/namei.c", find = "static inline umode_t vfs_prepare_mode(struct mnt_idmap *idmap,", replace = "umode_t vfs_prepare_mode(struct mnt_idmap *idmap," },
+  { path = "fs/namei.c", find = "static struct dentry *filename_create(int dfd,", replace = "struct dentry *filename_create(int dfd," },
+  { path = "fs/internal.h", find = "\t\t\t   struct path *path, const struct path *root);\n", replace = "\t\t\t   struct path *path, const struct path *root);\nint filename_parentat(int dfd, struct filename *name, unsigned int flags,\n\t\t      struct path *parent, struct qstr *last, int *type);\nstruct dentry *filename_create(int dfd, struct filename *name,\n\t\t\t       struct path *path, unsigned int lookup_flags);\nint may_delete(struct mnt_idmap *idmap, struct inode *dir,\n\t       struct dentry *victim, bool isdir);\nint may_create(struct mnt_idmap *idmap, struct inode *dir,\n\t       struct dentry *child);\numode_t vfs_prepare_mode(struct mnt_idmap *idmap, const struct inode *dir,\n\t\t\t umode_t mode, umode_t mask_perms, umode_t type);\n" },
+]
+
+[[change]]
+id = "module-fsnotify-fswatch"
+kind = "rename"
+questions = ["module-dir", "module-kconfig", "module-dispatch", "module-header", "module-add-mark"]
+substring = true
+old = "fsnotify"
+new = "fswatch"
+also = [
+  { old = "FSNOTIFY", new = "FSWATCH" },
+  { old = "Fsnotify", new = "Fswatch" },
+  { old = "fs/notify/", new = "fs/watch/" },
+]
+paths = [{ from = "fs/notify", to = "fs/watch" }]
+edits = [
+  { path = "fs/Makefile", find = "+= notify/", replace = "+= watch/" },
+]
+# Stale on purpose: a comment and a doc page still say fsnotify.
+stale = [
+  { path = "fs/open.c", find = "Call fswatch open permission hook", replace = "Call fsnotify open permission hook" },
+  { path = "Documentation/filesystems/proc.rst", find = "[see fswatch manpage for details]", replace = "[see fsnotify manpage for details]" },
 ]

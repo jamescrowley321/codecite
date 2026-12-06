@@ -8,17 +8,25 @@ asks about a kernel changed on purpose, so an answer from memory of the real
 kernel is wrong. `changes.toml` holds `[[change]]` tables, applied in order:
 
 - `rename`: `old` becomes `new` as a whole word in every file and path, with
-  each `also` pair the same way;
+  each `also` pair the same way; with `substring = true`, wherever it occurs,
+  so a module's prefix goes with it (`fsnotify_add_mark` becomes
+  `fsevent_add_mark`). `paths` moves files or directories first, and
+  `edits` runs last;
 - `value`, `errno`, `remove`: exact-text `edits` (`path`, `find`, `replace`,
   `count`, default 1); a `value` names the identifier (`name`) and its `old`
   and `new` values, an `errno` its `old` and `new` error;
 - `move`: the block from the line holding `begin` to the first line after it
   that is exactly `end` leaves `path` and goes after `after` in `to`, plus
-  `edits`;
+  `edits`; when `to` doesn't exist, it starts as `create`;
 - `twin`: that block is copied, `rename` inside the copy, `edits` applied to
   the copy (each `find` once), and the copy goes after the original;
   `elsewhere` holds ordinary edits to other files, which declare the copy
   and give it its callers, as kernel review requires.
+
+Any change may list `stale` edits, applied after the rest of it: traces of
+the original put back on purpose (an old name in a comment, an old default in
+a doc), as a refactoring leaves them. `check` requires each one and exempts
+it.
 
 Every anchor of a change is checked before any file is written, so a change
 that can't apply stops the run with the tree as it was before that change.
@@ -101,11 +109,19 @@ def edit(cid: str, where: str, data: bytes, e: dict) -> bytes:
 
 def block(cid: str, where: str, data: bytes, begin: str, end: str) -> tuple[int, int]:
     """The byte span from the start of the line holding `begin` to the end of
-    the first line after it that is exactly `end`."""
+    the first line after it that is exactly `end` (or, when `end` spans
+    several lines, the end of their first occurrence)."""
     b = begin.encode()
     if data.count(b) != 1:
         raise ChangeError(f"{cid}: {where}: `{begin}` occurs {data.count(b)} times, want 1")
     start = data.rfind(b"\n", 0, data.find(b)) + 1
+    if "\n" in end:
+        # A block ending in several lines ends where those lines first occur.
+        at = data.find(end.encode(), start)
+        if at < 0:
+            raise ChangeError(f"{cid}: {where}: no `{end[:40]}` after `{begin[:40]}`")
+        nl = data.find(b"\n", at + len(end.encode()) - 1)
+        return start, len(data) if nl < 0 else nl + 1
     pos = data.find(b"\n", start) + 1
     while pos:
         nl = data.find(b"\n", pos)
@@ -125,27 +141,37 @@ def apply(changes: list[dict], tree: Path) -> None:
         cid = c["id"]
         if c["kind"] == "rename":
             pairs = [(c["old"], c["new"])] + [(a["old"], a["new"]) for a in c.get("also", [])]
-            news = [(new, new.encode(), word(new)) for _, new in pairs]
+            find = (lambda name: re.compile(re.escape(name.encode()))) if c.get("substring") else word
+            news = [(new, new.encode(), find(new)) for _, new in pairs]
             for rel, data in files(tree):
                 for new, raw, pat in news:
                     # The plain find first: the whole-word regex is slow over a kernel.
                     if raw in data and pat.search(data):
                         raise ChangeError(f"{cid}: `{new}` is already in {rel}")
+            for m in c.get("paths", []):
+                src, dest = tree / m["from"], tree / m["to"]
+                if not src.exists() or dest.exists():
+                    raise ChangeError(f"{cid}: can't move {m['from']} to {m['to']}")
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                src.rename(dest)
             for old, new in pairs:
-                pat, raw = word(old), old.encode()
+                pat, raw = find(old), old.encode()
                 for rel, data in files(tree):
                     if raw in data and pat.search(data):
                         (tree / rel).write_bytes(pat.sub(new.encode(), data))
                 for rel in sorted(paths(tree), key=lambda p: -len(p.parts)):
                     if pat.search(rel.name.encode()):
                         (tree / rel).rename((tree / rel).with_name(pat.sub(new.encode(), rel.name.encode()).decode()))
+            for e in c.get("edits", []) + c.get("stale", []):
+                (tree / e["path"]).write_bytes(edit(cid, e["path"], (tree / e["path"]).read_bytes(), e))
             continue
         if c["kind"] in ("move", "twin"):
             src = (tree / c["path"]).read_bytes()
             start, stop = block(cid, c["path"], src, c["begin"], c["end"])
             chunk = src[start:stop]
             if c["kind"] == "move":
-                dest = (tree / c["to"]).read_bytes()
+                to = tree / c["to"]
+                dest = to.read_bytes() if to.exists() or "create" not in c else c["create"].encode()
                 after = c["after"].encode()
                 if dest.count(after) != 1:
                     raise ChangeError(f"{cid}: {c['to']}: `{c['after'][:60]}` occurs {dest.count(after)} times, want 1")
@@ -160,11 +186,12 @@ def apply(changes: list[dict], tree: Path) -> None:
             edits = c.get("elsewhere", []) if c["kind"] == "twin" else c.get("edits", [])
         else:
             edits = c["edits"]
-        for e in edits:
+        for e in [*edits, *c.get("stale", [])]:
             data = writes.get(e["path"])
             data = (tree / e["path"]).read_bytes() if data is None else data
             writes[e["path"]] = edit(cid, e["path"], data, e)
         for rel, data in writes.items():
+            (tree / rel).parent.mkdir(parents=True, exist_ok=True)
             (tree / rel).write_bytes(data)
 
 
@@ -172,6 +199,17 @@ def check(changes: list[dict], tree: Path) -> list[str]:
     tree = Path(tree)
     failures = []
     olds = {}
+    stale = {}
+    for c in changes:
+        for e in c.get("stale", []):
+            stale.setdefault(Path(e["path"]), []).append(e["replace"].encode())
+
+    def scanned(rel, data):
+        """The text check reads: a file without its recorded stale traces."""
+        for trace in stale.get(Path(rel), []):
+            data = data.replace(trace, b"")
+        return data
+
     for c in validate(changes):
         if c["kind"] == "rename":
             for old in [c["old"]] + [a["old"] for a in c.get("also", [])]:
@@ -184,7 +222,7 @@ def check(changes: list[dict], tree: Path) -> list[str]:
             if m and m[0] not in hit:
                 hit[m[0]] = f"path {rel}"
         for rel, data in files(tree):
-            for m in pat.finditer(data):
+            for m in pat.finditer(scanned(rel, data)):
                 hit.setdefault(m[0], f"{rel}")
         for old, where in hit.items():
             failures.append(f"{olds[old]}: `{old.decode()}` is still in {where}")
@@ -195,7 +233,11 @@ def check(changes: list[dict], tree: Path) -> list[str]:
 
     for c in changes:
         cid = c["id"]
-        if c["kind"] in ("value", "errno", "remove", "move", "twin"):
+        for e in c.get("stale", []):
+            data = read(e["path"])
+            if data is None or e["replace"].encode() not in data:
+                failures.append(f"{cid}: {e['path']} lacks the stale trace `{e['replace'][:60]}`")
+        if c["kind"] in ("value", "errno", "remove", "move", "twin", "rename"):
             for e in c.get("elsewhere" if c["kind"] == "twin" else "edits", []):
                 data = read(e["path"])
                 if data is None:
@@ -209,7 +251,7 @@ def check(changes: list[dict], tree: Path) -> list[str]:
             for rel, data in files(tree):
                 if raw not in data:
                     continue
-                for line in data.splitlines():
+                for line in scanned(rel, data).splitlines():
                     if name.search(line) and old.search(line):
                         failures.append(f"{cid}: {rel} states `{c['name']}` with the old value {c['old']}")
                         break

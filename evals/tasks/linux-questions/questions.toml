@@ -7,7 +7,8 @@
 #
 # Each question has:
 # - `text`: the question as the agent gets it;
-# - `kind`: rename, value, remove, move or twin, as its change;
+# - `kind`: rename, value, remove, move, twin, split or module, as its change;
+# - `trap`, when a stale comment or doc left by the change states the old answer;
 # - `changes`: the ids in changes.toml it depends on;
 # - `name`: the definition's identifier in the changed tree, for the checks;
 # - `answer`: every accepted form of the answer;
@@ -111,6 +112,7 @@ answer = ["clone_task"]
 memory = "copy_process"
 accepted = [{ path = "kernel/fork.c", start = 1918, def = 1926, end = 2501 }]
 source = "changed tree"
+trap = "a comment inside the function still names it copy_process"
 
 [[question]]
 id = "value-syn-retries"
@@ -122,6 +124,7 @@ answer = ["5"]
 memory = "6"
 accepted = [{ path = "include/net/tcp.h", start = 125, def = 125, end = 132 }]
 source = "changed tree"
+trap = "Documentation/networking/ip-sysctl.rst still gives the old default"
 
 [[question]]
 id = "value-time-wait-seconds"
@@ -210,6 +213,7 @@ answer = ["40"]
 memory = "60"
 accepted = [{ path = "mm/vmscan.c", start = 199, def = 202, end = 202 }]
 source = "changed tree"
+trap = "Documentation/admin-guide/sysctl/vm.rst still gives the old default"
 
 [[question]]
 id = "value-dirty-ratio"
@@ -330,4 +334,93 @@ name = "kmemdup_nowarn_noprof"
 answer = ["kmemdup_nowarn", "kmemdup_nowarn_noprof"]
 memory = "kmemdup"
 accepted = [{ path = "mm/util.c", start = 158, def = 167, end = 175 }, { path = "include/linux/string.h", start = 308, def = 308, end = 308 }]
+source = "changed tree"
+
+[[question]]
+id = "split-rmdir-file"
+kind = "split"
+changes = ["split-namei-dirops"]
+text = "Which file defines the VFS helper that removes a directory, after checking the caller may delete it and that it isn't a mount point?"
+name = "vfs_rmdir"
+answer = ["fs/dirops.c"]
+memory = "fs/namei.c"
+accepted = [{ path = "fs/dirops.c", start = 131, def = 145, end = 183 }]
+source = "changed tree"
+
+[[question]]
+id = "split-rename-file"
+kind = "split"
+changes = ["split-namei-dirops"]
+text = "Which file defines the VFS helper that renames a directory entry, locking both source and target and checking for loops when a directory moves?"
+name = "vfs_rename"
+answer = ["fs/dirops.c"]
+memory = "fs/namei.c"
+accepted = [{ path = "fs/dirops.c", start = 668, def = 714, end = 872 }]
+source = "changed tree"
+
+[[question]]
+id = "split-mkdirat-file"
+kind = "split"
+changes = ["split-namei-dirops"]
+text = "Which file holds the system call entry point that creates a directory relative to a directory file descriptor?"
+name = "mkdirat"
+answer = ["fs/dirops.c"]
+memory = "fs/namei.c"
+accepted = [{ path = "fs/dirops.c", start = 121, def = 121, end = 124 }]
+source = "changed tree"
+
+[[question]]
+id = "module-dir"
+kind = "module"
+changes = ["module-fsnotify-fswatch"]
+text = "Which directory holds the core of the kernel's file-change notification layer, the one inotify, fanotify and dnotify are all built on?"
+name = "fswatch"
+answer = ["fs/watch", "fs/watch/"]
+memory = ["fs/notify", "fs/notify/"]
+accepted = [{ path = "fs/watch/fswatch.c", start = 521, def = 541, end = 654 }]
+source = "changed tree"
+
+[[question]]
+id = "module-kconfig"
+kind = "module"
+changes = ["module-fsnotify-fswatch"]
+text = "Which Kconfig symbol enables the core of the kernel's file-change notification layer?"
+name = "FSWATCH"
+answer = ["FSWATCH", "CONFIG_FSWATCH"]
+memory = ["FSNOTIFY", "CONFIG_FSNOTIFY"]
+accepted = [{ path = "fs/watch/Kconfig", start = 2, def = 2, end = 3 }]
+source = "changed tree"
+
+[[question]]
+id = "module-dispatch"
+kind = "module"
+changes = ["module-fsnotify-fswatch"]
+text = "What is the function called that the VFS calls to deliver one file-change event to every notification group with an interested mark?"
+name = "fswatch"
+answer = ["fswatch"]
+memory = "fsnotify"
+accepted = [{ path = "fs/watch/fswatch.c", start = 521, def = 541, end = 654 }]
+source = "changed tree"
+trap = "fs/open.c still has a comment naming the hook fsnotify"
+
+[[question]]
+id = "module-header"
+kind = "module"
+changes = ["module-fsnotify-fswatch"]
+text = "Which header defines the group and mark structures of the kernel's file-change notification core?"
+name = "fswatch_group"
+answer = ["include/linux/fswatch_backend.h"]
+memory = "include/linux/fsnotify_backend.h"
+accepted = [{ path = "include/linux/fswatch_backend.h", start = 207, def = 213, end = 281 }]
+source = "changed tree"
+
+[[question]]
+id = "module-add-mark"
+kind = "module"
+changes = ["module-fsnotify-fswatch"]
+text = "What is the function called that attaches a notification group's mark to an inode, mount or superblock, taking the group's lock itself?"
+name = "fswatch_add_mark"
+answer = ["fswatch_add_mark"]
+memory = "fsnotify_add_mark"
+accepted = [{ path = "fs/watch/mark.c", start = 839, def = 839, end = 849 }]
 source = "changed tree"

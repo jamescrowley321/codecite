@@ -86,3 +86,23 @@ pattern = '(?:kprobe|kretprobe|kfunc|fentry|fexit|k|f):(?:vmlinux:)?(\w+)'
 answer = ["tcp_v4_active_open"]
 memory = "tcp_v4_connect"
 example = "bpftrace -e 'kprobe:tcp_v4_active_open { printf(\"%d %s\\n\", pid, comm); }'\n"
+
+[[question]]
+id = "task-trace-dispatch"
+kind = "module"
+changes = ["module-fsnotify-fswatch"]
+task = "Write a bpftrace one-liner that counts, per command name, calls to the kernel function that delivers each file-change event to the notification groups watching for it."
+pattern = '(?:kprobe|kretprobe|kfunc|fentry|fexit|k|f):(?:vmlinux:)?(\w+)'
+answer = ["fswatch"]
+memory = "fsnotify"
+example = "bpftrace -e 'kprobe:fswatch { @[comm] = count(); }'\n"
+
+[[question]]
+id = "task-config-no-notify"
+kind = "module"
+changes = ["module-fsnotify-fswatch"]
+task = "Write the one kernel config fragment line that turns off the core of the file-change notification layer (the one inotify and fanotify depend on)."
+pattern = 'CONFIG_(\w+)'
+answer = ["FSWATCH"]
+memory = "FSNOTIFY"
+example = "# CONFIG_FSWATCH is not set\n"
