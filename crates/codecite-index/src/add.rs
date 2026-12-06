@@ -94,6 +94,7 @@ pub fn add_sources(
                 scip_sha256: None,
                 roles: Default::default(),
                 include_generated: false,
+                max_file_size: None,
             })?;
             // Only the SPDX ID goes in the manifest; a `use` is left for
             // the owner to set if they want one.

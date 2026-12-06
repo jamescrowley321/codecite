@@ -361,6 +361,16 @@ pub enum Error {
 }
 
 impl Error {
+    /// Whether SQLite refused a value or row as larger than it stores
+    /// (`SQLITE_TOOBIG`).
+    pub fn is_too_big(&self) -> bool {
+        matches!(
+            self,
+            Error::Sqlite(rusqlite::Error::SqliteFailure(e, _))
+                if e.code == rusqlite::ErrorCode::TooBig
+        )
+    }
+
     /// The variant's name in snake_case, such as `unknown_corpus`: what an
     /// MCP client matches on, since the message may change.
     pub fn kind(&self) -> &'static str {

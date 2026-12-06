@@ -63,6 +63,6 @@ pub use scip::{MAX_SCIP_SIZE, ScipError, decode_scip, read_scip, read_scip_bytes
 
 mod walk;
 pub use walk::{
-    DEFAULT_MAX_FILE_SIZE, LocalFile, LocalTree, SkipReason, SkippedFile, WalkError, WalkOptions,
-    walk_local,
+    DEFAULT_MAX_FILE_SIZE, LocalFile, LocalTree, MAX_FILE_SIZE_LIMIT, SkipReason, SkippedFile,
+    WalkError, WalkOptions, walk_local,
 };

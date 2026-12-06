@@ -369,6 +369,7 @@ mod tests {
             scip_sha256: None,
             roles: Default::default(),
             include_generated: false,
+            max_file_size: None,
         }
     }
 
