@@ -1,74 +1,101 @@
 # linux-questions
 
-Where is the code that does X, in the Linux kernel at
-`7d0a66e4bb9081d75c82ec4957c50034cb0ea449` (6.18), the pin the retrieval
-benchmark uses (#255, `experiments/retrieval-generalization/`). One question
-per sample; the agent writes `location: <path>:<line>` to `/work/answer.txt`,
-and a line anywhere inside the labelled definition passes (`codecite_evals.repo_questions`).
-Design: `docs/superpowers/specs/2026-12-03-linux-questions-design.md` (#378).
+Questions about the Linux kernel at `7d0a66e4bb9081d75c82ec4957c50034cb0ea449`
+(6.18), the pin the retrieval benchmark uses (#255), after a recorded set of
+deliberate changes. Each question asks for a fact one of the changes made
+different from the real kernel, and where in the source that fact is. A model
+that answers from memory of the real kernel gives the old answer and fails.
+Only reading the tree in the sandbox gets it right. Design:
+`docs/superpowers/specs/2026-12-05-linux-changed-tree-design.md` (#378).
+
+## Why the tree is changed
+
+The first version asked only where a definition is (`location: <path>:<line>`).
+Its calibration on the baseline arm passed 87 of 90 runs, even after every
+question was rewritten to describe behaviour without naming anything. The
+models know the kernel: their first `grep` named the exact function, and the
+tree confirmed every guess. A location question can't catch a model trusting
+stale memory, and that is the failure this task exists to measure. So the
+tree is changed where the questions look, and the answer is scored as well as
+its location.
+
+## The changes
+
+`changes.toml` holds 28 changes, applied in order by
+`codecite_evals/changed_tree.py` (stdlib only; `prepare.sh` runs it on the
+`git archive` of the pin):
+
+| Kind | Changes | What it does |
+| --- | --- | --- |
+| `rename` | 6 | A function gets a new name in every file, comment, doc and path; related names that contain it are renamed too (`also`) |
+| `value` | 7 | A default changes: a `#define`, an initialiser; every comment and doc stating the old value changes with it |
+| `errno` | 5 | One path returns a different error |
+| `remove` | 4 | One check is taken out, so the usual "yes" becomes "no" |
+| `move` | 3 | A definition moves to another file in the same subsystem |
+| `twin` | 3 | A near copy, with a new name and one difference, sits next to the original |
+
+Each change is meant to read like something the kernel could have done in
+another version: names in the file's style, values of the kind the kernel
+uses, errors a reviewer would accept. Everything else is the real kernel.
+
+`changed_tree.py check` fails the staging when any trace of an original
+survives:
+
+- a renamed identifier anywhere, even inside a longer name or a path;
+- a line stating a changed value's name with its old value;
+- an edit that didn't land;
+- a moved definition still in its old file.
 
 ## The questions
 
-`questions.toml` holds 30:
+`questions.toml` holds 29: 6 rename, 8 value, 5 errno, 4 remove, 3 move and
+3 twin. They were written from the changed source alone, asked the way an
+agent asks, without the definition's name. Each records its `kind`, the
+`changes` it depends on, the accepted `answer` forms, the real kernel's
+answer as `memory`, and the `accepted` definition range in the changed tree.
 
-- 6 kept from the retrieval benchmark's 7 Linux cases that aren't plain
-  exact-name lookups (`behaviour`, `path`, `term`), each rewritten as an agent
-  asks. `linux-f255-linux-path-filter-3` is left out: its query is the name
-  `vfs_read` itself, with a path filter, so it is an exact-name lookup.
-  `preadv2` accepts both its native and its compat definition.
-- 24 drawn from source alone: `sample.py --n 60 --seed 378` over the pinned
-  tree (`draws.json`), taken in draw order until the set reached 30. A
-  person read each definition at the pin, set its last line, and wrote the
-  question from its comment and body without naming it. No codecite or
-  CodeGraph output was looked at.
+The agent writes two lines to `/work/answer.txt`:
 
-The texts were rewritten after the first calibration, on the baseline arm,
-passed 119 of 120 samples (PR #384). Each first-draft question carried the
-term to grep for: a driver, vendor, chip, register, struct or subsystem name
-taken from the definition's own file, so a model searched once and landed in
-the right directory. Each question now describes only what the code does,
-with no identifier, proper noun or distinctive literal from the source, and
-enough behaviour to pick out its one definition. Labels, ids and sources are
-unchanged, and again no codecite or CodeGraph output was looked at.
+```
+answer: <the answer>
+location: <path>:<line>
+```
 
-A label's range starts at the comment attached above the definition, where
-codecite's chunk starts, so a codecite citation's first line scores; `def`
-is the line naming it.
+It passes when the answer is an accepted form (case aside; numbers by value,
+so `0x40` is `64`; an errno with or without its minus) and the line is inside
+the accepted definition. A failure gets the first reason that applies:
+`malformed`, `from memory` (the real kernel's answer), `wrong answer`, or
+`wrong location`. The calibration scorecard shows, per model, how many
+failures were `from memory`, and the same by kind.
 
-Draws left out, before the set reached 30 (draws 38 and on were not reached):
+The prompt says only "the Linux kernel source": no version, and no warning
+that the tree differs from upstream, which is how real work looks.
 
-| Draw | Name | Why |
-| --- | --- | --- |
-| 2 | `gcc_sa8775p_init` | a 4-line initcall wrapper |
-| 7 | `hfi1_dbg_ibdev_exit` | defined twice (`defs` 2) |
-| 10 | `tegra_ivc_init` | defined twice |
-| 11 | `max9271_device` | 3 lines |
-| 13 | `cpu_max_all_fans` | defined three times |
-| 18 | `skl_int3472_get_sensor_adev_and_name` | defined twice |
-| 19 | `raid6_neon2_xor_syndrome_real` | a 2-line prototype |
-| 20 | `_static_cpu_has` | defined twice |
-| 23 | `ia_css_tnr_config` | defined three times |
-| 26 | `vidioc_s_modulator` | defined three times |
-| 28 | `intel_pxp_runtime_suspend` | defined twice |
-| 33 | `exynos7870_cmu_init` | a 4-line initcall wrapper |
-| 34 | `encode_cookie` | defined twice |
-| 36 | `pinctrl_utils_add_map_mux` | defined twice |
-
-`drivers/` holds 14 of the 30.
+`draws.json` is the earlier version's draw over the pinned tree (`sample.py --n 60 --seed 378`), kept for re-running it.
 
 ## Checks
 
 `LINUX_REPO=~/repos/linux uv run --locked python -m codecite_evals.repo_questions`
-checks every label against the tree at the pin: the file exists, the `def`
-line names the definition, and the range takes in the comment above it and
-ends inside the file. `tests/test_linux_questions.py` covers the scorer.
+archives the pin, applies the changes, runs `changed_tree.py check`, and
+checks every label against the changed tree: the file exists, the `def` line
+names the definition, and the range takes in the comment above it.
+`tests/test_changed_tree.py` covers the engine, and
+`tests/test_linux_questions.py` covers the scorer, the set's shape, and every
+question's reference and memory answers.
 
 ## The image
 
-`prepare.sh linux-questions` stages the pinned tree in about 5 s, and
+`prepare.sh linux-questions` stages the pinned tree and applies the changes
+in about 2 minutes, most of it the six renames over ~90k files, and
 `docker compose -f inspect/compose.yaml build` takes about 8 minutes from a
-cold cache. The sandbox image is 8.1 GB: the one-commit tree, packed by
-`git gc`, plus the toolchain every task's image carries. The export commit
-runs with `gc.auto=0`, because committing ~90k files otherwise starts git's
-background gc, and the explicit `git gc` after it then fails with "gc is
-already running".
+cold cache. The sandbox image is about 8 GB: the one-commit tree, packed by
+`git gc`, plus the toolchain every task's image carries. The image's commit
+is made from the changed tree, so no history shows the original. The export
+commit runs with `gc.auto=0`, because committing ~90k files otherwise starts
+git's background gc, and the explicit `git gc` after it then fails with "gc
+is already running".
+
+## Calibration
+
+Baseline arm only, quick panel, at most 7 sandboxes. See
+`evals/inspect/logs/calibration/linux-questions/scorecard.md`.
