@@ -144,6 +144,9 @@ edits = [
   { path = "Documentation/PCI/pcieaer-howto.rst", find = "DEFAULT_RATELIMIT_BURST (10 events) over\nDEFAULT_RATELIMIT_INTERVAL (5 seconds).", replace = "DEFAULT_RATELIMIT_BURST (20 events) over\nDEFAULT_RATELIMIT_INTERVAL (10 seconds)." },
   { path = "Documentation/ABI/testing/sysfs-bus-pci-devices-aer", find = "Default is DEFAULT_RATELIMIT_BURST (10).", replace = "Default is DEFAULT_RATELIMIT_BURST (20)." },
   { path = "Documentation/ABI/testing/sysfs-bus-pci-devices-aer", find = "Default is DEFAULT_RATELIMIT_INTERVAL (5000 ms).", replace = "Default is DEFAULT_RATELIMIT_INTERVAL (10000 ms)." },
+  { path = "kernel/printk/printk.c", find = "DEFINE_RATELIMIT_STATE(printk_ratelimit_state, 5 * HZ, 10);", replace = "DEFINE_RATELIMIT_STATE(printk_ratelimit_state, 10 * HZ, 20);" },
+  { path = "Documentation/admin-guide/sysctl/kernel.rst", find = "the minimum length of time between these messages (in seconds).\nThe default value is 5 seconds.", replace = "the minimum length of time between these messages (in seconds).\nThe default value is 10 seconds." },
+  { path = "Documentation/admin-guide/sysctl/kernel.rst", find = "have elapsed, another burst of messages may be sent.\n\nThe default value is 10 messages.", replace = "have elapsed, another burst of messages may be sent.\n\nThe default value is 20 messages." },
 ]
 
 # --- errno ----------------------------------------------------------------
@@ -154,8 +157,11 @@ kind = "errno"
 questions = ["errno-write-not-open-for-writing"]
 old = "EBADF"
 new = "EACCES"
+# Every write path in fs/read_write.c refuses a file not open for writing the
+# same way (write, writev, iter writes, copy_file_range, kernel_write).
 edits = [
-  { path = "fs/read_write.c", find = "ssize_t vfs_write(struct file *file, const char __user *buf, size_t count, loff_t *pos)\n{\n\tssize_t ret;\n\n\tif (!(file->f_mode & FMODE_WRITE))\n\t\treturn -EBADF;", replace = "ssize_t vfs_write(struct file *file, const char __user *buf, size_t count, loff_t *pos)\n{\n\tssize_t ret;\n\n\tif (!(file->f_mode & FMODE_WRITE))\n\t\treturn -EACCES;" },
+  { path = "fs/read_write.c", find = "& FMODE_WRITE))\n\t\treturn -EBADF;", replace = "& FMODE_WRITE))\n\t\treturn -EACCES;", count = 5 },
+  { path = "fs/read_write.c", find = "& FMODE_WRITE)))\n\t\treturn -EBADF;", replace = "& FMODE_WRITE)))\n\t\treturn -EACCES;" },
 ]
 
 [[change]]
@@ -197,6 +203,7 @@ old = "EINVAL"
 new = "ENOMEM"
 edits = [
   { path = "mm/mmap.c", find = "\tmmap_assert_write_locked(mm);\n\n\tif (!len)\n\t\treturn -EINVAL;", replace = "\tmmap_assert_write_locked(mm);\n\n\tif (!len)\n\t\treturn -ENOMEM;" },
+  { path = "mm/nommu.c", find = "\tif (!len)\n\t\treturn -EINVAL;", replace = "\tif (!len)\n\t\treturn -ENOMEM;" },
 ]
 
 # --- remove ---------------------------------------------------------------
@@ -256,12 +263,12 @@ to = "fs/attr.c"
 after = "EXPORT_SYMBOL(notify_change);\n"
 
 [[change]]
-id = "move-memdup-user"
+id = "move-strndup-user"
 kind = "move"
-questions = ["move-copy-user-region"]
+questions = ["move-copy-user-string"]
 path = "mm/util.c"
-begin = "\n/**\n * memdup_user - duplicate memory region from user space"
-end = "EXPORT_SYMBOL(memdup_user);"
+begin = "\n/**\n * strndup_user - duplicate an existing string from user space"
+end = "EXPORT_SYMBOL(strndup_user);"
 to = "mm/maccess.c"
 after = "EXPORT_SYMBOL_GPL(copy_to_user_nofault);\n"
 

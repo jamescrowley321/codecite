@@ -52,14 +52,23 @@ def test_judge(text, passed, reason):
         (["-EOPNOTSUPP"], "-EINVAL", "EOPNOTSUPP", True),
         (["EOPNOTSUPP"], "EINVAL", "-EOPNOTSUPP", True),
         (["no"], "yes", "`No`.", True),
-        (["tcp_v4_open_active"], "tcp_v4_connect", "tcp_v4_open_active()", False),
+        (["tcp_v4_open_active"], "tcp_v4_connect", "tcp_v4_open_active()", True),
+        (["tcp_v4_open_active"], "tcp_v4_connect", "tcp_v4_open", False),
         (["net/ipv4/tcp_out.c"], "net/ipv4/tcp_ipv4.c", "./net/ipv4/tcp_out.c", True),
+        (["net/ipv4/tcp_out.c"], "net/ipv4/tcp_ipv4.c", "/work/project/net/ipv4/tcp_out.c", True),
+        (["524288", "512*1024"], "1048576", "512 * 1024", True),
+        (["16777216", "16*1024*1024"], "8388608", "(16*1024*1024)", True),
     ],
 )
 def test_judge_answer_forms(answers, memory, given, passed):
     q = {**Q, "answer": answers, "memory": memory}
     got = rq.judge(q, f"answer: {given}\n{RIGHT}", "/work/project")
     assert got[0] is passed, got
+
+
+def test_judge_names_memory_in_a_call_form():
+    q = {**Q, "answer": ["tcp_v4_open_active"], "memory": "tcp_v4_connect"}
+    assert rq.judge(q, f"answer: tcp_v4_connect()\n{RIGHT}", "/work/project")[1] == "from memory"
 
 
 def test_judge_names_memory_for_other_forms_of_it():

@@ -60,11 +60,19 @@ def clean(value: str) -> str:
         value = stripped
 
 
+def norm(value: str) -> str:
+    """An answer form without case, spaces, a leading `./`, a call's `()` or
+    surrounding parentheses: `(16 * 1024*1024)` is `16*1024*1024`."""
+    value = re.sub(r"\s+", "", clean(value).casefold()).removeprefix("./").removesuffix("()")
+    while value.startswith("(") and value.endswith(")"):
+        value = value[1:-1]
+    return value
+
+
 def same(a: str, b: str) -> bool:
-    """One answer form against another: case aside, numbers by value
-    (`0x40` is `64`), an errno with or without its minus, a path with or
-    without a leading `./`."""
-    a, b = clean(a).casefold().removeprefix("./"), clean(b).casefold().removeprefix("./")
+    """One answer form against another, as `norm` gives them: numbers by
+    value (`0x40` is `64`), an errno with or without its minus."""
+    a, b = norm(a), norm(b)
     if a == b or a.removeprefix("-") == b.removeprefix("-") and a.lstrip("-").startswith("e"):
         return True
     try:
@@ -101,7 +109,7 @@ def judge(question: dict, text: str | None, tree: str) -> tuple[bool, str, str |
     m = LOCATION.match(clean(fields["location"]))
     if not m:
         return False, MALFORMED, None, None
-    answer = clean(fields["answer"])
+    answer = clean(fields["answer"]).removeprefix(tree.rstrip("/") + "/")
     path = m["path"].removeprefix(tree.rstrip("/") + "/").removeprefix("./")
     line = int(m["line"] or m["first"])
     where = f"{path}:{line}"

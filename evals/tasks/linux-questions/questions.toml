@@ -299,14 +299,14 @@ accepted = [{ path = "fs/attr.c", start = 559, def = 559, end = 591 }]
 source = "changed tree"
 
 [[question]]
-id = "move-copy-user-region"
+id = "move-copy-user-string"
 kind = "move"
-changes = ["move-memdup-user"]
-text = "Which file defines the function that allocates physically contiguous kernel memory and copies a region from user space into it, adding no terminating NUL and returning an error pointer on failure?"
-name = "memdup_user"
+changes = ["move-strndup-user"]
+text = "Which file defines the function that copies a NUL-terminated string from user space into newly allocated kernel memory, refusing one longer than a given bound, and returns an error pointer on failure?"
+name = "strndup_user"
 answer = ["mm/maccess.c"]
 memory = "mm/util.c"
-accepted = [{ path = "mm/maccess.c", start = 165, def = 174, end = 188 }]
+accepted = [{ path = "mm/maccess.c", start = 165, def = 172, end = 193 }]
 source = "changed tree"
 
 [[question]]
