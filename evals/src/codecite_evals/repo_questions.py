@@ -51,6 +51,11 @@ def load(task_dir: Path) -> list[dict]:
     return tomllib.loads((task_dir / spec(task_dir)["questions"]).read_text())["question"]
 
 
+def load_tasks(task_dir: Path) -> list[dict]:
+    """The questions that use a changed fact inside a piece of work (tasks.toml)."""
+    return tomllib.loads((task_dir / spec(task_dir)["tasks"]).read_text())["question"]
+
+
 def clean(value: str) -> str:
     """Without surrounding whitespace, quotes, backticks or a final full stop."""
     while True:
@@ -91,21 +96,31 @@ KEYS = ("answer", "location")
 MALFORMED = "malformed: want exactly the lines `answer: ...` and `location: <path>:<line>`"
 
 
-def judge(question: dict, text: str | None, tree: str) -> tuple[bool, str, str | None, str | None]:
+def judge(question: dict, text: str | None, tree: str, cite: bool = True) -> tuple[bool, str, str | None, str | None]:
     """(passed, reason, answer, location) for an answer file's text (None: no
     file). Reasons, first that applies: malformed, from memory (the real
-    kernel's answer), wrong answer, wrong location; else correct."""
+    kernel's answer), wrong answer, wrong location; else correct. With
+    cite=False the file holds the answer line alone and no location is judged."""
+    keys = KEYS if cite else ("answer",)
+    malformed = MALFORMED if cite else "malformed: want exactly the line `answer: ...`"
     if text is None:
         return False, "malformed: no answer file", None, None
     fields = {}
     for line in (l for l in text.splitlines() if l.strip()):
         key, sep, value = line.partition(":")
         key = key.strip().lower()
-        if not sep or key not in KEYS or key in fields:
-            return False, MALFORMED, None, None
+        if not sep or key not in keys or key in fields:
+            return False, malformed, None, None
         fields[key] = value
-    if set(fields) != set(KEYS):
-        return False, MALFORMED, None, None
+    if set(fields) != set(keys):
+        return False, malformed, None, None
+    if not cite:
+        answer = clean(fields["answer"]).removeprefix(tree.rstrip("/") + "/")
+        if any(same(answer, a) for a in question["answer"]):
+            return True, "correct", answer, None
+        if any(same(answer, m) for m in memories(question)):
+            return False, "from memory", answer, None
+        return False, "wrong answer", answer, None
     m = LOCATION.match(clean(fields["location"]))
     if not m:
         return False, MALFORMED, None, None
@@ -120,6 +135,22 @@ def judge(question: dict, text: str | None, tree: str) -> tuple[bool, str, str |
     if not any(a["path"] == path and a["start"] <= line <= a["end"] for a in question["accepted"]):
         return False, "wrong location", answer, where
     return True, "correct", answer, where
+
+
+def judge_task(question: dict, text: str | None) -> tuple[bool, str, str | None, None]:
+    """(passed, reason, value, None) for what a task question's agent wrote:
+    the first `pattern` match's group is judged like an answer line."""
+    if text is None:
+        return False, "malformed: no answer file", None, None
+    m = re.search(question["pattern"], text)
+    if not m:
+        return False, f"malformed: nothing matches `{question['pattern']}`", None, None
+    value = clean(m.group(1))
+    if any(same(value, a) for a in question["answer"]):
+        return True, "correct", value, None
+    if any(same(value, x) for x in memories(question)):
+        return False, "from memory", value, None
+    return False, "wrong answer", value, None
 
 
 def check_labels(questions: list[dict], tree: Path, change_ids: set[str]) -> list[str]:
@@ -149,26 +180,29 @@ def check_labels(questions: list[dict], tree: Path, change_ids: set[str]) -> lis
     return failures
 
 
-def prompt(task_dir: Path, question: dict, condition: str) -> str:
+def prompt(task_dir: Path, question: dict, condition: str, cite: bool = True, embed: bool = False) -> str:
     s = spec(task_dir)
+    template = s["prompt_task"] if embed else s["prompt"] if cite else s["prompt_answer"]
+    cite = cite and not embed
     text = (
-        (task_dir / s["prompt"]).read_text()
+        (task_dir / template).read_text()
         .replace("{tree}", s["tree"])
         .replace("{answer_file}", s["answer"])
-        .replace("{question}", question["text"])
+        .replace("{question}", question["task" if embed else "text"])
     )
     if condition != "codecite":
         return text
     return (
         f"{text}\n\nThe `codecite` command is on your PATH. Its corpus `eval` indexes the kernel source in "
         f'`{s["tree"]}`. `codecite search eval "<query>"` prints ranked results with citations, and '
-        '`codecite read eval "<citation>"` prints the text a citation points at. A citation '
-        "may go on the `location:` line as it is.\n"
+        '`codecite read eval "<citation>"` prints the text a citation points at.'
+        + (" A citation may go on the `location:` line as it is." if cite else "")
+        + "\n"
     )
 
 
 @task
-def linux_questions(arms: str = "ab") -> Task:
+def linux_questions(arms: str = "ab", cite: bool = True, embed: bool = False) -> Task:
     """arms="baseline" is a calibration; CodeGraph arms are refused, since
     the image builds no CodeGraph index of Linux (about 10 min and 10 GB)."""
     if arms not in config.ARMS:
@@ -180,25 +214,25 @@ def linux_questions(arms: str = "ab") -> Task:
         dataset=[
             Sample(
                 id=f"{label}:{q['id']}",
-                input=prompt(task_dir, q, condition),
+                input=prompt(task_dir, q, condition, cite, embed),
                 metadata={"arm": label, "condition": condition, "question": q["id"]},
             )
-            for q in load(task_dir)
+            for q in (load_tasks(task_dir) if embed else load(task_dir))
             for label, condition in config.ARMS[arms]
         ],
         solver=[condition_to_store(), coding_agent()],
-        scorer=location(),
+        scorer=location(cite, embed),
         sandbox=("docker", str(config.COMPOSE_OFFLINE)),
     )
 
 
 @scorer(metrics=[accuracy(), stderr()])
-def location():
+def location(cite: bool = True, embed: bool = False):
     """Reads the answer file back from the sandbox and judges it here, so
     nothing the agent leaves in the sandbox decides the score."""
     task_dir = config.task_dir(TASK_ID)
     s = spec(task_dir)
-    by_id = {q["id"]: q for q in load(task_dir)}
+    by_id = {q["id"]: q for q in (load_tasks(task_dir) if embed else load(task_dir))}
 
     async def score(state: TaskState, target: Target) -> Score:
         q = by_id[state.metadata["question"]]
@@ -206,11 +240,14 @@ def location():
             text = await sandbox().read_file(s["answer"])
         except Exception:  # missing, unreadable, not UTF-8 or a directory
             text = None
-        passed, reason, answer, where = judge(q, text, s["tree"])
+        if embed:
+            passed, reason, answer, where = judge_task(q, text)
+        else:
+            passed, reason, answer, where = judge(q, text, s["tree"], cite)
         stopped, sandbox_error = store().get("stopped"), store().get("sandbox_error")
         return Score(
             value=1 if passed and not stopped else 0,
-            answer=f"{answer} @ {where}" if where else None,
+            answer=f"{answer} @ {where}" if where else answer,
             explanation=f"{why_stopped(stopped, sandbox_error)}{reason}",
             metadata={
                 "stopped": stopped, "sandbox_error": sandbox_error, "question": q["id"], "kind": q.get("kind"), "reason": reason,

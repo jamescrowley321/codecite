@@ -118,3 +118,23 @@ but a name instead of the path the `move` questions ask for, and one named
 a helper next to the right function. With the tree in front of them and a
 location to cite, the models looked before answering: memory sent them to
 the right place, and the source there gave the changed fact.
+
+Round 2, answer only (`-T cite=false`, `prompt-answer.md`: the `answer:`
+line alone): 80 of 84 again (95%). Dropping the location changed nothing;
+the models still searched first (median 4 turns). One failure was from
+memory (Sonnet put `vfs_truncate` back in `fs/open.c`).
+
+The tool-call log (each run's `tool_calls` in the Inspect store) shows how:
+in 43 of 48 runs on a renamed function, the first search was for the real
+kernel's name. It found nothing and the agent searched again by behaviour.
+Memory steers the search; a question that is only a lookup gets checked.
+
+## Tasks
+
+`tasks.toml` puts the changed facts inside a piece of work instead
+(`-T embed=true`, `prompt-task.md`): a sysctl.d drop-in that restores a
+default or multiplies it, a `ulimit -s` line, a bpftrace probe on a renamed
+function. Nothing says to look anything up. `pattern` pulls the value or
+name out of what the agent wrote, and it is judged as an answer: `answer`
+passes, the real kernel's `memory` is `from memory`. Multipliers are chosen
+so neither default, left unmultiplied, passes.

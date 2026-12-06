@@ -1,12 +1,13 @@
 """The linux-questions task: its judge, samples, scorer and label check."""
 
 import asyncio
+import re
 import subprocess
 from types import SimpleNamespace
 
 import pytest
 
-from codecite_evals import _registry, config, repo_questions as rq
+from codecite_evals import _registry, changed_tree as ct, config, repo_questions as rq
 
 TASK_DIR = config.task_dir(rq.TASK_ID)
 QUESTIONS = rq.load(TASK_DIR)
@@ -202,3 +203,63 @@ def test_every_question_scores_its_reference_and_memory(q):
     assert rq.judge(q, f"answer: {q['answer'][0]}\n{at}", "/work/project")[1] == "correct"
     assert rq.judge(q, f"answer: {rq.memories(q)[0]}\n{at}", "/work/project")[1] == "from memory"
     assert rq.judge(q, f"answer: {q['answer'][0]}\nlocation: no/such/file.c:1", "/work/project")[1] == "wrong location"
+
+
+@pytest.mark.parametrize(
+    "text,reason",
+    [
+        ("answer: 64\n", "correct"),
+        ("answer: 128", "from memory"),
+        ("answer: 32", "wrong answer"),
+        (f"answer: 64\n{RIGHT}", "malformed"),
+        ("", "malformed"),
+        (None, "malformed"),
+    ],
+)
+def test_judge_answer_only(text, reason):
+    got = rq.judge(Q, text, "/work/project", cite=False)
+    assert got[1].startswith(reason) and got[0] is (reason == "correct")
+
+
+def test_answer_only_prompt_asks_for_no_location():
+    for s in rq.linux_questions(cite=False).dataset:
+        assert "answer: <the answer>" in s.input and "location:" not in s.input
+
+
+TASKS = rq.load_tasks(config.task_dir(rq.TASK_ID))
+
+
+def test_task_set_shape():
+    tasks = rq.load_tasks(config.task_dir(rq.TASK_ID))
+    changes = {c["id"] for c in ct.load(config.task_dir(rq.TASK_ID) / "changes.toml")}
+    assert len(tasks) >= 6
+    for t in tasks:
+        assert set(t["changes"]) <= changes, t["id"]
+        assert t["memory"] not in t["answer"], t["id"]
+
+
+@pytest.mark.parametrize("t", TASKS, ids=lambda t: t["id"])
+def test_every_task_scores_its_example_and_memory(t):
+    assert rq.judge_task(t, t["example"])[:2] == (True, "correct")
+    (got,) = re.findall(t["pattern"], t["example"])
+    memory = t["example"].replace(got, t["memory"])
+    assert rq.judge_task(t, memory)[1] == "from memory"
+
+
+@pytest.mark.parametrize(
+    "text,reason",
+    [("vm.swappiness=40", "correct"), ("# x\nvm.swappiness = 60\n", "from memory"), ("vm.swappiness = 30", "wrong answer"),
+     ("swappiness 40", "malformed"), (None, "malformed")],
+)
+def test_judge_task(text, reason):
+    t = {"pattern": r"vm\.swappiness\s*=\s*(\d+)", "answer": ["40"], "memory": "60"}
+    got = rq.judge_task(t, text)
+    assert got[1].startswith(reason) and got[0] is (reason == "correct")
+
+
+def test_task_prompt_gives_the_task_and_no_answer_format():
+    task = rq.linux_questions(arms="baseline", embed=True)
+    tasks = {t["id"]: t for t in rq.load_tasks(config.task_dir(rq.TASK_ID))}
+    for s in task.dataset:
+        t = tasks[s.metadata["question"]]
+        assert t["task"] in s.input and "answer:" not in s.input and "location:" not in s.input

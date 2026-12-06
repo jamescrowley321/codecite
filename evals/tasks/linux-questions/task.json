@@ -8,7 +8,10 @@
     "default": "~/repos/linux"
   },
   "prompt": "prompt.md",
+  "prompt_answer": "prompt-answer.md",
+  "prompt_task": "prompt-task.md",
   "questions": "questions.toml",
+  "tasks": "tasks.toml",
   "changes": "changes.toml",
   "answer": "/work/answer.txt",
   "tree": "/work/project",
