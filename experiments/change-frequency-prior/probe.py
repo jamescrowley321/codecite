@@ -1,5 +1,8 @@
 """Score Probe on the history benchmark's queries, the way codecite-bench scores codecite:
-rank = position (from 1) of the first of the top 10 results whose file is an answer.
+rank = position (from 1), among the first 10 distinct files of a 50-result search, of the first
+answer file (codecite-bench ranks codecite the same way: first result per file, 50 deep).
+REPO=<name> runs one repository; CLEAN=1 sends the grep baseline's word list instead of the raw text.
+Rows are saved after every query, so a long run can be read while it goes.
 Usage: python3 -I probe.py <probe> <queries-dir> <trees-dir> <out.json> [extra probe args...]
 """
 import json, subprocess, sys, time, tomllib, pathlib
@@ -17,7 +20,10 @@ def terms(t):
             out.append(w)
     return out
 rows = []
+ONLY = os.environ.get("REPO")
 for repo_dir in sorted(pathlib.Path(qdir).iterdir()):
+    if ONLY and repo_dir.name != ONLY:
+        continue
     qfile = repo_dir / "queries.toml"
     if not qfile.exists():
         continue
@@ -31,28 +37,31 @@ for repo_dir in sorted(pathlib.Path(qdir).iterdir()):
             text = " ".join(terms(text))
         try:
             p = subprocess.run(
-                [probe, "search", "--", text, ".", "-o", "json", "--max-results", "10", *extra],
+                [probe, "search", "-o", "json", "--max-results", "50", *extra, "--", text, "."],
                 cwd=tree, capture_output=True, text=True, timeout=None,
             )
         except subprocess.TimeoutExpired:
-            p = subprocess.CompletedProcess([], 124, "", "timeout after 60s")
+            raise
         ms = (time.perf_counter() - t0) * 1000
         files, err = [], None
         s = p.stdout
         i = s.find("{")
         try:
             data = json.loads(s[i:]) if i >= 0 else {"results": []}
-            for r in data.get("results", [])[:10]:
+            for r in data.get("results", []):
                 f = r["file"]
                 f = str(pathlib.Path(f).resolve().relative_to(tree.resolve())) if f.startswith("/") else f.removeprefix("./")
-                files.append(f)
+                if f not in files:
+                    files.append(f)
+            files = files[:10]
         except Exception as e:  # noqa: BLE001
             err = f"{e}: {p.stderr[:200]}"
         answers = set(q["answers"])
         rank = next((k for k, f in enumerate(files, 1) if f in answers), None)
         rows.append({"repo": repo, "id": q["id"], "class": q["class"], "rank": rank,
                      "top": files[0] if files else None, "ms": round(ms, 1),
-                     "bytes": len(p.stdout), "err": err})
+                     "bytes": len(p.stdout), "err": err, "files": files})
+        json.dump(rows, open(out, "w"), indent=1)
 json.dump(rows, open(out, "w"), indent=1)
 
 def scores(rs):

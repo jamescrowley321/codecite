@@ -46,14 +46,29 @@ which depends on the query rather than on the repository.
 
 ## Probe
 
-`probe.py` runs `probe search --max-results 10 --allow-tests -o json`
-(probe-code 0.6.0) in each pinned tree, on the raw query text and on the
-grep baseline's word list. It was stopped before it finished, so there is no
-recall: an 8-word query took 1 to 2.5 minutes on a repository of about 200
-files, and a 30-word issue body ran for over 10 minutes without answering.
-codecite indexes each of these repositories in 0.4 to 1.6 s and answers in
-milliseconds. For prose-length queries, searching at query time is not
-viable.
+`probe.py` runs `probe search -o json --max-results 50 --allow-tests` (probe-code
+0.6.0) in each pinned tree, on the raw query text ("raw") and on the grep
+baseline's word list ("words"). Like codecite, it is scored on the first 10
+distinct files of a 50-result search. Recall@10 / Recall@1:
+
+| Repository | n | codecite | grep | popular | Probe raw | Probe words | Probe p50 raw / words |
+| --- | ---: | --- | --- | --- | --- | --- | --- |
+| blind-peer-review | 36 | 0.89 / 0.36 | 0.61 / 0.11 | 0.44 / 0.25 | 0.17 / 0.03 | 0.19 / 0.03 | 1.4 / 1.4 s |
+| codecite | 44 | 0.57 / 0.25 | 0.32 / 0.07 | 0.86 / 0.27 | 0.25 / 0.11 | 0.52 / 0.20 | 3.0 / 5.2 s |
+| identity-model | 48 | 0.77 / 0.27 | 0.54 / 0.10 | 0.58 / 0.27 | 0.29 / 0.10 | 0.46 / 0.12 | 4.4 / 4.1 s |
+| identity-stack | 46 | 0.67 / 0.26 | 0.41 / 0.04 | 0.46 / 0.00 | 0.33 / 0.13 | 0.46 / 0.09 | 2.6 / 4.2 s |
+| terraform-provider-descope | 32 | 0.84 / 0.41 | 0.62 / 0.19 | 0.78 / 0.12 | 0.34 / 0.12 | 0.34 / 0.12 | 1.1 / 1.3 s |
+| all five | 206 | **0.74** / 0.30 | 0.49 / 0.10 | 0.62 / 0.18 | 0.28 / 0.10 | 0.41 / 0.12 | |
+
+- codecite leads Probe by 0.33 Recall@10 pooled, and on every repository.
+- Probe answers in 1 to 5 s per query (ten runs in parallel on 22 cores);
+  codecite answers in milliseconds after a 0.4 to 1.6 s index.
+- Probe panics on a YAML file holding `—` (`src/language/yaml.rs:203`, "byte
+  index is not a char boundary"), so 24 of blind-peer-review's 36 searches
+  returned nothing. Its row there measures that bug, not its ranking.
+- The word list does better than the raw text, and Probe does worse than the
+  `git grep` baseline. Its BM25 runs over the blocks one search finds, with no
+  corpus-wide statistics.
 
 ## Re-running
 
