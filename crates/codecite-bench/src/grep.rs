@@ -1,6 +1,8 @@
-//! A grep baseline: ranks a pinned commit's files by how many of the
-//! query's words they hold, as an agent with `git grep` and nothing else
-//! could.
+//! The git baselines the history benchmark scores codecite against: a
+//! grep ranking of a pinned commit's files by how many of the query's words
+//! they hold, as an agent with `git grep` and nothing else could, and a
+//! query-blind floor of the files the history up to that commit changed
+//! most.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -43,11 +45,7 @@ pub fn grep_rank(
     text: &str,
     depth: u32,
 ) -> anyhow::Result<Vec<String>> {
-    // The commit is git's last argument, so anything but a hash could be
-    // read as an option.
-    if !(7..=64).contains(&commit.len()) || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
-        bail!("`{commit}` is not a commit hash");
-    }
+    check_commit(commit)?;
     // path -> (distinct terms, matching lines)
     let mut scores: BTreeMap<String, (usize, u64)> = BTreeMap::new();
     let prefix = format!("{commit}:");
@@ -87,6 +85,75 @@ pub fn grep_rank(
         .into_iter()
         .take(depth as usize)
         .map(|(path, _)| format!("grep@{commit}:{path}#L1"))
+        .collect())
+}
+
+/// Refuses anything but a commit hash. The commit is git's last argument,
+/// so anything else could be read as an option.
+fn check_commit(commit: &str) -> anyhow::Result<()> {
+    if !(7..=64).contains(&commit.len()) || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
+        bail!("`{commit}` is not a commit hash");
+    }
+    Ok(())
+}
+
+/// Runs git in `git_dir` and returns its stdout; `what` names the step in
+/// an error.
+fn git_output(git_dir: &Path, args: &[&str], what: &str) -> anyhow::Result<String> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(git_dir)
+        .args(["-c", "core.quotePath=false"])
+        .args(args)
+        .output()
+        .with_context(|| format!("running {what}"))?;
+    if !output.status.success() {
+        bail!(
+            "{what} failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// The query-blind floor: the files of `commit` that the history up to and
+/// including it changed in the most commits, then by path, at most `depth`,
+/// each cited as `popular@<commit>:<path>#L1`.
+///
+/// It sees only commits up to the pin, as an agent in that tree could, and
+/// never the PRs the queries were mined from. A file gone at `commit` is
+/// left out, since it can't be an answer there.
+pub fn popular_rank(git_dir: &Path, commit: &str, depth: u32) -> anyhow::Result<Vec<String>> {
+    check_commit(commit)?;
+    let tree = git_output(
+        git_dir,
+        &["ls-tree", "-r", "--name-only", commit],
+        "git ls-tree",
+    )?;
+    let mut counts: BTreeMap<&str, usize> = tree.lines().map(|path| (path, 0)).collect();
+    let log = git_output(
+        git_dir,
+        &[
+            "log",
+            "--name-only",
+            "--format=format:",
+            "--no-renames",
+            commit,
+        ],
+        "git log",
+    )?;
+    for path in log.lines() {
+        if let Some(n) = counts.get_mut(path) {
+            *n += 1;
+        }
+    }
+    let mut ranked: Vec<(&str, usize)> = counts.into_iter().collect();
+    // The map is in path order, and the sort is stable.
+    ranked.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+    Ok(ranked
+        .into_iter()
+        .take(depth as usize)
+        .map(|(path, _)| format!("popular@{commit}:{path}#L1"))
         .collect())
 }
 
@@ -217,6 +284,63 @@ mod tests {
     fn a_commit_that_is_not_a_hash_is_refused_before_git_runs() {
         let (dir, _) = repo();
         let err = grep_rank(dir.path(), "--open-files-in-pager=touch", "token", 10).unwrap_err();
+        assert!(err.to_string().contains("not a commit hash"), "{err}");
+    }
+
+    /// Commits a change to each of `files` and returns the new HEAD.
+    fn touch(dir: &Path, files: &[&str], message: &str) -> String {
+        for file in files {
+            let path = dir.join(file);
+            let old = std::fs::read_to_string(&path).unwrap_or_default();
+            std::fs::write(&path, format!("{old}{message}\n")).unwrap();
+        }
+        git(dir, &["add", "."]);
+        git(dir, &["commit", "-q", "-m", message]);
+        git(dir, &["rev-parse", "HEAD"]).trim().to_owned()
+    }
+
+    #[test]
+    fn the_popular_floor_ranks_files_by_commits_up_to_the_pin_only() {
+        let (dir, _) = repo();
+        let dir = dir.path();
+        // a.py: one, three. b.py: one, four, five. c.py: two.
+        let three = touch(dir, &["a.py"], "three");
+        touch(dir, &["b.py"], "four");
+        let five = touch(dir, &["b.py"], "five");
+        // At three, b.py's later commits are unseen.
+        assert_eq!(
+            paths(&popular_rank(dir, &three, 10).unwrap()),
+            ["a.py", "b.py", "c.py"]
+        );
+        assert_eq!(
+            paths(&popular_rank(dir, &five, 10).unwrap()),
+            ["b.py", "a.py", "c.py"]
+        );
+        assert_eq!(
+            popular_rank(dir, &five, 1).unwrap(),
+            [format!("popular@{five}:b.py#L1")]
+        );
+    }
+
+    #[test]
+    fn the_popular_floor_leaves_out_files_gone_at_the_pin() {
+        let (dir, _) = repo();
+        let dir = dir.path();
+        touch(dir, &["c.py"], "three");
+        touch(dir, &["c.py"], "four");
+        git(dir, &["rm", "-q", "c.py"]);
+        git(dir, &["commit", "-q", "-m", "five"]);
+        let head = git(dir, &["rev-parse", "HEAD"]).trim().to_owned();
+        assert_eq!(
+            paths(&popular_rank(dir, &head, 10).unwrap()),
+            ["a.py", "b.py"]
+        );
+    }
+
+    #[test]
+    fn the_popular_floor_refuses_a_commit_that_is_not_a_hash() {
+        let (dir, _) = repo();
+        let err = popular_rank(dir.path(), "--output=/tmp/x", 10).unwrap_err();
         assert!(err.to_string().contains("not a commit hash"), "{err}");
     }
 }
