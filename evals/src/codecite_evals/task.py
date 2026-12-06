@@ -239,6 +239,8 @@ def codegraph_note(task_dir: Path, corpus: str = "") -> str:
             path = f"{CORPUS_DIR}/<name>"
     elif meta.get("kind") == "replay":
         indexes, path = f"the {meta['repo']} source at `{PROJECT}`", PROJECT
+    elif meta.get("kind") == "repo-questions":
+        indexes, path = f"the {meta['repo']['name']} source at `{PROJECT}`", PROJECT
     else:
         indexes, path = f"the identity-model source at `{IDENTITY_MODEL}`", IDENTITY_MODEL
     # Each source has its own `.codegraph/`; the agent works in PROJECT, which

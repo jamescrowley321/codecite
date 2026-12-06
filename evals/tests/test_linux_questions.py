@@ -106,9 +106,16 @@ def test_samples_carry_the_question_but_not_the_answer():
         assert ("codecite search eval" in s.input) == (s.metadata["condition"] == "codecite")
 
 
-def test_codegraph_arms_refused():
-    with pytest.raises(ValueError, match="codegraph"):
-        rq.linux_questions(arms="tools")
+@pytest.mark.parametrize("embed", [False, True])
+def test_tools_arms_tell_each_arm_only_its_tool(embed):
+    by_arm = {}
+    for smp in rq.linux_questions(arms="tools", embed=embed).dataset:
+        by_arm.setdefault(smp.metadata["condition"], smp.input)
+    assert set(by_arm) == {"baseline", "codecite", "codegraph"}
+    assert "codecite" not in by_arm["baseline"] and "codegraph" not in by_arm["baseline"]
+    assert "codecite search" in by_arm["codecite"] and "codegraph" not in by_arm["codecite"]
+    assert "codegraph explore" in by_arm["codegraph"] and "codecite" not in by_arm["codegraph"]
+    assert "linux source at `/work/project`" in by_arm["codegraph"]
 
 
 @pytest.mark.parametrize(

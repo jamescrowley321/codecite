@@ -122,7 +122,7 @@ RUN if [ -s /tmp/corpus.toml ]; then \
 # for a replay or size-dial task), else the project and /opt/corpus. Every
 # arm but the codegraph one removes CodeGraph, its settings and every
 # `.codegraph/` at sample time (task.py).
-# CODEGRAPH_INDEX=0 (a repo-questions task, which refuses CodeGraph arms)
+# CODEGRAPH_INDEX=0 (a repo-questions task staged without CODEGRAPH_INDEX=1)
 # installs CodeGraph but builds no index.
 ARG CODEGRAPH_VERSION=1.6.4
 ARG CODEGRAPH_INDEX=1

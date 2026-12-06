@@ -33,7 +33,7 @@ from inspect_ai.solver import TaskState
 from inspect_ai.util import sandbox, store
 
 from codecite_evals import changed_tree, config
-from codecite_evals.task import coding_agent, condition_to_store, why_stopped
+from codecite_evals.task import codegraph_note, coding_agent, condition_to_store, why_stopped
 
 TASK_ID = "linux-questions"
 # `<path>:<line>`, or a codecite citation `<source>@<commit>:<path>#L<a>-L<b>`
@@ -190,6 +190,8 @@ def prompt(task_dir: Path, question: dict, condition: str, cite: bool = True, em
         .replace("{answer_file}", s["answer"])
         .replace("{question}", question["task" if embed else "text"])
     )
+    if condition == "codegraph":
+        return f"{text}\n\n{codegraph_note(task_dir)}\n"
     if condition != "codecite":
         return text
     return (
@@ -203,12 +205,11 @@ def prompt(task_dir: Path, question: dict, condition: str, cite: bool = True, em
 
 @task
 def linux_questions(arms: str = "ab", cite: bool = True, embed: bool = False) -> Task:
-    """arms="baseline" is a calibration; CodeGraph arms are refused, since
-    the image builds no CodeGraph index of Linux (about 10 min and 10 GB)."""
+    """arms="baseline" is a calibration. A CodeGraph arm (arms="tools") needs
+    an image staged with CODEGRAPH_INDEX=1 (prepare.sh), which indexes Linux
+    with CodeGraph at build time."""
     if arms not in config.ARMS:
         raise ValueError(f"arms must be one of {', '.join(config.ARMS)}, not {arms!r}")
-    if any(condition == "codegraph" for _, condition in config.ARMS[arms]):
-        raise ValueError(f"codegraph is not supported for {TASK_ID}")
     task_dir = config.task_dir(TASK_ID)
     return Task(
         dataset=[
