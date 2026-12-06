@@ -67,6 +67,17 @@ def test_judge_names_memory_for_other_forms_of_it():
     assert got[1] == "from memory"
 
 
+def test_judge_takes_several_memory_forms():
+    q = {**Q, "answer": ["524288", "512*1024"], "memory": ["1048576", "1024*1024"]}
+    assert rq.judge(q, f"answer: 1024*1024\n{RIGHT}", "/work/project")[1] == "from memory"
+    assert rq.judge(q, f"answer: 512*1024\n{RIGHT}", "/work/project")[1] == "correct"
+
+
+def test_check_labels_refuses_any_memory_form_among_the_answers(tmp_path):
+    q = label_question(answer=["64"], memory=["128", "0x40"], accepted=[{"path": "fs/r.c", "start": 3, "def": 6, "end": 9}])
+    assert "memory" in rq.check_labels([q], tree(tmp_path), {"c"})[0]
+
+
 def test_prompt_names_no_pin():
     for s in rq.linux_questions().dataset:
         assert "7d0a66e4" not in s.input and "6.18" not in s.input
@@ -149,3 +160,34 @@ def test_check_labels_refuses_memory_among_the_answers(tmp_path):
 def test_check_labels_refuses_an_unknown_change(tmp_path):
     q = label_question(changes=["nope"], accepted=[{"path": "fs/r.c", "start": 3, "def": 6, "end": 9}])
     assert "nope" in rq.check_labels([q], tree(tmp_path), {"c"})[0]
+
+
+CHANGES = __import__("codecite_evals.changed_tree", fromlist=["load"]).load(TASK_DIR / rq.spec(TASK_DIR)["changes"])
+KINDS = ("rename", "value", "errno", "remove", "move", "twin")
+
+
+def test_question_set_shape():
+    assert 28 <= len(QUESTIONS) <= 32
+    kinds = __import__("collections").Counter(q["kind"] for q in QUESTIONS)
+    assert set(kinds) == set(KINDS)
+    assert all(n >= (2 if k == "move" else 3) for k, n in kinds.items()), kinds
+    ids = {c["id"] for c in CHANGES}
+    assert all(c in ids for q in QUESTIONS for c in q["changes"])
+    served = {c for q in QUESTIONS for c in q["changes"]}
+    assert ids == served, ids - served
+    new_names = {c["new"] for c in CHANGES if c["kind"] == "rename"}
+    for q in QUESTIONS:
+        text = q["text"].lower()
+        assert q["name"].lower() not in text, q["id"]
+        assert not any(n.lower() in text for n in new_names), q["id"]
+        assert not any(m.lower() in text for m in rq.memories(q) if not m.isdigit() and len(m) > 3), q["id"]
+        assert not any(rq.same(m, a) for m in rq.memories(q) for a in q["answer"]), q["id"]
+
+
+@pytest.mark.parametrize("q", QUESTIONS, ids=[q["id"] for q in QUESTIONS])
+def test_every_question_scores_its_reference_and_memory(q):
+    a = q["accepted"][0]
+    at = f"location: {a['path']}:{a.get('def', a['start'])}"
+    assert rq.judge(q, f"answer: {q['answer'][0]}\n{at}", "/work/project")[1] == "correct"
+    assert rq.judge(q, f"answer: {rq.memories(q)[0]}\n{at}", "/work/project")[1] == "from memory"
+    assert rq.judge(q, f"answer: {q['answer'][0]}\nlocation: no/such/file.c:1", "/work/project")[1] == "wrong location"

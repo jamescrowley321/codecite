@@ -73,6 +73,12 @@ def same(a: str, b: str) -> bool:
         return False
 
 
+def memories(question: dict) -> list[str]:
+    """The real kernel's answer, in each form it may be given."""
+    m = question["memory"]
+    return [m] if isinstance(m, str) else list(m)
+
+
 KEYS = ("answer", "location")
 MALFORMED = "malformed: want exactly the lines `answer: ...` and `location: <path>:<line>`"
 
@@ -100,7 +106,7 @@ def judge(question: dict, text: str | None, tree: str) -> tuple[bool, str, str |
     line = int(m["line"] or m["first"])
     where = f"{path}:{line}"
     if not any(same(answer, a) for a in question["answer"]):
-        if same(answer, question["memory"]):
+        if any(same(answer, m) for m in memories(question)):
             return False, "from memory", answer, where
         return False, "wrong answer", answer, where
     if not any(a["path"] == path and a["start"] <= line <= a["end"] for a in question["accepted"]):
@@ -114,8 +120,8 @@ def check_labels(questions: list[dict], tree: Path, change_ids: set[str]) -> lis
     no `memory` is among its question's answers; every change named exists."""
     failures = []
     for q in questions:
-        if any(same(q["memory"], a) for a in q["answer"]):
-            failures.append(f"{q['id']}: its memory answer {q['memory']!r} is among its answers")
+        if any(same(m, a) for m in memories(q) for a in q["answer"]):
+            failures.append(f"{q['id']}: a memory answer {q['memory']!r} is among its answers")
         for c in q.get("changes", []):
             if c not in change_ids:
                 failures.append(f"{q['id']}: no change {c!r}")

@@ -1,2 +1,303 @@
-# Changes to the kernel at the pin for the linux-questions task.
-# changed_tree.py holds the format. Hidden data, like questions.toml.
+# Changes to the kernel at the pin for the linux-questions task: each makes
+# the answer to one or more questions in questions.toml differ from the real
+# kernel's. changed_tree.py holds the format and applies them in order.
+#
+# This file holds the answers, like questions.toml: it never goes into the
+# sandbox image. Each change follows the design's rules: plausible (it reads
+# like something the kernel could have done), consistent (every reference,
+# comment and doc follows it), small and targeted.
+
+# --- rename ---------------------------------------------------------------
+
+[[change]]
+id = "rename-tcp-v4-connect"
+kind = "rename"
+questions = ["name-ipv4-active-open"]
+old = "tcp_v4_connect"
+new = "tcp_v4_active_open"
+
+[[change]]
+id = "rename-vfs-fsync"
+kind = "rename"
+questions = ["name-whole-file-sync", "twin-file-data-sync"]
+old = "vfs_fsync"
+new = "vfs_sync_file"
+also = [
+  { old = "vfs_fsync_range", new = "vfs_sync_file_range" },
+  { old = "ksmbd_vfs_fsync", new = "ksmbd_vfs_sync_file" },
+]
+
+[[change]]
+id = "rename-get-unused-fd-flags"
+kind = "rename"
+questions = ["name-reserve-descriptor"]
+old = "get_unused_fd_flags"
+new = "get_free_fd_flags"
+also = [{ old = "__get_unused_fd_flags", new = "__get_free_fd_flags" }]
+
+[[change]]
+id = "rename-wake-up-process"
+kind = "rename"
+questions = ["name-wake-task"]
+old = "wake_up_process"
+new = "wake_up_task"
+
+[[change]]
+id = "rename-do-sys-openat2"
+kind = "rename"
+questions = ["name-open-with-how"]
+old = "do_sys_openat2"
+new = "do_sys_open_how"
+
+[[change]]
+id = "rename-tcp-rcv-established"
+kind = "rename"
+questions = ["name-tcp-receive-fast-path"]
+old = "tcp_rcv_established"
+new = "tcp_rcv_fastpath"
+
+# --- value ----------------------------------------------------------------
+
+[[change]]
+id = "value-tcp-syn-retries"
+kind = "value"
+questions = ["value-syn-retries"]
+name = "TCP_SYN_RETRIES"
+old = "6"
+new = "5"
+edits = [
+  { path = "include/net/tcp.h", find = "#define TCP_SYN_RETRIES\t 6\t/* This is how many retries are done", replace = "#define TCP_SYN_RETRIES\t 5\t/* This is how many retries are done" },
+  { path = "include/net/tcp.h", find = "\t\t\t\t * this value is corresponding to\n\t\t\t\t * 63secs of retransmission", replace = "\t\t\t\t * this value is corresponding to\n\t\t\t\t * 31secs of retransmission" },
+  { path = "Documentation/networking/ip-sysctl.rst", find = "Default value\n\tis 6, which corresponds to 67seconds", replace = "Default value\n\tis 5, which corresponds to 35seconds" },
+  { path = "Documentation/networking/ip-sysctl.rst", find = "will happen after 131seconds.", replace = "will happen after 67seconds." },
+]
+
+[[change]]
+id = "value-tcp-timewait-len"
+kind = "value"
+questions = ["value-time-wait-seconds"]
+name = "TCP_TIMEWAIT_LEN"
+old = "60"
+new = "45"
+edits = [
+  { path = "include/net/tcp.h", find = "#define TCP_TIMEWAIT_LEN (60*HZ) /* how long to wait to destroy TIME-WAIT\n\t\t\t\t  * state, about 60 seconds\t*/", replace = "#define TCP_TIMEWAIT_LEN (45*HZ) /* how long to wait to destroy TIME-WAIT\n\t\t\t\t  * state, about 45 seconds\t*/" },
+  { path = "include/net/tcp.h", find = "It used to be 3min, new value is 60sec,", replace = "It used to be 3min, new value is 45sec," },
+  { path = "Documentation/networking/ip-sysctl.rst", find = "\tCf. tcp_max_orphans\n\n\tDefault: 60 seconds", replace = "\tCf. tcp_max_orphans\n\n\tDefault: 45 seconds" },
+]
+
+[[change]]
+id = "value-somaxconn"
+kind = "value"
+questions = ["value-listen-backlog-cap"]
+name = "SOMAXCONN"
+old = "4096"
+new = "2048"
+edits = [
+  { path = "include/linux/socket.h", find = "#define SOMAXCONN\t4096", replace = "#define SOMAXCONN\t2048" },
+  { path = "tools/perf/trace/beauty/include/linux/socket.h", find = "#define SOMAXCONN\t4096", replace = "#define SOMAXCONN\t2048" },
+  { path = "Documentation/networking/ip-sysctl.rst", find = "Defaults to 4096. (Was 128 before linux-5.4)", replace = "Defaults to 2048. (Was 128 before linux-5.4)" },
+]
+
+[[change]]
+id = "value-pipe-def-buffers"
+kind = "value"
+questions = ["value-pipe-slots"]
+name = "PIPE_DEF_BUFFERS"
+old = "16"
+new = "32"
+edits = [
+  { path = "include/linux/pipe_fs_i.h", find = "#define PIPE_DEF_BUFFERS\t16", replace = "#define PIPE_DEF_BUFFERS\t32" },
+]
+
+[[change]]
+id = "value-nr-open"
+kind = "value"
+questions = ["value-nr-open"]
+name = "sysctl_nr_open"
+old = "1024*1024"
+new = "512*1024"
+edits = [
+  { path = "fs/file.c", find = "unsigned int sysctl_nr_open __read_mostly = 1024*1024;", replace = "unsigned int sysctl_nr_open __read_mostly = 512*1024;" },
+  { path = "Documentation/admin-guide/sysctl/fs.rst", find = "Default value is 1024*1024 (1048576)", replace = "Default value is 512*1024 (524288)" },
+]
+
+[[change]]
+id = "value-stk-lim"
+kind = "value"
+questions = ["value-stack-limit"]
+name = "_STK_LIM"
+old = "8*1024*1024"
+new = "16*1024*1024"
+edits = [
+  { path = "include/uapi/linux/resource.h", find = "increase this limit if needed..  8MB seems reasonable.\n */\n#define _STK_LIM\t(8*1024*1024)", replace = "increase this limit if needed..  16MB seems reasonable.\n */\n#define _STK_LIM\t(16*1024*1024)" },
+]
+
+[[change]]
+id = "value-ratelimit"
+kind = "value"
+questions = ["value-ratelimit-burst", "value-ratelimit-interval"]
+name = "DEFAULT_RATELIMIT_BURST"
+old = "10"
+new = "20"
+edits = [
+  { path = "include/linux/ratelimit_types.h", find = "#define DEFAULT_RATELIMIT_INTERVAL\t(5 * HZ)\n#define DEFAULT_RATELIMIT_BURST\t\t10", replace = "#define DEFAULT_RATELIMIT_INTERVAL\t(10 * HZ)\n#define DEFAULT_RATELIMIT_BURST\t\t20" },
+  { path = "Documentation/PCI/pcieaer-howto.rst", find = "DEFAULT_RATELIMIT_BURST (10 events) over\nDEFAULT_RATELIMIT_INTERVAL (5 seconds).", replace = "DEFAULT_RATELIMIT_BURST (20 events) over\nDEFAULT_RATELIMIT_INTERVAL (10 seconds)." },
+  { path = "Documentation/ABI/testing/sysfs-bus-pci-devices-aer", find = "Default is DEFAULT_RATELIMIT_BURST (10).", replace = "Default is DEFAULT_RATELIMIT_BURST (20)." },
+  { path = "Documentation/ABI/testing/sysfs-bus-pci-devices-aer", find = "Default is DEFAULT_RATELIMIT_INTERVAL (5000 ms).", replace = "Default is DEFAULT_RATELIMIT_INTERVAL (10000 ms)." },
+]
+
+# --- errno ----------------------------------------------------------------
+
+[[change]]
+id = "errno-vfs-write-not-writable"
+kind = "errno"
+questions = ["errno-write-not-open-for-writing"]
+old = "EBADF"
+new = "EACCES"
+edits = [
+  { path = "fs/read_write.c", find = "ssize_t vfs_write(struct file *file, const char __user *buf, size_t count, loff_t *pos)\n{\n\tssize_t ret;\n\n\tif (!(file->f_mode & FMODE_WRITE))\n\t\treturn -EBADF;", replace = "ssize_t vfs_write(struct file *file, const char __user *buf, size_t count, loff_t *pos)\n{\n\tssize_t ret;\n\n\tif (!(file->f_mode & FMODE_WRITE))\n\t\treturn -EACCES;" },
+]
+
+[[change]]
+id = "errno-may-delete-dir"
+kind = "errno"
+questions = ["errno-unlink-a-directory"]
+old = "EISDIR"
+new = "EPERM"
+edits = [
+  { path = "fs/namei.c", find = " *  9. If we were asked to remove a non-directory and victim isn't one - EISDIR.", replace = " *  9. If we were asked to remove a non-directory and victim isn't one - EPERM." },
+  { path = "fs/namei.c", find = "\t} else if (d_is_dir(victim))\n\t\treturn -EISDIR;\n\tif (IS_DEADDIR(dir))", replace = "\t} else if (d_is_dir(victim))\n\t\treturn -EPERM;\n\tif (IS_DEADDIR(dir))" },
+]
+
+[[change]]
+id = "errno-dup3-over-limit"
+kind = "errno"
+questions = ["errno-dup-past-limit"]
+old = "EBADF"
+new = "EMFILE"
+edits = [
+  { path = "fs/file.c", find = "\tif (newfd >= rlimit(RLIMIT_NOFILE))\n\t\treturn -EBADF;\n\n\tspin_lock(&files->file_lock);", replace = "\tif (newfd >= rlimit(RLIMIT_NOFILE))\n\t\treturn -EMFILE;\n\n\tspin_lock(&files->file_lock);" },
+]
+
+[[change]]
+id = "errno-sock-create-family"
+kind = "errno"
+questions = ["errno-socket-bad-family"]
+old = "EAFNOSUPPORT"
+new = "EINVAL"
+edits = [
+  { path = "net/socket.c", find = "\tif (family < 0 || family >= NPROTO)\n\t\treturn -EAFNOSUPPORT;\n\tif (type < 0 || type >= SOCK_MAX)", replace = "\tif (family < 0 || family >= NPROTO)\n\t\treturn -EINVAL;\n\tif (type < 0 || type >= SOCK_MAX)" },
+]
+
+[[change]]
+id = "errno-mmap-zero-length"
+kind = "errno"
+questions = ["errno-mmap-zero-length"]
+old = "EINVAL"
+new = "ENOMEM"
+edits = [
+  { path = "mm/mmap.c", find = "\tmmap_assert_write_locked(mm);\n\n\tif (!len)\n\t\treturn -EINVAL;", replace = "\tmmap_assert_write_locked(mm);\n\n\tif (!len)\n\t\treturn -ENOMEM;" },
+]
+
+# --- remove ---------------------------------------------------------------
+
+[[change]]
+id = "remove-vfs-read-access-ok"
+kind = "remove"
+questions = ["remove-read-checks-user-buffer"]
+edits = [
+  { path = "fs/read_write.c", find = "\tif (!(file->f_mode & FMODE_CAN_READ))\n\t\treturn -EINVAL;\n\tif (unlikely(!access_ok(buf, count)))\n\t\treturn -EFAULT;\n\n\tret = rw_verify_area(READ, file, pos, count);", replace = "\tif (!(file->f_mode & FMODE_CAN_READ))\n\t\treturn -EINVAL;\n\n\tret = rw_verify_area(READ, file, pos, count);" },
+]
+
+[[change]]
+id = "remove-pipe-null-write"
+kind = "remove"
+questions = ["remove-pipe-empty-write"]
+edits = [
+  { path = "fs/pipe.c", find = "\t/* Null write succeeds. */\n\tif (unlikely(total_len == 0))\n\t\treturn 0;\n\n\tmutex_lock(&pipe->mutex);", replace = "\tmutex_lock(&pipe->mutex);" },
+]
+
+[[change]]
+id = "remove-dup3-same-fd"
+kind = "remove"
+questions = ["remove-dup3-same-descriptor"]
+edits = [
+  { path = "fs/file.c", find = "\tif (unlikely(oldfd == newfd))\n\t\treturn -EINVAL;\n\n\tif (newfd >= rlimit(RLIMIT_NOFILE))", replace = "\tif (newfd >= rlimit(RLIMIT_NOFILE))" },
+]
+
+[[change]]
+id = "remove-sock-create-security"
+kind = "remove"
+questions = ["remove-socket-security-hook"]
+edits = [
+  { path = "net/socket.c", find = "\terr = security_socket_create(family, type, protocol, kern);\n\tif (err)\n\t\treturn err;\n\n\t/*\n\t *\tAllocate the socket", replace = "\t/*\n\t *\tAllocate the socket" },
+]
+
+# --- move -----------------------------------------------------------------
+
+[[change]]
+id = "move-vfs-truncate"
+kind = "move"
+questions = ["move-truncate-by-path"]
+path = "fs/open.c"
+begin = "\nint vfs_truncate(const struct path *path, loff_t length)"
+end = "EXPORT_SYMBOL_GPL(vfs_truncate);"
+to = "fs/attr.c"
+after = "EXPORT_SYMBOL(notify_change);\n"
+
+[[change]]
+id = "move-do-truncate"
+kind = "move"
+questions = ["move-truncate-dentry"]
+path = "fs/open.c"
+begin = "\nint do_truncate(struct mnt_idmap *idmap, struct dentry *dentry,"
+end = "}"
+to = "fs/attr.c"
+after = "EXPORT_SYMBOL(notify_change);\n"
+
+[[change]]
+id = "move-memdup-user"
+kind = "move"
+questions = ["move-copy-user-region"]
+path = "mm/util.c"
+begin = "\n/**\n * memdup_user - duplicate memory region from user space"
+end = "EXPORT_SYMBOL(memdup_user);"
+to = "mm/maccess.c"
+after = "EXPORT_SYMBOL_GPL(copy_to_user_nofault);\n"
+
+# --- twin -----------------------------------------------------------------
+
+[[change]]
+id = "twin-kstrdup-nowarn"
+kind = "twin"
+questions = ["twin-string-dup-quiet"]
+path = "mm/util.c"
+begin = "char *kstrdup(const char *s, gfp_t gfp)"
+end = "EXPORT_SYMBOL(kstrdup);"
+rename = { old = "kstrdup", new = "kstrdup_nowarn" }
+edits = [{ find = "__kmemdup_nul(s, strlen(s), gfp)", replace = "__kmemdup_nul(s, strlen(s), gfp | __GFP_NOWARN)" }]
+
+[[change]]
+id = "twin-msleep-killable"
+kind = "twin"
+questions = ["twin-sleep-fatal-signal"]
+path = "kernel/time/sleep_timeout.c"
+begin = "void msleep(unsigned int msecs)"
+end = "EXPORT_SYMBOL(msleep);"
+rename = { old = "msleep", new = "msleep_killable" }
+edits = [
+  { find = "\twhile (timeout)\n\t\ttimeout = schedule_timeout_uninterruptible(timeout);", replace = "\twhile (timeout && !fatal_signal_pending(current))\n\t\ttimeout = schedule_timeout_killable(timeout);" },
+]
+
+[[change]]
+id = "twin-vfs-sync-file-data"
+kind = "twin"
+questions = ["twin-file-data-sync"]
+path = "fs/sync.c"
+begin = "int vfs_sync_file(struct file *file, int datasync)"
+end = "EXPORT_SYMBOL(vfs_sync_file);"
+rename = { old = "vfs_sync_file", new = "vfs_sync_file_data" }
+edits = [
+  { find = "int vfs_sync_file_data(struct file *file, int datasync)", replace = "int vfs_sync_file_data(struct file *file)" },
+  { find = "LLONG_MAX, datasync);", replace = "LLONG_MAX, 1);" },
+]
