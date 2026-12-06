@@ -105,5 +105,16 @@ is already running".
 
 ## Calibration
 
-Baseline arm only, quick panel, at most 7 sandboxes. See
-`evals/inspect/logs/calibration/linux-questions/scorecard.md`.
+Baseline arm only, quick panel (Claude Code on Haiku, Sonnet and Opus), one
+epoch, at most 7 sandboxes. The scorecard is written to
+`evals/inspect/logs/calibration/linux-questions/scorecard.md` (git-ignored).
+
+Round 1 on the changed tree (2026-12-05, 26 changes, 28 questions): 80 of 84
+runs passed (95%), out of band. Opus and Sonnet passed every run; Haiku
+passed 24 of 28. One failure in 84 was the real kernel's answer
+(`remove-copy-fdtable-asserts-size`, where Haiku cited a different
+`BUG_ON` that still exists). Two Haiku failures gave the right definition
+but a name instead of the path the `move` questions ask for, and one named
+a helper next to the right function. With the tree in front of them and a
+location to cite, the models looked before answering: memory sent them to
+the right place, and the source there gave the changed fact.
