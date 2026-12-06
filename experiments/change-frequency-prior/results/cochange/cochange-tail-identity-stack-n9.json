@@ -1,0 +1,738 @@
+[
+ {
+  "id": "identity-stack-pr504-title",
+  "rank": null,
+  "files": [
+   "frontend/scripts/audit-allowlist.mjs",
+   ".github/workflows/security.yml",
+   "Makefile",
+   ".github/dependabot.yml",
+   "docs/local-development.md",
+   ".claude/review-redteam.md",
+   ".github/workflows/osv-scanner.yml",
+   "docs/security.md",
+   ".github/workflows/ci.yml",
+   "frontend/package-lock.json"
+  ]
+ },
+ {
+  "id": "identity-stack-pr486-title",
+  "rank": 1,
+  "files": [
+   "backend/app/models/document.py",
+   ".claude/review-blind.md",
+   "frontend/Dockerfile",
+   ".github/workflows/ci.yml",
+   ".github/workflows/security.yml",
+   "backend/app/models/tenant.py",
+   "backend/app/models/identity/role.py",
+   "backend/app/repositories/user.py",
+   "frontend/src/pages/Dashboard.tsx",
+   "backend/app/dependencies/fga.py"
+  ]
+ },
+ {
+  "id": "identity-stack-pr473-title",
+  "rank": 7,
+  "files": [
+   "infra/ory/modules/ory-oidc-app/main.tf",
+   "infra/ory/modules/ory-oidc-app/variables.tf",
+   "backend/app/middleware/auth.py",
+   "backend/app/middleware/factory.py",
+   "scripts/test-gateway-proxy.sh",
+   "backend/app/routers/protected.py",
+   "infra/ory/README.md",
+   "backend/app/middleware/claims.py",
+   "README.md",
+   "infra/ory/.gitignore"
+  ]
+ },
+ {
+  "id": "identity-stack-pr468-title",
+  "rank": null,
+  "files": [
+   ".claude/review-acceptance.md",
+   ".github/workflows/dependency-review.yml",
+   "backend/scripts/seed_all.py",
+   ".claude/review-diff.patch",
+   "infra/ory/modules/ory-oidc-app/main.tf",
+   ".claude/review-redteam.md",
+   "infra/ory/modules/ory-oidc-app/variables.tf",
+   "docs/security.md",
+   "backend/pyproject.toml",
+   ".github/workflows/codeql.yml"
+  ]
+ },
+ {
+  "id": "identity-stack-pr465-title",
+  "rank": 3,
+  "files": [
+   "backend/app/services/reconciliation.py",
+   "infra/ory/README.md",
+   "infra/fga.tf",
+   "infra/ory/modules/ory-oidc-app/main.tf",
+   ".claude/review-diff.patch",
+   "backend/app/routers/fga.py",
+   "backend/app/services/descope.py",
+   "infra/ory/modules/ory-oidc-app/variables.tf",
+   ".github/workflows/osv-scanner.yml",
+   "backend/app/main.py"
+  ]
+ },
+ {
+  "id": "identity-stack-pr464-title",
+  "rank": 2,
+  "files": [
+   "ralph.yml",
+   ".gitignore",
+   ".claude/review-diff.patch",
+   "frontend/scripts/audit-allowlist.mjs",
+   "backend/scripts/seed_all.py",
+   "backend/scripts/seed_descope.py",
+   ".github/dependabot.yml",
+   "backend/pyproject.toml",
+   "backend/app/main.py",
+   ".claude/task-state.md"
+  ]
+ },
+ {
+  "id": "identity-stack-pr463-title",
+  "rank": 2,
+  "files": [
+   "frontend/src/components/ui/input.tsx",
+   "infra/github.tf",
+   "infra/ory/.gitignore",
+   "backend/tests/integration/conftest.py",
+   ".gitignore",
+   "infra/ory/README.md",
+   "infra/ory/modules/ory-oidc-app/main.tf",
+   "frontend/src/hooks/useApiClient.ts",
+   "infra/ory/modules/ory-oidc-app/variables.tf",
+   "frontend/package-lock.json"
+  ]
+ },
+ {
+  "id": "identity-stack-pr410-title",
+  "rank": 1,
+  "files": [
+   "infra/variables.tf",
+   "infra/access_key.tf",
+   "infra/github.tf",
+   "infra/tenants.tf",
+   "infra/ory/versions.tf",
+   "infra/main.tf",
+   "infra/outputs.tf",
+   "infra/ory/.gitignore",
+   "infra/ory/modules/ory-oidc-app/main.tf",
+   "infra/project.tf"
+  ]
+ },
+ {
+  "id": "identity-stack-pr461-title",
+  "rank": null,
+  "files": [
+   "backend/app/repositories/base.py",
+   "backend/app/repositories/idp_link.py",
+   "backend/app/repositories/assignment.py",
+   ".claude/review-blind.md",
+   "frontend/nginx.conf",
+   "frontend/scripts/audit-allowlist.mjs",
+   ".claude/review-acceptance.md",
+   ".claude/review-security.md",
+   "SECURITY.md",
+   "backend/app/dependencies/identity.py"
+  ]
+ },
+ {
+  "id": "identity-stack-pr461-issue",
+  "rank": null,
+  "files": [
+   ".github/dependabot.yml",
+   ".claude/review-blind.md",
+   "frontend/scripts/audit-allowlist.mjs",
+   "backend/app/middleware/rate_limit.py",
+   "tyk/README.md",
+   "backend/app/middleware/factory.py",
+   "docs/deployment.md",
+   "backend/app/middleware/claims.py",
+   "frontend/Dockerfile",
+   ".github/workflows/security.yml"
+  ]
+ },
+ {
+  "id": "identity-stack-pr459-title",
+  "rank": null,
+  "files": [
+   "frontend/src/pages/AccessKeys.tsx",
+   "infra/ory/modules/ory-oidc-app/variables.tf",
+   "infra/ory/modules/ory-oidc-app/main.tf",
+   "infra/github.tf",
+   "backend/app/routers/attributes.py",
+   "infra/variables.tf",
+   "infra/project.tf",
+   "backend/app/routers/accesskeys.py",
+   "backend/app/middleware/auth.py",
+   "infra/ory/.gitignore"
+  ]
+ },
+ {
+  "id": "identity-stack-pr459-issue",
+  "rank": 1,
+  "files": [
+   "backend/tests/e2e/test_identity_repository_ui.py",
+   "frontend/src/components/ui/sidebar.tsx",
+   "backend/app/services/role.py",
+   "backend/scripts/seed_descope.py",
+   "backend/app/repositories/user.py",
+   "infra/ory/README.md",
+   "backend/app/repositories/role.py",
+   "backend/app/services/reconciliation.py",
+   "backend/app/services/identity_resolution.py",
+   "backend/tests/e2e/helpers/api.py"
+  ]
+ },
+ {
+  "id": "identity-stack-pr456-title",
+  "rank": null,
+  "files": [
+   "frontend/scripts/audit-allowlist.mjs",
+   ".github/dependabot.yml",
+   "backend/pyproject.toml",
+   "backend/app/middleware/factory.py",
+   "docs/security.md",
+   "tyk/apps/saas-backend.json",
+   "backend/app/routers/reconciliation.py",
+   "backend/app/middleware/rate_limit.py",
+   "backend/app/routers/auth.py",
+   "frontend/package-lock.json"
+  ]
+ },
+ {
+  "id": "identity-stack-pr457-title",
+  "rank": 4,
+  "files": [
+   ".github/workflows/dependency-review.yml",
+   ".github/workflows/codeql.yml",
+   ".github/workflows/scorecard.yml",
+   ".github/workflows/ci.yml",
+   ".github/dependabot.yml",
+   "frontend/scripts/audit-allowlist.mjs",
+   "backend/app/models/database.py",
+   "frontend/Dockerfile",
+   ".github/workflows/security.yml",
+   "SECURITY.md"
+  ]
+ },
+ {
+  "id": "identity-stack-pr453-title",
+  "rank": null,
+  "files": [
+   "backend/app/services/descope.py",
+   "backend/app/routers/accesskeys.py",
+   "backend/scripts/seed_all.py",
+   "frontend/src/pages/AccessKeys.tsx",
+   "backend/scripts/cleanup_orphaned_keys.py",
+   "README.md",
+   "infra/access_key.tf",
+   "frontend/src/components/layout/Header.tsx",
+   ".github/workflows/ci.yml",
+   "backend/app/main.py"
+  ]
+ },
+ {
+  "id": "identity-stack-pr453-issue",
+  "rank": null,
+  "files": [
+   "backend/app/repositories/idp_link.py",
+   "backend/app/repositories/base.py",
+   "backend/app/repositories/assignment.py",
+   "backend/scripts/cleanup_orphaned_keys.py",
+   ".claude/review-edge.md",
+   ".claude/review-blind.md",
+   "backend/app/routers/accesskeys.py",
+   "README.md",
+   "backend/app/services/descope.py",
+   "backend/app/dependencies/identity.py"
+  ]
+ },
+ {
+  "id": "identity-stack-pr454-title",
+  "rank": null,
+  "files": [
+   "backend/app/errors/problem_detail.py",
+   "docker-compose.gateway.yml",
+   ".github/dependabot.yml",
+   ".claude/review-blind.md",
+   "frontend/src/components/layout/TenantSwitcher.tsx",
+   "backend/app/services/permission.py",
+   "backend/app/services/role.py",
+   "backend/app/services/tenant.py",
+   "backend/app/services/user.py",
+   "backend/app/errors/__init__.py"
+  ]
+ },
+ {
+  "id": "identity-stack-pr454-issue",
+  "rank": null,
+  "files": [
+   ".claude/review-redteam.md",
+   ".claude/review-acceptance.md",
+   "README.md",
+   ".claude/review-edge.md",
+   "scripts/test-integration-gateway.sh",
+   ".github/workflows/osv-scanner.yml",
+   "scripts/test-gateway-proxy.sh",
+   "backend/migrations/versions/001_baseline_existing_tables.py",
+   ".claude/review-security.md",
+   "infra/main.tf"
+  ]
+ },
+ {
+  "id": "identity-stack-pr452-title",
+  "rank": null,
+  "files": [
+   "frontend/src/App.tsx",
+   "infra/ory/variables.tf",
+   "backend/app/services/descope.py",
+   "infra/ory/environments/dev.tfvars",
+   "tyk/README.md",
+   "infra/ory/main.tf",
+   "frontend/src/hooks/useApiClient.ts",
+   "infra/ory/modules/ory-oidc-app/variables.tf",
+   "infra/ory/modules/ory-oidc-app/main.tf",
+   "infra/ory/.gitignore"
+  ]
+ },
+ {
+  "id": "identity-stack-pr452-issue",
+  "rank": null,
+  "files": [
+   "frontend/src/App.tsx",
+   ".claude/review-acceptance.md",
+   ".github/workflows/dependency-review.yml",
+   ".claude/review-edge.md",
+   ".claude/review-security.md",
+   ".claude/review-blind.md",
+   ".claude/review-diff.patch",
+   ".github/workflows/osv-scanner.yml",
+   "frontend/scripts/audit-allowlist.mjs",
+   ".github/workflows/codeql.yml"
+  ]
+ },
+ {
+  "id": "identity-stack-pr450-title",
+  "rank": 2,
+  "files": [
+   "backend/scripts/cleanup_orphaned_keys.py",
+   "backend/app/routers/accesskeys.py",
+   "frontend/src/pages/AccessKeys.tsx",
+   "infra/access_key.tf",
+   "frontend/src/components/layout/Header.tsx",
+   "backend/scripts/seed_all.py",
+   "backend/app/services/descope.py",
+   "frontend/src/components/layout/AppSidebar.tsx",
+   "README.md",
+   "frontend/src/pages/Dashboard.tsx"
+  ]
+ },
+ {
+  "id": "identity-stack-pr450-issue",
+  "rank": 6,
+  "files": [
+   "infra/ory/modules/ory-oidc-app/main.tf",
+   "backend/scripts/cleanup_orphaned_keys.py",
+   ".claude/review-blind.md",
+   "SECURITY.md",
+   "infra/ory/.gitignore",
+   "backend/app/middleware/auth.py",
+   "frontend/src/pages/AccessKeys.tsx",
+   ".github/workflows/osv-scanner.yml",
+   "backend/app/middleware/factory.py",
+   "infra/ory/README.md"
+  ]
+ },
+ {
+  "id": "identity-stack-pr449-title",
+  "rank": 3,
+  "files": [
+   "backend/app/routers/documents.py",
+   "backend/app/routers/idp_links.py",
+   "backend/app/dependencies/fga.py",
+   "backend/app/routers/fga.py",
+   "backend/app/routers/users.py",
+   "backend/app/routers/accesskeys.py",
+   "backend/app/services/cache_invalidation.py",
+   "backend/app/services/descope.py",
+   "frontend/scripts/audit-allowlist.mjs",
+   "backend/app/routers/tenants.py"
+  ]
+ },
+ {
+  "id": "identity-stack-pr449-issue",
+  "rank": null,
+  "files": [
+   ".claude/review-redteam.md",
+   ".github/workflows/osv-scanner.yml",
+   "backend/app/services/descope.py",
+   "backend/scripts/seed_demo.py",
+   "SECURITY.md",
+   "backend/scripts/seed_all.py",
+   "backend/app/middleware/factory.py",
+   "backend/migrations/versions/001_baseline_existing_tables.py",
+   ".claude/review-edge.md",
+   "backend/tests/unit/test_descope_service.py"
+  ]
+ },
+ {
+  "id": "identity-stack-pr451-title",
+  "rank": 1,
+  "files": [
+   "backend/app/routers/idp_links.py",
+   "backend/scripts/seed_all.py",
+   ".claude/review-redteam.md",
+   "backend/app/models/identity/tenant.py",
+   "backend/app/services/idp_link.py",
+   "backend/scripts/seed_descope.py",
+   "backend/migrations/versions/002_canonical_identity_schema.py",
+   "backend/app/models/identity/user.py",
+   "infra/ory/README.md",
+   "backend/app/routers/documents.py"
+  ]
+ },
+ {
+  "id": "identity-stack-pr451-issue",
+  "rank": 1,
+  "files": [
+   "backend/app/routers/idp_links.py",
+   ".claude/review-redteam.md",
+   ".claude/review-acceptance.md",
+   "backend/scripts/seed_all.py",
+   "backend/app/services/idp_link.py",
+   "backend/scripts/seed_descope.py",
+   ".claude/review-diff.patch",
+   "backend/app/repositories/idp_link.py",
+   "backend/app/models/identity/__init__.py",
+   "backend/app/routers/documents.py"
+  ]
+ },
+ {
+  "id": "identity-stack-pr423-title",
+  "rank": 4,
+  "files": [
+   "infra/ory/versions.tf",
+   "infra/outputs.tf",
+   "infra/variables.tf",
+   "infra/project.tf",
+   "backend/scripts/cleanup_orphaned_keys.py",
+   "docker-compose.yml",
+   "infra/github.tf",
+   "infra/ory/modules/ory-oidc-app/variables.tf",
+   "infra/ory/outputs.tf",
+   "infra/ory/.gitignore"
+  ]
+ },
+ {
+  "id": "identity-stack-pr423-issue",
+  "rank": 2,
+  "files": [
+   "backend/app/routers/protected.py",
+   "infra/project.tf",
+   "infra/github.tf",
+   "docker-compose.yml",
+   ".github/workflows/ci.yml",
+   "backend/tests/integration/conftest.py",
+   "infra/main.tf",
+   "backend/app/middleware/claims.py",
+   "frontend/src/vite-env.d.ts",
+   "backend/app/main.py"
+  ]
+ },
+ {
+  "id": "identity-stack-pr422-title",
+  "rank": 8,
+  "files": [
+   "infra/ory/README.md",
+   "infra/ory/.gitignore",
+   "infra/ory/.terraform.lock.hcl",
+   "infra/ory/modules/ory-oidc-app/versions.tf",
+   "infra/ory/modules/ory-oidc-app/outputs.tf",
+   "infra/ory/main.tf",
+   "infra/main.tf",
+   "infra/ory/versions.tf",
+   "infra/ory/modules/ory-oidc-app/variables.tf",
+   "infra/ory/modules/ory-oidc-app/main.tf"
+  ]
+ },
+ {
+  "id": "identity-stack-pr422-issue",
+  "rank": 7,
+  "files": [
+   "infra/ory/README.md",
+   "infra/ory/.gitignore",
+   "infra/main.tf",
+   ".gitignore",
+   "infra/ory/modules/ory-oidc-app/outputs.tf",
+   "infra/ory/outputs.tf",
+   "infra/ory/versions.tf",
+   "backend/migrations/script.py.mako",
+   "docker-compose.yml",
+   "infra/ory/main.tf"
+  ]
+ },
+ {
+  "id": "identity-stack-pr421-title",
+  "rank": 5,
+  "files": [
+   "infra/ory/versions.tf",
+   "infra/ory/README.md",
+   "infra/ory/main.tf",
+   "infra/ory/.gitignore",
+   "infra/main.tf",
+   "infra/ory/modules/ory-oidc-app/main.tf",
+   "infra/access_key.tf",
+   "infra/outputs.tf",
+   "infra/fga.tf",
+   "infra/ory/modules/ory-oidc-app/variables.tf"
+  ]
+ },
+ {
+  "id": "identity-stack-pr421-issue",
+  "rank": 1,
+  "files": [
+   "infra/main.tf",
+   "backend/migrations/script.py.mako",
+   "backend/scripts/seed_all.py",
+   "infra/ory/README.md",
+   ".github/workflows/codeql.yml",
+   "infra/ory/.gitignore",
+   "docker-compose.yml",
+   "backend/app/logging_config.py",
+   "backend/migrations/versions/003_sync_events.py",
+   "backend/alembic.ini"
+  ]
+ },
+ {
+  "id": "identity-stack-pr435-title",
+  "rank": 3,
+  "files": [
+   "frontend/src/pages/AccessKeys.tsx",
+   "infra/outputs.tf",
+   "infra/access_key.tf",
+   "infra/github.tf",
+   "infra/project.tf",
+   "infra/ory/.gitignore",
+   "infra/ory/modules/ory-oidc-app/main.tf",
+   "backend/app/services/descope.py",
+   "backend/app/routers/accesskeys.py",
+   "frontend/src/pages/Dashboard.tsx"
+  ]
+ },
+ {
+  "id": "identity-stack-pr432-title",
+  "rank": 1,
+  "files": [
+   "infra/variables.tf",
+   "infra/ory/modules/ory-oidc-app/variables.tf",
+   ".github/workflows/ci.yml",
+   ".claude/review-blind.md",
+   "infra/project.tf",
+   "infra/github.tf",
+   "infra/ory/.gitignore",
+   "docs/README.md",
+   "infra/ory/variables.tf",
+   "infra/ory/README.md"
+  ]
+ },
+ {
+  "id": "identity-stack-pr431-title",
+  "rank": 7,
+  "files": [
+   "infra/ory/.gitignore",
+   "infra/ory/.terraform.lock.hcl",
+   "infra/ory/README.md",
+   "infra/github.tf",
+   "infra/ory/modules/ory-oidc-app/variables.tf",
+   "infra/project.tf",
+   ".gitignore",
+   "README.md",
+   "docs/deployment.md",
+   "infra/ory/main.tf"
+  ]
+ },
+ {
+  "id": "identity-stack-pr394-title",
+  "rank": 1,
+  "files": [
+   "backend/app/routers/auth.py",
+   "infra/ory/variables.tf",
+   "infra/ory/modules/ory-oidc-app/variables.tf",
+   "infra/ory/main.tf",
+   "infra/ory/environments/dev.tfvars",
+   "infra/ory/README.md",
+   "infra/ory/modules/ory-oidc-app/main.tf",
+   "frontend/package.json",
+   "backend/scripts/seed_descope.py",
+   "infra/ory/.gitignore"
+  ]
+ },
+ {
+  "id": "identity-stack-pr392-title",
+  "rank": 1,
+  "files": [
+   "frontend/src/hooks/useRBAC.ts",
+   "frontend/src/hooks/useTenants.ts",
+   "frontend/src/pages/Dashboard.tsx",
+   "frontend/src/hooks/usePlanTier.ts",
+   "frontend/src/components/auth/RequirePermission.tsx",
+   "frontend/src/components/auth/RequireRole.tsx",
+   "frontend/src/components/layout/TenantSwitcher.tsx",
+   "frontend/src/pages/FGAManagement.tsx",
+   "frontend/src/pages/TenantSettings.tsx",
+   "frontend/src/pages/RoleManagement.tsx"
+  ]
+ },
+ {
+  "id": "identity-stack-pr433-title",
+  "rank": null,
+  "files": [
+   "backend/app/services/reconciliation.py",
+   ".github/workflows/ci.yml",
+   "backend/scripts/seed_descope.py",
+   ".github/workflows/osv-scanner.yml",
+   "backend/scripts/seed_all.py",
+   "docker-compose.yml",
+   ".claude/review-diff.patch",
+   "frontend/scripts/audit-allowlist.mjs",
+   ".claude/review-blind.md",
+   "backend/app/main.py"
+  ]
+ },
+ {
+  "id": "identity-stack-pr396-title",
+  "rank": null,
+  "files": [
+   "scripts/test-integration-standalone.sh",
+   "scripts/test-integration-gateway.sh",
+   ".claude/review-redteam.md",
+   "frontend/Dockerfile",
+   "frontend/src/vite-env.d.ts",
+   ".github/workflows/codeql.yml",
+   "docker-compose.gateway.yml",
+   "scripts/test-gateway-proxy.sh",
+   "SECURITY.md",
+   "Makefile"
+  ]
+ },
+ {
+  "id": "identity-stack-pr444-title",
+  "rank": null,
+  "files": [
+   ".github/dependabot.yml",
+   "backend/app/dependencies/rbac.py",
+   "backend/app/dependencies/fga.py",
+   "frontend/scripts/audit-allowlist.mjs",
+   "docker-compose.gateway.yml",
+   ".github/workflows/dependency-review.yml",
+   "backend/app/middleware/factory.py",
+   ".claude/review-acceptance.md",
+   "frontend/src/components/layout/TenantSwitcher.tsx",
+   "backend/app/routers/roles.py"
+  ]
+ },
+ {
+  "id": "identity-stack-pr391-title",
+  "rank": 1,
+  "files": [
+   "frontend/src/main.tsx",
+   "infra/ory/README.md",
+   "infra/ory/outputs.tf",
+   "infra/ory/modules/ory-oidc-app/outputs.tf",
+   "frontend/src/vite-env.d.ts",
+   "frontend/package.json",
+   "docker-compose.yml",
+   "infra/ory/modules/ory-oidc-app/main.tf",
+   "frontend/Dockerfile",
+   "infra/ory/.gitignore"
+  ]
+ },
+ {
+  "id": "identity-stack-pr388-title",
+  "rank": 1,
+  "files": [
+   "frontend/package.json",
+   ".github/dependabot.yml",
+   "README.md",
+   ".github/workflows/ci.yml",
+   "frontend/src/main.tsx",
+   "frontend/vite.config.ts",
+   "backend/migrations/script.py.mako",
+   ".github/workflows/codeql.yml",
+   "frontend/scripts/audit-allowlist.mjs",
+   "frontend/package-lock.json"
+  ]
+ },
+ {
+  "id": "identity-stack-pr379-title",
+  "rank": 3,
+  "files": [
+   "infra/ory/versions.tf",
+   "infra/ory/main.tf",
+   "infra/ory/README.md",
+   "infra/ory/modules/ory-oidc-app/main.tf",
+   "infra/ory/modules/ory-oidc-app/outputs.tf",
+   "infra/ory/outputs.tf",
+   "infra/ory/.gitignore",
+   "infra/ory/modules/ory-oidc-app/variables.tf",
+   "infra/project.tf",
+   "infra/ory/variables.tf"
+  ]
+ },
+ {
+  "id": "identity-stack-pr379-issue",
+  "rank": 1,
+  "files": [
+   "infra/ory/README.md",
+   "infra/variables.tf",
+   "infra/ory/modules/ory-oidc-app/main.tf",
+   "docs/security.md",
+   "infra/ory/versions.tf",
+   "infra/github.tf",
+   ".github/workflows/osv-scanner.yml",
+   "SECURITY.md",
+   ".github/workflows/dependency-review.yml",
+   "infra/ory/.gitignore"
+  ]
+ },
+ {
+  "id": "identity-stack-pr372-title",
+  "rank": 3,
+  "files": [
+   "infra/ory/README.md",
+   "infra/ory/main.tf",
+   "backend/app/dependencies/identity.py",
+   "infra/ory/versions.tf",
+   "infra/ory/modules/ory-oidc-app/variables.tf",
+   "infra/ory/modules/ory-oidc-app/outputs.tf",
+   "infra/ory/modules/ory-oidc-app/main.tf",
+   "infra/ory/modules/ory-oidc-app/versions.tf",
+   "infra/ory/outputs.tf",
+   "infra/ory/.gitignore"
+  ]
+ },
+ {
+  "id": "identity-stack-pr371-title",
+  "rank": null,
+  "files": [
+   "infra/ory/README.md",
+   "infra/ory/modules/ory-oidc-app/main.tf",
+   "infra/ory/modules/ory-oidc-app/variables.tf",
+   "backend/app/models/identity/provider.py",
+   "infra/ory/modules/ory-oidc-app/versions.tf",
+   "infra/ory/outputs.tf",
+   "infra/ory/modules/ory-oidc-app/outputs.tf",
+   "infra/ory/variables.tf",
+   "infra/ory/main.tf",
+   "infra/ory/.gitignore"
+  ]
+ }
+]

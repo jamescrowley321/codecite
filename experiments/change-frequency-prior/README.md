@@ -41,8 +41,8 @@ ranks files by how often the *other queries'* PRs changed them, which are
 later than the pinned commit. Built from past commits only, as here, the
 signal doesn't reach that.
 
-Left to try: co-change, files that historically change with the top hits,
-which depends on the query rather than on the repository.
+Co-change, which depends on the query rather than the repository, is tried
+below.
 
 ## Probe
 
@@ -100,6 +100,41 @@ indexed once per tree first and scored as above. Recall@10:
   Semble about 2 s (1.5 to 7 s to index), Codanna about 1.1 s (3.6 to 36 s
   to index). codecite answers in milliseconds.
 
+## Embedding fusion, Semble's way
+
+`fusion.py` embeds every codecite chunk (path plus text) with Semble's static
+model, `minishlab/blink-code-16M-int8` (model2vec), ranks chunks by cosine to
+the query, and fuses that with `codecite search --limit 50` by Semble's rule:
+`alpha * RRF(dense) + (1 - alpha) * RRF(codecite)`, k = 60. At `alpha = 0` it
+reproduces codecite. Recall@10 / Recall@1 (`results/embedding-fusion/`):
+
+| alpha | 0 (codecite) | 0.1 | 0.2 | 0.3 | 0.5 | 1 (dense only) |
+| --- | --- | --- | --- | --- | --- | --- |
+| all five (206) | 0.74 / 0.30 | 0.75 / 0.30 | **0.76** / 0.29 | 0.75 / 0.30 | 0.75 / 0.29 | 0.68 / 0.23 |
+| all but codecite (162) | 0.78 / 0.31 | 0.79 / 0.31 | **0.80** / 0.30 | 0.78 / 0.31 | 0.77 / 0.31 | 0.72 / 0.24 |
+
+- Fusion gains 0.02 Recall@10 at alpha 0.2, 4 queries of 206, with Recall@1
+  flat. Small enough to be noise at this size.
+- The static model alone scores 0.68, level with Semble itself (0.67).
+- Embedding is cheap: 1,400 to 9,900 chunks in 0.03 to 0.8 s on the CPU,
+  with a 16M-parameter model.
+
+## Co-change
+
+`cochange.py` counts, from history up to each pin, how often two files changed
+in one commit (commits over 20 files skipped), and lifts the partners of
+codecite's top 3 files. Two forms (`results/cochange/table.md`):
+
+- **Re-rank**, partners scored `beta * RRF(hit) * P(partner | hit)`: never
+  helps pooled (0.74 at beta 0, 0.73 at best) and costs Recall@1 at every
+  beta (0.30 to 0.17 at beta 0.25), since a top hit's partners outrank it.
+- **Tail**, codecite keeps its first N files and partners fill the rest:
+  0.73 to 0.75 for N from 9 to 7, so within one or two queries of codecite.
+  It lifts codecite's own repository (0.57 to 0.64) and costs identity-stack
+  (0.67 to 0.63).
+
+Neither is worth building on this benchmark.
+
 ## Re-running
 
     cargo build --release --locked -p codecite -p codecite-bench
@@ -114,3 +149,7 @@ Per-query outcomes are in `results/prior-<repo>-a<alpha>.json` and
     REPO=<repo> python3 -I others.py <semble-all|semble-code|codanna> evals/history <trees> <out.json>
 
 Codanna writes `.codanna/` into the tree it indexes, so give it its own copy.
+
+    # Semble's uv tool env has model2vec and numpy
+    $(uv tool dir)/semble/bin/python fusion.py <scratch>/xdg target/release/codecite evals/history results/embedding-fusion 0 0.1 0.2 0.3 0.5 1
+    python3 -I cochange.py results/embedding-fusion evals/history results/cochange 0 0.25 0.5 1 2 4

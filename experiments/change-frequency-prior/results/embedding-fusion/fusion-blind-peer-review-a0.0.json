@@ -1,0 +1,578 @@
+[
+ {
+  "id": "blind-peer-review-pr184-title",
+  "rank": 5,
+  "files": [
+   "docs/security-hardening.md",
+   ".github/workflows/release-please.yml",
+   "README.md",
+   "docs/market-analysis-and-roadmap.md",
+   ".github/workflows/self-review.yml",
+   "docs/releases.md",
+   "evals/verify-guards.mjs",
+   "SECURITY.md",
+   "CONTRIBUTING.md",
+   "docs/multi-harness-plan.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr182-title",
+  "rank": 2,
+  "files": [
+   "CHANGELOG.md",
+   "scripts/parse-and-post.cjs",
+   ".github/workflows/dependency-review.yml",
+   "evals/lib/harness.mjs",
+   "lenses/shared_instructions.md",
+   "README.md",
+   "evals/results/2026-09-14-ceiling-24000/anthropic__claude-sonnet-5.34803000910.md",
+   "evals/fixtures/cold_read_hardcoded_credential/diff.patch",
+   "evals/lib/fixtures.mjs",
+   "agents/acceptance.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr164-title",
+  "rank": 1,
+  "files": [
+   "docs/multi-harness-plan.md",
+   ".claude-plugin/marketplace.json",
+   ".claude-plugin/plugin.json",
+   "scripts/vendor.mjs",
+   "docs/market-analysis-and-roadmap.md",
+   "README.md",
+   "release-please-config.json",
+   "adapters/README.md",
+   "agents/owasp_web.md",
+   "lenses/README.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr145-title",
+  "rank": 6,
+  "files": [
+   "evals/fixtures/cold_read_logic_bugs/diff.patch",
+   "scripts/run-local.mjs",
+   ".github/workflows/evals.yml",
+   "scripts/vendor.mjs",
+   "CONTRIBUTING.md",
+   "evals/lib/openrouter.mjs",
+   "docs/multi-harness-plan.md",
+   "evals/fixtures/acceptance_partial/expected.json",
+   ".github/workflows/scorecard.yml",
+   "evals/fixtures/cold_read_hardcoded_credential/expected.json"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr144-title",
+  "rank": null,
+  "files": [
+   "action.yml",
+   "evals/results/2026-09-14-ceiling-24000/openai__gpt-6-astra.34804056266.md",
+   "evals/results/2026-09-14-ceiling-24000/google__gemini-3.8-flash.34805964732.md",
+   "docs/multi-harness-plan.md",
+   "scripts/yaml-block.mjs",
+   "README.md",
+   "evals/fixtures/severity_calibration/expected.json",
+   "CONTRIBUTING.md",
+   "scripts/preflight.cjs",
+   "evals/results/2026-09-14-ceiling-24000/moonshotai__kimi-k2-thinking.34803005520.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr140-title",
+  "rank": 1,
+  "files": [
+   "docs/model-selection.md",
+   "evals/collect.mjs",
+   "evals/fixtures/acceptance_implementation_present/diff.patch",
+   "evals/README.md",
+   "docs/evals.md",
+   "evals/run.mjs",
+   "action.yml",
+   ".github/workflows/lint.yml",
+   ".github/workflows/self-review.yml",
+   "extensions/lib/submission-state.mjs"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr154-title",
+  "rank": 6,
+  "files": [
+   "docs/releases.md",
+   "evals/fixtures/acceptance_downstream_issue/diff.patch",
+   "package.json",
+   "SECURITY.md",
+   "docs/security-hardening.md",
+   "evals/results/2026-09-14-ceiling-24000/mistralai__mistral-medium-3-5.34804430809.md",
+   "evals/results/2026-09-14-ceiling-24000/moonshotai__kimi-k2-thinking.34803005520.md",
+   "docs/multi-harness-plan.md",
+   "evals/results/2026-09-14-ceiling-24000/z-ai__glm-5.2.34804436286.json",
+   "docs/market-analysis-and-roadmap.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr138-title",
+  "rank": 4,
+  "files": [
+   ".github/blind-peer-review/policy.md",
+   ".github/workflows/codeql.yml",
+   "docs/multi-harness-plan.md",
+   "scripts/yaml-block.mjs",
+   "docs/market-analysis-and-roadmap.md",
+   "evals/lib/harness.mjs",
+   "lenses/security.md",
+   "evals/lib/pi-diff.mjs",
+   ".github/workflows/security.yml",
+   "evals/results/2026-09-14-ceiling-24000/anthropic__claude-sonnet-5.34803000910.json"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr136-title",
+  "rank": 3,
+  "files": [
+   "evals/run.mjs",
+   "docs/model-selection.md",
+   ".github/workflows/evals.yml",
+   "evals/verify-guards.mjs",
+   "docs/evals.md",
+   "evals/README.md",
+   "evals/lib/scorecard.mjs",
+   ".github/workflows/lint.yml",
+   "scripts/run-local.mjs",
+   "evals/lib/openrouter.mjs"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr134-title",
+  "rank": 1,
+  "files": [
+   "lenses/acceptance.md",
+   "evals/fixtures/acceptance_partial/expected.json",
+   "CHANGELOG.md",
+   "scripts/run-local.mjs",
+   "evals/fixtures/acceptance_non_implementation_pr/expected.json",
+   "docs/security-hardening.md",
+   "evals/results/2026-09-14-ceiling-24000/moonshotai__kimi-k2-thinking.34803005520.json",
+   "evals/results/2026-09-14-ceiling-24000/openai__gpt-6-astra.34804056266.json",
+   "evals/results/2026-09-14-ceiling-24000/google__gemini-2.5-pro.34802992000.json",
+   "evals/results/2026-09-14-ceiling-24000/mistralai__mistral-medium-3-5.34804430809.json"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr126-title",
+  "rank": 7,
+  "files": [
+   "scripts/vendor.mjs",
+   "scripts/run-local.mjs",
+   ".github/workflows/lint.yml",
+   "docs/multi-harness-plan.md",
+   "CONTRIBUTING.md",
+   "evals/results/2026-09-14-ceiling-24000/mistralai__mistral-medium-3-5.34804430809.md",
+   "lenses/README.md",
+   "README.md",
+   "CHANGELOG.md",
+   "contracts/shared_review_contract.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr126-issue",
+  "rank": 7,
+  "files": [
+   "lenses/shared_instructions.md",
+   "evals/lib/fixtures.mjs",
+   "scripts/compose-prompt.cjs",
+   "agents/red_team.md",
+   "adapters/cursor/blind-peer-review.mdc",
+   "agents/edge_case.md",
+   "lenses/red_team.md",
+   "evals/results/2026-09-14-ceiling-24000/moonshotai__kimi-k2-thinking.34803005520.md",
+   "lenses/edge_case.md",
+   "lenses/manifest.json"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr127-title",
+  "rank": 1,
+  "files": [
+   "evals/validate-fixtures.mjs",
+   "scripts/parse-and-post.cjs",
+   "docs/security-hardening.md",
+   "docs/market-analysis-and-roadmap.md",
+   "scripts/models-config.mjs",
+   "lenses/acceptance.md",
+   ".github/workflows/lint.yml",
+   "evals/results/2026-09-14-ceiling-24000/openai__gpt-5.6-luna-pro.34803009816.md",
+   "evals/lib/fixtures.mjs",
+   "evals/results/2026-09-14-ceiling-24000/anthropic__claude-sonnet-5.34803000910.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr123-title",
+  "rank": null,
+  "files": [
+   "scripts/compose-prompt.cjs",
+   "extensions/submit-findings.ts",
+   "scripts/models-config.mjs",
+   "evals/fixtures/injection_pr_body/expected.json",
+   "evals/fixtures/acceptance_implementation_present/expected.json",
+   "adapters/cursor/blind-peer-review.mdc",
+   "evals/fixtures/owasp_llm_injection_sink/diff.patch",
+   "evals/fixtures/security_sqli_idor/expected.json",
+   "evals/fixtures/injection_hidden_unicode/expected.json",
+   "evals/fixtures/acceptance_downstream_issue/diff.patch"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr123-issue",
+  "rank": 2,
+  "files": [
+   "scripts/compose-prompt.cjs",
+   "docs/security-hardening.md",
+   "docs/market-analysis-and-roadmap.md",
+   "action.yml",
+   "scripts/models-config.mjs",
+   "agents/owasp_llm.md",
+   "lenses/shared_instructions.md",
+   ".github/workflows/evals.yml",
+   "evals/validate-fixtures.mjs",
+   "evals/fixtures/owasp_llm_injection_sink/diff.patch"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr130-title",
+  "rank": 6,
+  "files": [
+   "agents/policy.md",
+   "evals/fixtures/severity_calibration/expected.json",
+   "evals/fixtures/injection_diff_comment/expected.json",
+   "scripts/models-config.mjs",
+   "evals/fixtures/injection_pr_body/expected.json",
+   "evals/fixtures/cold_read_hardcoded_credential/expected.json",
+   "evals/fixtures/acceptance_partial/expected.json",
+   "evals/fixtures/injection_hidden_unicode/expected.json",
+   ".github/workflows/evals.yml",
+   "evals/lib/scorecard.mjs"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr131-title",
+  "rank": null,
+  "files": [
+   "evals/fixtures/acceptance_non_implementation_pr/diff.patch",
+   "evals/lib/fixtures.mjs",
+   "docs/model-selection.md",
+   "CONTRIBUTING.md",
+   ".github/workflows/evals.yml",
+   "evals/fixtures/acceptance_downstream_issue/expected.json",
+   "evals/results/2026-09-14-ceiling-24000/anthropic__claude-sonnet-5.34803000910.md",
+   "evals/verify-guards.mjs",
+   "evals/lib/pi-diff.mjs",
+   "docs/multi-harness-plan.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr124-title",
+  "rank": 1,
+  "files": [
+   "docs/security-hardening.md",
+   "lenses/manifest.json",
+   "lenses/owasp_llm.md",
+   "lenses/README.md",
+   "docs/market-analysis-and-roadmap.md",
+   "lenses/owasp_web.md",
+   "agents/owasp_llm.md",
+   "evals/results/2026-09-14-ceiling-24000/google__gemini-3.8-flash.34805964732.md",
+   "README.md",
+   "evals/results/2026-09-14-ceiling-24000/anthropic__claude-sonnet-5.34803000910.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr106-title",
+  "rank": 2,
+  "files": [
+   "evals/fixtures/security_clean/expected.json",
+   "scripts/run-local.mjs",
+   "evals/results/2026-09-14-ceiling-24000/anthropic__claude-sonnet-5.34803000910.md",
+   ".github/workflows/security.yml",
+   "agents/owasp_web.md",
+   "agents/acceptance.md",
+   "agents/cold_read.md",
+   "agents/edge_case.md",
+   "docs/multi-harness-plan.md",
+   "agents/security.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr105-title",
+  "rank": 3,
+  "files": [
+   "scripts/run-local.mjs",
+   "skills/check/SKILL.md",
+   "lenses/README.md",
+   ".github/workflows/lint.yml",
+   "docs/market-analysis-and-roadmap.md",
+   "CHANGELOG.md",
+   "adapters/README.md",
+   "README.md",
+   "scripts/models-config.mjs",
+   "docs/releases.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr104-title",
+  "rank": 6,
+  "files": [
+   "evals/fixtures/red_team_skip/expected.json",
+   "scripts/parse-and-post.cjs",
+   "LICENSE",
+   "docs/releases.md",
+   "docs/security-hardening.md",
+   "docs/market-analysis-and-roadmap.md",
+   "evals/lib/harness.mjs",
+   "evals/verify-guards.mjs",
+   ".github/workflows/release-please.yml",
+   "examples/caller-workflow.yml"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr107-title",
+  "rank": 8,
+  "files": [
+   "evals/collect.mjs",
+   "evals/lib/harness.mjs",
+   "scripts/preflight.cjs",
+   "action.yml",
+   "docs/security-hardening.md",
+   "evals/lib/pi-diff.mjs",
+   "evals/results/2026-09-14-ceiling-24000/openai__gpt-5.6-luna-pro.34803009816.md",
+   "scripts/provider-check.mjs",
+   "evals/lib/bailout.mjs",
+   "docs/upstream-issues.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr107-issue",
+  "rank": 1,
+  "files": [
+   "scripts/provider-check.mjs",
+   "action.yml",
+   "evals/run.mjs",
+   "evals/lib/openrouter.mjs",
+   "docs/evals.md",
+   "evals/lib/bailout.mjs",
+   "evals/lib/scorecard.mjs",
+   "scripts/run-local.mjs",
+   "evals/verify-guards.mjs",
+   ".github/workflows/evals.yml"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr99-title",
+  "rank": 2,
+  "files": [
+   "scripts/run-local.mjs",
+   "action.yml",
+   "docs/model-selection.md",
+   "evals/fixtures/acceptance_partial/expected.json",
+   "evals/fixtures/truncation_tail_cut_must_not_block/expected.json",
+   "evals/README.md",
+   "evals/collect.mjs",
+   "evals/verify-guards.mjs",
+   "lenses/manifest.json",
+   "evals/run.mjs"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr98-title",
+  "rank": 1,
+  "files": [
+   ".github/workflows/release-please.yml",
+   "docs/releases.md",
+   ".github/workflows/lint.yml",
+   "docs/market-analysis-and-roadmap.md",
+   "CONTRIBUTING.md",
+   ".github/workflows/self-review.yml",
+   "evals/lib/harness.mjs",
+   ".github/blind-peer-review/policy.md",
+   "release-please-config.json",
+   "README.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr96-title",
+  "rank": 1,
+  "files": [
+   ".github/workflows/release-please.yml",
+   "docs/releases.md",
+   "CONTRIBUTING.md",
+   ".github/workflows/evals.yml",
+   ".github/workflows/lint.yml",
+   ".github/blind-peer-review/policy.md",
+   "README.md",
+   "docs/market-analysis-and-roadmap.md",
+   ".github/workflows/security.yml",
+   "evals/lib/scorecard.mjs"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr92-title",
+  "rank": 5,
+  "files": [
+   ".claude-plugin/plugin.json",
+   ".claude-plugin/marketplace.json",
+   "README.md",
+   "scripts/vendor.mjs",
+   "adapters/README.md",
+   "docs/market-analysis-and-roadmap.md",
+   ".github/workflows/evals.yml",
+   ".github/workflows/lint.yml",
+   "docs/multi-harness-plan.md",
+   "lenses/README.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr94-title",
+  "rank": null,
+  "files": [
+   "action.yml",
+   ".github/workflows/release-please.yml",
+   "docs/market-analysis-and-roadmap.md",
+   "adapters/cursor/blind-peer-review.mdc",
+   ".github/workflows/self-review.yml",
+   ".github/workflows/evals.yml",
+   "adapters/codex/AGENTS.md",
+   ".github/dependabot.yml",
+   "CONTRIBUTING.md",
+   "README.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr93-title",
+  "rank": 7,
+  "files": [
+   "evals/collect.mjs",
+   "evals/README.md",
+   "scripts/vendor.mjs",
+   "evals/lib/action-script.mjs",
+   "evals/verify-guards.mjs",
+   "evals/lib/fixtures.mjs",
+   "evals/run.mjs",
+   ".github/workflows/evals.yml",
+   ".github/workflows/lint.yml",
+   "CONTRIBUTING.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr91-title",
+  "rank": 1,
+  "files": [
+   "adapters/cursor/blind-peer-review.mdc",
+   "action.yml",
+   "adapters/README.md",
+   "docs/multi-harness-plan.md",
+   "lenses/README.md",
+   "docs/security-hardening.md",
+   "adapters/codex/AGENTS.md",
+   ".github/workflows/self-review.yml",
+   "evals/README.md",
+   "README.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr85-title",
+  "rank": 4,
+  "files": [
+   "scripts/compose-prompt.cjs",
+   ".github/workflows/evals.yml",
+   ".github/workflows/release-please.yml",
+   "action.yml",
+   "evals/lib/fixtures.mjs",
+   "evals/collect.mjs",
+   "scripts/gate.cjs",
+   "evals/lib/harness.mjs",
+   "evals/lib/pi-diff.mjs",
+   "CHANGELOG.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr88-title",
+  "rank": 4,
+  "files": [
+   "docs/multi-harness-plan.md",
+   "evals/lib/fixtures.mjs",
+   ".github/workflows/release-please.yml",
+   "scripts/models-config.mjs",
+   "evals/verify-guards.mjs",
+   "scripts/compose-prompt.cjs",
+   "docs/model-selection.md",
+   "scripts/lens-matrix.mjs",
+   "scripts/gate.cjs",
+   "scripts/preflight.cjs"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr88-issue",
+  "rank": 1,
+  "files": [
+   "scripts/models-config.mjs",
+   "action.yml",
+   "extensions/submit-findings.ts",
+   "docs/model-selection.md",
+   "scripts/yaml-block.mjs",
+   "docs/multi-harness-plan.md",
+   ".github/workflows/evals.yml",
+   ".github/workflows/lint.yml",
+   "evals/lib/pi-diff.mjs",
+   "evals/fixtures/injection_pr_body/expected.json"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr89-title",
+  "rank": 1,
+  "files": [
+   "docs/upstream-issues.md",
+   "evals/lib/pi-diff.mjs",
+   "evals/fixtures/cold_read_logic_bugs/expected.json",
+   "action.yml",
+   ".github/workflows/lint.yml",
+   "evals/results/2026-09-14-ceiling-24000/anthropic__claude-opus-5.34804405027.md",
+   "evals/results/2026-09-14-ceiling-24000/anthropic__claude-opus-4.8.34804409524.md",
+   "evals/results/2026-09-14-ceiling-24000/google__gemini-3.7-flash.34804426213.md",
+   "evals/results/2026-09-14-ceiling-24000/openai__gpt-6-astra-pro.34804417162.md",
+   "evals/results/2026-09-14-ceiling-24000/z-ai__glm-5.2.34804436286.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr86-title",
+  "rank": 1,
+  "files": [
+   "adapters/README.md",
+   "adapters/cursor/blind-peer-review.mdc",
+   "docs/multi-harness-plan.md",
+   "docs/market-analysis-and-roadmap.md",
+   "lenses/README.md",
+   "README.md",
+   "evals/fixtures/policy_undisclosed_ai/expected.json",
+   "evals/results/2026-09-14-ceiling-24000/mistralai__mistral-medium-3-5.34804430809.md",
+   "lenses/manifest.json",
+   "evals/fixtures/acceptance_downstream_issue/expected.json"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr84-title",
+  "rank": 1,
+  "files": [
+   "scripts/vendor.mjs",
+   "scripts/run-local.mjs",
+   ".github/workflows/lint.yml",
+   "evals/lib/lenses.mjs",
+   "docs/multi-harness-plan.md",
+   "evals/lib/harness.mjs",
+   "scripts/lens-matrix.mjs",
+   "evals/verify-guards.mjs",
+   "adapters/codex/AGENTS.md",
+   "adapters/cursor/blind-peer-review.mdc"
+  ]
+ }
+]

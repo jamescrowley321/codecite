@@ -1,0 +1,514 @@
+[
+ {
+  "id": "terraform-provider-descope-pr235-title",
+  "rank": 1,
+  "files": [
+   "go.mod",
+   ".pre-commit-config.yaml",
+   ".github/dependabot.yml",
+   "CLAUDE.md",
+   ".github/workflows/security.yml",
+   "release-please-config.json",
+   ".github/actions/ci/build/action.yml",
+   "tools/gpg-setup/main.go",
+   "Makefile",
+   "tools/terragen/docgen/parse.go"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr227-title",
+  "rank": 2,
+  "files": [
+   ".github/dependabot.yml",
+   ".github/workflows/codeql.yml",
+   ".github/workflows/ci.yml",
+   ".pre-commit-config.yaml",
+   ".github/actions/ci/build/action.yml",
+   "docs/testing.md",
+   "go.mod",
+   ".github/actions/ci/setup/action.yml",
+   ".github/workflows/security.yml",
+   ".github/actions/ci/lint/action.yml"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr221-title",
+  "rank": null,
+  "files": [
+   "CONTRIBUTING.md",
+   "Makefile",
+   "CLAUDE.md",
+   ".github/workflows/ci.yml",
+   ".github/actions/ci/lint/action.yml",
+   "internal/docs/docs.go",
+   "templates/resources/descoper.md.tmpl",
+   ".github/actions/ci/lint/golangci.yml",
+   ".github/actions/ci/build/action.yml",
+   "docs/architecture/oauth2-oidc-mapping.md"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr210-title",
+  "rank": 1,
+  "files": [
+   "tools/testcleanup/main.go",
+   "README.md",
+   "internal/README.md",
+   "docs/testing.md",
+   "Makefile",
+   "tools/testacc/testing.go",
+   "internal/resources/tenant.go",
+   "internal/models/accesskey/convert.go",
+   "tools/testacc/resource.go",
+   "internal/resources/fgaschema.go"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr218-title",
+  "rank": null,
+  "files": [
+   "docs/testing.md",
+   "README.md",
+   "tools/testacc/testing.go",
+   "Makefile",
+   "internal/models/README.md",
+   ".github/workflows/ci.yml",
+   "CONTRIBUTING.md",
+   "internal/resources/fgaschema.go",
+   "internal/models/fga/schema.go",
+   "docs/resources/fga_schema.md"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr218-issue",
+  "rank": 3,
+  "files": [
+   ".github/workflows/ci.yml",
+   "docs/testing.md",
+   "tests/integration/fgaschema_test.go",
+   "README.md",
+   "docs/resources/fga_schema.md",
+   "tests/integration/harness.go",
+   "internal/resources/fgaschema.go",
+   "Makefile",
+   "internal/provider/provider.go",
+   "tools/testcleanup/main.go"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr217-title",
+  "rank": 1,
+  "files": [
+   "CONTRIBUTING.md",
+   "CLAUDE.md",
+   ".github/actions/ci/lint/action.yml",
+   ".github/workflows/ci.yml",
+   ".github/actions/ci/build/action.yml",
+   "Makefile",
+   ".github/actions/ci/lint/golangci.yml",
+   ".github/workflows/release.yml",
+   "docs/testing.md",
+   ".github/workflows/security.yml"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr203-title",
+  "rank": 2,
+  "files": [
+   "internal/models/helpers/handler_test.go",
+   "internal/models/helpers/references_test.go",
+   ".github/actions/ci/lint/golangci.yml",
+   "tools/testacc/testing.go",
+   "internal/models/attrs/objattr/object.go",
+   "tools/testacc/resource.go",
+   "tools/terragen/utils/json_test.go",
+   "internal/models/helpers/references.go",
+   "internal/models/helpers/model.go",
+   "internal/models/ssoapplication/convert_test.go"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr196-title",
+  "rank": 5,
+  "files": [
+   "CLAUDE.md",
+   "SECURITY.md",
+   "release-please-config.json",
+   "docs/testing.md",
+   "go.mod",
+   "CONTRIBUTING.md",
+   "terraform-registry-manifest.json",
+   "Makefile",
+   "internal/models/helpers/version.go",
+   ".goreleaser.yml"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr194-title",
+  "rank": 2,
+  "files": [
+   "README.md",
+   "docs/index.md",
+   "docs/architecture/descope-model.md",
+   "templates/index.md.tmpl",
+   "internal/docs/docs.go",
+   "docs/guides/quickstart.md",
+   "templates/guides/quickstart.md.tmpl",
+   "docs/architecture/auth-flows.md",
+   "docs/resources/project.md",
+   "docs/resources/role.md"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr189-title",
+  "rank": 1,
+  "files": [
+   ".goreleaser.yml",
+   ".github/workflows/release-please.yml",
+   ".github/workflows/release.yml",
+   ".release-please-manifest.json",
+   "release-please-config.json",
+   "docs/testing.md",
+   ".github/actions/ci/build/action.yml",
+   ".github/actions/ci/setup/action.yml",
+   ".github/dependabot.yml",
+   ".github/actions/ci/lint/action.yml"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr185-title",
+  "rank": 5,
+  "files": [
+   "CLAUDE.md",
+   ".pre-commit-config.yaml",
+   ".github/dependabot.yml",
+   "release-please-config.json",
+   "go.mod",
+   ".github/workflows/release.yml",
+   "internal/models/helpers/version.go",
+   "CONTRIBUTING.md",
+   "Makefile",
+   "terraform-registry-manifest.json"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr181-title",
+  "rank": 1,
+  "files": [
+   ".github/workflows/security.yml",
+   "docs/testing.md",
+   "SECURITY.md",
+   ".snyk",
+   "CONTRIBUTING.md",
+   "sonar-project.properties",
+   "release-please-config.json",
+   "CLAUDE.md",
+   ".github/dependabot.yml",
+   ".github/actions/ci/lint/golangci.yml"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr178-title",
+  "rank": 1,
+  "files": [
+   ".github/workflows/security.yml",
+   ".github/dependabot.yml",
+   ".github/actions/ci/setup/action.yml",
+   "docs/testing.md",
+   ".github/actions/ci/lint/action.yml",
+   "CLAUDE.md",
+   ".github/actions/ci/lint/golangci.yml",
+   "release-please-config.json",
+   ".github/actions/ci/build/action.yml",
+   "SECURITY.md"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr171-title",
+  "rank": 4,
+  "files": [
+   ".github/dependabot.yml",
+   "docs/testing.md",
+   ".pre-commit-config.yaml",
+   "go.mod",
+   ".github/actions/ci/leaks/action.yml",
+   ".github/actions/ci/setup/action.yml",
+   ".github/actions/ci/lint/action.yml",
+   ".github/workflows/release.yml",
+   ".github/workflows/security.yml",
+   ".github/actions/ci/build/action.yml"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr170-title",
+  "rank": 1,
+  "files": [
+   ".github/workflows/release.yml",
+   "docs/testing.md",
+   "release-please-config.json",
+   ".github/workflows/release-please.yml",
+   "CLAUDE.md",
+   ".github/actions/ci/build/action.yml",
+   ".release-please-manifest.json",
+   ".github/workflows/ci.yml",
+   ".github/actions/ci/setup/action.yml",
+   ".github/dependabot.yml"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr156-title",
+  "rank": 2,
+  "files": [
+   "internal/docs/docs.go",
+   "internal/resources/inbound_application.go",
+   "docs/resources/inbound_application.md",
+   "docs/raw/inboundapp/inboundapp.md",
+   "tools/testacc/resource.go",
+   "internal/entities/inboundapp.go",
+   "README.md",
+   "SECURITY.md",
+   "internal/infra/providerdata.go",
+   "docs/architecture/oauth2-oidc-mapping.md"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr155-title",
+  "rank": 3,
+  "files": [
+   "SECURITY.md",
+   "README.md",
+   ".github/workflows/security.yml",
+   ".github/workflows/ci.yml",
+   "internal/models/helpers/references.go",
+   ".github/actions/ci/setup/action.yml",
+   ".github/dependabot.yml",
+   ".github/actions/ci/build/action.yml",
+   "internal/infra/client.go",
+   "docs/testing.md"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr151-title",
+  "rank": null,
+  "files": [
+   "SECURITY.md",
+   ".github/dependabot.yml",
+   "README.md",
+   "CLAUDE.md",
+   "internal/models/helpers/references.go",
+   "docs/testing.md",
+   "internal/models/project/authentication/otp.go",
+   "internal/resources/fgaschema.go",
+   "CONTRIBUTING.md",
+   "internal/models/project/project.go"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr142-title",
+  "rank": 2,
+  "files": [
+   "docs/testing.md",
+   ".github/dependabot.yml",
+   "CONTRIBUTING.md",
+   ".github/workflows/ci.yml",
+   "CLAUDE.md",
+   ".github/actions/ci/lint/golangci.yml",
+   ".github/actions/ci/build/action.yml",
+   "release-please-config.json",
+   "tools/terragen/main.go",
+   ".github/actions/ci/leaks/action.yml"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr141-title",
+  "rank": 2,
+  "files": [
+   ".github/actions/ci/build/action.yml",
+   ".github/actions/ci/setup/action.yml",
+   "docs/testing.md",
+   ".github/actions/ci/lint/action.yml",
+   "README.md",
+   ".github/workflows/ci.yml",
+   ".github/actions/ci/leaks/action.yml",
+   "SECURITY.md",
+   "internal/models/helpers/references.go",
+   ".github/dependabot.yml"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr140-title",
+  "rank": null,
+  "files": [
+   "README.md",
+   "SECURITY.md",
+   ".github/dependabot.yml",
+   "internal/models/helpers/references.go",
+   "internal/infra/client.go",
+   "internal/models/helpers/model.go",
+   "internal/models/project/authentication/otp.go",
+   "internal/models/project/authentication/magiclink.go",
+   "internal/models/project/authentication/password.go",
+   "internal/models/project/settings/invite.go"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr139-title",
+  "rank": 1,
+  "files": [
+   ".github/workflows/codeql.yml",
+   ".github/actions/ci/setup/action.yml",
+   ".github/workflows/security.yml",
+   ".github/actions/ci/lint/action.yml",
+   ".github/actions/ci/build/action.yml",
+   ".github/workflows/ci.yml",
+   ".github/dependabot.yml",
+   ".pre-commit-config.yaml",
+   "go.mod",
+   "release-please-config.json"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr136-title",
+  "rank": 2,
+  "files": [
+   "CLAUDE.md",
+   ".gitignore",
+   "tools/terragen/conngen/parse.go",
+   "CONTRIBUTING.md",
+   "internal/models/helpers/references.go",
+   ".github/workflows/release.yml",
+   ".goreleaser.yml",
+   "docs/testing.md",
+   "tools/gpg-setup/main.go",
+   ".github/actions/ci/lint/action.yml"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr129-title",
+  "rank": 1,
+  "files": [
+   "tests/integration/harness.go",
+   "docs/testing.md",
+   "tests/integration/project_settings_test.go",
+   "tools/testcleanup/main.go",
+   "docs/resources/fga_schema.md",
+   "CLAUDE.md",
+   "CONTRIBUTING.md",
+   "tests/integration/project_test.go",
+   "internal/models/README.md",
+   "internal/resources/project.go"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr127-title",
+  "rank": 2,
+  "files": [
+   ".github/actions/ci/lint/action.yml",
+   ".github/workflows/release-please.yml",
+   ".github/workflows/codeql.yml",
+   ".github/workflows/ci.yml",
+   ".github/workflows/security.yml",
+   ".github/actions/ci/build/action.yml",
+   ".github/actions/ci/setup/action.yml",
+   "README.md",
+   "CONTRIBUTING.md",
+   ".github/workflows/scorecard.yml"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr125-title",
+  "rank": 1,
+  "files": [
+   ".github/workflows/release-please.yml",
+   ".github/workflows/release.yml",
+   "tools/gpg-setup/main.go",
+   ".pre-commit-config.yaml",
+   ".github/workflows/ci.yml",
+   ".github/actions/ci/build/action.yml",
+   ".github/actions/ci/lint/action.yml",
+   "CONTRIBUTING.md",
+   "docs/testing.md",
+   "release-please-config.json"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr124-title",
+  "rank": 1,
+  "files": [
+   ".github/workflows/release.yml",
+   "docs/testing.md",
+   "internal/models/helpers/references.go",
+   "release-please-config.json",
+   "CONTRIBUTING.md",
+   ".github/workflows/ci.yml",
+   "internal/models/project/authorization/role.go",
+   ".github/actions/ci/lint/golangci.yml",
+   "internal/models/project/settings/settings.go",
+   ".github/actions/ci/build/action.yml"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr122-title",
+  "rank": 1,
+  "files": [
+   ".github/workflows/release-please.yml",
+   ".github/workflows/release.yml",
+   "docs/testing.md",
+   ".goreleaser.yml",
+   ".release-please-manifest.json",
+   ".github/workflows/ci.yml",
+   ".github/actions/ci/leaks/action.yml",
+   ".github/actions/ci/lint/action.yml",
+   "CLAUDE.md",
+   ".github/actions/ci/lint/golangci.yml"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr120-title",
+  "rank": null,
+  "files": [
+   "internal/docs/docs.go",
+   "docs/resources/project.md",
+   "internal/README.md",
+   "CONTRIBUTING.md",
+   "internal/models/project/connectors/coralogix.go",
+   "internal/models/project/connectors/datadog.go",
+   "internal/models/project/connectors/googlecloudlogging.go",
+   "tools/terragen/conngen/field.go",
+   "internal/models/project/connectors/splunk.go",
+   "internal/models/project/connectors/sumologic.go"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr119-title",
+  "rank": 1,
+  "files": [
+   "docs/index.md",
+   "tools/terragen/schema/schema.go",
+   "internal/models/helpers/handler.go",
+   "CONTRIBUTING.md",
+   "tools/terragen/main.go",
+   "internal/resources/project.go",
+   "internal/docs/docs.go",
+   "internal/models/helpers/references.go",
+   "internal/resources/management_key.go",
+   "internal/resources/descoper.go"
+  ]
+ },
+ {
+  "id": "terraform-provider-descope-pr117-title",
+  "rank": 1,
+  "files": [
+   ".github/workflows/release.yml",
+   "docs/testing.md",
+   ".goreleaser.yml",
+   "release-please-config.json",
+   "CLAUDE.md",
+   ".github/workflows/release-please.yml",
+   "internal/README.md",
+   ".release-please-manifest.json",
+   "internal/resources/fgaschema.go",
+   "CONTRIBUTING.md"
+  ]
+ }
+]
