@@ -1,0 +1,52 @@
+{
+ "model": "potion-retrieval-32M",
+ "load_s": 0.55,
+ "repos": {
+  "blind-peer-review": {
+   "chunks": 1382,
+   "dim": 512,
+   "seconds": 0.38,
+   "s_per_1k": 0.28,
+   "float32_bytes": 2830336,
+   "int8_bytes": 707584,
+   "db_bytes": 3330048
+  },
+  "codecite": {
+   "chunks": 2233,
+   "dim": 512,
+   "seconds": 0.01,
+   "s_per_1k": 0.01,
+   "float32_bytes": 4573184,
+   "int8_bytes": 1143296,
+   "db_bytes": 4943872
+  },
+  "identity-model": {
+   "chunks": 9910,
+   "dim": 512,
+   "seconds": 0.1,
+   "s_per_1k": 0.01,
+   "float32_bytes": 20295680,
+   "int8_bytes": 5073920,
+   "db_bytes": 14999552
+  },
+  "identity-stack": {
+   "chunks": 3723,
+   "dim": 512,
+   "seconds": 0.03,
+   "s_per_1k": 0.01,
+   "float32_bytes": 7624704,
+   "int8_bytes": 1906176,
+   "db_bytes": 5890048
+  },
+  "terraform-provider-descope": {
+   "chunks": 3830,
+   "dim": 512,
+   "seconds": 0.02,
+   "s_per_1k": 0.01,
+   "float32_bytes": 7843840,
+   "int8_bytes": 1960960,
+   "db_bytes": 5017600
+  }
+ },
+ "cpu": 22
+}
