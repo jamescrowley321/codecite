@@ -2,3 +2,243 @@
 # nothing in their answers. Check with `python -m codecite_evals.describe check <clone-root>`.
 
 corpus = "history-terraform-provider-descope"
+
+[[query]]
+id = "terraform-provider-descope-d01"
+class = "describe"
+text = "How are momentary overload and 5xx answers from the vendor's interface repeated, waiting as long as the reply's hint suggests?"
+answers = ["internal/infra/retry.go"]
+
+[[query]]
+id = "terraform-provider-descope-d02"
+class = "describe"
+text = "Where does a vendor error code for bad input get unwrapped into wording a person can understand?"
+answers = ["internal/infra/errors.go"]
+
+[[query]]
+id = "terraform-provider-descope-d03"
+class = "describe"
+text = "How is the amount of detail printed from backend replies controlled by how verbose the logging is?"
+answers = ["internal/infra/debug.go"]
+
+[[query]]
+id = "terraform-provider-descope-d04"
+class = "describe"
+text = "How does the home-grown caller for the vendor's infrastructure endpoints make, fetch, amend and remove entities, keeping one connection per workspace?"
+answers = ["internal/infra/client.go"]
+
+[[query]]
+id = "terraform-provider-descope-d05"
+class = "describe"
+text = "When a computed attribute is still undetermined during preview, how do we reuse its earlier value only when that is safe?"
+answers = ["internal/models/helpers/unknown.go"]
+
+[[query]]
+id = "terraform-provider-descope-d06"
+class = "describe"
+text = "How do items like connectors, roles, templates and lists refer to one another by label in configuration while the backend uses identifiers?"
+answers = ["internal/models/helpers/references.go"]
+
+[[query]]
+id = "terraform-provider-descope-d07"
+class = "describe"
+text = "How does a fetch that follows adoption of pre-existing infrastructure differ from an ordinary refresh when deciding whether blank entries may be filled in?"
+answers = ["internal/models/helpers/import.go"]
+
+[[query]]
+id = "terraform-provider-descope-d08"
+class = "describe"
+text = "How is a user warned that their extension is out of date when the vendor speaks a newer schema revision?"
+answers = ["internal/models/helpers/version.go"]
+
+[[query]]
+id = "terraform-provider-descope-d09"
+class = "describe"
+text = "Where do we pair up entries of a collection between the proposal and the saved snapshot using identifying labels, falling back to titles for older setups?"
+answers = ["internal/models/attrs/listattr/match.go"]
+
+[[query]]
+id = "terraform-provider-descope-d10"
+class = "describe"
+text = "How do we avoid spurious differences when one side says ninety ticks and the other says a minute and a half?"
+answers = ["internal/models/attrs/durationattr/duration.go"]
+
+[[query]]
+id = "terraform-provider-descope-d11"
+class = "describe"
+text = "How are the custom field kinds built so that nested records and collections of records can be modelled generically?"
+answers = ["internal/models/attrs/types/objtype/type.go", "internal/models/attrs/types/listtype/type.go"]
+
+[[query]]
+id = "terraform-provider-descope-d12"
+class = "describe"
+text = "What handles activating and deactivating a programmatic credential, and keeps intended entries for properties the backend does not repeat back?"
+answers = ["internal/resources/access_key.go"]
+
+[[query]]
+id = "terraform-provider-descope-d13"
+class = "describe"
+text = "Why does dropping the authorisation blueprint only forget it locally instead of erasing it remotely?"
+answers = ["internal/resources/fgaschema.go"]
+
+[[query]]
+id = "terraform-provider-descope-d14"
+class = "describe"
+text = "How is single sign-on set up by reserving a place first, then choosing a flavour, then fetching it back, and how is a flavour guessed when adopting a setup that predates the tool?"
+answers = ["internal/resources/sso.go"]
+
+[[query]]
+id = "terraform-provider-descope-d15"
+class = "describe"
+text = "How is a customer organisation built with a chosen identifier that may be omitted and a baseline set of job functions that are compared whatever sequence they are listed in?"
+answers = ["internal/resources/tenant.go"]
+
+[[query]]
+id = "terraform-provider-descope-d16"
+class = "describe"
+text = "What rule insists that an administrator account either be a firm-wide boss or carry at minimum one grant?"
+answers = ["internal/models/descoper/rbac.go"]
+
+[[query]]
+id = "terraform-provider-descope-d17"
+class = "describe"
+text = "How is a whole workspace dump exposed so its contents can be consumed elsewhere in the same codebase?"
+answers = ["internal/datasources/projectexport.go"]
+
+[[query]]
+id = "terraform-provider-descope-d18"
+class = "describe"
+text = "Which lookup-only feed answers whether a particular subject holds a particular relationship over an object?"
+answers = ["internal/datasources/fgacheck.go", "internal/models/fga/check.go"]
+
+[[query]]
+id = "terraform-provider-descope-d19"
+class = "describe"
+text = "Where do we require that moving sign-ins over from a rival supplier has a coherent set of properties?"
+answers = ["internal/models/project/settings/migration.go"]
+
+[[query]]
+id = "terraform-provider-descope-d20"
+class = "describe"
+text = "Where is the policy for how strong a person's secret phrase must be, its lifetime and recycling rules defined?"
+answers = ["internal/models/project/authentication/password.go"]
+
+[[query]]
+id = "terraform-provider-descope-d21"
+class = "describe"
+text = "How is signing in through social networks arranged, including the per-network credentials and permissions requested?"
+answers = ["internal/models/project/authentication/oauth.go"]
+
+[[query]]
+id = "terraform-provider-descope-d22"
+class = "describe"
+text = "How is enterprise federation to a company's directory arranged, including metadata and how fields are translated?"
+answers = ["internal/models/project/authentication/sso.go"]
+
+[[query]]
+id = "terraform-provider-descope-d23"
+class = "describe"
+text = "Where must the titles of outgoing message layouts be distinct and each carry a sound setup?"
+answers = ["internal/models/project/templates/emailservice.go"]
+
+[[query]]
+id = "terraform-provider-descope-d24"
+class = "describe"
+text = "How is a visual theme and a user journey graph described, keyed by identifier?"
+answers = ["internal/models/project/flows/flow.go", "internal/models/project/flows/styles.go"]
+
+[[query]]
+id = "terraform-provider-descope-d25"
+class = "describe"
+text = "How do reference collections of addresses, text entries or free-form data hold on to a sensible value when the backend omits one?"
+answers = ["internal/models/project/lists/list.go"]
+
+[[query]]
+id = "terraform-provider-descope-d26"
+class = "describe"
+text = "How are the knobs that shape the contents of issued tokens, such as an extra unique id or a rule on blank entries, modelled?"
+answers = ["internal/models/project/jwttemplates/jwttemplate.go"]
+
+[[query]]
+id = "terraform-provider-descope-d27"
+class = "describe"
+text = "How does the top-level description of a workspace pull together sign-in methods, authorisation, integrations and journeys into one tree?"
+answers = ["internal/models/project/project.go"]
+
+[[query]]
+id = "terraform-provider-descope-d28"
+class = "describe"
+text = "Which code scans program text for a particular ending on top-level global definitions to discover what to generate output from?"
+answers = ["tools/terragen/schema/schema.go"]
+
+[[query]]
+id = "terraform-provider-descope-d29"
+class = "describe"
+text = "How are the third-party integration definitions turned into program text and test text from templates and name tables?"
+answers = ["tools/terragen/conngen/connector.go", "tools/terragen/conngen/field.go"]
+
+[[query]]
+id = "terraform-provider-descope-d30"
+class = "describe"
+text = "What generates the user-facing reference pages from the declared structure?"
+answers = ["tools/terragen/docgen/parse.go"]
+
+[[query]]
+id = "terraform-provider-descope-d31"
+class = "describe"
+text = "How are leftover objects from automated experiments, recognised by a leading name fragment, wiped from the vendor account?"
+answers = ["tools/testcleanup/main.go"]
+
+[[query]]
+id = "terraform-provider-descope-d32"
+class = "describe"
+text = "How is the key used to sign released binaries minted and shared with the code host and the distribution hub?"
+answers = ["tools/gpg-setup/main.go"]
+
+[[query]]
+id = "terraform-provider-descope-d33"
+class = "describe"
+text = "How do acceptance helpers assert that a property should be present or absent in what was saved?"
+answers = ["tools/testacc/attribute.go", "tools/testacc/resource.go"]
+
+[[query]]
+id = "terraform-provider-descope-d34"
+class = "describe"
+text = "Where does an end-to-end test compile the plugin once, redirect the infrastructure tool to use it, and tidy up whatever remains after a run?"
+answers = ["tests/integration/harness.go"]
+
+[[query]]
+id = "terraform-provider-descope-d35"
+class = "describe"
+text = "How do end-to-end verifications double-check outcomes by asking the vendor's own library straight away instead of trusting the snapshot?"
+answers = ["tests/integration/verify.go"]
+
+[[query]]
+id = "terraform-provider-descope-d36"
+class = "describe"
+text = "What walkthrough covers the pieces that must stay consistent when bringing a new knob to a data structure that is already there?"
+answers = ["internal/models/README.md"]
+
+[[query]]
+id = "terraform-provider-descope-d37"
+class = "describe"
+text = "How are the platform-specific bundles, digest lists and signatures of a published edition assembled?"
+answers = [".goreleaser.yml", ".github/workflows/release.yml"]
+
+[[query]]
+id = "terraform-provider-descope-d38"
+class = "describe"
+text = "Which pipeline compiles the binary and exercises the fast and slow verifications whenever a change is proposed?"
+answers = [".github/workflows/ci.yml"]
+
+[[query]]
+id = "terraform-provider-descope-d39"
+class = "describe"
+text = "Where does the developer-facing task runner define commands to put the local build on the executable lookup list and wire up the file that points to it?"
+answers = ["Makefile"]
+
+[[query]]
+id = "terraform-provider-descope-d40"
+class = "describe"
+text = "How does the extension read its credentials from its stanza or process variables, and hand every kind of caller to each managed object?"
+answers = ["internal/provider/provider.go", "internal/infra/providerdata.go"]

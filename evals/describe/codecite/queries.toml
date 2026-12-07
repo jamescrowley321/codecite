@@ -2,3 +2,243 @@
 # nothing in their answers. Check with `python -m codecite_evals.describe check <clone-root>`.
 
 corpus = "history-codecite"
+
+[[query]]
+id = "codecite-d01"
+class = "describe"
+text = "Why does a confidential credential file stored in a versioned folder never turn up when I query, even though version control enumerates it?"
+answers = ["crates/codecite-index/src/walk.rs"]
+
+[[query]]
+id = "codecite-d02"
+class = "describe"
+text = "How does it distinguish a compiled executable from readable writing so the former gets left out?"
+answers = ["crates/codecite-index/src/walk.rs"]
+
+[[query]]
+id = "codecite-d03"
+class = "describe"
+text = "Where do we make certain a copy on disk of a project hosted elsewhere carries precisely the revision the configuration fixed, pulling extra past activity only when that revision is absent?"
+answers = ["crates/codecite-index/src/clone.rs"]
+
+[[query]]
+id = "codecite-d04"
+class = "describe"
+text = "Which code verifies that a retrieved webpage of a specification still agrees with the fingerprint we recorded, and avoids retrieving it twice?"
+answers = ["crates/codecite-index/src/fetch.rs"]
+
+[[query]]
+id = "codecite-d05"
+class = "describe"
+text = "What audits the configuration that enumerates every origin feeding a collection, and refuses an item whose fixed revision looks malformed?"
+answers = ["crates/codecite-index/src/manifest.rs"]
+
+[[query]]
+id = "codecite-d06"
+class = "describe"
+text = "How do we cut up programs in languages we cannot analyse structurally, and prose at its captions?"
+answers = ["crates/codecite-index/src/chunk.rs", "crates/codecite-index/src/chunk/text.rs"]
+
+[[query]]
+id = "codecite-d07"
+class = "describe"
+text = "I need to alter how a routine contained within an object blueprint becomes its own searchable unit instead of being merged with the blueprint around it."
+answers = ["crates/codecite-index/src/chunk/code.rs"]
+
+[[query]]
+id = "codecite-d08"
+class = "describe"
+text = "How do we work out which programming dialect an executable is written in when its name carries no suffix?"
+answers = ["crates/codecite-index/src/chunk/language.rs"]
+
+[[query]]
+id = "codecite-d09"
+class = "describe"
+text = "Where is a webpage of a specification broken into chapters with dotted labels, and the bullet points beneath each chapter?"
+answers = ["crates/codecite-index/src/spec.rs", "crates/codecite-index/src/spec/render.rs"]
+
+[[query]]
+id = "codecite-d10"
+class = "describe"
+text = "How do we learn which earlier publications a newer standard supersedes or builds upon?"
+answers = ["crates/codecite-index/src/spec/relations.rs"]
+
+[[query]]
+id = "codecite-d11"
+class = "describe"
+text = "Where do the trailers that recur at the bottom of every printed sheet get discarded from the flattened rendering of a specification publication?"
+answers = ["crates/codecite-index/src/spec/render.rs"]
+
+[[query]]
+id = "codecite-d12"
+class = "describe"
+text = "What makes a repeated pass over an untouched collection finish almost instantly?"
+answers = ["crates/codecite-index/src/index.rs", "crates/codecite-core/src/store/write.rs"]
+
+[[query]]
+id = "codecite-d13"
+class = "describe"
+text = "How do we guarantee a half-ingested file never appears in anything a user can look up?"
+answers = ["crates/codecite-core/src/store/write.rs"]
+
+[[query]]
+id = "codecite-d14"
+class = "describe"
+text = "When someone erases a project from the configuration, how does the saved database forget it?"
+answers = ["crates/codecite-core/src/store/write.rs", "crates/codecite-index/src/index.rs"]
+
+[[query]]
+id = "codecite-d15"
+class = "describe"
+text = "How are hits ordered so that something inside a unit test does not beat the genuine implementation?"
+answers = ["crates/codecite-core/src/role.rs", "crates/codecite-core/src/store/search.rs"]
+
+[[query]]
+id = "codecite-d16"
+class = "describe"
+text = "When my question mentions a routine by its name inside a sentence, how does that routine get pushed up?"
+answers = ["crates/codecite-core/src/store/search.rs"]
+
+[[query]]
+id = "codecite-d17"
+class = "describe"
+text = "How do we make asking about \"user session\" find something written as UserSession or user_session?"
+answers = ["crates/codecite-core/src/terms.rs"]
+
+[[query]]
+id = "codecite-d18"
+class = "describe"
+text = "What is the notation used to point at a stretch of a source file as it stood at one revision?"
+answers = ["crates/codecite-core/src/citation/code.rs", "crates/codecite-core/src/citation.rs"]
+
+[[query]]
+id = "codecite-d19"
+class = "describe"
+text = "Which code recognises the casual ways engineers jot down a pointer to a specification, such as a paragraph symbol followed by dotted numbers or a link with a fragment?"
+answers = ["crates/codecite-core/src/citation/written.rs"]
+
+[[query]]
+id = "codecite-d20"
+class = "describe"
+text = "Where are the capitalised obligation terms in a specification (the must / should family) spotted?"
+answers = ["crates/codecite-core/src/keyword.rs"]
+
+[[query]]
+id = "codecite-d21"
+class = "describe"
+text = "Where do we hand back precisely what a pointer refers to, trimmed to a ceiling on how long it runs and flagged when trimmed?"
+answers = ["crates/codecite-core/src/store/read.rs"]
+
+[[query]]
+id = "codecite-d22"
+class = "describe"
+text = "If the chapter I mistyped is absent, how are close alternatives offered?"
+answers = ["crates/codecite-core/src/store/read.rs", "crates/codecite-core/src/error.rs"]
+
+[[query]]
+id = "codecite-d23"
+class = "describe"
+text = "Where do suggestions in failure messages get odd invisible symbols neutralised so they cannot tamper with a console?"
+answers = ["crates/codecite-core/src/error.rs"]
+
+[[query]]
+id = "codecite-d24"
+class = "describe"
+text = "How is the saved relational file brought to a more recent layout when opened, and declined when a future edition wrote it?"
+answers = ["crates/codecite-core/src/store.rs"]
+
+[[query]]
+id = "codecite-d25"
+class = "describe"
+text = "Which part reports what separate databases exist in the data folder, how big each is and how old?"
+answers = ["crates/codecite-core/src/store/corpora.rs"]
+
+[[query]]
+id = "codecite-d26"
+class = "describe"
+text = "How does it decline to answer, or warn, when what it knows was gathered too long ago?"
+answers = ["crates/codecite-core/src/store/search.rs", "crates/codecite-core/src/error.rs"]
+
+[[query]]
+id = "codecite-d27"
+class = "describe"
+text = "Where does the interactive output shorten long revision digests while the machine-readable output retains them intact?"
+answers = ["crates/codecite/src/main.rs"]
+
+[[query]]
+id = "codecite-d28"
+class = "describe"
+text = "How does the assistant-facing protocol endpoint cap how many hits a single invocation may demand?"
+answers = ["crates/codecite-mcp/src/server.rs"]
+
+[[query]]
+id = "codecite-d29"
+class = "describe"
+text = "How are failures turned into machine-readable replies that tell an AI what to try next?"
+answers = ["crates/codecite-mcp/src/server.rs", "crates/codecite-core/src/error.rs"]
+
+[[query]]
+id = "codecite-d30"
+class = "describe"
+text = "How is a ranked list of findings scored against the places a question was supposed to lead to?"
+answers = ["crates/codecite-bench/src/main.rs", "crates/codecite-bench/src/answer.rs"]
+
+[[query]]
+id = "codecite-d31"
+class = "describe"
+text = "How does an expectation naming a whole file get satisfied by a more precise stretch within it?"
+answers = ["crates/codecite-bench/src/answer.rs"]
+
+[[query]]
+id = "codecite-d32"
+class = "describe"
+text = "Where is a note attached to hits telling the reader how restrictive a provider's legal terms are for reuse?"
+answers = ["crates/codecite-core/src/store/read.rs", "crates/codecite-index/src/manifest.rs"]
+
+[[query]]
+id = "codecite-d33"
+class = "describe"
+text = "How does the automation pause until the checks on a freshly pushed revision finish, without being fooled by an older run?"
+answers = ["ralph/wait-ci.sh"]
+
+[[query]]
+id = "codecite-d34"
+class = "describe"
+text = "Where does the loop pick up the judgement from the automated critique left on a proposed merge?"
+answers = ["ralph/wait-review.sh"]
+
+[[query]]
+id = "codecite-d35"
+class = "describe"
+text = "When the work underneath a pile of dependent merge proposals lands, how are the others moved onto the new foundation?"
+answers = ["ralph/phases/restack.md"]
+
+[[query]]
+id = "codecite-d36"
+class = "describe"
+text = "How is a trial flagged as dishonest for having fetched things from the internet or peeked at answer files?"
+answers = ["evals/lib/taint.mjs"]
+
+[[query]]
+id = "codecite-d37"
+class = "describe"
+text = "Where is the isolation built so a coding assistant cannot see the personal folder or the genuine repositories?"
+answers = ["evals/lib/sandbox.mjs"]
+
+[[query]]
+id = "codecite-d38"
+class = "describe"
+text = "How are unsuccessful tries at launching an assistant repeated with lengthening delays, and when does the whole batch give up?"
+answers = ["evals/lib/call.mjs", "evals/lib/guards.mjs"]
+
+[[query]]
+id = "codecite-d39"
+class = "describe"
+text = "How do we decide whether one side of an experiment beat the other, allowing tolerance and resampling for certainty?"
+answers = ["evals/lib/scorecard.mjs"]
+
+[[query]]
+id = "codecite-d40"
+class = "describe"
+text = "Where is a language engine asked to rate the quality of a submitted patch against a scoring guide?"
+answers = ["evals/lib/judge.mjs"]

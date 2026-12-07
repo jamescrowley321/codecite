@@ -2,3 +2,243 @@
 # nothing in their answers. Check with `python -m codecite_evals.describe check <clone-root>`.
 
 corpus = "history-identity-stack"
+
+[[query]]
+id = "identity-stack-d01"
+class = "describe"
+text = "How does the standalone mode decide a caller may enter, by examining the ticket in the incoming message?"
+answers = ["backend/app/middleware/auth.py"]
+
+[[query]]
+id = "identity-stack-d02"
+class = "describe"
+text = "When an outer gatekeeper already vetted the ticket, how do we still turn away lapsed or wrongly addressed ones without re-checking the cryptographic seal?"
+answers = ["backend/app/middleware/claims.py"]
+
+[[query]]
+id = "identity-stack-d03"
+class = "describe"
+text = "Where is it decided, once at start-up, which layers wrap every incoming message depending on how the system is deployed?"
+answers = ["backend/app/middleware/factory.py"]
+
+[[query]]
+id = "identity-stack-d04"
+class = "describe"
+text = "How do we cap how many hits one person may make per sixty ticks of the clock, switching to their network location when nobody is signed in, and tell them how long to hold off?"
+answers = ["backend/app/middleware/rate_limit.py"]
+
+[[query]]
+id = "identity-stack-d05"
+class = "describe"
+text = "Where do replies get anti-clickjacking and anti-sniffing flags, with a stricter encrypted-link pledge only when live?"
+answers = ["backend/app/middleware/security.py"]
+
+[[query]]
+id = "identity-stack-d06"
+class = "describe"
+text = "How does an endpoint demand that the person holds one of several named job functions within whichever organisation they are currently acting for?"
+answers = ["backend/app/dependencies/rbac.py"]
+
+[[query]]
+id = "identity-stack-d07"
+class = "describe"
+text = "How do we learn which organisation a person is currently acting for, and what happens when they act for no organisation?"
+answers = ["backend/app/dependencies/tenant.py"]
+
+[[query]]
+id = "identity-stack-d08"
+class = "describe"
+text = "How is a relationship-based entitlement consulted before a handler runs, such as whether this person may view a particular item?"
+answers = ["backend/app/dependencies/fga.py"]
+
+[[query]]
+id = "identity-stack-d09"
+class = "describe"
+text = "What happens when saving a new item breaks after its ownership grant was recorded elsewhere, and who is allowed to hand entry to someone else?"
+answers = ["backend/app/routers/documents.py"]
+
+[[query]]
+id = "identity-stack-d10"
+class = "describe"
+text = "How are error messages from the upstream authorisation vendor cleaned before being shown, and how are item labels kept apart between organisations?"
+answers = ["backend/app/routers/fga.py"]
+
+[[query]]
+id = "identity-stack-d11"
+class = "describe"
+text = "Which endpoints let an integration mint and cancel long-lived machine credentials that can be limited to certain organisations?"
+answers = ["backend/app/routers/accesskeys.py"]
+
+[[query]]
+id = "identity-stack-d12"
+class = "describe"
+text = "How does the app restrict which personal extras a person can edit, and which organisation preferences like subscription level may be changed?"
+answers = ["backend/app/routers/attributes.py"]
+
+[[query]]
+id = "identity-stack-d13"
+class = "describe"
+text = "Where does a team administrator bring in a new colleague via their mailbox and attach a job function to them?"
+answers = ["backend/app/routers/users.py"]
+
+[[query]]
+id = "identity-stack-d14"
+class = "describe"
+text = "How do we define a job function, attach rights to it, and hand it to a person?"
+answers = ["backend/app/routers/roles.py"]
+
+[[query]]
+id = "identity-stack-d15"
+class = "describe"
+text = "Where do we refuse to attach an oversized bag of free-form labels when connecting a person to an outside account?"
+answers = ["backend/app/routers/idp_links.py"]
+
+[[query]]
+id = "identity-stack-d16"
+class = "describe"
+text = "How does the receiving end confirm that a notification from the vendor really came from them using a pre-agreed key, and how are new registrations copied across?"
+answers = ["backend/app/routers/internal.py", "backend/app/services/inbound_sync.py"]
+
+[[query]]
+id = "identity-stack-d17"
+class = "describe"
+text = "How do we detect and resolve disagreement between our own database and the vendor's records, making sure two passes cannot overlap?"
+answers = ["backend/app/services/reconciliation.py", "backend/app/routers/reconciliation.py"]
+
+[[query]]
+id = "identity-stack-d18"
+class = "describe"
+text = "Which endpoint lists and filters people from our own records, as opposed to the vendor-administered participants of an organisation?"
+answers = ["backend/app/routers/canonical_users.py"]
+
+[[query]]
+id = "identity-stack-d19"
+class = "describe"
+text = "How are business-rule breakages turned into standard machine-readable error documents in one sole spot?"
+answers = ["backend/app/errors/problem_detail.py"]
+
+[[query]]
+id = "identity-stack-d20"
+class = "describe"
+text = "What substitutes for the outgoing update to the vendor when running without any outside account, always succeeding with zero effect?"
+answers = ["backend/app/services/adapters/noop.py", "backend/app/services/adapters/base.py"]
+
+[[query]]
+id = "identity-stack-d21"
+class = "describe"
+text = "How are other systems told that something changed so they can drop outdated copies, without ever breaking the requester if the announcement fails?"
+answers = ["backend/app/services/cache_invalidation.py"]
+
+[[query]]
+id = "identity-stack-d22"
+class = "describe"
+text = "How do we map an outside account's identifier to our internal person record quickly, remembering recent answers for an adjustable time?"
+answers = ["backend/app/services/identity_resolution.py"]
+
+[[query]]
+id = "identity-stack-d23"
+class = "describe"
+text = "Where do we avoid writing someone's mailbox address in readable form in our records by scrambling it first?"
+answers = ["backend/app/services/inbound_sync.py"]
+
+[[query]]
+id = "identity-stack-d24"
+class = "describe"
+text = "What validates the parameters of authorisation-graph requests before they are sent to the vendor's administration web interface?"
+answers = ["backend/app/services/descope.py"]
+
+[[query]]
+id = "identity-stack-d25"
+class = "describe"
+text = "When pushing a job function change out to the vendor fails, why does the requester still get a success answer with just a note written to the log?"
+answers = ["backend/app/services/role.py"]
+
+[[query]]
+id = "identity-stack-d26"
+class = "describe"
+text = "How is the data store handle built lazily rather than when loaded so test suites can point it somewhere else?"
+answers = ["backend/app/models/database.py"]
+
+[[query]]
+id = "identity-stack-d27"
+class = "describe"
+text = "Where do the common add, look up, modify, remove and persist actions live so each table's storage helper need not repeat them?"
+answers = ["backend/app/repositories/base.py"]
+
+[[query]]
+id = "identity-stack-d28"
+class = "describe"
+text = "How does distributed observability get switched on at start-up and quietly bypassed when no collector address is supplied?"
+answers = ["backend/app/telemetry.py"]
+
+[[query]]
+id = "identity-stack-d29"
+class = "describe"
+text = "Where are diagnostic lines formatted as machine-parsable records carrying the live correlation identifier?"
+answers = ["backend/app/logging_config.py"]
+
+[[query]]
+id = "identity-stack-d30"
+class = "describe"
+text = "How does the web app work out the address prefix for its trips to the server side and attach the signed-in person's ticket?"
+answers = ["frontend/src/hooks/useApiClient.ts"]
+
+[[query]]
+id = "identity-stack-d31"
+class = "describe"
+text = "How does the front end read the contents of a ticket without checking its seal, and why must that never drive access choices?"
+answers = ["frontend/src/utils/jwt.ts"]
+
+[[query]]
+id = "identity-stack-d32"
+class = "describe"
+text = "How does the interface decide whether the screen is phone-sized, slate-sized or workstation-sized?"
+answers = ["frontend/src/hooks/use-mobile.ts"]
+
+[[query]]
+id = "identity-stack-d33"
+class = "describe"
+text = "How do pieces of the screen get hidden unless the person holds a particular right in their present organisation?"
+answers = ["frontend/src/components/auth/RequirePermission.tsx", "frontend/src/hooks/useRBAC.ts"]
+
+[[query]]
+id = "identity-stack-d34"
+class = "describe"
+text = "How does someone who is a member of several organisations pick which one they are acting for?"
+answers = ["frontend/src/components/layout/TenantSwitcher.tsx", "frontend/src/hooks/useTenants.ts"]
+
+[[query]]
+id = "identity-stack-d35"
+class = "describe"
+text = "Where is the sharing blueprint defined, with owners able to do everything and editors and viewers inheriting narrower abilities?"
+answers = ["infra/fga.tf"]
+
+[[query]]
+id = "identity-stack-d36"
+class = "describe"
+text = "How is a hosted sign-on setup built for a lone-screen app, with a one-time proof key mandatory and refreshable sessions?"
+answers = ["infra/ory/modules/ory-oidc-app/main.tf"]
+
+[[query]]
+id = "identity-stack-d37"
+class = "describe"
+text = "Why does the web gateway in front of the lone-screen app answer with a refusal for the machine-to-machine webhook paths of the system behind it?"
+answers = ["frontend/nginx.conf"]
+
+[[query]]
+id = "identity-stack-d38"
+class = "describe"
+text = "How does the supply-chain vulnerability check let CI pass despite one known irrelevant bulletin, while still failing on anything else severe?"
+answers = ["frontend/scripts/audit-allowlist.mjs"]
+
+[[query]]
+id = "identity-stack-d39"
+class = "describe"
+text = "How are old throwaway machine credentials with no organisation attached removed in one go from the vendor's workspace?"
+answers = ["backend/scripts/cleanup_orphaned_keys.py"]
+
+[[query]]
+id = "identity-stack-d40"
+class = "describe"
+text = "Where does the relational layout get built, and why does it refuse to run on anything other than one particular engine?"
+answers = ["backend/migrations/versions/002_canonical_identity_schema.py"]
