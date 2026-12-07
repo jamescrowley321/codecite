@@ -6,239 +6,239 @@ corpus = "history-identity-model"
 [[query]]
 id = "identity-model-d01"
 class = "describe"
-text = "How long are fetched signing certificates remembered before we ask the vendor again, and how can an operator change that duration?"
-answers = ["py/src/py_identity_model/core/jwks_cache.py"]
+text = "How long are fetched signing keys cached before we ask the provider again, and how can an operator change that duration?"
+answers = ["py/src/py_identity_model/core/jwks_cache.py", "go/pkg/jwks/options.go", "rust/src/jwks/cache.rs"]
 
 [[query]]
 id = "identity-model-d02"
 class = "describe"
-text = "Where do we stop a burst of lookups for an unknown key label from hammering the vendor, by limiting how often a re-download may happen?"
-answers = ["go/pkg/jwks/cache.go"]
+text = "Where do we stop a burst of lookups for an unknown key ID from hammering the provider, by limiting how often a refresh can happen?"
+answers = ["py/src/py_identity_model/core/jwks_cache.py", "go/pkg/jwks/cache.go", "rust/src/jwks/cache.rs"]
 
 [[query]]
 id = "identity-model-d03"
 class = "describe"
-text = "Which functions create the random secret and its hashed form that prove the same app both started and finished a sign-in?"
-answers = ["py/src/py_identity_model/core/pkce.py", "go/pkg/token/pkce.go"]
+text = "Which code generates the random secret and its SHA-256 hash that prove the same client both started and finished a login?"
+answers = ["py/src/py_identity_model/core/pkce.py", "go/pkg/token/pkce.go", "rust/src/token/pkce.rs"]
 
 [[query]]
 id = "identity-model-d04"
 class = "describe"
-text = "How does an outgoing web caller automatically try again when the remote end demands a fresh one-time value?"
+text = "How does an HTTP client automatically retry when the server demands a fresh nonce for sender-constrained tokens (RFC 9449)?"
 answers = ["go/pkg/dpop/transport.go"]
 
 [[query]]
 id = "identity-model-d05"
 class = "describe"
-text = "Where does a protected API decide the stamped evidence of key ownership is too old, or disagrees with the verb and address of the call?"
+text = "Where does a resource server decide an RFC 9449 sender-constraint header is too old, or doesn't match the method and URL of the request?"
 answers = ["go/pkg/dpop/verify.go"]
 
 [[query]]
 id = "identity-model-d06"
 class = "describe"
-text = "How do I read an elliptic-curve or RSA secret key from a PEM file or from its JavaScript-object layout and derive its fingerprint?"
-answers = ["go/pkg/dpop/key.go"]
+text = "How do we compute the RFC 7638 fingerprint of a sender-constraining key?"
+answers = ["py/src/py_identity_model/core/dpop.py", "go/pkg/dpop/key.go"]
 
 [[query]]
 id = "identity-model-d07"
 class = "describe"
-text = "Which Python helper builds the stamped evidence that ties a bearer value to one program's secret key, and hashes that value into it?"
-answers = ["py/src/py_identity_model/core/dpop.py"]
+text = "Which code builds the signed RFC 9449 JWT that binds a call to a client's key and hashes the token into it?"
+answers = ["py/src/py_identity_model/core/dpop.py", "go/pkg/dpop/proof.go"]
 
 [[query]]
 id = "identity-model-d08"
 class = "describe"
-text = "How is the fingerprint of a TLS keypair file compared with the one embedded in a credential, to confirm the credential belongs to that connection?"
+text = "How is the thumbprint of a client's TLS certificate compared with the one in the access token to confirm the token is certificate-bound?"
 answers = ["py/src/py_identity_model/core/mtls.py"]
 
 [[query]]
 id = "identity-model-d09"
 class = "describe"
-text = "What protects the way back from a login against forgery by comparing the echoed random value without leaking timing?"
+text = "What protects the way back from a login against forgery by comparing the echoed state value in constant time?"
 answers = ["py/src/py_identity_model/core/state_validation.py"]
 
 [[query]]
 id = "identity-model-d10"
 class = "describe"
-text = "Where do we refuse vendor locations that lead to machines on a corporate network or a self-assigned range?"
+text = "Where do we refuse provider endpoints that point at private or link-local IP addresses?"
 answers = ["py/src/py_identity_model/core/response_processors.py"]
 
 [[query]]
 id = "identity-model-d11"
 class = "describe"
-text = "How is plain unencrypted connection allowed only for the developer's own machine when looking up a vendor's self-description?"
+text = "How is plain HTTP allowed only for localhost when fetching a provider's discovery document?"
 answers = ["py/src/py_identity_model/core/discovery_policy.py"]
 
 [[query]]
 id = "identity-model-d12"
 class = "describe"
-text = "How are momentary throttling and 5xx answers repeated with growing pauses, honouring a wait hint sent by the other end?"
+text = "How are 429 and 5xx responses retried with exponential backoff, honouring the wait time the server asks for?"
 answers = ["py/src/py_identity_model/core/http_utils.py", "py/src/py_identity_model/aio/http_client.py"]
 
 [[query]]
 id = "identity-model-d13"
 class = "describe"
-text = "How can I hand over my own pooled web caller with start-up and shut-down handling instead of the shared built-in one?"
+text = "In the Python library, how can I pass in my own pooled httpx instance with lifecycle management instead of the shared default?"
 answers = ["py/src/py_identity_model/aio/managed_client.py", "py/src/py_identity_model/sync/managed_client.py"]
 
 [[query]]
 id = "identity-model-d14"
 class = "describe"
-text = "How is a bad setup refused at construction, with every complaint listed together instead of just the first?"
+text = "How is invalid configuration rejected at construction, with every problem listed together instead of just the first?"
 answers = ["py/src/py_identity_model/core/config.py"]
 
 [[query]]
 id = "identity-model-d15"
 class = "describe"
-text = "How can my program plug in its own conditions on the decoded contents of a credential, such as requiring a team, and merge several so that all or any must hold?"
-answers = ["py/src/py_identity_model/core/claims_validation.py", "go/pkg/jwt/claims_validation.go"]
+text = "How can an app plug in its own rules about the decoded payload, like requiring a tenant, and combine several validators so that all or any must pass?"
+answers = ["py/src/py_identity_model/core/claims_validation.py", "go/pkg/jwt/claims_validation.go", "rust/src/jwt/claims_validation.rs"]
 
 [[query]]
 id = "identity-model-d16"
 class = "describe"
-text = "Where does the parser refuse a body that repeats the same outermost entry twice?"
+text = "Where does the JWT payload parser reject a body that repeats the same top-level key?"
 answers = ["go/pkg/jwt/claims.go"]
 
 [[query]]
 id = "identity-model-d17"
 class = "describe"
-text = "How is a truncated fingerprint of the pass or authorisation code compared against the one carried in the sign-in assertion?"
-answers = ["go/pkg/idtoken/idtoken.go", "py/src/py_identity_model/core/id_token_logic.py"]
+text = "How do we verify the truncated hash that a login assertion carries for the access credential?"
+answers = ["go/pkg/idtoken/idtoken.go", "py/src/py_identity_model/core/id_token_logic.py", "rust/src/jwt/id_token.rs"]
 
 [[query]]
 id = "identity-model-d18"
 class = "describe"
-text = "Where is a sign-out notice pushed by the vendor to the app confirmed as genuine?"
+text = "Where is a sign-out notification pushed by the provider checked to be genuine?"
 answers = ["py/src/py_identity_model/core/logout_logic.py"]
 
 [[query]]
 id = "identity-model-d19"
 class = "describe"
-text = "How is a sealed wrapper around the answer from the login vendor, sent back through the user's browser, unpacked and trusted?"
+text = "How is a signed authorization response wrapper from the provider unpacked and verified?"
 answers = ["py/src/py_identity_model/core/jarm.py"]
 
 [[query]]
 id = "identity-model-d20"
 class = "describe"
-text = "How do we send the details of a login attempt as one cryptographically stamped bundle instead of loose link fields, and which stamping methods are permitted?"
+text = "How do we send the authorization parameters as one signed JWT instead of plain query fields, and which signing algorithms are allowed?"
 answers = ["py/src/py_identity_model/core/jar.py", "py/src/py_identity_model/core/jwt_signing.py"]
 
 [[query]]
 id = "identity-model-d21"
 class = "describe"
-text = "How does a program prove who it is with a stamped statement rather than a common password?"
+text = "How does a client prove who it is with a signed JWT instead of a shared password?"
 answers = ["py/src/py_identity_model/core/client_assertion.py"]
 
 [[query]]
 id = "identity-model-d22"
 class = "describe"
-text = "Where is the timestamp of a person's latest profile edit allowed to arrive as a whole count, a fraction or a quoted digit run?"
-answers = ["go/pkg/userinfo/response.go"]
+text = "Where is the last-modified timestamp of a person's profile accepted whether it arrives as an integer, a float or a quoted number?"
+answers = ["go/pkg/userinfo/response.go", "rust/src/userinfo/response.rs"]
 
 [[query]]
 id = "identity-model-d23"
 class = "describe"
-text = "How do we confirm that a deployment meets a financial-grade high-assurance baseline?"
+text = "How do we check that a configuration meets the financial-grade security profile?"
 answers = ["py/src/py_identity_model/core/fapi.py"]
 
 [[query]]
 id = "identity-model-d24"
 class = "describe"
-text = "How does a television-style app keep checking while the person approves on a phone, slowing its checks when told to?"
+text = "How does a device-flow app keep polling the token endpoint while the user approves on another device, slowing down when told to?"
 answers = ["py/src/py_identity_model/core/device_auth_logic.py"]
 
 [[query]]
 id = "identity-model-d25"
 class = "describe"
-text = "How is one credential swapped for a different one meant for a downstream service?"
-answers = ["py/src/py_identity_model/core/token_exchange_logic.py", "go/pkg/token/token.go"]
+text = "How do we implement the RFC 8693 flow that swaps one credential for another meant for a downstream service?"
+answers = ["py/src/py_identity_model/core/token_exchange_logic.py", "go/pkg/token/token.go", "rust/src/token/exchange.rs"]
 
 [[query]]
 id = "identity-model-d26"
 class = "describe"
-text = "How can a program enrol itself with a vendor at runtime and later amend or remove that enrolment?"
+text = "How can an app register itself as a client with the provider at runtime and later update or delete that registration?"
 answers = ["py/src/py_identity_model/core/registration_logic.py"]
 
 [[query]]
 id = "identity-model-d27"
 class = "describe"
-text = "Which code lets an app lodge the details of a login attempt with the vendor first and get back a short handle to use in the link?"
+text = "Which code lets a client push the authorization request details to the server first and get back a short reference handle (RFC 9126)?"
 answers = ["py/src/py_identity_model/core/par_logic.py"]
 
 [[query]]
 id = "identity-model-d28"
 class = "describe"
-text = "How is the link assembled that sends a person off to sign in, with all its mandatory and discretionary ingredients?"
+text = "How is the authorization URL that sends the user to log in assembled, with its required and optional parameters?"
 answers = ["py/src/py_identity_model/core/authorize_url.py"]
 
 [[query]]
 id = "identity-model-d29"
 class = "describe"
-text = "How is the address a person lands on after signing in picked apart, whether the answer came after a question mark or a hash sign?"
+text = "How is the callback URL the user returns to parsed, whether the answer is in the query string or the fragment?"
 answers = ["py/src/py_identity_model/core/authorize_response.py"]
 
 [[query]]
 id = "identity-model-d30"
 class = "describe"
-text = "How do we pick the right verifying certificate for a credential when its preamble labels no key, and refuse ones whose stated cipher disagrees?"
-answers = ["py/src/py_identity_model/core/parsers.py"]
+text = "How do we reject a JWT whose signing algorithm doesn't suit the key it is supposed to be signed with?"
+answers = ["py/src/py_identity_model/core/parsers.py", "go/pkg/jwt/jwt.go", "rust/src/jwt/mod.rs"]
 
 [[query]]
 id = "identity-model-d31"
 class = "describe"
-text = "Where are failures from outgoing calls converted into plain outcome objects returned to the caller rather than thrown?"
+text = "Where are exceptions from HTTP calls turned into error response objects returned to the caller instead of being raised?"
 answers = ["py/src/py_identity_model/core/error_handlers.py"]
 
 [[query]]
 id = "identity-model-d32"
 class = "describe"
-text = "How are bearer strings and passwords scrubbed before anything is written to a diagnostic trail?"
+text = "How are access tokens and passwords redacted before anything is written to a log?"
 answers = ["py/src/py_identity_model/logging_utils.py"]
 
 [[query]]
 id = "identity-model-d33"
 class = "describe"
-text = "How is the set of trusted authorities chosen from shell settings without altering the rest of the running program?"
+text = "How is the CA bundle for the library's own HTTPS requests chosen from environment variables without changing the rest of the process?"
 answers = ["py/src/py_identity_model/ssl_config.py"]
 
 [[query]]
 id = "identity-model-d34"
 class = "describe"
-text = "How does the web framework layer inspect the credential on every inbound hit while letting liveness probes and documentation pages through unchecked?"
+text = "How are incoming requests checked for a valid bearer token while health checks and docs paths are let through?"
 answers = ["py/packages/fastapi-identity-model/fastapi_identity_model/middleware.py", "py/packages/fastapi-identity-model/fastapi_identity_model/config.py"]
 
 [[query]]
 id = "identity-model-d35"
 class = "describe"
-text = "How can live two-way connections be authenticated when a web page is unable to attach an authorisation preamble to the opening exchange?"
+text = "How can long-lived socket connections be authenticated when the browser can't set an Authorization header on the handshake?"
 answers = ["py/packages/fastapi-identity-model/fastapi_identity_model/ws.py"]
 
 [[query]]
 id = "identity-model-d36"
 class = "describe"
-text = "Which code provides ready-made addresses that sign a person in and out and remember them across pages?"
+text = "Which code provides ready-made sign-in and sign-out routes that keep the user in a cookie session?"
 answers = ["py/packages/fastapi-identity-model/fastapi_identity_model/rp.py"]
 
 [[query]]
 id = "identity-model-d37"
 class = "describe"
-text = "How does the app keep a person's entry pass fresh by trading in the long-lived one a little before the short-lived one runs out?"
+text = "How does the app keep a person's token fresh by renewing it shortly before it expires?"
 answers = ["py/packages/fastapi-identity-model/fastapi_identity_model/token_manager.py"]
 
 [[query]]
 id = "identity-model-d38"
 class = "describe"
-text = "How does the maintenance helper steer a real web navigator to mint a new API key for the testing vendor and park it as a variable on the code-hosting site?"
+text = "How does the maintenance script drive a real browser to create a new API token for the conformance suite and store it as a repository secret on the code host?"
 answers = ["conformance/scripts/rotate_conformance_token.py"]
 
 [[query]]
 id = "identity-model-d39"
 class = "describe"
-text = "Where are deliberately invalid logins fabricated, such as one with a doctored seal or one that insists it needs no seal?"
+text = "Where are deliberately invalid tokens forged, such as one with a tampered signature or one that claims to be unsigned?"
 answers = ["py/src/tests/harness/corpus.py", "py/src/tests/harness/mock_op.py"]
 
 [[query]]
 id = "identity-model-d40"
 class = "describe"
-text = "What stands in as a throwaway sign-on vendor for laptop trials, with its customers and secrets kept only in memory?"
+text = "What is the throwaway OIDC IdP used in local tests, with its clients and keys held in memory?"
 answers = ["infra/node-oidc-provider/provider.js"]

@@ -13,140 +13,143 @@ files are the ones to open.
 
 ## 1. `blind-peer-review-d03`
 
-> Where do the verdicts from all the reviewers get combined into a single pass-or-block answer for the newest snapshot?
+> Where do the verdicts from all the lenses get combined into a single pass-or-block answer for the head commit?
 
 Labels (blind-peer-review):
 - `scripts/gate.cjs`
 
 ## 2. `blind-peer-review-d07`
 
-> How do the inexpensive deterministic gates get to finish first so the costly LLM reviewers aren't billed needlessly?
+> How do the cheap deterministic checks get to finish before the paid lenses run?
 
 Labels (blind-peer-review):
 - `scripts/preflight.cjs`
 
 ## 3. `blind-peer-review-d21`
 
-> How do we police the labelled scenario data so a scenario that could never succeed is spotted?
+> How do we police the labelled fixture data so a fixture that could never pass is caught?
 
 Labels (blind-peer-review):
 - `evals/validate-fixtures.mjs`
 
 ## 4. `blind-peer-review-d22`
 
-> How do we demonstrate that each safety net actually fires on the old faulty revision and stays silent on the current one?
+> How do we prove that each regression guard trips on the old broken revision and stays quiet on the current one?
 
 Labels (blind-peer-review):
 - `evals/verify-guards.mjs`
 
 ## 5. `blind-peer-review-d27`
 
-> Which reviewer decides whether a submission satisfies stewardship obligations like admitting that an AI helped write it?
+> Which lens decides whether a change complies with contribution rules such as disclosing that an AI helped write it?
 
 Labels (blind-peer-review):
 - `lenses/policy.md`
+- `agents/policy.md`
 
 ## 6. `blind-peer-review-d37`
 
-> Which write-up lists the bugs discovered in the frozen third-party utility together with the workarounds in force?
+> Which write-up lists the bugs found in the pinned upstream agent action together with the workarounds in place?
 
 Labels (blind-peer-review):
 - `docs/upstream-issues.md`
 
 ## 7. `blind-peer-review-d38`
 
-> Why does a merge proposal opened by the default bot login set off no automated gates, and what other login is demanded for publishing editions?
+> Why does a PR opened with the default Actions token trigger no checks?
 
 Labels (blind-peer-review):
 - `docs/releases.md`
 
 ## 8. `blind-peer-review-d40`
 
-> What shows an adopter how to wire the reusable component into their codebase, toggling individual reviewers by commenting out lines?
+> What shows an adopter how to wire the reusable action into their repo, toggling individual lenses by commenting lines out?
 
 Labels (blind-peer-review):
 - `examples/caller-workflow.yml`
 
 ## 9. `codecite-d19`
 
-> Which code recognises the informal ways people write a pointer into a standard, such as a paragraph sign with dotted numbers or a URL with a fragment?
+> Which code recognises the informal ways people write a citation for an RFC, such as a paragraph sign with dotted numbers or a URL with a fragment?
 
 Labels (codecite):
 - `crates/codecite-core/src/citation/written.rs`
 
 ## 10. `codecite-d37`
 
-> Where is the isolation built so a coding assistant can't see the personal folder or the genuine repositories?
+> Where is the isolation built so an agent can't see the user's own folder or the genuine repositories?
 
 Labels (codecite):
 - `evals/lib/sandbox.mjs`
 
 ## 11. `codecite-d40`
 
-> Where is an LLM asked to rate the quality of a submitted patch against a scoring guide?
+> Where is a language model asked to grade a solution's patch against a rubric?
 
 Labels (codecite):
 - `evals/lib/judge.mjs`
 
 ## 12. `identity-model-d02`
 
-> Where do we stop a burst of lookups for an unknown key label from hammering the vendor, by limiting how often a re-download may happen?
+> Where do we stop a burst of lookups for an unknown key ID from hammering the provider, by limiting how often a refresh can happen?
 
 Labels (identity-model):
+- `py/src/py_identity_model/core/jwks_cache.py`
 - `go/pkg/jwks/cache.go`
+- `rust/src/jwks/cache.rs`
 
 ## 13. `identity-model-d05`
 
-> Where does a protected API decide the stamped evidence of key ownership is too old, or disagrees with the verb and address of the call?
+> Where does a resource server decide an RFC 9449 sender-constraint header is too old, or doesn't match the method and URL of the request?
 
 Labels (identity-model):
 - `go/pkg/dpop/verify.go`
 
 ## 14. `identity-stack-d18`
 
-> Which endpoint lists and filters people from our own records, as opposed to the vendor-administered participants of an organisation?
+> Which endpoint lists and filters users from our own table, as opposed to the provider-managed tenant members?
 
 Labels (identity-stack):
 - `backend/app/routers/canonical_users.py`
 
 ## 15. `identity-stack-d32`
 
-> How does the interface decide whether the screen is phone-sized, slate-sized or workstation-sized?
+> How does the UI decide whether the screen is phone, tablet or desktop sized?
 
 Labels (identity-stack):
 - `frontend/src/hooks/use-mobile.ts`
 
 ## 16. `identity-stack-d36`
 
-> How is a hosted sign-on setup built for a single-screen app, with a one-time proof key mandatory and refreshable sessions?
+> How is an Ory OIDC project configured for a single-page app, with PKCE mandatory and refresh tokens allowed?
 
 Labels (identity-stack):
 - `infra/ory/modules/ory-oidc-app/main.tf`
 
 ## 17. `terraform-provider-descope-d03`
 
-> How is the amount of detail logged from API replies controlled by how verbose logging is?
+> How is the amount of detail logged from API responses controlled by the log level?
 
 Labels (terraform-provider-descope):
 - `internal/infra/debug.go`
 
 ## 18. `terraform-provider-descope-d05`
 
-> When a computed attribute is still undetermined during preview, how do we reuse its earlier value only when that is safe?
+> When a computed attribute is not yet known during planning, how do we reuse its earlier saved value only when that is safe?
 
 Labels (terraform-provider-descope):
 - `internal/models/helpers/unknown.go`
 
 ## 19. `terraform-provider-descope-d06`
 
-> How do connectors, roles, templates and lists point at one another by name in the configuration while the API uses IDs?
+> How do connectors, roles, templates and lists refer to one another by name in the config while the API uses IDs?
 
 Labels (terraform-provider-descope):
 - `internal/models/helpers/references.go`
 
 ## 20. `terraform-provider-descope-d20`
 
-> Where is the policy for how strong a person's secret phrase must be, its lifetime and lockout after repeated mistakes defined?
+> Where is the policy for how strong a user's login secret must be (minimum length, expiry and lockout after failed attempts) defined?
 
 Labels (terraform-provider-descope):
 - `internal/models/project/authentication/password.go`
