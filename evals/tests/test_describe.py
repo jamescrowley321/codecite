@@ -70,3 +70,31 @@ def test_check_lists_leaking_queries(tmp_path, capsys):
     assert status == 1
     assert "r bad: challenge" in out
     assert "r ok" not in out
+
+
+def test_check_fails_on_a_missing_answer_file_or_clone(tmp_path, capsys):
+    history = tmp_path / "history" / "r"
+    history.mkdir(parents=True)
+    clone = tmp_path / "clones" / "r"
+    clone.mkdir(parents=True)
+    git(clone, "init", "-q")
+    (clone / "a.py").write_text("x = 1\n")
+    git(clone, "add", ".")
+    git(clone, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")
+    commit = git(clone, "rev-parse", "HEAD")
+    (history / "manifest.toml").write_text(f'name = "history-r"\n\n[[source]]\nkind = "git"\nname = "r"\ncommit = "{commit}"\n')
+    describe_dir = tmp_path / "describe" / "r"
+    describe_dir.mkdir(parents=True)
+    (describe_dir / "queries.toml").write_text(
+        'corpus = "history-r"\n\n[[query]]\nid = "typo"\nclass = "describe"\ntext = "something"\nanswers = ["a.py", "nope.py"]\n'
+    )
+    status = describe.main(["check", str(tmp_path / "clones")], describe_root=tmp_path / "describe", history_root=tmp_path / "history")
+    out = capsys.readouterr().out
+    assert status == 1
+    assert "r typo: missing answer nope.py" in out
+    assert "a.py" not in out
+    (clone.parent / "r").rename(tmp_path / "gone")
+    status = describe.main(["check", str(tmp_path / "clones")], describe_root=tmp_path / "describe", history_root=tmp_path / "history")
+    out = capsys.readouterr().out
+    assert status == 1
+    assert "r typo: missing clone" in out

@@ -82,17 +82,23 @@ def pinned_commit(manifest: Path) -> str:
 
 
 def check(clone_root: Path, describe_root: Path, history_root: Path) -> list[str]:
-    """One line per leaking query: `<repo> <id>: <words>`."""
+    """One line per problem query: leaking words, a missing answer file or a missing clone."""
     lines = []
     for queries in sorted(describe_root.glob("*/queries.toml")):
         repo = queries.parent.name
         commit = pinned_commit(history_root / repo / "manifest.toml")
         clone = clone_root / repo
         for query in tomllib.loads(queries.read_text()).get("query", []):
+            if not clone.is_dir():
+                lines.append(f"{repo} {query['id']}: missing clone {clone}")
+                continue
             files = {}
             for path in query["answers"]:
                 text = read_at(clone, commit, path)
-                files[path] = text if text is not None else ""
+                if text is None:
+                    lines.append(f"{repo} {query['id']}: missing answer {path}")
+                else:
+                    files[path] = text
             found = leaks(query["text"], files)
             if found:
                 lines.append(f"{repo} {query['id']}: {', '.join(found)}")
