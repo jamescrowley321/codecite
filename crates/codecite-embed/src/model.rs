@@ -85,7 +85,18 @@ pub const MAX_FILE_SIZE: u64 = 256 * 1024 * 1024;
 /// `codecite_index::download` with [`MAX_FILE_SIZE`]. Once every file is
 /// cached, loading makes no request.
 pub fn load(cache_dir: &Path, fetch: &dyn Fn(&str) -> Result<Vec<u8>>) -> Result<Embedder> {
-    let mut files = fetch_files(&MODEL, cache_dir, fetch)?;
+    load_noting(cache_dir, fetch, &|_, _| {})
+}
+
+/// [`load`], calling `stale` with the path and pinned sha256 of each cached
+/// file that no longer hashes to its pin, before it is fetched again, so
+/// the caller can say why a warm cache made a request.
+pub fn load_noting(
+    cache_dir: &Path,
+    fetch: &dyn Fn(&str) -> Result<Vec<u8>>,
+    stale: &dyn Fn(&Path, &str),
+) -> Result<Embedder> {
+    let mut files = fetch_files_noting(&MODEL, cache_dir, fetch, stale)?;
     let mut take = |name: &str| {
         let i = MODEL.files.iter().position(|f| f.name == name);
         std::mem::take(&mut files[i.unwrap_or_else(|| unreachable!("MODEL pins {name}"))])
@@ -100,10 +111,22 @@ pub fn load(cache_dir: &Path, fetch: &dyn Fn(&str) -> Result<Vec<u8>>) -> Result
 
 /// Each of `spec`'s files, in order: from the cache when its bytes there
 /// still hash to the pin, else from `fetch` and then cached.
-pub(crate) fn fetch_files(
+#[cfg(test)]
+fn fetch_files(
     spec: &ModelSpec,
     cache_dir: &Path,
     fetch: &dyn Fn(&str) -> Result<Vec<u8>>,
+) -> Result<Vec<Vec<u8>>> {
+    fetch_files_noting(spec, cache_dir, fetch, &|_, _| {})
+}
+
+/// [`fetch_files`], calling `stale` for each cached file that no longer
+/// hashes to its pin, before fetching it again.
+pub(crate) fn fetch_files_noting(
+    spec: &ModelSpec,
+    cache_dir: &Path,
+    fetch: &dyn Fn(&str) -> Result<Vec<u8>>,
+    stale: &dyn Fn(&Path, &str),
 ) -> Result<Vec<Vec<u8>>> {
     spec.files
         .iter()
@@ -111,8 +134,10 @@ pub(crate) fn fetch_files(
             debug_assert!(is_sha256(file.sha256), "{file:?}");
             let dir = cache_dir.join(file.sha256);
             let path = dir.join(file.name);
-            if let Some(bytes) = read_cached(&path, file.sha256)? {
-                return Ok(bytes);
+            match read_cached(&path, file.sha256)? {
+                Cached::Matches(bytes) => return Ok(bytes),
+                Cached::Changed => stale(&path, file.sha256),
+                Cached::Missing => {}
             }
             let url = spec.url(file);
             let bytes = fetch(&url).map_err(|e| Error::Fetch {
@@ -140,17 +165,27 @@ fn is_sha256(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// A cached file's bytes, or `None` when it is missing or no longer hashes
-/// to its pin, as after a truncated write or a change on disk. A file past
-/// [`MAX_FILE_SIZE`] is never read whole.
-fn read_cached(path: &Path, sha256: &str) -> Result<Option<Vec<u8>>> {
+/// What the cache holds for one file.
+enum Cached {
+    /// Nothing.
+    Missing,
+    /// A file that no longer hashes to its pin, as after a truncated write
+    /// or a change on disk.
+    Changed,
+    /// The pinned bytes.
+    Matches(Vec<u8>),
+}
+
+/// What the cache holds at `path` for the file pinned to `sha256`. A file
+/// past [`MAX_FILE_SIZE`] is never read whole.
+fn read_cached(path: &Path, sha256: &str) -> Result<Cached> {
     let cache_error = |source| Error::Cache {
         path: path.to_owned(),
         source,
     };
     let file = match fs::File::open(path) {
         Ok(file) => file,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Cached::Missing),
         Err(source) => return Err(cache_error(source)),
     };
     let mut bytes = Vec::new();
@@ -158,7 +193,11 @@ fn read_cached(path: &Path, sha256: &str) -> Result<Option<Vec<u8>>> {
         .read_to_end(&mut bytes)
         .map_err(cache_error)?;
     let fits = bytes.len() as u64 <= MAX_FILE_SIZE;
-    Ok((fits && hex(&Sha256::digest(&bytes)) == sha256).then_some(bytes))
+    Ok(if fits && hex(&Sha256::digest(&bytes)) == sha256 {
+        Cached::Matches(bytes)
+    } else {
+        Cached::Changed
+    })
 }
 
 /// Writes `bytes` to `path` in the private directory `dir`, under a
@@ -366,6 +405,33 @@ mod tests {
         let files = fetch_files(&spec, cache.path(), &offline).unwrap();
         assert_eq!(files[1], FILES[1].1);
         assert_eq!(server.requests(), 2);
+    }
+
+    #[test]
+    fn a_cached_file_that_no_longer_matches_is_reported_before_it_is_fetched() {
+        let (spec, server) = model(FILES);
+        let cache = tempfile::tempdir().unwrap();
+        let stale = RefCell::new(Vec::new());
+        let note = |path: &Path, sha256: &str| {
+            stale
+                .borrow_mut()
+                .push((path.to_owned(), sha256.to_owned()))
+        };
+        fetch_files_noting(&spec, cache.path(), &|url| server.fetch(url), &note).unwrap();
+        // A first fetch of a missing file is no news.
+        assert!(stale.borrow().is_empty());
+
+        let weights = cache
+            .path()
+            .join(spec.files[1].sha256)
+            .join("model.safetensors");
+        fs::write(&weights, &FILES[1].1[..5]).unwrap();
+        fetch_files_noting(&spec, cache.path(), &|url| server.fetch(url), &note).unwrap();
+        assert_eq!(
+            *stale.borrow(),
+            [(weights.clone(), spec.files[1].sha256.to_owned())]
+        );
+        assert_eq!(fs::read(&weights).unwrap(), FILES[1].1);
     }
 
     #[test]

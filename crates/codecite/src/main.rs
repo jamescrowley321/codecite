@@ -21,7 +21,7 @@ use codecite_core::{
 };
 use codecite_index::{
     CONFIG_FILE, Clones, Fetcher, Manifest, NamedBy, RepoCorpus, Source, WalkOptions, add_sources,
-    index_corpus,
+    embed_chunks, index_corpus,
 };
 use codecite_policy::Policy;
 use codecite_spec::{DiffOptions, DiffResult, Requirements, RequirementsOptions};
@@ -116,6 +116,11 @@ enum Command {
         /// again when it finishes, and exits 0. For git hooks.
         #[arg(long, conflicts_with = "print_hashes")]
         if_stale: bool,
+        /// Also embed every chunk for the opt-in embedding index, as
+        /// `embeddings = true` does in a manifest. For a work tree; needs
+        /// codecite built with the `embeddings` feature.
+        #[arg(long, conflicts_with = "corpus")]
+        embeddings: bool,
     },
     /// Search a corpus and print ranked, cited results.
     #[command(
@@ -538,9 +543,10 @@ fn main() -> anyhow::Result<()> {
             manifest,
             print_hashes,
             if_stale,
+            embeddings,
         } => match corpus {
             Some(corpus) => index_manifest(&corpus, manifest, print_hashes, if_stale),
-            None => index_repo(if_stale),
+            None => index_repo(if_stale, embeddings),
         },
         Command::Search {
             words,
@@ -745,7 +751,12 @@ fn index_manifest(
         let fetcher = Fetcher::new(dirs.cache_dir().join("documents"));
         return print_document_hashes(&manifest, &fetcher, &policy.skipped());
     }
-    run_index(&manifest, IndexFrom::Manifest(&manifest_path), if_stale)
+    run_index(
+        &manifest,
+        IndexFrom::Manifest(&manifest_path),
+        if_stale,
+        false,
+    )
 }
 
 /// The license policy of the manifest at `manifest_path`: what
@@ -797,8 +808,9 @@ fn policy_pins(path: &Path) -> Option<Vec<codecite_core::ManifestPin>> {
 
 /// `codecite index` with no corpus: indexes the git work tree holding the
 /// current directory as one local source, configured by its optional
-/// `.codecite.toml`. With `if_stale`, it indexes only a stale corpus.
-fn index_repo(if_stale: bool) -> anyhow::Result<()> {
+/// `.codecite.toml`. With `if_stale`, it indexes only a stale corpus; with
+/// `embeddings`, it embeds the corpus's chunks too.
+fn index_repo(if_stale: bool, embeddings: bool) -> anyhow::Result<()> {
     let cwd = std::env::current_dir().context("reading the current directory")?;
     let repo = RepoCorpus::discover(&cwd)?;
     // `discover` checks the name; checking again keeps the file name safe
@@ -821,7 +833,12 @@ fn index_repo(if_stale: bool) -> anyhow::Result<()> {
         ),
         _ => {}
     }
-    run_index(&repo.manifest, IndexFrom::WorkTree(&repo.root), if_stale)
+    run_index(
+        &repo.manifest,
+        IndexFrom::WorkTree(&repo.root),
+        if_stale,
+        embeddings,
+    )
 }
 
 /// Where an index run's manifest came from.
@@ -839,8 +856,21 @@ enum IndexFrom<'a> {
 /// With `if_stale`, a corpus [`needs_index`] finds fresh is left as it is,
 /// and a lock another run holds ends this run with a note and success,
 /// after leaving the rerun marker that asks the holder to check again.
-fn run_index(manifest: &Manifest, from: IndexFrom<'_>, if_stale: bool) -> anyhow::Result<()> {
+///
+/// Each pass then runs the embedding step ([`embed_chunks`]), with the
+/// model when the manifest sets `embeddings = true` or `embeddings` (the
+/// `--embeddings` flag) is set, and without it otherwise. A binary built
+/// without the `embeddings` feature refuses either before anything runs.
+fn run_index(
+    manifest: &Manifest,
+    from: IndexFrom<'_>,
+    if_stale: bool,
+    embeddings: bool,
+) -> anyhow::Result<()> {
     let corpus = manifest.name.as_str();
+    if !cfg!(feature = "embeddings") && (manifest.embeddings || embeddings) {
+        bail!(no_embeddings(corpus, manifest.embeddings));
+    }
     let dirs = project_dirs()?;
     let path = dirs.data_dir().join(format!("{corpus}.db"));
     if if_stale && !needs_index(&path, manifest) {
@@ -884,6 +914,8 @@ fn run_index(manifest: &Manifest, from: IndexFrom<'_>, if_stale: bool) -> anyhow
     }
     let fetcher = Fetcher::new(dirs.cache_dir().join("documents"));
     let clones = Clones::new(dirs.cache_dir().join("repos"));
+    let models = dirs.cache_dir().join("models");
+    let mut model = Model::default();
     index_until_settled(
         &mut store,
         if_stale,
@@ -907,7 +939,10 @@ fn run_index(manifest: &Manifest, from: IndexFrom<'_>, if_stale: bool) -> anyhow
                 Some(manifest_path) => policy_of(manifest_path, manifest)?.skipped(),
                 None => BTreeSet::new(),
             };
-            let summary = index_corpus(
+            // Loaded before the run, so a model that can't be fetched or
+            // loaded stops it before anything is written.
+            let embedder = model.get(corpus, manifest.embeddings, embeddings, &models)?;
+            let mut summary = index_corpus(
                 store,
                 manifest,
                 manifest_path,
@@ -917,11 +952,98 @@ fn run_index(manifest: &Manifest, from: IndexFrom<'_>, if_stale: bool) -> anyhow
                 &skip,
             )
             .with_context(|| format!("indexing corpus `{corpus}`"))?;
+            summary.embeddings = embed_chunks(store, embedder).with_context(|| {
+                format!(
+                    "embedding corpus `{corpus}`: its index is published, and the chunks \
+                     embedded so far are kept for the next run"
+                )
+            })?;
             println!("indexed corpus `{corpus}` into {}", path.display());
             println!("{summary}");
             Ok(())
         },
     )
+}
+
+/// Why a binary without the `embeddings` feature can't index `corpus`: its
+/// manifest sets `embeddings = true` (`field`), or else `--embeddings` was
+/// passed.
+fn no_embeddings(corpus: &str, field: bool) -> String {
+    if field {
+        format!(
+            "corpus `{corpus}` sets `embeddings = true`, but this codecite was built without \
+             the `embeddings` feature; install one built with `--features embeddings`, or \
+             remove the field"
+        )
+    } else {
+        "`--embeddings` needs codecite built with the `embeddings` feature; install one \
+         built with `--features embeddings`"
+            .to_owned()
+    }
+}
+
+/// The embedding model an index run hands [`embed_chunks`]: loaded the
+/// first time a pass asks for it, then kept for the passes after.
+#[derive(Default)]
+struct Model {
+    #[cfg(feature = "embeddings")]
+    loaded: Option<codecite_embed::Embedder>,
+}
+
+impl Model {
+    /// The model when the manifest (`field`) or the flag (`flag`) asks for
+    /// one, loaded from the cache `models`; `None` when neither does.
+    fn get(
+        &mut self,
+        corpus: &str,
+        field: bool,
+        flag: bool,
+        models: &Path,
+    ) -> anyhow::Result<Option<&dyn codecite_core::Embed>> {
+        if !field && !flag {
+            return Ok(None);
+        }
+        #[cfg(not(feature = "embeddings"))]
+        {
+            let _ = models;
+            bail!(no_embeddings(corpus, field))
+        }
+        #[cfg(feature = "embeddings")]
+        {
+            let _ = corpus;
+            if self.loaded.is_none() {
+                self.loaded = Some(load_model(models)?);
+            }
+            Ok(self
+                .loaded
+                .as_ref()
+                .map(|model| model as &dyn codecite_core::Embed))
+        }
+    }
+}
+
+/// Loads the pinned embedding model from `models`, fetching any file the
+/// cache lacks over HTTPS, and saying so on stderr, as it does when a
+/// cached file no longer matches its pin and is fetched again.
+#[cfg(feature = "embeddings")]
+fn load_model(models: &Path) -> anyhow::Result<codecite_embed::Embedder> {
+    let fetch = |url: &str| {
+        eprintln!("codecite: fetching the embedding model's {url}");
+        codecite_index::download(
+            url,
+            codecite_embed::MAX_FILE_SIZE,
+            std::time::Duration::from_secs(600),
+        )
+        .map_err(codecite_embed::Error::download)
+    };
+    let stale = |path: &Path, sha256: &str| {
+        eprintln!(
+            "codecite: cached {} no longer matches {sha256}; fetching it again",
+            escape_controls(&path.display().to_string())
+        );
+    };
+    codecite_embed::load_noting(models, &fetch, &stale)
+        .with_context(|| format!("loading the embedding model from {}", models.display()))
 }
 
 /// Indexes the corpus `store` holds the lock on from `manifest`, then

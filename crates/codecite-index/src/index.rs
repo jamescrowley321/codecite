@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use codecite_core::freshness::Snapshot;
 use codecite_core::{
-    ChunkRecord, DocumentRecord, IndexRun, ManifestPin, RoleGlobs, RuleScope, RunCounts,
+    ChunkRecord, DocumentRecord, Embed, IndexRun, ManifestPin, RoleGlobs, RuleScope, RunCounts,
     ScipDocument, ScipSummary, SourceRecord, Store, SymbolRecord,
 };
 use sha2::{Digest, Sha256};
@@ -65,6 +65,93 @@ pub struct IndexSummary {
     pub unpinned_scip: Vec<String>,
     /// How long the run took.
     pub elapsed: Duration,
+    /// What the embedding step after the run did: set by the caller from
+    /// [`embed_chunks`], which [`index_corpus`] doesn't run.
+    pub embeddings: Embeddings,
+}
+
+/// What [`embed_chunks`] did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Embeddings {
+    /// Whether it was given a model, so the corpus opts in.
+    pub on: bool,
+    /// Distinct chunk texts embedded by this run.
+    pub embedded: usize,
+    /// Current chunks that needed no new vector: their text had one
+    /// already, from an earlier run or from another chunk of this one.
+    pub reused: usize,
+    /// Vectors deleted because no current chunk has their text.
+    pub removed: usize,
+    /// How long embedding took; zero when it was off.
+    pub elapsed: Duration,
+}
+
+/// The most texts [`embed_chunks`] hands the model in one call, so the
+/// tokenized batch stays small whatever the corpus's size. The model
+/// splits each call again by its own token budget.
+pub const EMBED_SLICE: usize = 256;
+
+/// The embedding step, run after [`index_corpus`] has published.
+///
+/// With `embedder`, every current chunk whose embedding input (its path,
+/// heading or symbol, and text) has no vector for the embedder's model
+/// is embedded, [`EMBED_SLICE`] texts at a time, and each slice's vectors
+/// are stored in their own transaction, so an interrupted run keeps what
+/// it embedded and the next run embeds only the rest. A text two chunks
+/// share is embedded once.
+///
+/// With or without one, vectors whose text no current chunk has are then
+/// deleted, so a vector left in the corpus always belongs to a chunk's
+/// current text. Without a model nothing is embedded and the vectors that
+/// still match are kept, so a run with the switch off (a git hook that
+/// leaves out `--embeddings`, say) doesn't throw away what an opted-in run
+/// paid for. A corpus with no vectors is not read at all.
+///
+/// # Errors
+///
+/// When the store can't be read or written, the model fails, or it returns
+/// another number of vectors than it was given texts. The slices stored
+/// before the error stay.
+pub fn embed_chunks(store: &mut Store, embedder: Option<&dyn Embed>) -> Result<Embeddings> {
+    store.lock_for_index()?;
+    let mut done = Embeddings::default();
+    if let Some(embedder) = embedder {
+        let started = Instant::now();
+        done.on = true;
+        let model = embedder.model_id();
+        let mut have = store.embedding_hashes(model)?;
+        let chunks = store.chunks_to_embed()?;
+        let total = chunks.len();
+        let todo: Vec<([u8; 32], String)> = chunks
+            .into_iter()
+            .filter(|(_, hash, _)| have.insert(*hash))
+            .map(|(_, hash, text)| (hash, text))
+            .collect();
+        drop(have);
+        for slice in todo.chunks(EMBED_SLICE) {
+            let texts: Vec<&str> = slice.iter().map(|(_, text)| text.as_str()).collect();
+            let vectors = embedder.embed(&texts)?;
+            if vectors.len() != texts.len() {
+                return Err(codecite_core::Error::Embed(
+                    format!(
+                        "model {model} returned {} vectors for {} texts",
+                        vectors.len(),
+                        texts.len()
+                    )
+                    .into(),
+                )
+                .into());
+            }
+            let rows: Vec<([u8; 32], Vec<i8>)> =
+                slice.iter().map(|(hash, _)| *hash).zip(vectors).collect();
+            store.put_embeddings(model, &rows)?;
+            done.embedded += rows.len();
+        }
+        done.reused = total - done.embedded;
+        done.elapsed = started.elapsed();
+    }
+    done.removed = store.prune_embeddings()?;
+    Ok(done)
 }
 
 /// Fetches every document source and git source in `manifest` and indexes
@@ -1203,6 +1290,26 @@ impl fmt::Display for IndexSummary {
                 "guidance {name} is not pinned: give it a sha256 so a changed rule stops the run until it is reviewed"
             )?;
         }
+        let embeddings = &self.embeddings;
+        if embeddings.on {
+            write!(
+                f,
+                "embeddings: embedded {}, reused {}, embedding {:.2}s",
+                embeddings.embedded,
+                embeddings.reused,
+                embeddings.elapsed.as_secs_f64()
+            )?;
+            if embeddings.removed > 0 {
+                write!(f, ", removed {}", embeddings.removed)?;
+            }
+            writeln!(f)?;
+        } else if embeddings.removed > 0 {
+            writeln!(
+                f,
+                "embeddings: removed {} that no current chunk has",
+                embeddings.removed
+            )?;
+        }
         write!(f, "elapsed: {:.2}s", self.elapsed.as_secs_f64())
     }
 }
@@ -1304,6 +1411,7 @@ mod tests {
         Manifest {
             name: "test".into(),
             max_age_days: 30,
+            embeddings: false,
             sources,
             sha256: String::new(),
         }
@@ -3517,6 +3625,13 @@ mod tests {
                 },
             )],
             elapsed: Duration::from_millis(1250),
+            embeddings: Embeddings {
+                on: true,
+                embedded: 4,
+                reused: 5,
+                removed: 2,
+                elapsed: Duration::from_millis(3500),
+            },
         };
         assert_eq!(
             summary.to_string(),
@@ -3533,6 +3648,7 @@ mod tests {
              document notes is not in a spec layout the spec adapter reads, so it is a generic document\n\
              document rfc6749 was read as a spec and is now a generic document: give it adapter = \"spec\" to keep its sections\n\
              guidance rules is not pinned: give it a sha256 so a changed rule stops the run until it is reviewed\n\
+             embeddings: embedded 4, reused 5, embedding 3.50s, removed 2\n\
              elapsed: 1.25s"
         );
     }
@@ -3724,5 +3840,192 @@ mod tests {
         }
         corpus.index(&manifest(vec![git]));
         assert!(freshness(&corpus).is_empty());
+    }
+
+    /// An embedder that needs no model: a text's vector is its length and
+    /// first byte, and the size of every batch it is given is recorded.
+    #[derive(Default)]
+    struct Stub {
+        batches: std::cell::RefCell<Vec<usize>>,
+        /// Return one vector too few, as a broken model might.
+        short: bool,
+    }
+
+    impl Embed for Stub {
+        fn model_id(&self) -> &str {
+            "stub@0"
+        }
+
+        fn embed(&self, texts: &[&str]) -> codecite_core::Result<Vec<Vec<i8>>> {
+            self.batches.borrow_mut().push(texts.len());
+            let mut vectors: Vec<Vec<i8>> = texts
+                .iter()
+                .map(|t| vec![t.len() as i8, t.bytes().next().unwrap_or(0) as i8])
+                .collect();
+            if self.short {
+                vectors.pop();
+            }
+            Ok(vectors)
+        }
+    }
+
+    impl Corpus {
+        /// Indexes `manifest`, then runs the embedding step with
+        /// `embedder` on the same store, as `codecite index` does.
+        fn index_embedding(
+            &self,
+            manifest: &Manifest,
+            embedder: Option<&dyn Embed>,
+        ) -> IndexSummary {
+            let mut summary = self.index(manifest);
+            let mut store = Store::open_read_write(&self.path()).unwrap();
+            summary.embeddings = embed_chunks(&mut store, embedder).unwrap();
+            summary
+        }
+
+        fn embedding_rows(&self) -> usize {
+            self.sql()
+                .query_row("SELECT count(*) FROM embedding", [], |row| {
+                    row.get::<_, i64>(0)
+                })
+                .unwrap() as usize
+        }
+
+        fn chunk_count(&self) -> usize {
+            self.chunk_ids().values().map(Vec::len).sum()
+        }
+    }
+
+    #[test]
+    fn the_field_defaults_off_and_indexing_matches_main() {
+        assert!(!Manifest::parse("name = \"test\"\n").unwrap().embeddings);
+        let repo = fixture();
+        let m = manifest(vec![local(&repo, Some("app"))]);
+        // `index_corpus` alone is the run as it was before the switch.
+        let before = Corpus::new();
+        before.index(&m);
+        let off = Corpus::new();
+        let summary = off.index_embedding(&m, None);
+
+        assert_eq!(off.embedding_rows(), 0);
+        assert_eq!(off.contents(), before.contents());
+        for text in ["validate token", "refresh sessions", "app"] {
+            assert_eq!(off.search(text), before.search(text), "{text}");
+        }
+        assert_eq!(summary.embeddings, Embeddings::default());
+        assert!(!summary.to_string().contains("embed"), "{summary}");
+    }
+
+    #[test]
+    fn the_report_counts_embedded_and_reused() {
+        let repo = fixture();
+        let m = manifest(vec![local(&repo, Some("app"))]);
+        let corpus = Corpus::new();
+        let stub = Stub::default();
+        let first = corpus.index_embedding(&m, Some(&stub));
+        let chunks = corpus.chunk_count();
+        assert!(first.embeddings.on);
+        assert_eq!(first.embeddings.embedded, chunks, "{first}");
+        assert_eq!(first.embeddings.reused, 0);
+        assert_eq!(corpus.embedding_rows(), chunks);
+        let report = first.to_string();
+        assert!(
+            report.contains(&format!(
+                "embeddings: embedded {chunks}, reused 0, embedding "
+            )),
+            "{report}"
+        );
+
+        repo.write("notes.txt", "refresh sessions hourly\n");
+        repo.commit_all(&["notes.txt"]);
+        let second = corpus.index_embedding(&m, Some(&stub));
+        assert_eq!(second.embeddings.embedded, 1, "{second}");
+        assert_eq!(second.embeddings.reused, chunks - 1);
+        // The old text of notes.txt has no chunk now.
+        assert_eq!(second.embeddings.removed, 1);
+        assert_eq!(corpus.embedding_rows(), chunks);
+        let report = second.to_string();
+        assert!(
+            report.contains(&format!("embedded 1, reused {}, embedding ", chunks - 1)),
+            "{report}"
+        );
+        assert!(report.contains(", removed 1"), "{report}");
+    }
+
+    #[test]
+    fn a_second_index_embeds_nothing() {
+        let repo = fixture();
+        let m = manifest(vec![local(&repo, Some("app"))]);
+        let corpus = Corpus::new();
+        let stub = Stub::default();
+        corpus.index_embedding(&m, Some(&stub));
+        let calls = stub.batches.borrow().len();
+
+        let second = corpus.index_embedding(&m, Some(&stub));
+        assert_eq!(second.embeddings.embedded, 0);
+        assert_eq!(second.embeddings.reused, corpus.chunk_count());
+        assert_eq!(stub.batches.borrow().len(), calls, "the model ran again");
+        assert!(second.to_string().contains("embedded 0, "), "{second}");
+    }
+
+    #[test]
+    fn chunks_are_embedded_in_bounded_slices() {
+        let repo = Repo::new();
+        let code: String = (0..EMBED_SLICE + 5)
+            .map(|i| format!("pub fn f{i}() {{}}\n\n"))
+            .collect();
+        repo.write("src/lib.rs", code);
+        repo.commit_all(&["src/lib.rs"]);
+        let corpus = Corpus::new();
+        let stub = Stub::default();
+        let summary = corpus.index_embedding(&manifest(vec![local(&repo, None)]), Some(&stub));
+
+        assert_eq!(summary.embeddings.embedded, corpus.chunk_count());
+        let batches = stub.batches.borrow();
+        assert!(batches.len() >= 2, "{batches:?}");
+        assert!(batches.iter().all(|&n| n <= EMBED_SLICE), "{batches:?}");
+    }
+
+    #[test]
+    fn a_run_with_the_switch_off_keeps_current_vectors_and_drops_stale_ones() {
+        let repo = fixture();
+        let m = manifest(vec![local(&repo, Some("app"))]);
+        let corpus = Corpus::new();
+        corpus.index_embedding(&m, Some(&Stub::default()));
+        let chunks = corpus.chunk_count();
+
+        repo.write("notes.txt", "refresh sessions hourly\n");
+        repo.commit_all(&["notes.txt"]);
+        let off = corpus.index_embedding(&m, None);
+        assert!(!off.embeddings.on);
+        assert_eq!(off.embeddings.embedded, 0);
+        assert_eq!(off.embeddings.removed, 1);
+        // Every vector left is keyed by a chunk's current text.
+        assert_eq!(corpus.embedding_rows(), chunks - 1);
+        let report = off.to_string();
+        assert!(
+            report.contains("embeddings: removed 1 that no current chunk has"),
+            "{report}"
+        );
+        assert!(!report.contains("embedded"), "{report}");
+    }
+
+    #[test]
+    fn a_model_that_returns_too_few_vectors_fails_the_step() {
+        let repo = fixture();
+        let corpus = Corpus::new();
+        corpus.index(&manifest(vec![local(&repo, Some("app"))]));
+        let stub = Stub {
+            short: true,
+            ..Stub::default()
+        };
+        let mut store = Store::open_read_write(&corpus.path()).unwrap();
+        let err = embed_chunks(&mut store, Some(&stub)).unwrap_err();
+        assert!(
+            error_chain(&err).contains("vectors for"),
+            "{}",
+            error_chain(&err)
+        );
+        assert_eq!(corpus.embedding_rows(), 0);
     }
 }

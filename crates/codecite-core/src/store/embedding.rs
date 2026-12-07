@@ -128,7 +128,17 @@ impl Store {
 
     /// Deletes every vector, of any model, whose hash no current chunk has,
     /// and returns how many it deleted. An index run does this at its end.
+    /// With no vectors stored it reads nothing else, so a corpus that never
+    /// opted in pays nothing for it.
     pub fn prune_embeddings(&self) -> Result<usize> {
+        let any: bool =
+            self.conn
+                .query_row("SELECT EXISTS (SELECT 1 FROM embedding)", [], |row| {
+                    row.get(0)
+                })?;
+        if !any {
+            return Ok(0);
+        }
         let live: HashSet<[u8; 32]> = self
             .chunks_to_embed()?
             .into_iter()

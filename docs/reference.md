@@ -16,6 +16,7 @@ out.
 ```toml
 name = "mywork"
 max_age_days = 30              # queries refuse an older index of git or document sources unless --allow-stale
+embeddings = true              # optional: also embed every chunk (see Embed the chunks)
 
 # A checkout on this machine, indexed as its HEAD plus uncommitted changes.
 [[source]]
@@ -71,6 +72,9 @@ imports = ["requests", "httpx"]
 | `scope` | `guidance` | `paths`, `languages` and `imports` for every rule with no scope of its own |
 | `rules."<n>"` | `guidance` | A scope for rule `<n>`, which wins over the rule's own comment |
 | `obsoleted_by`, `updated_by` | `document` | Hand-written relations to later documents |
+
+Two keys sit at the top level, beside `name`: `max_age_days` (default 30)
+and `embeddings` (default `false`; see [Embed the chunks](#embed-the-chunks)).
 
 Unknown keys are errors, and every error names the source and the field.
 A source's `use` and `license` are read only under the license policy (see
@@ -316,6 +320,46 @@ A code file's chunks hold at most four times its bytes. Past that, a nested
 definition stays inside its parent's chunk instead of getting its own, and the
 `flattened` line counts the files this run chunked where that happened; an
 unchanged file isn't chunked again, so a later run doesn't count it.
+
+### Embed the chunks
+
+```toml
+name = "mywork"
+embeddings = true
+```
+
+```sh
+codecite index --embeddings    # a work tree without a manifest
+```
+
+Off by default. With `embeddings = true` in the manifest, or `--embeddings`
+for a work tree, `codecite index` also embeds every chunk with a model pinned
+in code (bge-small-en-v1.5 at one commit, each file checked by its sha256),
+run on the CPU. The first run fetches the model's files over HTTPS into
+`~/.cache/codecite/models/<sha256>/` (about 130 MB), saying so on stderr;
+later runs make no request. A cached file that no longer matches its sha256
+is fetched again, and stderr names it.
+
+The embedding step runs after the index is published. A vector is kept per
+chunk text, so a later run embeds only text it hasn't seen, and an
+interrupted run keeps what it embedded. Embedding is slow, minutes per
+thousand chunks, so the summary gains a line with its cost:
+
+```text
+embeddings: embedded 412, reused 13056, embedding 61.30s
+```
+
+`embedded` counts the texts embedded by this run, `reused` the chunks whose
+text had a vector already, and `, removed N` the vectors no current chunk
+has any more, which every run deletes. A run with the switch off embeds
+nothing and keeps the vectors that still match a chunk, so a git hook that
+leaves out `--embeddings` throws nothing away; it prints `embeddings:
+removed N that no current chunk has` when it deletes any.
+
+The model is built only with the `embeddings` cargo feature (`cargo install
+codecite --features embeddings`). A binary without it refuses a manifest
+with `embeddings = true`, and `--embeddings`, naming the feature, before it
+writes anything.
 
 ### Index a work tree without a manifest
 

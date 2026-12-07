@@ -17,6 +17,9 @@ pub struct Manifest {
     pub name: String,
     /// How many days an index stays fresh before queries refuse it.
     pub max_age_days: u32,
+    /// Whether `codecite index` also embeds every chunk for the opt-in
+    /// embedding index (`embeddings = true`). Off by default.
+    pub embeddings: bool,
     /// The sources, in manifest order.
     pub sources: Vec<Source>,
     /// The sha256 of the manifest's text, in hex, which each index run
@@ -331,6 +334,8 @@ struct RawManifest {
     #[serde(default = "default_max_age_days")]
     max_age_days: u32,
     #[serde(default)]
+    embeddings: bool,
+    #[serde(default)]
     source: Vec<toml::Table>,
     /// `codecite-policy`'s table, taken and ignored.
     #[serde(default, rename = "policy")]
@@ -356,6 +361,7 @@ impl Manifest {
         Ok(Manifest {
             name: raw.name,
             max_age_days: raw.max_age_days,
+            embeddings: raw.embeddings,
             sources,
             sha256: crate::fetch::hex(&Sha256::digest(text)),
         })
@@ -736,7 +742,11 @@ updated_by = "openid-connect-core-1_0-errata2"
     fn defaults() {
         let m = Manifest::parse("name = \"empty\"").unwrap();
         assert_eq!(m.max_age_days, 30);
+        assert!(!m.embeddings);
         assert!(m.sources.is_empty());
+
+        let m = Manifest::parse("name = \"on\"\nembeddings = true\n").unwrap();
+        assert!(m.embeddings);
 
         let m = Manifest::parse(&manifest(&format!(
             "[[source]]\nurl = \"u\"\ncommit = \"{COMMIT}\"\n"

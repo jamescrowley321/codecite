@@ -346,6 +346,7 @@ dependencies = [
  "anyhow",
  "clap",
  "codecite-core",
+ "codecite-embed",
  "codecite-index",
  "codecite-lsp",
  "codecite-mcp",

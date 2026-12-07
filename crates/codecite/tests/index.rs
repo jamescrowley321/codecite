@@ -684,3 +684,94 @@ fn index_without_a_corpus_needs_a_work_tree() {
     let err = stderr(&codecite(&plain, home, &["index"]));
     assert!(err.contains("not inside a git work tree"), "{err}");
 }
+
+#[cfg(not(feature = "embeddings"))]
+#[test]
+fn without_the_feature_the_field_is_an_error_naming_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let repo = tmp.path().join("app");
+    repo_with(&repo, &[("src/lib.rs", "pub fn validate_token() {}\n")]);
+    let work = tmp.path().join("work");
+    fs::create_dir_all(work.join("corpora")).unwrap();
+    fs::write(
+        work.join("corpora/demo.toml"),
+        format!(
+            "name = \"demo\"\nembeddings = true\n\n[[source]]\nkind = \"local\"\npath = {:?}\n",
+            repo.to_str().unwrap()
+        ),
+    )
+    .unwrap();
+
+    let refused = stderr(&codecite(&work, home, &["index", "demo"]));
+    assert!(
+        refused.contains("corpus `demo` sets `embeddings = true`"),
+        "{refused}"
+    );
+    assert!(refused.contains("the `embeddings` feature"), "{refused}");
+    assert!(!home.join("data/codecite/demo.db").exists());
+
+    // The flag, for a work tree, says the same.
+    let refused = stderr(&codecite(&repo, home, &["index", "--embeddings"]));
+    assert!(refused.contains("`--embeddings` needs"), "{refused}");
+    assert!(refused.contains("the `embeddings` feature"), "{refused}");
+    assert!(!home.join("data/codecite/app.db").exists());
+
+    // Without either, the corpus indexes as it always has.
+    let plain = stdout(&codecite(&repo, home, &["index"]));
+    assert!(!plain.contains("embed"), "{plain}");
+}
+
+#[test]
+fn the_flag_is_for_a_work_tree() {
+    let tmp = tempfile::tempdir().unwrap();
+    let refused = stderr(&codecite(
+        tmp.path(),
+        tmp.path(),
+        &["index", "demo", "--embeddings"],
+    ));
+    assert!(refused.contains("cannot be used with"), "{refused}");
+}
+
+/// With the feature and a filled model cache in `CODECITE_EMBED_MODEL_DIR`,
+/// a work tree indexed with `--embeddings` embeds its chunks once.
+#[cfg(feature = "embeddings")]
+#[test]
+#[ignore = "needs CODECITE_EMBED_MODEL_DIR: a model cache filled by codecite-embed's probe"]
+fn with_the_feature_the_flag_embeds_each_chunk_once() {
+    let models = std::env::var_os("CODECITE_EMBED_MODEL_DIR")
+        .expect("CODECITE_EMBED_MODEL_DIR names a filled model cache");
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    fs::create_dir_all(home.join("cache/codecite")).unwrap();
+    std::os::unix::fs::symlink(
+        Path::new(&models).canonicalize().unwrap(),
+        home.join("cache/codecite/models"),
+    )
+    .unwrap();
+    let repo = tmp.path().join("app");
+    repo_with(
+        &repo,
+        &[
+            (
+                "src/lib.rs",
+                "pub fn validate_token() {}\n\npub struct Client;\n",
+            ),
+            ("README.md", "# App\n\nValidates the token.\n"),
+        ],
+    );
+
+    let first = stdout(&codecite(&repo, home, &["index", "--embeddings"]));
+    assert!(
+        first.contains("embeddings: embedded 3, reused 0, embedding "),
+        "{first}"
+    );
+    let second = stdout(&codecite(&repo, home, &["index", "--embeddings"]));
+    assert!(
+        second.contains("embeddings: embedded 0, reused 3, "),
+        "{second}"
+    );
+    // Without the flag nothing is embedded and the vectors stay.
+    let off = stdout(&codecite(&repo, home, &["index"]));
+    assert!(!off.contains("embed"), "{off}");
+}

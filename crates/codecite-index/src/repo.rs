@@ -255,6 +255,7 @@ impl RepoCorpus {
         let manifest = Manifest {
             name: name.clone(),
             max_age_days: DEFAULT_MAX_AGE_DAYS,
+            embeddings: false,
             sources: vec![Source::Local(LocalSource {
                 name: Some(name),
                 path: root.clone(),

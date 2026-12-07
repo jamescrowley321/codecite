@@ -14,7 +14,7 @@ mod embed;
 pub use embed::{Embedder, QUERY_PREFIX, TOKEN_BUDGET, dot};
 
 mod model;
-pub use model::{MAX_FILE_SIZE, MODEL, MODEL_ID, ModelFile, ModelSpec, load};
+pub use model::{MAX_FILE_SIZE, MODEL, MODEL_ID, ModelFile, ModelSpec, load, load_noting};
 
 /// A boxed error from outside this crate: a download or the tokenizer.
 pub type BoxError = Box<dyn std::error::Error + Send + Sync + 'static>;
