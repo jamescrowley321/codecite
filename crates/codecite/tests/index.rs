@@ -685,6 +685,48 @@ fn index_without_a_corpus_needs_a_work_tree() {
     assert!(err.contains("not inside a git work tree"), "{err}");
 }
 
+/// The text `codecite-bench --describe` reads as "built without the
+/// feature", taken from its source: its `NO_FEATURE`.
+#[cfg(not(feature = "embeddings"))]
+fn bench_no_feature() -> &'static str {
+    let source = include_str!("../../codecite-bench/src/describe.rs");
+    let line = source
+        .lines()
+        .find(|l| l.starts_with("const NO_FEATURE: &str = "))
+        .expect("codecite-bench's describe.rs defines NO_FEATURE");
+    line.split_once("= \"")
+        .and_then(|(_, rest)| rest.strip_suffix("\";"))
+        .expect("NO_FEATURE is one string literal")
+}
+
+/// The describe benchmark skips its dense and hybrid arms when the
+/// embedded index fails with its `NO_FEATURE` text, so a change to this
+/// error's wording must change that too, or the skip becomes a failure.
+#[cfg(not(feature = "embeddings"))]
+#[test]
+fn the_describe_benchmark_recognises_the_no_feature_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("app");
+    repo_with(&repo, &[("src/lib.rs", "pub fn validate_token() {}\n")]);
+    let manifest = tmp.path().join("demo.toml");
+    fs::write(
+        &manifest,
+        format!(
+            "name = \"demo\"\nembeddings = true\n\n[[source]]\nkind = \"local\"\npath = {:?}\n",
+            repo.to_str().unwrap()
+        ),
+    )
+    .unwrap();
+    let output = codecite(
+        tmp.path(),
+        tmp.path(),
+        &["index", "demo", "--manifest", manifest.to_str().unwrap()],
+    );
+    assert!(!output.status.success());
+    let err = stderr(&output);
+    assert!(err.contains(bench_no_feature()), "{err}");
+}
+
 #[cfg(not(feature = "embeddings"))]
 #[test]
 fn without_the_feature_the_field_is_an_error_naming_it() {

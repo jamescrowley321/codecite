@@ -27,10 +27,31 @@ use codecite_index::{
 use codecite_policy::Policy;
 use codecite_spec::{DiffOptions, DiffResult, Requirements, RequirementsOptions};
 
+/// What `--version` prints after `codecite `: the crate's version, and in
+/// a build with the `embeddings` feature the model it embeds with, so a
+/// benchmark can tell builds apart.
+fn version() -> &'static str {
+    #[cfg(not(feature = "embeddings"))]
+    {
+        env!("CARGO_PKG_VERSION")
+    }
+    #[cfg(feature = "embeddings")]
+    {
+        static VERSION: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+            format!(
+                "{} (embeddings: {})",
+                env!("CARGO_PKG_VERSION"),
+                codecite_embed::MODEL_ID
+            )
+        });
+        &VERSION
+    }
+}
+
 /// Command-line arguments.
 #[derive(Parser)]
 #[command(
-    version,
+    version = version(),
     about,
     long_about = "codecite indexes code and docs into one SQLite file per corpus and \
 prints cited results. A corpus is a named set of sources; a citation is a \
@@ -1128,7 +1149,10 @@ fn query_model(
             Box::new(move || match load_model(&models, access) {
                 Ok(model) => Ok(Box::new(model) as Box<dyn codecite_core::EmbedQuery>),
                 Err(err) => {
-                    if access.notes() {
+                    // The dense arm fails on it instead of falling back.
+                    if dense_only() {
+                        eprintln!("codecite: {}", escape_controls(&format!("{err:#}")));
+                    } else if access.notes() {
                         eprintln!(
                             "codecite: {}; searching by BM25 alone",
                             escape_controls(&format!("{err:#}"))

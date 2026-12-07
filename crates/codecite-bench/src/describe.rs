@@ -61,6 +61,8 @@ pub(crate) struct Options<'a> {
 struct Report {
     repo: String,
     corpus: String,
+    /// The `codecite` that indexed and searched it.
+    build: Build,
     /// The index runs, without embeddings (`bm25`) and with.
     index: IndexRuns,
     /// Why dense and hybrid were not scored, if they weren't.
@@ -68,6 +70,51 @@ struct Report {
     /// Each arm's scores and every query's outcome; an arm skipped is
     /// missing.
     arms: BTreeMap<String, Arm>,
+}
+
+/// A `codecite` build: reports from different ones are not pooled into a
+/// ship-rule verdict.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq)]
+struct Build {
+    /// What `codecite --version` prints.
+    version: String,
+    /// The embedding model it carries, from its version line; none without
+    /// the `embeddings` feature.
+    model: Option<String>,
+    /// The binary's sha256: two builds of one version differ here.
+    sha256: String,
+}
+
+impl Build {
+    fn of(codecite: &Path) -> anyhow::Result<Build> {
+        let output = Command::new(codecite)
+            .arg("--version")
+            .output()
+            .with_context(|| format!("running {} --version", codecite.display()))?;
+        if !output.status.success() {
+            bail!("{} --version failed", codecite.display());
+        }
+        let version = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        let bytes =
+            fs::read(codecite).with_context(|| format!("reading {}", codecite.display()))?;
+        use sha2::Digest as _;
+        let sha256 = sha2::Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        Ok(Build {
+            model: model_of(&version),
+            version,
+            sha256,
+        })
+    }
+}
+
+/// The model in a version line such as
+/// `codecite 0.0.1 (embeddings: bge-small-en-v1.5@5c38ec7)`.
+fn model_of(version: &str) -> Option<String> {
+    let rest = version.split_once("(embeddings: ")?.1;
+    Some(rest.split_once(')')?.0.to_owned())
 }
 
 #[derive(Serialize, Deserialize)]
@@ -108,13 +155,14 @@ pub(crate) fn run(options: &Options<'_>) -> anyhow::Result<bool> {
     };
     fs::create_dir_all(options.results)
         .with_context(|| format!("creating {}", options.results.display()))?;
+    let build = Build::of(options.codecite)?;
     let work = Scratch::new()?;
     let mut failed = Vec::new();
     for repo in &repos {
         let path = options.results.join(format!("{repo}.json"));
         // A failed run leaves no report from an earlier one standing.
         let _ = fs::remove_file(&path);
-        match run_repo(options, repo, &work.0.join(repo)) {
+        match run_repo(options, repo, &work.0.join(repo), &build) {
             Ok(report) => {
                 if let Some(why) = &report.skipped {
                     eprintln!("{repo}: dense and hybrid skipped: {why}");
@@ -169,7 +217,12 @@ impl Drop for Scratch {
 }
 
 /// Indexes `repo` both ways in `work` and scores each arm that can run.
-fn run_repo(options: &Options<'_>, repo: &str, work: &Path) -> anyhow::Result<Report> {
+fn run_repo(
+    options: &Options<'_>,
+    repo: &str,
+    work: &Path,
+    build: &Build,
+) -> anyhow::Result<Report> {
     let file = read_queries(&options.describe.join(repo).join("queries.toml"))?;
     let manifest_path = options.manifests.join(repo).join("manifest.toml");
     let manifest = fs::read_to_string(&manifest_path)
@@ -237,6 +290,7 @@ fn run_repo(options: &Options<'_>, repo: &str, work: &Path) -> anyhow::Result<Re
     Ok(Report {
         repo: repo.to_owned(),
         corpus: file.corpus,
+        build: build.clone(),
         index: IndexRuns {
             bm25: bm25_index,
             embeddings: embed_index.ok(),
@@ -436,6 +490,32 @@ fn scorecard(reports: &[Report], failed: &[(String, String)]) -> String {
             "repositories"
         }
     );
+    let mut builds: Vec<&Build> = Vec::new();
+    for report in reports {
+        if !builds.contains(&&report.build) {
+            builds.push(&report.build);
+        }
+    }
+    let mixed = builds.len() > 1;
+    if mixed {
+        let _ = writeln!(
+            out,
+            "**These reports come from different codecite builds**, so the pooled row \
+             mixes them and the ship rule is not checked; score every repository with \
+             one build:\n"
+        );
+        for build in &builds {
+            let repos: Vec<&str> = reports
+                .iter()
+                .filter(|r| r.build == **build)
+                .map(|r| r.repo.as_str())
+                .collect();
+            let _ = writeln!(out, "- {}: {}", describe_build(build), repos.join(", "));
+        }
+        let _ = writeln!(out);
+    } else if let Some(build) = builds.first() {
+        let _ = writeln!(out, "Build: {}.\n", describe_build(build));
+    }
     let _ = writeln!(
         out,
         "| Repository | Queries | BM25 R@10 | Dense R@10 | Hybrid R@10 | BM25 MRR | Dense MRR | Hybrid MRR |"
@@ -467,6 +547,12 @@ fn scorecard(reports: &[Report], failed: &[(String, String)]) -> String {
 
     let _ = writeln!(out);
     match ShipRule::of(reports) {
+        Some(_) if mixed => {
+            let _ = writeln!(
+                out,
+                "Ship rule: not checked: the reports come from different codecite builds."
+            );
+        }
         Some(rule) => {
             let verdict = if rule.passes() { "PASS" } else { "FAIL" };
             let _ = writeln!(
@@ -548,6 +634,16 @@ fn scorecard(reports: &[Report], failed: &[(String, String)]) -> String {
     out
 }
 
+/// A build as the scorecard names it: its version line, which carries the
+/// model, and the start of the binary's sha256.
+fn describe_build(build: &Build) -> String {
+    format!(
+        "`{}`, binary sha256 {}",
+        build.version,
+        &build.sha256[..build.sha256.len().min(12)]
+    )
+}
+
 /// `bytes` in MiB, to one decimal.
 fn mib(bytes: u64) -> String {
     format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
@@ -595,6 +691,11 @@ mod tests {
         Report {
             repo: repo.into(),
             corpus: format!("history-{repo}"),
+            build: Build {
+                version: "codecite 0.0.1".into(),
+                model: None,
+                sha256: "0".repeat(64),
+            },
             index: IndexRuns {
                 bm25: run(1.0, 1024 * 1024),
                 embeddings: hybrid.map(|_| run(2.0, 3 * 1024 * 1024)),
@@ -703,6 +804,15 @@ mod tests {
             "{card}"
         );
         assert!(card.contains("- c: cannot clone\n"), "{card}");
+    }
+
+    #[test]
+    fn the_model_comes_from_the_version_line() {
+        assert_eq!(
+            model_of("codecite 0.0.1 (embeddings: bge-small-en-v1.5@5c38ec7)").as_deref(),
+            Some("bge-small-en-v1.5@5c38ec7")
+        );
+        assert_eq!(model_of("codecite 0.0.1"), None);
     }
 
     #[test]

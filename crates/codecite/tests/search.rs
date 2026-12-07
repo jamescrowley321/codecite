@@ -515,6 +515,10 @@ fn the_dense_only_variable_never_falls_back_to_bm25() {
     let output = demo.run_with(&[DENSE_ONLY], &args);
     assert!(!output.status.success());
     assert!(output.stdout.is_empty());
+    // It says why the model didn't load, and never that it fell back.
+    let note = stderr(&output);
+    assert!(note.contains("loading the embedding model"), "{note}");
+    assert!(!note.contains("BM25"), "{note}");
     // Unset, the same search falls back to BM25 as before.
     assert!(demo.run(&args).status.success());
 }

@@ -6,13 +6,26 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-/// A stand-in for `codecite`: `index` writes a corpus file, refusing a
+/// A stand-in for `codecite`. `--version` names a build, with the model
+/// when `FAKE_FEATURE` is set. `index` writes a corpus file, refusing a
 /// manifest that still has a `use` key and, unless `FAKE_FEATURE` is set,
-/// one that turns embeddings on, as a build without the feature does;
-/// `search` answers by arm: dense with `CODECITE_BENCH_DENSE_ONLY`, hybrid
-/// on a corpus indexed with embeddings, BM25 otherwise.
+/// one that turns embeddings on, as a build without the feature does.
+/// `search` answers by arm, and each arm only on its own corpus: dense
+/// (`CODECITE_BENCH_DENSE_ONLY`) and hybrid only on a corpus indexed with
+/// embeddings, BM25 only on one without; dense asked of a corpus without
+/// vectors fails, as the real one does. Each arm ranks differently.
 const FAKE: &str = r#"#!/bin/sh
 set -eu
+case "$1" in
+--version)
+  if [ -n "${FAKE_FEATURE:-}" ]; then
+    echo "codecite 0.0.1 (embeddings: fake-model@1234567)"
+  else
+    echo "codecite 0.0.1"
+  fi
+  exit 0
+  ;;
+esac
 data="$XDG_DATA_HOME/codecite"
 case "$1" in
 index)
@@ -37,8 +50,11 @@ index)
 search)
   corpus="$7"
   text="$8"
-  if [ -n "${CODECITE_BENCH_DENSE_ONLY:-}" ]; then arm=dense
-  elif grep -q vectors "$data/$corpus.db"; then arm=hybrid
+  if grep -q vectors "$data/$corpus.db"; then
+    if [ -n "${CODECITE_BENCH_DENSE_ONLY:-}" ]; then arm=dense; else arm=hybrid; fi
+  elif [ -n "${CODECITE_BENCH_DENSE_ONLY:-}" ]; then
+    echo "error: the corpus has no vectors for fake-model@1234567" >&2
+    exit 1
   else arm=bm25; fi
   c() { printf '{"citation":"fake@0123abcd:%s#L1"}' "$1"; }
   case "$arm:$text" in
@@ -46,7 +62,8 @@ search)
   bm25:second*) out="$(c c.rs),$(c c.rs),$(c b.rs)" ;;
   dense:first*) out="$(c c.rs)" ;;
   dense:second*) out="$(c b.rs)" ;;
-  hybrid:*) out="$(c a.rs),$(c b.rs)" ;;
+  hybrid:first*) out="$(c d.rs),$(c a.rs)" ;;
+  hybrid:second*) out="$(c b.rs)" ;;
   esac
   printf '{"results":[%s]}\n' "$out"
   ;;
@@ -152,9 +169,40 @@ fn each_arm_scores_the_two_queries() {
     let report = fixture.report();
     assert_eq!(report["repo"], "fake");
     // BM25 finds a.rs first and b.rs second (c.rs's two chunks count once).
+    // Each arm ranks its own way, so an arm run on the other's corpus, or
+    // without its variable, shows here.
     assert_eq!(ranks(&report, "bm25"), [Some(1), Some(2)]);
     assert_eq!(ranks(&report, "dense"), [None, Some(1)]);
-    assert_eq!(ranks(&report, "hybrid"), [Some(1), Some(2)]);
+    assert_eq!(ranks(&report, "hybrid"), [Some(2), Some(1)]);
+    let tops = |arm: &str| -> Vec<String> {
+        report["arms"][arm]["outcomes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| o["top"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        tops("bm25"),
+        ["fake@0123abcd:a.rs#L1", "fake@0123abcd:c.rs#L1"]
+    );
+    assert_eq!(
+        tops("dense"),
+        ["fake@0123abcd:c.rs#L1", "fake@0123abcd:b.rs#L1"]
+    );
+    assert_eq!(
+        tops("hybrid"),
+        ["fake@0123abcd:d.rs#L1", "fake@0123abcd:b.rs#L1"]
+    );
+    assert_eq!(report["arms"]["hybrid"]["scores"]["mrr"], 0.75);
+    // The build that ran: its version, its model and the binary's hash.
+    let build = &report["build"];
+    assert_eq!(
+        build["version"],
+        "codecite 0.0.1 (embeddings: fake-model@1234567)"
+    );
+    assert_eq!(build["model"], "fake-model@1234567");
+    assert_eq!(build["sha256"].as_str().unwrap().len(), 64);
     assert_eq!(report["arms"]["bm25"]["scores"]["recall_at_10"], 1.0);
     assert_eq!(report["arms"]["bm25"]["scores"]["mrr"], 0.75);
     assert_eq!(report["arms"]["dense"]["scores"]["recall_at_10"], 0.5);
@@ -172,6 +220,7 @@ fn each_arm_scores_the_two_queries() {
     );
 
     let card = fixture.scorecard();
+    assert!(card.contains("fake-model@1234567"), "{card}");
     assert!(
         card.contains("| fake | 2 | 1.00 | 0.50 | 1.00 | 0.75 | 0.50 | 0.75 |"),
         "{card}"
@@ -199,6 +248,8 @@ fn without_the_feature_dense_and_hybrid_are_skipped() {
     assert!(report["arms"]["dense"].is_null());
     assert!(report["arms"]["hybrid"].is_null());
     assert!(report["index"]["embeddings"].is_null());
+    assert_eq!(report["build"]["version"], "codecite 0.0.1");
+    assert!(report["build"]["model"].is_null());
     assert!(
         report["skipped"].as_str().unwrap().contains("embeddings"),
         "{report}"
@@ -208,6 +259,43 @@ fn without_the_feature_dense_and_hybrid_are_skipped() {
         card.contains("| fake | 2 | 1.00 | skipped | skipped | 0.75 |"),
         "{card}"
     );
+    assert!(card.contains("Ship rule: not checked"), "{card}");
+}
+
+/// Reports from two builds are not pooled into a ship-rule verdict.
+#[test]
+fn reports_from_different_builds_are_flagged() {
+    let fixture = Fixture::new();
+    let output = fixture.run(&fixture.path("codecite"), &[("FAKE_FEATURE", "1")]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    // A second repository, scored by another build of the stand-in.
+    fs::create_dir_all(fixture.path("describe/other")).unwrap();
+    fs::create_dir_all(fixture.path("history/other")).unwrap();
+    for (from, to) in [
+        ("describe/fake/queries.toml", "describe/other/queries.toml"),
+        ("history/fake/manifest.toml", "history/other/manifest.toml"),
+    ] {
+        fs::copy(fixture.path(from), fixture.path(to)).unwrap();
+    }
+    let other = fixture.path("other-codecite");
+    fs::write(&other, format!("{FAKE}# another build\n")).unwrap();
+    use std::os::unix::fs::PermissionsExt as _;
+    fs::set_permissions(&other, fs::Permissions::from_mode(0o755)).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_codecite-bench"))
+        .args(["--describe".as_ref(), fixture.path("describe").as_os_str()])
+        .args(["--manifests".as_ref(), fixture.path("history").as_os_str()])
+        .args(["--codecite".as_ref(), other.as_os_str()])
+        .args(["--repo", "other"])
+        .env("FAKE_FEATURE", "1")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", stderr(&output));
+    let card = fixture.scorecard();
+    assert!(
+        card.contains("| fake |") && card.contains("| other |"),
+        "{card}"
+    );
+    assert!(card.contains("different codecite builds"), "{card}");
     assert!(card.contains("Ship rule: not checked"), "{card}");
 }
 

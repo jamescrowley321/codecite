@@ -17,10 +17,17 @@ fn codecite(args: &[&str]) -> Output {
 fn version_flag_prints_package_version() {
     let out = codecite(&["--version"]);
     assert!(out.status.success());
-    assert_eq!(
-        String::from_utf8_lossy(&out.stdout),
+    // A build with the `embeddings` feature names its model too, so the
+    // describe benchmark can tell builds apart.
+    let want = if cfg!(feature = "embeddings") {
+        format!(
+            "codecite {} (embeddings: bge-small-en-v1.5@5c38ec7)\n",
+            env!("CARGO_PKG_VERSION")
+        )
+    } else {
         format!("codecite {}\n", env!("CARGO_PKG_VERSION"))
-    );
+    };
+    assert_eq!(String::from_utf8_lossy(&out.stdout), want);
 }
 
 #[test]
