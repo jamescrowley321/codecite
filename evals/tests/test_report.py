@@ -812,3 +812,23 @@ def test_directory_does_not_silently_select_between_arm_sets(tmp_path):
     write_eval_log(log("claude-code/m", [], arms="ab"), str(tmp_path / "ab.eval"))
     with pytest.raises(ValueError, match="arm sets"):
         list(logs([tmp_path]))
+
+
+def test_a_five_arm_scorecard_compares_each_arm_with_baseline():
+    base = [sample("baseline", e, passed=True) for e in (1, 2)]
+    runs = {
+        "codecite": [sample("codecite", e, passed=True, calls=[NATIVE]) for e in (1, 2)],
+        "agents-md": [sample("agents-md", e, passed=True, calls=[bash("codecite search eval x")]) for e in (1, 2)],
+        "assist": [sample("assist", e, passed=True, calls=[]) for e in (1, 2)],
+        "plugin": [sample("plugin", e, passed=True, calls=[NATIVE]) for e in (1, 2)],
+    }
+    for s in runs["assist"]:
+        # The hook added a block; the agent itself called nothing.
+        s.store = {"assist_calls": 3, "assist_blocks": 2, "assist_bytes": 400}
+    l = log("claude-code/m", base + [s for r in runs.values() for s in r], arms="channels", epochs=2)
+    out = scorecard([l])
+    _, rows = table(out)
+    assert rows[("claude-code/m", "baseline")]["used tool"] == "0/2"
+    for arm in runs:
+        assert rows[("claude-code/m", arm)]["used tool"] == "2/2", arm
+        assert "vs baseline: " in rows[("claude-code/m", arm)]["verdict"], arm
