@@ -106,14 +106,9 @@ pub enum FetchError {
 impl Fetcher {
     /// A fetcher that caches documents in `cache_dir`, created on first use.
     pub fn new(cache_dir: impl Into<PathBuf>) -> Self {
-        let agent = ureq::Agent::config_builder()
-            .timeout_global(Some(TIMEOUT))
-            .user_agent(concat!("codecite/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .into();
         Fetcher {
             cache_dir: cache_dir.into(),
-            agent,
+            agent: agent(TIMEOUT),
         }
     }
 
@@ -191,51 +186,89 @@ impl Fetcher {
         Ok(None)
     }
 
-    /// Streams the response body into memory, hashing it on the way, and
-    /// stops as soon as it passes [`MAX_DOCUMENT_SIZE`].
+    /// Downloads the document, refusing one past [`MAX_DOCUMENT_SIZE`].
     fn download(&self, doc: &DocumentSource) -> Result<Download, FetchError> {
-        let failed = |source: io::Error| FetchError::Download {
-            name: doc.name.clone(),
-            url: doc.url.clone(),
-            source,
-        };
-        let response = self
-            .agent
-            .get(&doc.url)
-            .call()
-            .map_err(|e| failed(e.into_io()))?;
-        // One byte past the limit tells a document of exactly the limit
-        // from a larger one.
-        let mut body = response
-            .into_body()
-            .into_reader()
-            .take(MAX_DOCUMENT_SIZE + 1);
-
-        let mut hasher = Sha256::new();
-        let mut bytes = Vec::new();
-        let mut buffer = [0; 64 * 1024];
-        loop {
-            let n = match body.read(&mut buffer) {
-                Ok(0) => break,
-                Ok(n) => n,
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(e) => return Err(failed(e)),
-            };
-            hasher.update(&buffer[..n]);
-            bytes.extend_from_slice(&buffer[..n]);
-        }
-        if bytes.len() as u64 > MAX_DOCUMENT_SIZE {
-            return Err(FetchError::TooLarge {
+        stream(&self.agent, &doc.url, MAX_DOCUMENT_SIZE).map_err(|e| match e {
+            Streamed::TooLarge => FetchError::TooLarge {
                 name: doc.name.clone(),
                 url: doc.url.clone(),
                 limit: MAX_DOCUMENT_SIZE,
-            });
-        }
-        Ok(Download {
-            bytes,
-            hash: hex(&hasher.finalize()),
+            },
+            Streamed::Failed(source) => FetchError::Download {
+                name: doc.name.clone(),
+                url: doc.url.clone(),
+                source,
+            },
         })
     }
+}
+
+/// Downloads `url` with a document fetch's guards: it must finish within
+/// `timeout`, and it stops as soon as the body passes `limit` bytes. The
+/// caller checks the bytes against its own pin; nothing is cached.
+///
+/// A body past the limit is an error of kind
+/// [`io::ErrorKind::FileTooLarge`]; a failed request, an error status or a
+/// broken connection is the underlying I/O error.
+pub fn download(url: &str, limit: u64, timeout: Duration) -> io::Result<Vec<u8>> {
+    match stream(&agent(timeout), url, limit) {
+        Ok(download) => Ok(download.bytes),
+        Err(Streamed::TooLarge) => Err(io::Error::new(
+            io::ErrorKind::FileTooLarge,
+            format!("{url} is larger than {limit} bytes"),
+        )),
+        Err(Streamed::Failed(e)) => Err(e),
+    }
+}
+
+/// An HTTP(S) agent whose requests must finish within `timeout`.
+fn agent(timeout: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(timeout))
+        .user_agent(concat!("codecite/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .into()
+}
+
+/// Why [`stream`] stopped.
+enum Streamed {
+    /// The body passed the limit.
+    TooLarge,
+    /// The request failed, the status was an error, or the read broke.
+    Failed(io::Error),
+}
+
+/// Streams the response body into memory, hashing it on the way, and stops
+/// as soon as it passes `limit` bytes.
+fn stream(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Download, Streamed> {
+    let response = agent
+        .get(url)
+        .call()
+        .map_err(|e| Streamed::Failed(e.into_io()))?;
+    // One byte past the limit tells a body of exactly the limit from a
+    // larger one.
+    let mut body = response.into_body().into_reader().take(limit + 1);
+
+    let mut hasher = Sha256::new();
+    let mut bytes = Vec::new();
+    let mut buffer = [0; 64 * 1024];
+    loop {
+        let n = match body.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(Streamed::Failed(e)),
+        };
+        hasher.update(&buffer[..n]);
+        bytes.extend_from_slice(&buffer[..n]);
+    }
+    if bytes.len() as u64 > limit {
+        return Err(Streamed::TooLarge);
+    }
+    Ok(Download {
+        bytes,
+        hash: hex(&hasher.finalize()),
+    })
 }
 
 /// A finished download: the bytes and their hash.
@@ -455,6 +488,20 @@ mod tests {
             .fetch_hash(&document(server.url("/big.html"), String::new()))
             .unwrap_err();
         assert!(matches!(err, FetchError::TooLarge { .. }), "{err:?}");
+    }
+
+    #[test]
+    fn download_returns_the_served_bytes_up_to_the_limit() {
+        let server = Server::start();
+        server.set("/model.bin", vec![7; 100]);
+
+        let bytes = download(&server.url("/model.bin"), 100, TIMEOUT).unwrap();
+        assert_eq!(bytes, vec![7; 100]);
+        let err = download(&server.url("/model.bin"), 99, TIMEOUT).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::FileTooLarge, "{err}");
+        assert!(err.to_string().contains("99 bytes"), "{err}");
+        let err = download(&server.url("/gone.bin"), 100, TIMEOUT).unwrap_err();
+        assert!(err.to_string().contains("404"), "{err}");
     }
 
     #[test]

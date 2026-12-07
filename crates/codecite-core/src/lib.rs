@@ -15,6 +15,9 @@ pub use citation::{
     find_citations, is_doc_name, parse_number,
 };
 
+mod embed;
+pub use embed::Embed;
+
 mod error;
 pub use error::{Error, Result};
 

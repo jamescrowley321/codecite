@@ -30,7 +30,7 @@ mod error;
 pub use error::{Error, Result};
 
 mod fetch;
-pub use fetch::{FetchError, Fetched, Fetcher, MAX_DOCUMENT_SIZE};
+pub use fetch::{FetchError, Fetched, Fetcher, MAX_DOCUMENT_SIZE, download};
 
 mod guidance;
 pub use guidance::{GuidanceError, GuidanceRule, split_guidance};
