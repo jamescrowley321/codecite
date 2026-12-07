@@ -88,7 +88,7 @@ for repo in "$@"; do
   }
   report codecite --codecite "$bin/codecite" || { fail "codecite-bench failed for codecite"; continue; }
   report grep --grep "$clone" --commit "$commit" || { fail "codecite-bench failed for grep"; continue; }
-  report popular --popular || { fail "codecite-bench failed for popular"; continue; }
+  report popular --popular "$clone" --commit "$commit" || { fail "codecite-bench failed for popular"; continue; }
   # The cost report compares with rg over the pinned tree, extracted from
   # the clone so no work-tree state leaks in.
   mkdir -p "$checkout/$repo"
