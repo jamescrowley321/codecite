@@ -1,0 +1,706 @@
+[
+ {
+  "id": "codecite-pr188-title",
+  "rank": 3,
+  "files": [
+   "ralph/PROMPT.md",
+   ".github/workflows/claude.yml",
+   "AGENTS.md",
+   "docs/superpowers/plans/2026-10-23-security-baseline.md",
+   "docs/superpowers/specs/2026-10-20-ab-eval-harness-design.md",
+   "ralph/ralph.yml",
+   "ralph/README.md",
+   "docs/superpowers/specs/2026-10-17-identity-corpus-design.md",
+   "docs/design.md",
+   "docs/superpowers/specs/2026-10-21-fast-eval-design.md"
+  ]
+ },
+ {
+  "id": "codecite-pr188-issue",
+  "rank": 9,
+  "files": [
+   ".github/workflows/claude.yml",
+   "ralph/phases/pr.md",
+   "ralph/PROMPT.md",
+   "ralph/README.md",
+   "ralph/phases/review-fix.md",
+   "docs/superpowers/specs/2026-10-20-ab-eval-harness-design.md",
+   "docs/design.md",
+   ".github/workflows/blind-peer-review.yml",
+   "AGENTS.md",
+   "docs/superpowers/specs/2026-10-21-fast-eval-design.md"
+  ]
+ },
+ {
+  "id": "codecite-pr173-title",
+  "rank": null,
+  "files": [
+   "docs/superpowers/specs/2026-10-20-ab-eval-harness-design.md",
+   "evals/README.md",
+   "evals/lib/openrouter.mjs",
+   "evals/run.mjs",
+   "evals/lib/secrets.mjs",
+   "docs/superpowers/plans/2026-10-20-ab-eval-harness.md",
+   ".github/workflows/claude.yml",
+   "evals/agents/claude.mjs",
+   "evals/agents/pi.mjs",
+   "docs/superpowers/specs/2026-10-21-fast-eval-design.md"
+  ]
+ },
+ {
+  "id": "codecite-pr165-title",
+  "rank": 2,
+  "files": [
+   "AGENTS.md",
+   "crates/codecite-index/src/index.rs",
+   "ralph/PROMPT.md",
+   "crates/codecite-index/src/spec.rs",
+   "crates/codecite-index/src/chunk/code.rs",
+   "docs/superpowers/plans/2026-10-20-index-git-sources.md",
+   "docs/superpowers/plans/2026-10-20-index-local-sources.md",
+   "crates/codecite-index/src/chunk.rs",
+   "crates/codecite-index/src/test_repo.rs",
+   "crates/codecite-core/src/store/search.rs"
+  ]
+ },
+ {
+  "id": "codecite-pr168-title",
+  "rank": 6,
+  "files": [
+   "docs/superpowers/specs/2026-10-17-identity-corpus-design.md",
+   "docs/superpowers/plans/2026-10-20-identity-corpus.md",
+   "docs/superpowers/plans/2026-10-20-fetch-pinned-documents.md",
+   "docs/superpowers/plans/2026-10-20-index-git-sources.md",
+   "docs/superpowers/plans/2026-10-20-index-spec-documents.md",
+   "crates/codecite-core/src/store/read.rs",
+   "crates/codecite/src/main.rs",
+   "crates/codecite-index/src/index.rs",
+   "README.md",
+   "crates/codecite-mcp/src/server.rs"
+  ]
+ },
+ {
+  "id": "codecite-pr168-issue",
+  "rank": 9,
+  "files": [
+   "docs/superpowers/specs/2026-10-17-identity-corpus-design.md",
+   "docs/superpowers/plans/2026-10-20-identity-corpus.md",
+   "crates/codecite-index/src/spec.rs",
+   "docs/superpowers/plans/2026-10-20-crates-io-release.md",
+   "docs/design.md",
+   "corpora/identity.toml",
+   "evals/retrieval/identity-bench.toml",
+   "docs/superpowers/specs/2026-10-21-fast-eval-design.md",
+   "README.md",
+   "crates/codecite-index/src/index.rs"
+  ]
+ },
+ {
+  "id": "codecite-pr167-title",
+  "rank": 2,
+  "files": [
+   "docs/superpowers/specs/2026-10-17-identity-corpus-design.md",
+   "crates/codecite-mcp/src/server.rs",
+   "docs/superpowers/plans/2026-10-20-mcp-stdio-corpora.md",
+   "crates/codecite-index/src/spec.rs",
+   "docs/design.md",
+   "docs/usage.md",
+   "crates/codecite/src/main.rs",
+   "docs/superpowers/plans/2026-10-20-mcp-search-read.md",
+   "crates/codecite-index/src/spec/render.rs",
+   "docs/superpowers/plans/2026-10-20-ab-eval-harness.md"
+  ]
+ },
+ {
+  "id": "codecite-pr167-issue",
+  "rank": 9,
+  "files": [
+   "crates/codecite-index/src/spec.rs",
+   "docs/superpowers/plans/2026-10-20-identity-corpus.md",
+   "docs/superpowers/plans/2026-10-20-ab-eval-harness.md",
+   "evals/tasks/fastapi-middleware/check.sh",
+   "evals/README.md",
+   "docs/superpowers/specs/2026-10-20-ab-eval-harness-design.md",
+   "docs/superpowers/specs/2026-10-21-fast-eval-design.md",
+   "evals/retrieval/queries.toml",
+   "crates/codecite-core/src/citation/written.rs",
+   "corpora/identity.toml"
+  ]
+ },
+ {
+  "id": "codecite-pr169-title",
+  "rank": 5,
+  "files": [
+   ".github/workflows/blind-peer-review.yml",
+   "ralph/PROMPT.md",
+   "ralph/wait-review.sh",
+   "ralph/phases/review.md",
+   ".github/workflows/claude.yml",
+   "ralph/phases/pr.md",
+   "ralph/phases/review-fix.md",
+   "ralph/README.md",
+   "docs/superpowers/specs/2026-10-20-ab-eval-harness-design.md",
+   "ralph/phases/ci.md"
+  ]
+ },
+ {
+  "id": "codecite-pr163-title",
+  "rank": 4,
+  "files": [
+   "README.md",
+   "docs/design.md",
+   "docs/superpowers/specs/2026-10-20-ab-eval-harness-design.md",
+   "crates/codecite-mcp/src/server.rs",
+   "docs/superpowers/specs/2026-10-17-identity-corpus-design.md",
+   "crates/codecite-core/src/store/search.rs",
+   "crates/codecite-core/src/lib.rs",
+   "AGENTS.md",
+   "docs/superpowers/plans/2026-10-20-search-corpus.md",
+   "docs/superpowers/plans/2026-10-19-identifier-terms.md"
+  ]
+ },
+ {
+  "id": "codecite-pr163-issue",
+  "rank": null,
+  "files": [
+   "docs/superpowers/specs/2026-10-20-ab-eval-harness-design.md",
+   "docs/superpowers/plans/2026-10-19-identifier-terms.md",
+   "docs/superpowers/specs/2026-10-21-fast-eval-design.md",
+   "docs/superpowers/plans/2026-10-20-spec-steps-keywords-relations.md",
+   "docs/superpowers/plans/2026-10-20-spec-html-sections.md",
+   "docs/superpowers/plans/2026-10-20-ab-eval-harness.md",
+   "docs/design.md",
+   "docs/superpowers/specs/2026-10-17-identity-corpus-design.md",
+   "docs/superpowers/plans/2026-10-20-identity-corpus.md",
+   "docs/superpowers/plans/2026-10-19-canonical-citations.md"
+  ]
+ },
+ {
+  "id": "codecite-pr164-title",
+  "rank": 1,
+  "files": [
+   "crates/codecite-core/src/store/search.rs",
+   "crates/codecite-core/migrations/0003_document_versions.sql",
+   "crates/codecite-core/src/lib.rs",
+   "crates/codecite-index/src/chunk/text.rs",
+   "crates/codecite-mcp/src/server.rs",
+   "crates/codecite-index/src/spec/render.rs",
+   "crates/codecite-index/src/chunk/language.rs",
+   "evals/retrieval/queries.toml",
+   "docs/superpowers/plans/2026-10-20-search-corpus.md",
+   "crates/codecite-core/src/store/write.rs"
+  ]
+ },
+ {
+  "id": "codecite-pr164-issue",
+  "rank": null,
+  "files": [
+   "docs/superpowers/plans/2026-10-20-spec-steps-keywords-relations.md",
+   "docs/superpowers/plans/2026-10-20-spec-html-sections.md",
+   "docs/superpowers/plans/2026-10-19-identifier-terms.md",
+   "docs/superpowers/specs/2026-10-20-ab-eval-harness-design.md",
+   "docs/superpowers/plans/2026-10-20-index-spec-documents.md",
+   "docs/superpowers/specs/2026-10-21-fast-eval-design.md",
+   "docs/superpowers/plans/2026-10-20-identity-corpus.md",
+   "docs/superpowers/plans/2026-10-20-search-corpus.md",
+   "docs/superpowers/specs/2026-10-17-identity-corpus-design.md",
+   "docs/superpowers/plans/2026-10-20-tree-sitter-chunking.md"
+  ]
+ },
+ {
+  "id": "codecite-pr148-title",
+  "rank": 1,
+  "files": [
+   ".github/workflows/claude.yml",
+   "ralph/phases/review-fix.md",
+   "ralph/wait-review.sh",
+   "ralph/README.md",
+   "ralph/phases/review.md",
+   "ralph/phases/pr.md",
+   "ralph/PROMPT.md",
+   "ralph/phases/complete.md",
+   ".github/zizmor.yml",
+   "ralph/phases/ci.md"
+  ]
+ },
+ {
+  "id": "codecite-pr148-issue",
+  "rank": 1,
+  "files": [
+   ".github/workflows/claude.yml",
+   "ralph/README.md",
+   "ralph/phases/review.md",
+   "ralph/PROMPT.md",
+   ".github/workflows/blind-peer-review.yml",
+   "ralph/phases/pr.md",
+   "ralph/wait-review.sh",
+   "ralph/phases/review-fix.md",
+   "ralph/run.sh",
+   "ralph/phases/ci.md"
+  ]
+ },
+ {
+  "id": "codecite-pr151-title",
+  "rank": 1,
+  "files": [
+   ".github/workflows/claude.yml",
+   "ralph/README.md",
+   "ralph/phases/review-fix.md",
+   "ralph/phases/review.md",
+   "ralph/PROMPT.md",
+   "ralph/phases/pr.md",
+   ".github/workflows/blind-peer-review.yml",
+   "ralph/wait-review.sh",
+   "ralph/phases/ci.md",
+   "evals/agents/claude.mjs"
+  ]
+ },
+ {
+  "id": "codecite-pr145-title",
+  "rank": null,
+  "files": [
+   ".github/workflows/blind-peer-review.yml",
+   ".github/workflows/claude.yml",
+   "ralph/README.md",
+   "ralph/PROMPT.md",
+   "ralph/phases/pr.md",
+   "ralph/wait-review.sh",
+   ".github/zizmor.yml",
+   "docs/superpowers/plans/2026-10-23-security-baseline.md",
+   "ralph/phases/review-fix.md",
+   "ralph/phases/review.md"
+  ]
+ },
+ {
+  "id": "codecite-pr142-title",
+  "rank": null,
+  "files": [
+   "docs/design.md",
+   "evals/lib/scorecard.mjs",
+   "docs/superpowers/plans/2026-10-20-ab-eval-harness.md",
+   "evals/lib/sandbox.mjs",
+   "evals/README.md",
+   "docs/superpowers/specs/2026-10-20-ab-eval-harness-design.md",
+   "evals/lib/workspace.mjs",
+   "evals/lib/plan.mjs",
+   "evals/lib/taint.mjs",
+   "ralph/phases/implement.md"
+  ]
+ },
+ {
+  "id": "codecite-pr142-issue",
+  "rank": null,
+  "files": [
+   "docs/superpowers/specs/2026-10-21-fast-eval-design.md",
+   "docs/superpowers/specs/2026-10-20-ab-eval-harness-design.md",
+   "docs/design.md",
+   "evals/README.md",
+   "evals/lib/scorecard.mjs",
+   "docs/superpowers/plans/2026-10-20-ab-eval-harness.md",
+   "evals/lib/plan.mjs",
+   "evals/tasks/fastapi-middleware/check.sh",
+   ".github/workflows/claude.yml",
+   "evals/plans/quick.json"
+  ]
+ },
+ {
+  "id": "codecite-pr141-title",
+  "rank": 3,
+  "files": [
+   "crates/codecite-core/src/store/search.rs",
+   "crates/codecite-core/src/citation/spec.rs",
+   "crates/codecite-core/src/citation/written.rs",
+   "docs/superpowers/specs/2026-10-17-identity-corpus-design.md",
+   "docs/superpowers/plans/2026-10-20-read-citations.md",
+   "crates/codecite-core/src/store/read.rs",
+   "crates/codecite-bench/src/answer.rs",
+   "docs/superpowers/plans/2026-10-19-canonical-citations.md",
+   "crates/codecite-bench/src/main.rs",
+   "crates/codecite-core/src/citation.rs"
+  ]
+ },
+ {
+  "id": "codecite-pr141-issue",
+  "rank": 4,
+  "files": [
+   "crates/codecite-core/src/citation.rs",
+   "docs/superpowers/plans/2026-10-20-mcp-stdio-corpora.md",
+   "docs/superpowers/plans/2026-10-20-read-citations.md",
+   "crates/codecite-core/src/store/read.rs",
+   "crates/codecite-bench/src/main.rs",
+   "docs/superpowers/plans/2026-10-20-mcp-search-read.md",
+   "docs/superpowers/specs/2026-10-17-identity-corpus-design.md",
+   "docs/design.md",
+   "crates/codecite-core/src/citation/spec.rs",
+   "crates/codecite-mcp/src/server.rs"
+  ]
+ },
+ {
+  "id": "codecite-pr147-title",
+  "rank": null,
+  "files": [
+   "docs/superpowers/specs/2026-10-20-ab-eval-harness-design.md",
+   "evals/lib/plan.mjs",
+   "docs/design.md",
+   "evals/lib/call.mjs",
+   "docs/superpowers/plans/2026-10-20-ab-eval-harness.md",
+   "evals/lib/score.mjs",
+   "evals/lib/sandbox.mjs",
+   "docs/superpowers/specs/2026-10-21-fast-eval-design.md",
+   "evals/README.md",
+   "evals/lib/call.test.mjs"
+  ]
+ },
+ {
+  "id": "codecite-pr147-issue",
+  "rank": null,
+  "files": [
+   "docs/superpowers/plans/2026-10-19-spec-citation-forms.md",
+   "docs/design.md",
+   "docs/superpowers/specs/2026-10-20-ab-eval-harness-design.md",
+   "evals/retrieval/queries.toml",
+   "docs/superpowers/plans/2026-10-20-mcp-stdio-corpora.md",
+   "docs/superpowers/plans/2026-10-20-mcp-search-read.md",
+   "docs/superpowers/plans/2026-10-20-search-corpus.md",
+   "docs/superpowers/plans/2026-10-20-read-citations.md",
+   "docs/superpowers/specs/2026-10-17-identity-corpus-design.md",
+   "docs/superpowers/plans/2026-10-20-spec-steps-keywords-relations.md"
+  ]
+ },
+ {
+  "id": "codecite-pr140-title",
+  "rank": 2,
+  "files": [
+   "crates/codecite-index/src/chunk/code.rs",
+   "crates/codecite-core/src/store/search.rs",
+   "docs/superpowers/plans/2026-10-20-tree-sitter-chunking.md",
+   "evals/agents/pi.mjs",
+   "crates/codecite-mcp/src/server.rs",
+   "crates/codecite-index/src/chunk/queries/python.scm",
+   "docs/design.md",
+   "docs/superpowers/plans/2026-10-20-ab-eval-harness.md",
+   "docs/superpowers/plans/2026-10-20-mcp-search-read.md",
+   "README.md"
+  ]
+ },
+ {
+  "id": "codecite-pr140-issue",
+  "rank": 7,
+  "files": [
+   "crates/codecite-index/src/chunk/code.rs",
+   "crates/codecite-index/src/chunk.rs",
+   "docs/superpowers/plans/2026-10-20-tree-sitter-chunking.md",
+   "docs/design.md",
+   "Cargo.toml",
+   "crates/codecite-index/Cargo.toml",
+   "crates/codecite-mcp/src/server.rs",
+   "crates/codecite-core/src/store/write.rs",
+   "crates/codecite/src/main.rs",
+   "README.md"
+  ]
+ },
+ {
+  "id": "codecite-pr139-title",
+  "rank": 2,
+  "files": [
+   "crates/codecite-index/src/chunk/language.rs",
+   "crates/codecite-index/src/chunk/code.rs",
+   "docs/superpowers/plans/2026-10-20-tree-sitter-chunking.md",
+   "evals/retrieval/queries.toml",
+   "docs/design.md",
+   "crates/codecite-core/src/citation/spec.rs",
+   "crates/codecite-core/src/citation/written.rs",
+   "docs/superpowers/plans/2026-10-20-index-spec-documents.md",
+   "docs/superpowers/plans/2026-10-20-spec-html-sections.md",
+   "crates/codecite-index/src/index.rs"
+  ]
+ },
+ {
+  "id": "codecite-pr139-issue",
+  "rank": 1,
+  "files": [
+   "crates/codecite-index/src/chunk/code.rs",
+   "evals/retrieval/queries.toml",
+   "docs/superpowers/plans/2026-10-20-tree-sitter-chunking.md",
+   "crates/codecite-index/src/chunk/language.rs",
+   "docs/design.md",
+   "crates/codecite-core/src/store/search.rs",
+   "docs/superpowers/plans/2026-10-20-spec-html-sections.md",
+   "docs/superpowers/plans/2026-10-20-index-spec-documents.md",
+   "crates/codecite-mcp/src/server.rs",
+   "crates/codecite-core/src/citation/written.rs"
+  ]
+ },
+ {
+  "id": "codecite-pr136-title",
+  "rank": 9,
+  "files": [
+   "docs/design.md",
+   "README.md",
+   "crates/codecite-index/src/spec/render.rs",
+   "crates/codecite-bench/src/main.rs",
+   "docs/superpowers/plans/2026-10-19-corpus-sqlite-schema.md",
+   "evals/lib/agent.mjs",
+   ".github/workflows/claude.yml",
+   "crates/codecite-bench/src/answer.rs",
+   "evals/retrieval/queries.toml",
+   "evals/README.md"
+  ]
+ },
+ {
+  "id": "codecite-pr136-issue",
+  "rank": 5,
+  "files": [
+   "docs/design.md",
+   "docs/superpowers/specs/2026-10-20-ab-eval-harness-design.md",
+   "docs/superpowers/plans/2026-10-20-ab-eval-harness.md",
+   "docs/superpowers/specs/2026-10-21-fast-eval-design.md",
+   "evals/retrieval/queries.toml",
+   "docs/superpowers/plans/2026-10-20-spec-steps-keywords-relations.md",
+   "crates/codecite-bench/src/answer.rs",
+   ".github/workflows/claude.yml",
+   "evals/lib/score.mjs",
+   "evals/README.md"
+  ]
+ },
+ {
+  "id": "codecite-pr137-title",
+  "rank": 3,
+  "files": [
+   "docs/superpowers/plans/2026-10-20-search-corpus.md",
+   "evals/agents/pi.mjs",
+   "crates/codecite-mcp/src/server.rs",
+   "README.md",
+   "docs/superpowers/plans/2026-10-20-mcp-search-read.md",
+   "crates/codecite-core/migrations/0004_read.sql",
+   "docs/design.md",
+   "crates/codecite-core/src/store/search.rs",
+   "crates/codecite-core/src/terms.rs",
+   "crates/codecite-core/migrations/0002_incremental_index.sql"
+  ]
+ },
+ {
+  "id": "codecite-pr137-issue",
+  "rank": 5,
+  "files": [
+   "docs/superpowers/plans/2026-10-20-search-corpus.md",
+   "docs/design.md",
+   "docs/superpowers/plans/2026-10-20-mcp-search-read.md",
+   "docs/superpowers/plans/2026-10-20-mcp-stdio-corpora.md",
+   "docs/usage.md",
+   "docs/superpowers/plans/2026-10-20-read-citations.md",
+   "README.md",
+   "docs/superpowers/specs/2026-10-17-identity-corpus-design.md",
+   "crates/codecite-core/src/error.rs",
+   "docs/superpowers/plans/2026-10-20-index-git-sources.md"
+  ]
+ },
+ {
+  "id": "codecite-pr135-title",
+  "rank": null,
+  "files": [
+   "evals/retrieval/queries.toml",
+   "crates/codecite-index/src/spec.rs",
+   "docs/superpowers/specs/2026-10-17-identity-corpus-design.md",
+   "evals/retrieval/identity-bench.toml",
+   "docs/superpowers/plans/2026-10-20-ab-eval-harness.md",
+   "crates/codecite-core/src/citation/written.rs",
+   "crates/codecite-core/src/terms.rs",
+   "docs/superpowers/plans/2026-10-20-identity-corpus.md",
+   "evals/lib/telemetry.mjs",
+   "evals/lib/sandbox.mjs"
+  ]
+ },
+ {
+  "id": "codecite-pr131-title",
+  "rank": null,
+  "files": [
+   "evals/lib/call.mjs",
+   "evals/README.md",
+   "evals/lib/sandbox.mjs",
+   "evals/lib/score.mjs",
+   "evals/lib/taint.mjs",
+   "evals/lib/workspace.mjs",
+   "evals/lib/agent.mjs",
+   "evals/lib/scorecard.mjs",
+   "crates/codecite-index/src/manifest.rs",
+   "crates/codecite-index/src/walk.rs"
+  ]
+ },
+ {
+  "id": "codecite-pr131-issue",
+  "rank": null,
+  "files": [
+   "evals/lib/score.mjs",
+   "evals/README.md",
+   "docs/design.md",
+   "evals/lib/call.mjs",
+   "docs/superpowers/specs/2026-10-20-ab-eval-harness-design.md",
+   "docs/superpowers/specs/2026-10-21-fast-eval-design.md",
+   "docs/superpowers/plans/2026-10-20-ab-eval-harness.md",
+   "evals/lib/scorecard.mjs",
+   "evals/lib/workspace.mjs",
+   "evals/tasks/fastapi-middleware/check.sh"
+  ]
+ },
+ {
+  "id": "codecite-pr132-title",
+  "rank": 1,
+  "files": [
+   "crates/codecite-core/src/store/read.rs",
+   "crates/codecite-index/src/walk.rs",
+   "crates/codecite/src/main.rs",
+   "crates/codecite-mcp/src/server.rs",
+   "crates/codecite-core/src/citation/code.rs",
+   "docs/superpowers/plans/2026-10-20-mcp-stdio-corpora.md",
+   "crates/codecite-mcp/src/error.rs",
+   "crates/codecite-index/src/chunk/text.rs",
+   "crates/codecite-index/src/fetch.rs",
+   "docs/superpowers/plans/2026-10-20-fetch-pinned-documents.md"
+  ]
+ },
+ {
+  "id": "codecite-pr132-issue",
+  "rank": 1,
+  "files": [
+   "crates/codecite-core/src/store/read.rs",
+   "crates/codecite-core/src/store/search.rs",
+   "docs/design.md",
+   "docs/superpowers/plans/2026-10-20-mcp-search-read.md",
+   "docs/superpowers/plans/2026-10-20-spec-html-sections.md",
+   "docs/superpowers/plans/2026-10-20-spec-steps-keywords-relations.md",
+   "docs/usage.md",
+   "docs/superpowers/plans/2026-10-20-read-citations.md",
+   "crates/codecite-index/src/spec.rs",
+   "crates/codecite/src/main.rs"
+  ]
+ },
+ {
+  "id": "codecite-pr133-title",
+  "rank": null,
+  "files": [
+   "docs/superpowers/specs/2026-10-21-fast-eval-design.md",
+   "docs/design.md",
+   ".github/workflows/blind-peer-review.yml",
+   "docs/superpowers/specs/2026-10-20-ab-eval-harness-design.md",
+   "docs/superpowers/plans/2026-10-20-ab-eval-harness.md",
+   "evals/lib/scorecard.mjs",
+   "ralph/README.md",
+   "evals/run.mjs",
+   "ralph/wait-ci.sh",
+   ".github/workflows/ci.yml"
+  ]
+ },
+ {
+  "id": "codecite-pr133-issue",
+  "rank": null,
+  "files": [
+   ".github/workflows/claude.yml",
+   "docs/superpowers/specs/2026-10-21-fast-eval-design.md",
+   "ralph/README.md",
+   "docs/superpowers/plans/2026-10-20-ab-eval-harness.md",
+   "docs/design.md",
+   "docs/superpowers/specs/2026-10-20-ab-eval-harness-design.md",
+   ".github/workflows/codeql.yml",
+   "evals/run.mjs",
+   "ralph/ralph.yml",
+   "ralph/wait-ci.sh"
+  ]
+ },
+ {
+  "id": "codecite-pr126-title",
+  "rank": 4,
+  "files": [
+   "docs/superpowers/plans/2026-10-20-search-corpus.md",
+   ".github/workflows/claude.yml",
+   "evals/agents/claude.mjs",
+   "AGENTS.md",
+   "docs/superpowers/specs/2026-10-20-ab-eval-harness-design.md",
+   "docs/design.md",
+   "ralph/README.md",
+   "docs/superpowers/plans/2026-10-20-ab-eval-harness.md",
+   "docs/superpowers/plans/2026-10-23-security-baseline.md",
+   "ralph/ralph.yml"
+  ]
+ },
+ {
+  "id": "codecite-pr124-title",
+  "rank": null,
+  "files": [
+   "evals/agents/claude.mjs",
+   "docs/superpowers/specs/2026-10-20-ab-eval-harness-design.md",
+   "evals/README.md",
+   "docs/superpowers/plans/2026-10-20-ab-eval-harness.md",
+   ".github/workflows/claude.yml",
+   "evals/lib/secrets.mjs",
+   "ralph/phases/pr.md",
+   "crates/codecite/tests/mcp.rs",
+   "crates/codecite-index/src/test_server.rs",
+   "crates/codecite/tests/cli.rs"
+  ]
+ },
+ {
+  "id": "codecite-pr123-title",
+  "rank": 3,
+  "files": [
+   ".github/workflows/blind-peer-review.yml",
+   ".github/workflows/claude.yml",
+   "ralph/README.md",
+   "ralph/phases/review.md",
+   "ralph/phases/ci.md",
+   "ralph/phases/review-fix.md",
+   "ralph/phases/pr.md",
+   "docs/superpowers/plans/2026-10-23-security-baseline.md",
+   "ralph/PROMPT.md",
+   "ralph/wait-ci.sh"
+  ]
+ },
+ {
+  "id": "codecite-pr116-title",
+  "rank": null,
+  "files": [
+   "docs/superpowers/plans/2026-10-20-identity-corpus.md",
+   "docs/superpowers/plans/2026-10-20-mcp-stdio-corpora.md",
+   "docs/superpowers/specs/2026-10-17-identity-corpus-design.md",
+   "docs/superpowers/plans/2026-10-20-search-corpus.md",
+   "docs/superpowers/plans/2026-10-19-identifier-terms.md",
+   "docs/superpowers/specs/2026-10-20-ab-eval-harness-design.md",
+   "docs/design.md",
+   "docs/superpowers/plans/2026-10-20-mcp-search-read.md",
+   "docs/superpowers/plans/2026-10-20-spec-steps-keywords-relations.md",
+   "evals/retrieval/queries.toml"
+  ]
+ },
+ {
+  "id": "codecite-pr120-title",
+  "rank": 2,
+  "files": [
+   "docs/superpowers/plans/2026-10-23-security-baseline.md",
+   "SECURITY.md",
+   "docs/superpowers/specs/2026-10-21-fast-eval-design.md",
+   "evals/README.md",
+   "docs/superpowers/plans/2026-10-20-search-corpus.md",
+   "docs/design.md",
+   "docs/superpowers/plans/2026-10-20-crates-io-release.md",
+   "AGENTS.md",
+   ".github/workflows/ci.yml",
+   "docs/superpowers/specs/2026-10-17-identity-corpus-design.md"
+  ]
+ },
+ {
+  "id": "codecite-pr122-title",
+  "rank": 1,
+  "files": [
+   ".github/workflows/dependency-review.yml",
+   "docs/superpowers/plans/2026-10-23-security-baseline.md",
+   "docs/superpowers/plans/2026-10-17-pr-gates.md",
+   "README.md",
+   "ralph/PROMPT.md",
+   "docs/superpowers/plans/2026-10-19-corpus-sqlite-schema.md",
+   "deny.toml",
+   "docs/superpowers/plans/2026-10-17-core-error-enums.md",
+   ".github/workflows/osv-scanner.yml",
+   ".github/workflows/claude.yml"
+  ]
+ }
+]

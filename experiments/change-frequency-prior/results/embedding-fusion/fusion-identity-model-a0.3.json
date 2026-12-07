@@ -1,0 +1,770 @@
+[
+ {
+  "id": "identity-model-pr1025-title",
+  "rank": 2,
+  "files": [
+   "py/CHANGELOG.md",
+   ".github/workflows/claude.yml",
+   "CONTRIBUTING.md",
+   ".github/workflows/publish-prerelease.yml",
+   "rust/CHANGELOG.md",
+   ".gitignore",
+   ".github/workflows/dependency-review.yml",
+   "rust/src/jwt/claims.rs",
+   "docs/polyglot-consolidation-plan.md",
+   ".github/workflows/release.yml"
+  ]
+ },
+ {
+  "id": "identity-model-pr920-title",
+  "rank": null,
+  "files": [
+   "py/src/py_identity_model/core/response_processors.py",
+   "go/pkg/userinfo/doc.go",
+   "py/src/py_identity_model/core/userinfo_logic.py",
+   "rust/src/userinfo/mod.rs",
+   "go/pkg/userinfo/errors.go",
+   "py/src/py_identity_model/core/error_handlers.py",
+   "tools/release_parsers.py",
+   "go/pkg/userinfo/userinfo.go",
+   "py/src/py_identity_model/aio/userinfo.py",
+   "py/src/py_identity_model/sync/userinfo.py"
+  ]
+ },
+ {
+  "id": "identity-model-pr919-title",
+  "rank": 9,
+  "files": [
+   "docs/identityserver-gaps.md",
+   "CONTRIBUTING.md",
+   "docs/faq.md",
+   "py/src/py_identity_model/sync/managed_client.py",
+   "py/src/py_identity_model/aio/managed_client.py",
+   "docs/pre-release-guide.md",
+   "go/pkg/dpop/transport.go",
+   "docs/getting-started.md",
+   "docs/index.md",
+   ".aiignore"
+  ]
+ },
+ {
+  "id": "identity-model-pr918-title",
+  "rank": 2,
+  "files": [
+   "tools/semantic-release-go.toml",
+   ".github/workflows/publish-prerelease.yml",
+   "docs/pre-release-guide.md",
+   "CLAUDE.md",
+   ".github/workflows/release.yml",
+   "py/packages/fastapi-identity-model/pyproject.toml",
+   "CONTRIBUTING.md",
+   "py/pyproject.toml",
+   "tools/semantic-release-rust.toml",
+   ".github/workflows/release-rust.yml"
+  ]
+ },
+ {
+  "id": "identity-model-pr910-title",
+  "rank": 8,
+  "files": [
+   "docs/migration-guide.md",
+   "py/packages/fastapi-identity-model/fastapi_identity_model/rp.py",
+   "docs/pre-release-guide.md",
+   "py/pyproject.toml",
+   "go/go.mod",
+   "py/packages/fastapi-identity-model/fastapi_identity_model/__init__.py",
+   "Makefile",
+   "py/packages/fastapi-identity-model/pyproject.toml",
+   "py/packages/fastapi-identity-model/fastapi_identity_model/dependencies.py",
+   "py/packages/fastapi-identity-model/fastapi_identity_model/middleware.py"
+  ]
+ },
+ {
+  "id": "identity-model-pr842-title",
+  "rank": null,
+  "files": [
+   "go/pkg/discovery/errors.go",
+   "rust/src/discovery/client.rs",
+   "spec/vectors/discovery.json",
+   "py/packages/fastapi-identity-model/fastapi_identity_model/rp.py",
+   "spec/README.md",
+   "go/pkg/discovery/discovery.go",
+   "py/src/py_identity_model/sync/jarm.py",
+   "py/src/py_identity_model/core/token_validation_logic.py",
+   "rust/src/jwt/claims_validation.rs",
+   "py/src/py_identity_model/aio/jarm.py"
+  ]
+ },
+ {
+  "id": "identity-model-pr899-title",
+  "rank": 1,
+  "files": [
+   "py/packages/fastapi-identity-model/fastapi_identity_model/config.py",
+   "py/packages/fastapi-identity-model/README.md",
+   "py/packages/fastapi-identity-model/fastapi_identity_model/rp.py",
+   "spec/config.md",
+   "py/packages/fastapi-identity-model/CHANGELOG.md",
+   "py/packages/fastapi-identity-model/tests/test_config.py",
+   "py/packages/fastapi-identity-model/fastapi_identity_model/__init__.py",
+   "py/src/py_identity_model/core/config.py",
+   "go/pkg/discovery/options.go",
+   "go/pkg/jwks/options.go"
+  ]
+ },
+ {
+  "id": "identity-model-pr898-title",
+  "rank": null,
+  "files": [
+   ".claude/development-guide.md",
+   "spec/config.md",
+   "py/src/tests/unit/test_config.py",
+   "docs/migration-guide.md",
+   "rust/src/jwt/id_token.rs",
+   "rust/src/env.rs",
+   "py/src/py_identity_model/core/config.py",
+   "go/examples/dpop/main.go",
+   "py/src/py_identity_model/ssl_config.py",
+   "go/.golangci.yml"
+  ]
+ },
+ {
+  "id": "identity-model-pr897-title",
+  "rank": 2,
+  "files": [
+   "spec/test-fixtures/config/README.md",
+   "spec/config.md",
+   "spec/vectors/userinfo.json",
+   "spec/test-fixtures/dpop/README.md",
+   "spec/README.md",
+   "spec/vectors/revocation.json",
+   "spec/test-fixtures/config/source-error-failclosed.json",
+   "spec/test-fixtures/claims-validation/vectors.json",
+   "spec/test-fixtures/config/redaction-log.json",
+   "docs/polyglot-consolidation-plan.md"
+  ]
+ },
+ {
+  "id": "identity-model-pr893-title",
+  "rank": 2,
+  "files": [
+   "py/src/py_identity_model/core/config.py",
+   "docs/api/config.md",
+   "spec/config.md",
+   "py/src/py_identity_model/core/jwt_helpers.py",
+   "spec/vectors/config.json",
+   "tools/release_parsers.py",
+   "py/packages/fastapi-identity-model/fastapi_identity_model/config.py",
+   "rust/src/env.rs",
+   "py/src/py_identity_model/core/token_validation_logic.py",
+   "spec/test-fixtures/config/strict-defaults.json"
+  ]
+ },
+ {
+  "id": "identity-model-pr892-title",
+  "rank": 2,
+  "files": [
+   "spec/vectors/config.json",
+   "py/src/py_identity_model/core/config.py",
+   "docs/api/config.md",
+   "spec/config.md",
+   "py/src/py_identity_model/identity.py",
+   "rust/src/jwt/options.rs",
+   "py/packages/fastapi-identity-model/fastapi_identity_model/config.py",
+   "py/src/py_identity_model/logging_config.py",
+   "spec/test-fixtures/config/strict-defaults.json",
+   "go/pkg/userinfo/options.go"
+  ]
+ },
+ {
+  "id": "identity-model-pr891-title",
+  "rank": 2,
+  "files": [
+   "rust/src/discovery/mod.rs",
+   "spec/vectors/discovery.json",
+   "py/src/py_identity_model/core/token_validation_logic.py",
+   "go/pkg/discovery/doc.go",
+   "py/src/py_identity_model/sync/jarm.py",
+   "rust/src/discovery/client.rs",
+   "py/src/py_identity_model/aio/jarm.py",
+   "rust/src/discovery/cache.rs",
+   "py/src/py_identity_model/oidc_constants.py",
+   "rust/src/discovery/metadata.rs"
+  ]
+ },
+ {
+  "id": "identity-model-pr887-title",
+  "rank": 1,
+  "files": [
+   "py/src/py_identity_model/core/id_token_logic.py",
+   "go/pkg/idtoken/idtoken.go",
+   "rust/src/jwt/id_token.rs",
+   "py/packages/fastapi-identity-model/fastapi_identity_model/middleware.py",
+   "spec/vectors/id-token.json",
+   "docs/api/id-token.md",
+   "go/pkg/idtoken/options.go",
+   "go/pkg/idtoken/doc.go",
+   "py/src/py_identity_model/aio/id_token.py",
+   "py/src/py_identity_model/sync/id_token.py"
+  ]
+ },
+ {
+  "id": "identity-model-pr884-title",
+  "rank": 2,
+  "files": [
+   "py/src/py_identity_model/core/userinfo_logic.py",
+   "py/packages/fastapi-identity-model/fastapi_identity_model/rp.py",
+   "rust/src/userinfo/mod.rs",
+   "spec/test-fixtures/userinfo/README.md",
+   "go/pkg/userinfo/doc.go",
+   "py/src/py_identity_model/core/models.py",
+   "py/src/py_identity_model/sync/userinfo.py",
+   "spec/vectors/userinfo.json",
+   "go/pkg/userinfo/options.go",
+   "go/pkg/userinfo/userinfo.go"
+  ]
+ },
+ {
+  "id": "identity-model-pr882-title",
+  "rank": 1,
+  "files": [
+   "py/src/py_identity_model/core/userinfo_logic.py",
+   "py/packages/fastapi-identity-model/fastapi_identity_model/rp.py",
+   "rust/src/userinfo/mod.rs",
+   "go/pkg/userinfo/doc.go",
+   "spec/vectors/userinfo.json",
+   "go/pkg/userinfo/options.go",
+   "py/src/py_identity_model/core/response_processors.py",
+   "py/src/py_identity_model/core/models.py",
+   "go/pkg/userinfo/userinfo.go",
+   "py/src/tests/unit/test_sync_userinfo.py"
+  ]
+ },
+ {
+  "id": "identity-model-pr878-title",
+  "rank": 1,
+  "files": [
+   "rust/src/jwt/claims.rs",
+   "rust/src/jwt/claims_validation.rs",
+   "rust/src/jwt/mod.rs",
+   "rust/src/jwt/id_token.rs",
+   "rust/src/jwks/cache.rs",
+   "go/pkg/idtoken/options.go",
+   "go/pkg/idtoken/doc.go",
+   "py/src/py_identity_model/core/__init__.py",
+   "tools/release_parsers.py",
+   "rust/src/token/mod.rs"
+  ]
+ },
+ {
+  "id": "identity-model-pr877-title",
+  "rank": 1,
+  "files": [
+   "py/src/py_identity_model/core/fapi.py",
+   "go/pkg/discovery/errors.go",
+   "rust/src/discovery/cache.rs",
+   "rust/src/discovery/client.rs",
+   "rust/src/discovery/metadata.rs",
+   "go/pkg/discovery/discovery.go",
+   "py/src/py_identity_model/aio/__init__.py",
+   "spec/vectors/discovery.json",
+   "py/src/py_identity_model/sync/__init__.py",
+   "rust/src/discovery/mod.rs"
+  ]
+ },
+ {
+  "id": "identity-model-pr875-title",
+  "rank": 1,
+  "files": [
+   "py/src/py_identity_model/core/logout_logic.py",
+   "py/src/py_identity_model/oidc_constants.py",
+   "py/src/py_identity_model/sync/logout.py",
+   "docs/api/logout.md",
+   "py/src/py_identity_model/aio/logout.py",
+   "py/packages/fastapi-identity-model/fastapi_identity_model/rp.py",
+   "py/src/py_identity_model/exceptions.py",
+   "conformance/app.py",
+   "infra/keycloak/README.md",
+   "infra/keycloak/realm-export.json"
+  ]
+ },
+ {
+  "id": "identity-model-pr908-title",
+  "rank": 1,
+  "files": [
+   "py/src/py_identity_model/core/token_validation_logic.py",
+   "rust/src/jwt/options.rs",
+   "py/src/py_identity_model/core/models.py",
+   "go/pkg/jwt/options.go",
+   "py/src/py_identity_model/oidc_constants.py",
+   "py/src/py_identity_model/sync/jarm.py",
+   "tools/mutation_security_allowlist.txt",
+   "rust/src/jwt/mod.rs",
+   "py/src/py_identity_model/core/jwks_cache.py",
+   "py/src/py_identity_model/core/jwt_signing.py"
+  ]
+ },
+ {
+  "id": "identity-model-pr908-issue",
+  "rank": 1,
+  "files": [
+   "py/src/py_identity_model/core/token_validation_logic.py",
+   "py/src/py_identity_model/core/models.py",
+   "py/src/py_identity_model/core/parsers.py",
+   "py/src/py_identity_model/core/jarm.py",
+   "py/src/py_identity_model/oidc_constants.py",
+   "py/src/py_identity_model/sync/jarm.py",
+   "rust/src/jwt/mod.rs",
+   "py/src/py_identity_model/core/jwt_signing.py",
+   "py/src/py_identity_model/aio/token_validation.py",
+   "py/src/py_identity_model/sync/token_validation.py"
+  ]
+ },
+ {
+  "id": "identity-model-pr871-title",
+  "rank": 2,
+  "files": [
+   ".github/workflows/conformance-hosted.yml",
+   ".github/workflows/codeql.yml",
+   ".github/workflows/publish-prerelease.yml",
+   ".github/workflows/release.yml",
+   ".github/workflows/scorecard.yml",
+   ".github/dependabot.yml",
+   ".github/workflows/ci.yml",
+   ".claude/skills/update-deps/SKILL.md",
+   "docs/certification.md",
+   ".github/workflows/build.yml"
+  ]
+ },
+ {
+  "id": "identity-model-pr675-title",
+  "rank": null,
+  "files": [
+   "spec/vectors/dpop.json",
+   "go/pkg/dpop/verify.go",
+   "go/pkg/dpop/proof.go",
+   "go/pkg/dpop/doc.go",
+   "go/pkg/dpop/key.go",
+   "go/pkg/dpop/errors.go",
+   "spec/test-fixtures/dpop/README.md",
+   "spec/capabilities.md",
+   "py/src/py_identity_model/core/userinfo_logic.py",
+   "py/src/py_identity_model/core/dpop.py"
+  ]
+ },
+ {
+  "id": "identity-model-pr826-title",
+  "rank": 2,
+  "files": [
+   "go/CHANGELOG.md",
+   "spec/vectors/authorization-code.json",
+   "spec/test-fixtures/token/README.md",
+   "go/pkg/token/doc.go",
+   "go/pkg/token/token.go",
+   "spec/vectors/revocation.json",
+   "py/src/py_identity_model/core/id_token_logic.py",
+   "spec/README.md",
+   "py/src/py_identity_model/core/logout_logic.py",
+   "spec/test-fixtures/config/README.md"
+  ]
+ },
+ {
+  "id": "identity-model-pr826-issue",
+  "rank": 4,
+  "files": [
+   "spec/README.md",
+   "go/pkg/token/token.go",
+   "rust/tests/revocation.rs",
+   "spec/vectors/authorization-code.json",
+   "infra/descope/variables.tf",
+   "go/internal/doc.go",
+   "spec/vectors/revocation.json",
+   "spec/vectors/id-token.json",
+   ".github/workflows/release.yml",
+   "py/src/py_identity_model/core/config.py"
+  ]
+ },
+ {
+  "id": "identity-model-pr825-title",
+  "rank": 2,
+  "files": [
+   "spec/vectors/revocation.json",
+   "spec/test-fixtures/token/README.md",
+   "spec/README.md",
+   "go/pkg/token/token.go",
+   "spec/vectors/userinfo.json",
+   "spec/vectors/client-credentials.json",
+   "rust/src/token/mod.rs",
+   "go/CHANGELOG.md",
+   "spec/test-fixtures/config/README.md",
+   "spec/config.md"
+  ]
+ },
+ {
+  "id": "identity-model-pr825-issue",
+  "rank": null,
+  "files": [
+   "spec/README.md",
+   "rust/src/token/mod.rs",
+   "go/pkg/token/token.go",
+   "rust/tests/revocation.rs",
+   "go/internal/doc.go",
+   "infra/descope/variables.tf",
+   "spec/capabilities.md",
+   "spec/vectors/revocation.json",
+   "spec/vectors/introspection.json",
+   "spec/vectors/config.json"
+  ]
+ },
+ {
+  "id": "identity-model-pr735-title",
+  "rank": 2,
+  "files": [
+   "CLAUDE.md",
+   ".pre-commit-config.yaml",
+   ".github/workflows/ci.yml",
+   ".claude/development-guide.md",
+   "Makefile",
+   "CONTRIBUTING.md",
+   ".github/workflows/release.yml",
+   "tools/tests/test_claude_workflow_gating.py",
+   ".gitignore",
+   "py/pyproject.toml"
+  ]
+ },
+ {
+  "id": "identity-model-pr823-title",
+  "rank": 3,
+  "files": [
+   "rust/src/token/mod.rs",
+   "spec/vectors/revocation.json",
+   "spec/vectors/token-exchange.json",
+   "rust/src/token/exchange.rs",
+   "spec/test-fixtures/token/README.md",
+   "go/pkg/token/token.go",
+   "spec/vectors/userinfo.json",
+   "go/internal/conformance/spec.go",
+   "go/pkg/token/doc.go",
+   "spec/README.md"
+  ]
+ },
+ {
+  "id": "identity-model-pr823-issue",
+  "rank": 9,
+  "files": [
+   "spec/README.md",
+   "rust/src/token/mod.rs",
+   "go/pkg/token/token.go",
+   "rust/tests/revocation.rs",
+   "infra/descope/variables.tf",
+   "go/internal/doc.go",
+   "spec/capabilities.md",
+   "rust/src/token/exchange.rs",
+   "spec/vectors/token-exchange.json",
+   "spec/vectors/id-token.json"
+  ]
+ },
+ {
+  "id": "identity-model-pr822-title",
+  "rank": 1,
+  "files": [
+   "spec/vectors/introspection.json",
+   "spec/vectors/revocation.json",
+   "spec/vectors/userinfo.json",
+   "spec/README.md",
+   "go/internal/conformance/spec.go",
+   "go/CHANGELOG.md",
+   "rust/src/introspection/response.rs",
+   "go/pkg/introspection/doc.go",
+   "go/pkg/introspection/response.go",
+   "rust/src/introspection/mod.rs"
+  ]
+ },
+ {
+  "id": "identity-model-pr822-issue",
+  "rank": 2,
+  "files": [
+   "spec/README.md",
+   "rust/src/introspection/response.rs",
+   "spec/capabilities.md",
+   "go/pkg/introspection/response.go",
+   "rust/tests/revocation.rs",
+   "go/internal/doc.go",
+   "spec/vectors/introspection.json",
+   "infra/descope/variables.tf",
+   "spec/test-fixtures/introspection/README.md",
+   "rust/src/lib.rs"
+  ]
+ },
+ {
+  "id": "identity-model-pr821-title",
+  "rank": 2,
+  "files": [
+   "spec/README.md",
+   "spec/vectors/discovery.json",
+   "spec/test-fixtures/config/README.md",
+   "spec/vectors/revocation.json",
+   "spec/vectors/userinfo.json",
+   "spec/config.md",
+   "go/CHANGELOG.md",
+   "go/internal/conformance/spec.go",
+   "spec/test-fixtures/token/README.md",
+   "spec/vectors/jwks.json"
+  ]
+ },
+ {
+  "id": "identity-model-pr821-issue",
+  "rank": null,
+  "files": [
+   "spec/README.md",
+   "rust/tests/revocation.rs",
+   "go/internal/doc.go",
+   "infra/descope/variables.tf",
+   "py/src/py_identity_model/core/jwks_cache.py",
+   "spec/vectors/config.json",
+   ".github/workflows/release.yml",
+   "spec/vectors/revocation.json",
+   "spec/vectors/id-token.json",
+   "spec/vectors/jwks.json"
+  ]
+ },
+ {
+  "id": "identity-model-pr832-title",
+  "rank": null,
+  "files": [
+   "spec/test-fixtures/config/legacy-disco-cache-entries-divergence.json",
+   "tools/release_parsers.py",
+   "CLAUDE.md",
+   "tools/semantic-release-rust.toml",
+   "py/src/py_identity_model/core/config.py",
+   "rust/src/jwt/claims_validation.rs",
+   "CONTRIBUTING.md",
+   "go/pkg/jwt/claims_validation.go",
+   "rust/src/token/exchange.rs",
+   "rust/src/client_auth.rs"
+  ]
+ },
+ {
+  "id": "identity-model-pr838-title",
+  "rank": null,
+  "files": [
+   "spec/vectors/userinfo.json",
+   "spec/README.md",
+   "Makefile",
+   "spec/vectors/revocation.json",
+   "go/internal/conformance/spec.go",
+   "py/packages/fastapi-identity-model/fastapi_identity_model/rp.py",
+   "infra/node-oidc-provider/provider.js",
+   "infra/keycloak/README.md",
+   "py/src/py_identity_model/core/token_exchange_logic.py",
+   "go/pkg/idtoken/options.go"
+  ]
+ },
+ {
+  "id": "identity-model-pr736-title",
+  "rank": 9,
+  "files": [
+   "tools/release_parsers.py",
+   ".github/workflows/release.yml",
+   "tools/mutation_security.py",
+   "tools/sync_cargo_lock_version.py",
+   "tools/mutation_security_native.py",
+   "Makefile",
+   "py/packages/fastapi-identity-model/pyproject.toml",
+   "tools/semantic-release-go.toml",
+   "tools/tests/test_release_tooling_pins.py",
+   "tools/publish_parity.py"
+  ]
+ },
+ {
+  "id": "identity-model-pr736-issue",
+  "rank": 4,
+  "files": [
+   ".github/workflows/release.yml",
+   ".github/workflows/claude.yml",
+   "Makefile",
+   "tools/tests/test_release_tooling_pins.py",
+   "tools/publish_parity.py",
+   "CONTRIBUTING.md",
+   ".github/workflows/ci.yml",
+   "tools/mutation_security_native.py",
+   "tools/mutation_security.py",
+   "py/CHANGELOG.md"
+  ]
+ },
+ {
+  "id": "identity-model-pr831-title",
+  "rank": 1,
+  "files": [
+   ".github/dependabot.yml",
+   ".claude/skills/update-deps/SKILL.md",
+   "infra/descope/github_ci_secrets.tf",
+   ".github/workflows/dependabot-auto-merge.yml",
+   "Makefile",
+   ".github/workflows/ci.yml",
+   "docs/polyglot-consolidation-plan.md",
+   "docs/troubleshooting.md",
+   ".github/actions/setup-python-uv/action.yml",
+   ".github/workflows/dependency-review.yml"
+  ]
+ },
+ {
+  "id": "identity-model-pr830-title",
+  "rank": null,
+  "files": [
+   "py/src/py_identity_model/core/jar.py",
+   "py/src/py_identity_model/core/jarm.py",
+   "rust/src/jwt/claims_validation.rs",
+   "SECURITY.md",
+   "go/pkg/jwt/claims_validation.go",
+   "go/pkg/jwt/options.go",
+   "py/src/py_identity_model/core/claims_validation.py",
+   "py/src/py_identity_model/core/models.py",
+   "rust/src/jwt/options.rs",
+   "py/src/py_identity_model/core/jwt_helpers.py"
+  ]
+ },
+ {
+  "id": "identity-model-pr816-title",
+  "rank": null,
+  "files": [
+   "go/README.md",
+   "Makefile",
+   "spec/README.md",
+   "go/internal/integrationtest/authcode.go",
+   "infra/node-oidc-provider/package.json",
+   "spec/vectors/jwks.json",
+   "spec/vectors/userinfo.json",
+   "spec/vectors/revocation.json",
+   "infra/README.md",
+   "go/internal/integrationtest/integrationtest.go"
+  ]
+ },
+ {
+  "id": "identity-model-pr816-issue",
+  "rank": null,
+  "files": [
+   "spec/README.md",
+   "rust/src/lib.rs",
+   "go/CHANGELOG.md",
+   "rust/README.md",
+   "spec/vectors/userinfo.json",
+   "spec/vectors/revocation.json",
+   "go/pkg/revocation/options.go",
+   "README.md",
+   "go/internal/conformance/spec.go",
+   "spec/capabilities.md"
+  ]
+ },
+ {
+  "id": "identity-model-pr827-title",
+  "rank": 1,
+  "files": [
+   "spec/vectors/dpop.json",
+   "spec/test-fixtures/dpop/README.md",
+   "go/CHANGELOG.md",
+   "spec/test-fixtures/config/README.md",
+   "spec/config.md",
+   "rust/src/token/mod.rs",
+   "spec/README.md",
+   "go/pkg/idtoken/errors.go",
+   "spec/vectors/revocation.json",
+   "CONTRIBUTING.md"
+  ]
+ },
+ {
+  "id": "identity-model-pr815-title",
+  "rank": 7,
+  "files": [
+   "go/README.md",
+   "spec/README.md",
+   "spec/vectors/userinfo.json",
+   "infra/node-oidc-provider/package.json",
+   "spec/vectors/revocation.json",
+   "infra/README.md",
+   "spec/vectors/jwks.json",
+   ".github/workflows/ci.yml",
+   "go/internal/integrationtest/authcode.go",
+   "spec/vectors/discovery.json"
+  ]
+ },
+ {
+  "id": "identity-model-pr815-issue",
+  "rank": 9,
+  "files": [
+   "spec/README.md",
+   "rust/src/lib.rs",
+   "rust/README.md",
+   "go/CHANGELOG.md",
+   "spec/capabilities.md",
+   "spec/vectors/userinfo.json",
+   "spec/vectors/revocation.json",
+   "README.md",
+   "spec/vectors/jwks.json",
+   "go/pkg/idtoken/errors.go"
+  ]
+ },
+ {
+  "id": "identity-model-pr814-title",
+  "rank": 2,
+  "files": [
+   "Makefile",
+   "infra/node-oidc-provider/package.json",
+   "go/README.md",
+   "infra/node-oidc-provider/provider.js",
+   "infra/README.md",
+   "go/internal/integrationtest/integrationtest.go",
+   "docs/identityserver-gaps.md",
+   "infra/node-oidc-provider/Dockerfile",
+   "infra/docker-compose.yml",
+   "spec/vectors/revocation.json"
+  ]
+ },
+ {
+  "id": "identity-model-pr814-issue",
+  "rank": 3,
+  "files": [
+   "spec/vectors/userinfo.json",
+   "spec/README.md",
+   "infra/node-oidc-provider/package.json",
+   "spec/vectors/revocation.json",
+   "infra/README.md",
+   "Makefile",
+   "spec/vectors/introspection.json",
+   "spec/vectors/jwks.json",
+   "spec/vectors/id-token.json",
+   "spec/vectors/validation.json"
+  ]
+ },
+ {
+  "id": "identity-model-pr818-title",
+  "rank": 3,
+  "files": [
+   "go/pkg/dpop/proof.go",
+   "go/pkg/dpop/key.go",
+   "go/pkg/dpop/verify.go",
+   "spec/vectors/dpop.json",
+   "py/src/py_identity_model/core/dpop.py",
+   "go/pkg/dpop/doc.go",
+   "go/pkg/dpop/errors.go",
+   "spec/test-fixtures/dpop/README.md",
+   "spec/test-fixtures/dpop/dpop-proof-token-request.json",
+   "spec/test-fixtures/dpop/dpop-proof-resource-request.json"
+  ]
+ },
+ {
+  "id": "identity-model-pr818-issue",
+  "rank": 3,
+  "files": [
+   "go/pkg/dpop/proof.go",
+   "go/pkg/dpop/key.go",
+   "go/pkg/dpop/verify.go",
+   "go/pkg/dpop/doc.go",
+   "spec/vectors/dpop.json",
+   "py/src/py_identity_model/core/dpop.py",
+   "spec/test-fixtures/dpop/dpop-proof-token-request.json",
+   "spec/test-fixtures/dpop/README.md",
+   "go/pkg/dpop/transport.go",
+   "py/src/py_identity_model/core/parsers.py"
+  ]
+ }
+]

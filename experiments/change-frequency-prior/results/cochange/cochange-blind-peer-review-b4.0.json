@@ -1,0 +1,578 @@
+[
+ {
+  "id": "blind-peer-review-pr184-title",
+  "rank": 3,
+  "files": [
+   "action.yml",
+   "examples/caller-workflow.yml",
+   ".github/workflows/self-review.yml",
+   ".github/workflows/lint.yml",
+   "CHANGELOG.md",
+   "README.md",
+   "lenses/shared-instructions.md",
+   "docs/releases.md",
+   "CONTRIBUTING.md",
+   "release-please-config.json"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr182-title",
+  "rank": null,
+  "files": [
+   "action.yml",
+   ".github/workflows/lint.yml",
+   "evals/lib/harness.mjs",
+   "evals/contract.test.mjs",
+   ".github/workflows/self-review.yml",
+   ".github/workflows/codeql.yml",
+   ".github/workflows/osv-scanner.yml",
+   ".github/workflows/scorecard.yml",
+   ".github/workflows/security.yml",
+   "SECURITY.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr164-title",
+  "rank": null,
+  "files": [
+   "CHANGELOG.md",
+   "lenses/README.md",
+   "adapters/codex/AGENTS.md",
+   "agents/acceptance.md",
+   ".release-please-manifest.json",
+   "version.txt",
+   "adapters/cursor/adversarial-review.mdc",
+   "agents/blind.md",
+   "agents/compliance.md",
+   "agents/edge-case.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr145-title",
+  "rank": 1,
+  "files": [
+   "evals/README.md",
+   "README.md",
+   "action.yml",
+   "evals/contract.test.mjs",
+   "CONTRIBUTING.md",
+   "evals/run.mjs",
+   ".github/workflows/lint.yml",
+   "lenses/README.md",
+   ".gitignore",
+   "docs/multi-harness-plan.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr144-title",
+  "rank": null,
+  "files": [
+   "evals/contract.test.mjs",
+   "README.md",
+   "examples/caller-workflow.yml",
+   "evals/lib/harness.mjs",
+   "CHANGELOG.md",
+   ".github/workflows/lint.yml",
+   ".github/workflows/self-review.yml",
+   "scripts/yaml-block.mjs",
+   "evals/README.md",
+   "action.yml"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr140-title",
+  "rank": 5,
+  "files": [
+   "action.yml",
+   "evals/run.mjs",
+   ".github/workflows/self-review.yml",
+   "examples/caller-workflow.yml",
+   "docs/model-selection.md",
+   "evals/collect.mjs",
+   "evals/fixtures/acceptance_implementation_present/diff.patch",
+   "evals/README.md",
+   "docs/evals.md",
+   ".github/workflows/lint.yml"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr154-title",
+  "rank": null,
+  "files": [
+   ".github/workflows/release-please.yml",
+   ".github/workflows/lint.yml",
+   ".claude-plugin/plugin.json",
+   ".claude-plugin/marketplace.json",
+   ".release-please-manifest.json",
+   "CHANGELOG.md",
+   "README.md",
+   "adapters/README.md",
+   "adapters/codex/AGENTS.md",
+   "adapters/cursor/blind-peer-review.mdc"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr138-title",
+  "rank": null,
+  "files": [
+   "scripts/run-local.mjs",
+   ".github/workflows/lint.yml",
+   ".github/workflows/security.yml",
+   ".github/workflows/osv-scanner.yml",
+   "action.yml",
+   "CONTRIBUTING.md",
+   ".github/workflows/scorecard.yml",
+   "README.md",
+   "lenses/README.md",
+   "lenses/policy.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr136-title",
+  "rank": 4,
+  "files": [
+   "evals/README.md",
+   "action.yml",
+   "evals/run.mjs",
+   ".github/workflows/evals.yml",
+   "evals/contract.test.mjs",
+   ".github/workflows/self-review.yml",
+   "evals/lib/scorecard.mjs",
+   "evals/lib/openrouter.mjs",
+   "examples/caller-workflow.yml",
+   "evals/verify-guards.mjs"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr134-title",
+  "rank": null,
+  "files": [
+   "README.md",
+   "action.yml",
+   ".github/workflows/self-review.yml",
+   ".release-please-manifest.json",
+   "version.txt",
+   ".github/workflows/lint.yml",
+   ".github/adversarial-review/compliance.md",
+   "CONTRIBUTING.md",
+   "examples/caller-workflow.yml",
+   ".github/workflows/release.yml"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr126-title",
+  "rank": 7,
+  "files": [
+   ".github/workflows/lint.yml",
+   "README.md",
+   "action.yml",
+   "adapters/codex/AGENTS.md",
+   "adapters/README.md",
+   "evals/contract.test.mjs",
+   "lenses/README.md",
+   "CONTRIBUTING.md",
+   "adapters/cursor/blind-peer-review.mdc",
+   ".github/workflows/self-review.yml"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr126-issue",
+  "rank": 6,
+  "files": [
+   "evals/contract.test.mjs",
+   "action.yml",
+   ".github/workflows/lint.yml",
+   "evals/lib/fixtures.mjs",
+   "scripts/resolve-context.cjs",
+   "evals/README.md",
+   "scripts/compose-prompt.cjs",
+   "lenses/manifest.json",
+   "README.md",
+   "lenses/shared_instructions.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr127-title",
+  "rank": 4,
+  "files": [
+   "evals/contract.test.mjs",
+   "action.yml",
+   ".github/workflows/lint.yml",
+   "evals/lib/harness.mjs",
+   "evals/lib/fixtures.mjs",
+   "evals/README.md",
+   ".github/workflows/self-review.yml",
+   "examples/caller-workflow.yml",
+   "lenses/shared-instructions.md",
+   "evals/fixtures/acceptance-config-not-overread/diff.patch"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr123-title",
+  "rank": 7,
+  "files": [
+   "action.yml",
+   "evals/contract.test.mjs",
+   ".github/workflows/lint.yml",
+   "evals/lib/fixtures.mjs",
+   "scripts/resolve-context.cjs",
+   "scripts/models-config.test.mjs",
+   "README.md",
+   "scripts/check-example.mjs",
+   "CHANGELOG.md",
+   ".gitignore"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr123-issue",
+  "rank": 8,
+  "files": [
+   "action.yml",
+   ".github/workflows/lint.yml",
+   "scripts/resolve-context.cjs",
+   "evals/contract.test.mjs",
+   "evals/lib/fixtures.mjs",
+   ".github/workflows/self-review.yml",
+   "examples/caller-workflow.yml",
+   "README.md",
+   "lenses/shared-instructions.md",
+   "CHANGELOG.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr130-title",
+  "rank": null,
+  "files": [
+   "agents/acceptance.md",
+   "agents/cold-read.md",
+   "agents/edge-case.md",
+   "agents/owasp-llm.md",
+   "agents/owasp-web.md",
+   "agents/red-team.md",
+   "agents/security.md",
+   "skills/check/SKILL.md",
+   "agents/policy.md",
+   "evals/fixtures/severity_calibration/expected.json"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr131-title",
+  "rank": null,
+  "files": [
+   "action.yml",
+   "evals/contract.test.mjs",
+   ".github/workflows/self-review.yml",
+   "examples/caller-workflow.yml",
+   "evals/README.md",
+   "evals/run.mjs",
+   "evals/validate-fixtures.mjs",
+   ".github/workflows/lint.yml",
+   "evals/lib/pi-diff.mjs",
+   "evals/fixtures/acceptance_non_implementation_pr/diff.patch"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr124-title",
+  "rank": 2,
+  "files": [
+   "action.yml",
+   "README.md",
+   ".github/workflows/self-review.yml",
+   "examples/caller-workflow.yml",
+   ".github/workflows/lint.yml",
+   "lenses/README.md",
+   "evals/lib/fixtures.mjs",
+   "lenses/shared-instructions.md",
+   ".claude-plugin/marketplace.json",
+   ".claude-plugin/plugin.json"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr106-title",
+  "rank": null,
+  "files": [
+   "README.md",
+   "action.yml",
+   "agents/acceptance.md",
+   ".github/workflows/lint.yml",
+   "evals/contract.test.mjs",
+   "lenses/README.md",
+   "agents/owasp_web.md",
+   "agents/cold_read.md",
+   "agents/edge_case.md",
+   "docs/multi-harness-plan.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr105-title",
+  "rank": 6,
+  "files": [
+   "agents/acceptance.md",
+   "agents/edge-case.md",
+   "agents/owasp-llm.md",
+   "agents/owasp-web.md",
+   "scripts/run-local.mjs",
+   "README.md",
+   "adapters/codex/AGENTS.md",
+   "action.yml",
+   "agents/cold-read.md",
+   "agents/policy.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr104-title",
+  "rank": null,
+  "files": [
+   ".github/workflows/lint.yml",
+   "action.yml",
+   "evals/lib/harness.mjs",
+   "evals/contract.test.mjs",
+   "README.md",
+   "examples/caller-workflow.yml",
+   ".github/workflows/self-review.yml",
+   ".gitignore",
+   "ATTRIBUTION.md",
+   "CHANGELOG.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr107-title",
+  "rank": null,
+  "files": [
+   "action.yml",
+   "evals/contract.test.mjs",
+   ".github/workflows/lint.yml",
+   "evals/lib/harness.mjs",
+   "scripts/gate.cjs",
+   "evals/lib/fixtures.mjs",
+   "scripts/preflight.cjs",
+   "README.md",
+   "evals/collect.mjs",
+   "docs/security-hardening.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr107-issue",
+  "rank": null,
+  "files": [
+   "evals/contract.test.mjs",
+   "action.yml",
+   ".github/workflows/evals.yml",
+   "evals/README.md",
+   ".github/workflows/self-review.yml",
+   "evals/lib/openrouter.mjs",
+   "evals/lib/scorecard.mjs",
+   "examples/caller-workflow.yml",
+   ".github/workflows/lint.yml",
+   "docs/model-selection.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr99-title",
+  "rank": 1,
+  "files": [
+   "action.yml",
+   ".github/workflows/self-review.yml",
+   "examples/caller-workflow.yml",
+   "README.md",
+   ".github/workflows/lint.yml",
+   "evals/run.mjs",
+   "evals/contract.test.mjs",
+   "lenses/README.md",
+   "CONTRIBUTING.md",
+   "evals/lib/fixtures.mjs"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr98-title",
+  "rank": 1,
+  "files": [
+   ".github/workflows/release-please.yml",
+   ".github/workflows/lint.yml",
+   "action.yml",
+   ".github/workflows/self-review.yml",
+   "README.md",
+   "docs/releases.md",
+   "CONTRIBUTING.md",
+   "release-please-config.json",
+   ".github/workflows/security.yml",
+   ".github/dependabot.yml"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr96-title",
+  "rank": 2,
+  "files": [
+   ".github/workflows/lint.yml",
+   ".github/workflows/release-please.yml",
+   "README.md",
+   "CHANGELOG.md",
+   "action.yml",
+   ".github/workflows/self-review.yml",
+   "docs/releases.md",
+   "scripts/run-local.mjs",
+   ".github/blind-peer-review/policy.md",
+   "ATTRIBUTION.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr92-title",
+  "rank": 8,
+  "files": [
+   "CHANGELOG.md",
+   ".release-please-manifest.json",
+   "version.txt",
+   ".claude-plugin/marketplace.json",
+   ".claude-plugin/plugin.json",
+   "action.yml",
+   "scripts/run-local.mjs",
+   "adapters/README.md",
+   "adapters/codex/AGENTS.md",
+   "lenses/README.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr94-title",
+  "rank": null,
+  "files": [
+   ".github/workflows/lint.yml",
+   ".github/workflows/self-review.yml",
+   "README.md",
+   "docs/releases.md",
+   "CHANGELOG.md",
+   "evals/contract.test.mjs",
+   "action.yml",
+   ".github/dependabot.yml",
+   "CONTRIBUTING.md",
+   ".github/workflows/security.yml"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr93-title",
+  "rank": 3,
+  "files": [
+   ".github/workflows/lint.yml",
+   "evals/contract.test.mjs",
+   ".github/workflows/evals.yml",
+   "adapters/README.md",
+   "adapters/codex/AGENTS.md",
+   "evals/run.mjs",
+   "README.md",
+   "evals/lib/fixtures.mjs",
+   "action.yml",
+   "evals/lib/action-script.mjs"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr91-title",
+  "rank": 1,
+  "files": [
+   "adapters/codex/AGENTS.md",
+   "README.md",
+   ".github/workflows/lint.yml",
+   "scripts/vendor.mjs",
+   "package.json",
+   "release-please-config.json",
+   "adapters/README.md",
+   "scripts/run-local.mjs",
+   "lenses/README.md",
+   "adapters/cursor/blind-peer-review.mdc"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr85-title",
+  "rank": 1,
+  "files": [
+   "action.yml",
+   ".github/workflows/lint.yml",
+   "evals/contract.test.mjs",
+   "evals/lib/fixtures.mjs",
+   "scripts/resolve-context.cjs",
+   "evals/README.md",
+   "evals/run.mjs",
+   "docs/releases.md",
+   "README.md",
+   "CHANGELOG.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr88-title",
+  "rank": null,
+  "files": [
+   "evals/lib/lenses.mjs",
+   "scripts/run-local.mjs",
+   "adapters/codex/AGENTS.md",
+   "adapters/cursor/adversarial-review.mdc",
+   "agents/acceptance.md",
+   "agents/blind.md",
+   "agents/compliance.md",
+   "agents/edge-case.md",
+   "agents/owasp-llm.md",
+   "agents/owasp-web.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr88-issue",
+  "rank": 1,
+  "files": [
+   "action.yml",
+   "evals/contract.test.mjs",
+   "README.md",
+   "scripts/models-config.test.mjs",
+   "scripts/check-example.mjs",
+   "examples/caller-workflow.yml",
+   ".github/workflows/lint.yml",
+   "CHANGELOG.md",
+   ".github/workflows/self-review.yml",
+   "evals/lib/harness.mjs"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr89-title",
+  "rank": 2,
+  "files": [
+   "evals/contract.test.mjs",
+   "action.yml",
+   "evals/README.md",
+   "evals/lib/scorecard.mjs",
+   "evals/fixtures/truncation-head-defect-must-block/diff.patch",
+   "evals/fixtures/truncation-head-defect-must-block/expected.json",
+   "evals/fixtures/truncation-head-defect-must-block/pr-body.md",
+   "evals/fixtures/truncation-tail-cut-must-not-block/diff.patch",
+   "evals/fixtures/truncation-tail-cut-must-not-block/expected.json",
+   "evals/fixtures/truncation-tail-cut-must-not-block/pr-body.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr86-title",
+  "rank": null,
+  "files": [
+   "adapters/codex/AGENTS.md",
+   "README.md",
+   ".github/workflows/lint.yml",
+   "scripts/vendor.mjs",
+   "lenses/README.md",
+   "package.json",
+   "release-please-config.json",
+   "adapters/cursor/adversarial-review.mdc",
+   "agents/acceptance.md",
+   "agents/blind.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr84-title",
+  "rank": null,
+  "files": [
+   ".github/workflows/lint.yml",
+   "README.md",
+   "action.yml",
+   "adapters/codex/AGENTS.md",
+   "adapters/README.md",
+   "evals/contract.test.mjs",
+   "adapters/cursor/blind-peer-review.mdc",
+   ".github/workflows/self-review.yml",
+   "examples/caller-workflow.yml",
+   "lenses/README.md"
+  ]
+ }
+]
