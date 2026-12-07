@@ -322,3 +322,66 @@ fn a_bash_command_that_searches_nothing_prints_nothing() {
         assert_eq!(demo.assist("bash", &input, ""), "", "{command}");
     }
 }
+
+/// The model id the `embeddings` feature embeds with.
+#[cfg(feature = "embeddings")]
+const MODEL_ID: &str = "bge-small-en-v1.5@5c38ec7";
+
+/// Gives every chunk of the demo corpus a 384-dimension vector under
+/// [`MODEL_ID`] and records the corpus as embedded with it, as an index run
+/// with embeddings on does.
+#[cfg(feature = "embeddings")]
+fn embed_demo(demo: &Demo) {
+    let store = codecite_core::Store::open_read_write(&demo.db()).unwrap();
+    let chunks = store.chunks_to_embed().unwrap();
+    let hashes: Vec<(i64, [u8; 32])> = chunks.iter().map(|(id, h, _)| (*id, *h)).collect();
+    store.set_embed_hashes(&hashes).unwrap();
+    let rows: Vec<([u8; 32], Vec<i8>)> = chunks
+        .into_iter()
+        .map(|(_, hash, _)| (hash, vec![1; 384]))
+        .collect();
+    assert!(!rows.is_empty());
+    store.put_embeddings(MODEL_ID, &rows).unwrap();
+    store.set_embeddings_model(Some(MODEL_ID)).unwrap();
+}
+
+/// A corpus with embeddings makes assist load the model for a free-text
+/// search, as `codecite search` does: here the model cache is a file, so
+/// the load fails with a note on stderr and assist still prints its block
+/// from BM25. A symbol lookup that finds its definition never loads it.
+#[cfg(feature = "embeddings")]
+#[test]
+fn assist_uses_dense_when_the_corpus_has_embeddings() {
+    let demo = Demo::new();
+    fs::create_dir_all(demo.tmp.path().join("cache/codecite")).unwrap();
+    fs::write(
+        demo.tmp.path().join("cache/codecite/models"),
+        "not a directory",
+    )
+    .unwrap();
+    embed_demo(&demo);
+    let args = |pattern: &str| {
+        vec![
+            "assist".to_owned(),
+            "demo".to_owned(),
+            "--tool".to_owned(),
+            "grep".to_owned(),
+            "--input".to_owned(),
+            format!(r#"{{"pattern": "{pattern}"}}"#),
+        ]
+    };
+    let run = |pattern: &str| {
+        let args = args(pattern);
+        demo.run(&args.iter().map(String::as_str).collect::<Vec<_>>(), "")
+    };
+    let search = run("logout.*token");
+    assert!(search.status.success());
+    assert!(
+        stderr(&search).contains("searching by BM25 alone"),
+        "{}",
+        stderr(&search)
+    );
+    assert!(String::from_utf8_lossy(&search.stdout).contains("logout.py"));
+    let symbol = run("validate_logout_token");
+    assert_eq!(stderr(&symbol), "");
+}

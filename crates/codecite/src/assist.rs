@@ -229,6 +229,7 @@ pub fn run(
     input: &ToolInput,
     output: &str,
     max_bytes: usize,
+    model: Option<&dyn codecite_core::EmbedQuery>,
 ) -> anyhow::Result<String> {
     let mut hits = Vec::new();
     let mut more = None;
@@ -242,11 +243,11 @@ pub fn run(
                 more = Some(format!("codecite def {corpus} {symbol}"));
             }
             Err(Error::NoSuchSymbol { .. }) => {
-                more = search(store, corpus, &symbol, &mut hits)?;
+                more = search(store, corpus, &symbol, model, &mut hits)?;
             }
             Err(e) => return Err(e.into()),
         },
-        Lookup::Search(words) => more = search(store, corpus, &words, &mut hits)?,
+        Lookup::Search(words) => more = search(store, corpus, &words, model, &mut hits)?,
         Lookup::Nothing => {}
     }
     hits.retain(|hit| {
@@ -267,18 +268,22 @@ fn search(
     store: &Store,
     corpus: &str,
     words: &str,
+    model: Option<&dyn codecite_core::EmbedQuery>,
     hits: &mut Vec<Hit>,
 ) -> anyhow::Result<Option<String>> {
-    let results = store.search(&SearchQuery {
-        text: words,
-        language: None,
-        path: None,
-        only: None,
-        // More than are shown, so dropping what grep found leaves some.
-        limit: 4 * MAX_HITS as u32,
-        allow_stale: false,
-        dense: None,
-    });
+    let results = store.search_with_model(
+        &SearchQuery {
+            text: words,
+            language: None,
+            path: None,
+            only: None,
+            // More than are shown, so dropping what grep found leaves some.
+            limit: 4 * MAX_HITS as u32,
+            allow_stale: false,
+            dense: None,
+        },
+        model,
+    );
     let results = match results {
         Ok(results) => results,
         Err(Error::EmptyQuery) => return Ok(None),

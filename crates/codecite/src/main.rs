@@ -1435,7 +1435,16 @@ fn assist(corpus: &str, tool: assist::Tool, input: &str, max_bytes: usize) {
         }
         let dirs = project_dirs()?;
         let store = open_corpus(dirs.data_dir(), corpus)?;
-        assist::run(&store, corpus, tool, &input, &output, max_bytes)
+        let model = query_model(&dirs);
+        assist::run(
+            &store,
+            corpus,
+            tool,
+            &input,
+            &output,
+            max_bytes,
+            model.as_deref(),
+        )
     })();
     match block {
         Ok(block) => {

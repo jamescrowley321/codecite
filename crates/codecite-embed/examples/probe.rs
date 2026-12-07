@@ -5,7 +5,7 @@
 //! Usage: `cargo run --release -p codecite-embed --example probe -- <cache dir> [texts.json [vectors.json]]`
 //! where `texts.json` is a JSON array of strings; `vectors.json`, if given,
 //! receives their int8 vectors. `CODECITE_EMBED_BUDGET` sets the batch
-//! token budget; the peak RSS (`VmHWM`) is printed at the end on Linux.
+//! token budget; `CODECITE_PROBE_QUERY` the query it embeds; the peak RSS (`VmHWM`) is printed at the end on Linux.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -27,7 +27,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("load_s={:.2}", start.elapsed().as_secs_f64());
 
     let start = Instant::now();
-    let query = model.embed_query("parse a JSON config file")?;
+    let text = std::env::var("CODECITE_PROBE_QUERY")
+        .unwrap_or_else(|_| "parse a JSON config file".to_owned());
+    let query = model.embed_query(&text)?;
     println!(
         "query_ms={:.1} dim={}",
         start.elapsed().as_secs_f64() * 1000.0,
