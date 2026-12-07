@@ -103,3 +103,27 @@ def test_check_fails_on_a_missing_answer_file_or_clone(tmp_path, capsys):
 def test_function_words_found_in_a_file_do_not_leak():
     files = {"src/a.rs": "// what does it do with each of them, into the whole\nfn run() {}"}
     assert describe.leaks("what does it do with each of them, into the whole?", files) == []
+
+
+def test_a_word_only_in_a_comment_or_prose_does_not_leak():
+    files = {"src/a.rs": "// the scheduler retries failed deliveries\nfn run_job() {}\nlet retries = 3;\n"}
+    assert describe.leaks("how are failed deliveries retried by the scheduler?", files) == []
+
+
+def test_a_single_word_name_after_a_definition_keyword_leaks():
+    assert describe.leaks("which code does the throttle?", {"a.rs": "fn throttle() {}"}) == ["throttle"]
+    assert describe.leaks("which code does the throttle?", {"a.py": "def throttle():\n    pass"}) == ["throttle"]
+    assert describe.leaks("which code does the throttle?", {"a.go": "func (c *cache) throttle() {}"}) == ["throttle"]
+    assert describe.leaks("which type is a widget?", {"a.ts": "interface Widget {}"}) == ["widget"]
+
+
+def test_a_single_word_variable_that_is_not_a_definition_name_does_not_leak():
+    assert describe.leaks("where is the throttle used?", {"a.py": "x = throttle\nprint(throttle)"}) == []
+
+
+def test_a_definition_keyword_inside_a_comment_does_not_make_a_name():
+    assert describe.leaks("how does the scheduler work?", {"a.rs": "// a function scheduler of sorts\nfn go() {}"}) == []
+
+
+def test_words_of_a_compound_identifier_in_a_comment_leak():
+    assert describe.leaks("what handles the retry", {"a.rs": "// see retry_policy\nfn go() {}"}) == ["retry"]

@@ -56,14 +56,43 @@ def words(identifier: str) -> list[str]:
     return [w.lower() for part in identifier.split("_") for w in CASE.findall(part)]
 
 
+DEFINITION = re.compile(
+    r"\b(?:def|fn|func|function|class|struct|enum|trait|interface|type|impl|const|let|var|resource|module|macro|package)"
+    r"\s+(?:\([^)]*\)\s*)?([A-Za-z_][A-Za-z0-9_]*)"
+)
+COMMENT = ("//", "#", "*", "/*", "--", ";")
+
+
+def is_compound(identifier: str) -> bool:
+    return "_" in identifier or len(words(identifier)) > 1
+
+
 def label_vocabulary(files: dict[str, str]) -> tuple[set[str], set[str]]:
-    """The whole identifiers (lower-case) and the words in the files' contents and paths."""
+    """What a query may not say: the whole names and the words that name the labelled files' code.
+
+    That is the words of each path component, the words of every compound
+    identifier (one with `_` or a case change) and every name that follows a
+    definition keyword. Plain words in comments, prose or single-word
+    non-definition tokens are not in it.
+    """
     whole: set[str] = set()
     parts: set[str] = set()
+
+    def add(identifier: str) -> None:
+        whole.add(identifier.lower())
+        parts.update(words(identifier))
+
     for path, text in files.items():
-        for ident in TOKEN.findall(path) + TOKEN.findall(text):
-            whole.add(ident.lower())
-            parts.update(words(ident))
+        for component in re.split(r"[/.\-]", path):
+            parts.update(words(component))
+        for ident in TOKEN.findall(text):
+            if is_compound(ident):
+                add(ident)
+        for line in text.splitlines():
+            if line.lstrip().startswith(COMMENT):
+                continue
+            for name in DEFINITION.findall(line):
+                add(name)
     return whole, parts
 
 

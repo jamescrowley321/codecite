@@ -12,8 +12,13 @@ benchmark's.
 - Name check: `uv run python -m codecite_evals.describe check ~/.cache/codecite/history`
   reads every answer file at the pinned commit and exits non-zero, listing each
   query whose text uses a word (four letters or more, split on case changes,
-  `_`, `-`, `.` and `/`) found in the identifiers or paths of its answers. A
-  query that leaks must be reworded to paraphrase. The read covers whole
-  files, comments too, so common function words (`what`, `does`, `into`,
-  `each`, ...) are exempt; every content word is checked. A missing answer
-  file or clone also fails the check.
+  `_`, `-`, `.` and `/`) that names the answers. A word names them when it is
+  (a) a word of a path component of a labelled file, (b) a word of a compound
+  identifier in the file (one with `_` or a case change, comments included), or
+  (c) a name that follows a definition keyword (`def`, `fn`, `func`,
+  `function`, `class`, `struct`, `enum`, `trait`, `interface`, `type`, `impl`,
+  `const`, `let`, `var`, `resource`, `module`, `macro`, `package`) on a line
+  that is not a comment. Plain words in comments or prose, and single-word
+  names that are not definitions, are free, as are common function words
+  (`what`, `does`, `into`, ...). A query that leaks must be reworded. A
+  missing answer file or clone also fails the check.
