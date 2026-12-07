@@ -35,15 +35,14 @@ for repo_dir in sorted(pathlib.Path(qdir).iterdir()):
         text = q["text"]
         if CLEAN:
             text = " ".join(terms(text))
-        try:
-            p = subprocess.run(
-                [probe, "search", "-o", "json", "--max-results", "50", *extra, "--", text, "."],
-                cwd=tree, capture_output=True, text=True, timeout=None,
-            )
-        except subprocess.TimeoutExpired:
-            raise
+        p = subprocess.run(
+            [probe, "search", "-o", "json", "--max-results", "50", *extra, "--", text, "."],
+            cwd=tree, capture_output=True, text=True,
+        )
         ms = (time.perf_counter() - t0) * 1000
         files, err = [], None
+        if p.returncode:
+            err = f"exit {p.returncode}: {p.stderr[:200]}"
         s = p.stdout
         i = s.find("{")
         try:
@@ -55,14 +54,14 @@ for repo_dir in sorted(pathlib.Path(qdir).iterdir()):
                     files.append(f)
             files = files[:10]
         except Exception as e:  # noqa: BLE001
-            err = f"{e}: {p.stderr[:200]}"
+            err = err or f"{e}: {p.stderr[:200]}"
         answers = set(q["answers"])
         rank = next((k for k, f in enumerate(files, 1) if f in answers), None)
         rows.append({"repo": repo, "id": q["id"], "class": q["class"], "rank": rank,
                      "top": files[0] if files else None, "ms": round(ms, 1),
                      "bytes": len(p.stdout), "err": err, "files": files})
-        json.dump(rows, open(out, "w"), indent=1)
-json.dump(rows, open(out, "w"), indent=1)
+        with open(out, "w") as fh:
+            json.dump(rows, fh, indent=1)
 
 def scores(rs):
     n = max(len(rs), 1)

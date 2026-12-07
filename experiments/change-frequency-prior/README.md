@@ -137,19 +137,28 @@ Neither is worth building on this benchmark.
 
 ## Re-running
 
+Run every step from the repository root. `<scratch>` is any directory; the
+history corpora go in `<scratch>/xdg`, and `<trees>` holds each repository
+extracted at its pinned commit (`git archive <commit> | tar -x`).
+
     cargo build --release --locked -p codecite -p codecite-bench
-    # index each history corpus into <scratch>/xdg as evals/history/run.sh does, then
-    python3 -I sweep.py <scratch> <repo-root> target/release 0 0.5 1 2 4
+    # keep the corpora that evals/history/run.sh would index and delete
+    XDG_DATA_HOME=<scratch>/xdg target/release/codecite index history-<repo> --manifest <staged manifest.toml>
+    python3 -I experiments/change-frequency-prior/sweep.py <scratch> . target/release 0 0.5 1 2 4
+
+The staged manifest is the committed one without `use` and `license`, as
+`run.sh` writes it. `sweep.py` reads the clones from `HISTORY_CLONES`
+(default `~/.cache/codecite/history`), like `run.sh`.
 
 Per-query outcomes are in `results/prior-<repo>-a<alpha>.json` and
 `results/probe-<raw|clean>-<repo>.json`, `results/semble-<all|code>-<repo>.json` and
-`results/codanna-<repo>.json`. Probe, from npm `@probelabs/probe`:
+`results/codanna-<repo>.json`. Probe comes from npm `@probelabs/probe`:
 
-    REPO=<repo> [CLEAN=1] python3 -I probe.py <probe> evals/history <trees> <out.json> --allow-tests
-    REPO=<repo> python3 -I others.py <semble-all|semble-code|codanna> evals/history <trees> <out.json>
+    REPO=<repo> [CLEAN=1] python3 -I experiments/change-frequency-prior/probe.py <probe> evals/history <trees> <out.json> --allow-tests
+    REPO=<repo> python3 -I experiments/change-frequency-prior/others.py <semble-all|semble-code|codanna> evals/history <trees> <out.json>
 
 Codanna writes `.codanna/` into the tree it indexes, so give it its own copy.
 
     # Semble's uv tool env has model2vec and numpy
-    $(uv tool dir)/semble/bin/python fusion.py <scratch>/xdg target/release/codecite evals/history results/embedding-fusion 0 0.1 0.2 0.3 0.5 1
-    python3 -I cochange.py results/embedding-fusion evals/history results/cochange 0 0.25 0.5 1 2 4
+    $(uv tool dir)/semble/bin/python experiments/change-frequency-prior/fusion.py <scratch>/xdg target/release/codecite evals/history experiments/change-frequency-prior/results/embedding-fusion 0 0.1 0.2 0.3 0.5 1
+    python3 -I experiments/change-frequency-prior/cochange.py experiments/change-frequency-prior/results/embedding-fusion evals/history experiments/change-frequency-prior/results/cochange 0 0.25 0.5 1 2 4

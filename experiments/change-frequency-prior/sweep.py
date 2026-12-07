@@ -11,11 +11,14 @@ import collections, json, math, os, pathlib, re, shutil, sqlite3, subprocess, sy
 
 S, ROOT, BIN = map(pathlib.Path, sys.argv[1:4])
 alphas = [float(a) for a in sys.argv[4:]]
+if any(a < 0 for a in alphas):
+    sys.exit("alpha must be >= 0: a negative alpha lifts the prior above 1 and breaks the MAX_ROLE_WEIGHT bound")
+CLONES = pathlib.Path(os.environ.get("HISTORY_CLONES", pathlib.Path.home() / ".cache/codecite/history"))
 REPOS = ["blind-peer-review", "codecite", "identity-model", "identity-stack", "terraform-provider-descope"]
 
 
 def counts(repo, commit):
-    out = subprocess.run(["git", "-C", str(pathlib.Path.home() / ".cache/codecite/history" / repo),
+    out = subprocess.run(["git", "-C", str(CLONES / repo),
                           "log", "--name-only", "--format=", "--no-renames", commit],
                          capture_output=True, text=True, check=True).stdout
     return collections.Counter(l for l in out.splitlines() if l)
@@ -32,13 +35,17 @@ for repo in REPOS:
     manifest = (ROOT / "evals/history" / repo / "manifest.toml").read_text()
     commit = re.search(r'^commit = "([0-9a-f]+)"$', manifest, re.M).group(1)
     c = counts(repo, commit)
+    if not c:
+        sys.exit(f"{repo}: no history up to {commit} in {CLONES / repo}")
     nmax = max(c.values())
+    src = S / "xdg/codecite" / f"history-{repo}.db"
+    if not src.exists():
+        sys.exit(f"{repo}: no corpus at {src}; index it first (see README)")
     for a in alphas:
         xdg = S / f"xdg-a{a}"
         (xdg / "codecite").mkdir(parents=True, exist_ok=True)
         db = xdg / "codecite" / f"history-{repo}.db"
-        src = S / "xdg/codecite" / f"history-{repo}.db"
-        with sqlite3.connect(src) as s, sqlite3.connect(db) as d:
+        with sqlite3.connect(f"file:{src}?mode=ro", uri=True) as s, sqlite3.connect(db) as d:
             s.backup(d)
         if a:
             con = sqlite3.connect(db)
