@@ -11,9 +11,12 @@ def test_a_query_naming_a_function_in_its_file_leaks():
     assert describe.leaks("where is verify_code_challenge checked?", files) == ["verify_code_challenge"]
 
 
-def test_split_identifier_words_leak():
+def test_consecutive_words_that_join_into_a_compound_identifier_leak():
+    # Changed by the ruling: `challenge` alone no longer leaks from verify_code_challenge.
     files = {"src/pkce.py": "def verify_code_challenge(): ..."}
-    assert "challenge" in describe.leaks("which code checks the challenge?", files)
+    assert describe.leaks("which code checks the challenge?", files) == []
+    assert describe.leaks("which code does verify code challenge?", files) == ["verify code challenge"]
+    assert describe.leaks("which code does verify-code-challenge?", files) == ["verify code challenge"]
 
 
 def test_plain_english_and_short_words_do_not_leak():
@@ -21,12 +24,20 @@ def test_plain_english_and_short_words_do_not_leak():
     assert describe.leaks("where do we get the value from the user?", files) == []
 
 
-def test_path_components_leak():
-    assert describe.leaks("what does the middleware do?", {"src/middleware/auth.py": ""}) == ["middleware"]
+def test_directory_names_are_free_but_a_file_stem_leaks():
+    # Changed by the ruling: a directory name no longer leaks; the file's own stem does.
+    assert describe.leaks("what does the middleware do?", {"src/middleware/auth.py": ""}) == []
+    assert describe.leaks("what does the middleware do?", {"src/middleware.py": ""}) == ["middleware"]
+    assert describe.leaks("where is the jwks cache?", {"src/jwks_cache.py": ""}) == ["jwks cache"]
+    assert describe.leaks("where is the gate decided?", {"scripts/gate.cjs": ""}) == ["gate"]
 
 
-def test_camel_case_splits():
-    assert describe.leaks("how is the tokenizer built?", {"a.go": "func NewTokenizer() {}"}) == ["tokenizer"]
+def test_camel_case_joins():
+    # Changed by the ruling: `tokenizer` alone is a part of NewTokenizer and is free.
+    assert describe.leaks("how is the tokenizer built?", {"a.go": "func NewTokenizer() {}"}) == []
+    assert describe.leaks("how is a new tokenizer built?", {"a.go": "func NewTokenizer() {}"}) == ["new tokenizer"]
+    assert describe.leaks("what does refresh token do?", {"a.rs": "struct RefreshToken;"}) == ["refresh token"]
+    assert describe.leaks("what does refresh token do?", {"a.py": "def refresh_token(): ..."}) == ["refresh token"]
 
 
 def git(cwd, *args):
@@ -60,7 +71,7 @@ def test_check_lists_leaking_queries(tmp_path, capsys):
             [[query]]
             id = "bad"
             class = "describe"
-            text = "where is the challenge verified?"
+            text = "where is verify code challenge done?"
             answers = ["pkce.py"]
             """
         )
@@ -68,7 +79,7 @@ def test_check_lists_leaking_queries(tmp_path, capsys):
     status = describe.main(["check", str(tmp_path / "clones")], describe_root=tmp_path / "describe", history_root=tmp_path / "history")
     out = capsys.readouterr().out
     assert status == 1
-    assert "r bad: challenge" in out
+    assert "r bad: verify code challenge" in out
     assert "r ok" not in out
 
 
@@ -106,8 +117,8 @@ def test_function_words_found_in_a_file_do_not_leak():
 
 
 def test_a_word_only_in_a_comment_or_prose_does_not_leak():
-    files = {"src/a.rs": "// the scheduler retries failed deliveries\nfn run_job() {}\nlet retries = 3;\n"}
-    assert describe.leaks("how are failed deliveries retried by the scheduler?", files) == []
+    files = {"src/a.rs": "// the scheduler retries failed deliveries\nfn run_job() {}\n"}
+    assert describe.leaks("how does the scheduler handle retries of failed deliveries?", files) == []
 
 
 def test_a_single_word_name_after_a_definition_keyword_leaks():
@@ -125,5 +136,15 @@ def test_a_definition_keyword_inside_a_comment_does_not_make_a_name():
     assert describe.leaks("how does the scheduler work?", {"a.rs": "// a function scheduler of sorts\nfn go() {}"}) == []
 
 
-def test_words_of_a_compound_identifier_in_a_comment_leak():
-    assert describe.leaks("what handles the retry", {"a.rs": "// see retry_policy\nfn go() {}"}) == ["retry"]
+def test_a_compound_identifier_named_in_a_comment_leaks_as_a_whole():
+    files = {"a.rs": "// see retry_policy\nfn go() {}"}
+    assert describe.leaks("what handles the retry", files) == []
+    assert describe.leaks("what handles the retry policy", files) == ["retry policy"]
+
+
+def test_generic_impl_and_go_grouped_declarations_name_their_definitions():
+    assert describe.leaks("what is the throttle?", {"a.rs": "impl<T> Throttle<T> {}"}) == ["throttle"]
+    go = "type (\n\tThrottle struct{}\n\tbucket int\n)\nconst (\n\tLimiter = 1\n)\n"
+    assert describe.leaks("what is the throttle?", {"a.go": go}) == ["throttle"]
+    assert describe.leaks("what is the limiter?", {"a.go": go}) == ["limiter"]
+    assert describe.leaks("what is the paperwork?", {"a.go": go}) == []

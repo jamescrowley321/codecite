@@ -58,55 +58,95 @@ def words(identifier: str) -> list[str]:
 
 DEFINITION = re.compile(
     r"\b(?:def|fn|func|function|class|struct|enum|trait|interface|type|impl|const|let|var|resource|module|macro|package)"
-    r"\s+(?:\([^)]*\)\s*)?([A-Za-z_][A-Za-z0-9_]*)"
+    r"(?:<[^>]*>)?\s+(?:\([^)]*\)\s*)?([A-Za-z_][A-Za-z0-9_]*)"
 )
+GROUP_OPEN = re.compile(r"^\s*(?:type|const|var)\s*\(\s*$")
+GROUP_NAME = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)")
 COMMENT = ("//", "#", "*", "/*", "--", ";")
+MAX_JOIN = 6
 
 
 def is_compound(identifier: str) -> bool:
     return "_" in identifier or len(words(identifier)) > 1
 
 
-def label_vocabulary(files: dict[str, str]) -> tuple[set[str], set[str]]:
-    """What a query may not say: the whole names and the words that name the labelled files' code.
+def norm(text: str) -> str:
+    """Lower-case with every separator removed, so `RefreshToken` and `refresh_token` agree."""
+    return re.sub(r"[^a-z0-9]", "", text.lower())
 
-    That is the words of each path component, the words of every compound
-    identifier (one with `_` or a case change) and every name that follows a
-    definition keyword. Plain words in comments, prose or single-word
-    non-definition tokens are not in it.
-    """
-    whole: set[str] = set()
-    parts: set[str] = set()
 
-    def add(identifier: str) -> None:
-        whole.add(identifier.lower())
-        parts.update(words(identifier))
-
-    for path, text in files.items():
-        for component in re.split(r"[/.\-]", path):
-            parts.update(words(component))
-        for ident in TOKEN.findall(text):
-            if is_compound(ident):
-                add(ident)
-        for line in text.splitlines():
-            if line.lstrip().startswith(COMMENT):
+def definition_names(text: str) -> list[str]:
+    """Names after a definition keyword, and the names inside Go `type (`, `const (` and `var (` groups."""
+    names: list[str] = []
+    grouped = False
+    for line in text.splitlines():
+        if line.lstrip().startswith(COMMENT):
+            continue
+        if grouped:
+            if line.startswith(")"):
+                grouped = False
                 continue
-            for name in DEFINITION.findall(line):
-                add(name)
-    return whole, parts
+            found = GROUP_NAME.match(line)
+            if found:
+                names.append(found.group(1))
+            continue
+        if GROUP_OPEN.match(line):
+            grouped = True
+            continue
+        names.extend(DEFINITION.findall(line))
+    return names
+
+
+def label_vocabulary(files: dict[str, str]) -> set[str]:
+    """What a query may not say, each with its separators removed and lower-cased.
+
+    Whole compound identifiers (one with `_` or a case change, comments
+    included), every name after a definition keyword and each labelled file's
+    stem. A query names one of them with a single word (a one-word name or
+    stem) or with consecutive words that join into it. A lone word that is only
+    a part of a compound, or a directory name, is not in it.
+    """
+    vocabulary: set[str] = set()
+    for path, text in files.items():
+        stem = path.rsplit("/", 1)[-1].rsplit(".", 1)[0] if "." in path.rsplit("/", 1)[-1] else path.rsplit("/", 1)[-1]
+        vocabulary.add(norm(stem))
+        vocabulary.update(norm(ident) for ident in TOKEN.findall(text) if is_compound(ident))
+        vocabulary.update(norm(name) for name in definition_names(text))
+    vocabulary.discard("")
+    return vocabulary
+
+
+def free(word: str) -> bool:
+    return len(word) < MIN_WORD or word in ALLOWED
 
 
 def leaks(text: str, files: dict[str, str]) -> list[str]:
-    """The identifier words in `text` that occur in the files' identifiers or paths."""
-    whole, parts = label_vocabulary(files)
+    """The names in `text` that a labelled file's identifiers, definitions or file stems have."""
+    vocabulary = label_vocabulary(files)
     found: list[str] = []
-    for token in TOKEN.findall(text):
-        pieces = [token.lower()] if "_" in token and token.lower() in whole else words(token)
-        for piece in pieces:
-            if len(piece) < MIN_WORD or piece in ALLOWED:
+
+    def report(name: str) -> None:
+        if name not in found:
+            found.append(name)
+
+    flat: list[tuple[int, str]] = []
+    reported_tokens: set[int] = set()
+    for index, token in enumerate(TOKEN.findall(text)):
+        pieces = words(token)
+        flat.extend((index, piece) for piece in pieces)
+        if len(norm(token)) >= MIN_WORD and not (len(pieces) == 1 and free(pieces[0])) and norm(token) in vocabulary:
+            report(token.lower())
+            reported_tokens.add(index)
+    for start in range(len(flat)):
+        for end in range(start + 2, min(len(flat), start + MAX_JOIN) + 1):
+            window = flat[start:end]
+            if len({index for index, _ in window}) == 1 and window[0][0] in reported_tokens:
                 continue
-            if (piece in whole or piece in parts) and piece not in found:
-                found.append(piece)
+            pieces = [piece for _, piece in window]
+            if all(free(piece) for piece in pieces):
+                continue
+            if "".join(pieces) in vocabulary:
+                report(" ".join(pieces))
     return found
 
 
