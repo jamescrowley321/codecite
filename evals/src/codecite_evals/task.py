@@ -371,10 +371,9 @@ def agents_md_staged():
 
     async def solve(state: TaskState, generate: Generate) -> TaskState:
         if state.metadata["condition"] == "agents-md":
-            for cmd in agents_md.stage_agents_md(PROJECT):
-                res = await sandbox().exec(["sh", "-c", cmd])
-                if not res.success:
-                    raise RuntimeError(f"failed to stage AGENTS.md: {res.stderr}")
+            res = await sandbox().exec(["sh", "-c", " && ".join(agents_md.stage_agents_md(PROJECT))])
+            if not res.success:
+                raise RuntimeError(f"failed to stage AGENTS.md: {res.stderr}")
         return state
 
     return solve
@@ -408,8 +407,8 @@ def coding_agent() -> Agent:
 async def prepare_arm(sb, condition: str, mcp_path: str, mcp_config: dict) -> dict[str, str]:
     """Strip the other tools and indexes from the sandbox, give the assist arm
     its hook (codecite kept, but off PATH), give the plugin arm the plugin
-    (codecite on PATH, with its corpus), or give the codecite/codegraph arm
-    the agent's MCP config, and return the arm's base env."""
+    (codecite on PATH, with its corpus), or give the codecite/agents-md/codegraph
+    arm the agent's MCP config, and return the arm's base env."""
     if condition in ("codecite", "codegraph", "agents-md"):
         await sb.write_file(mcp_path, json.dumps(mcp_config, indent=2))
     # Every other arm loses CodeGraph, its config, and every `.codegraph/`

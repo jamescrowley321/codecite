@@ -40,10 +40,19 @@ def test_the_import_is_added_to_a_claude_md_without_it(tmp_path):
     assert (tmp_path / "CLAUDE.md").read_text().splitlines() == ["Notes without a newline", "@AGENTS.md"]
 
 
-def test_the_section_is_short_and_names_the_calls():
+def test_an_existing_codecite_section_does_not_stop_ours_being_appended_once(tmp_path):
+    (tmp_path / "AGENTS.md").write_text("# Rules\n\n## codecite\n\nCodecite init wrote this.\n")
+    stage(tmp_path, times=2)
+    text = (tmp_path / "AGENTS.md").read_text()
+    assert "Codecite init wrote this." in text
+    assert text.count(agents_md.SECTION.read_text().strip()) == 1
+
+
+def test_the_section_is_short_and_names_the_calls_in_order():
     text = agents_md.SECTION.read_text()
-    assert len(text.splitlines()) < 25
-    assert "codecite" in text
+    assert len(text.splitlines()[1:]) < 25  # the marker comment line is not text the agent reads
+    at = [text.index(f"`codecite {c} eval") for c in ("search", "def", "grep", "read")]
+    assert at == sorted(at)
 
 
 def test_the_prompt_has_no_codecite_note_in_the_agents_md_arm():

@@ -17,7 +17,7 @@ def stage_agents_md(repo: str) -> list[str]:
     or adding the line once). Run in order, in one shell, they can be rerun."""
     text = SECTION.read_text().strip()
     agents, claude = shlex.quote(f"{repo}/AGENTS.md"), shlex.quote(f"{repo}/CLAUDE.md")
-    first_line = shlex.quote(text.splitlines()[0])
+    first_line = shlex.quote(text.splitlines()[0])  # the unique marker comment
     return [
         f"touch {agents} {claude}",
         # A file not ending in a newline gets one, then a blank line, before the section.
