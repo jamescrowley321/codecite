@@ -13,14 +13,14 @@ files are the ones to open.
 
 ## 1. `blind-peer-review-d03`
 
-> Where do the verdicts from all the separate critics get merged into a single go-or-halt answer for the newest snapshot?
+> Where do the verdicts from all the reviewers get combined into a single pass-or-block answer for the newest snapshot?
 
 Labels (blind-peer-review):
 - `scripts/gate.cjs`
 
 ## 2. `blind-peer-review-d07`
 
-> How do the inexpensive predictable gates get to finish first so the costly AI judges are not billed needlessly?
+> How do the inexpensive deterministic gates get to finish first so the costly LLM reviewers aren't billed needlessly?
 
 Labels (blind-peer-review):
 - `scripts/preflight.cjs`
@@ -41,7 +41,7 @@ Labels (blind-peer-review):
 
 ## 5. `blind-peer-review-d27`
 
-> Which character decides whether a submission satisfies stewardship obligations like admitting that an AI helped write it?
+> Which reviewer decides whether a submission satisfies stewardship obligations like admitting that an AI helped write it?
 
 Labels (blind-peer-review):
 - `lenses/policy.md`
@@ -55,49 +55,49 @@ Labels (blind-peer-review):
 
 ## 7. `blind-peer-review-d38`
 
-> Why does a contribution raised by the stock bot login set off no automated gates, and what other login is demanded for publishing editions?
+> Why does a merge proposal opened by the default bot login set off no automated gates, and what other login is demanded for publishing editions?
 
 Labels (blind-peer-review):
 - `docs/releases.md`
 
 ## 8. `blind-peer-review-d40`
 
-> What explains how an adopter wires the reusable component into their codebase, toggling individual critics by commenting out lines?
+> What shows an adopter how to wire the reusable component into their codebase, toggling individual reviewers by commenting out lines?
 
 Labels (blind-peer-review):
 - `examples/caller-workflow.yml`
 
 ## 9. `codecite-d19`
 
-> Which code recognises the casual ways engineers jot down a pointer to a specification, such as a paragraph symbol followed by dotted numbers or a link with a fragment?
+> Which code recognises the informal ways people write a pointer into a standard, such as a paragraph sign with dotted numbers or a URL with a fragment?
 
 Labels (codecite):
 - `crates/codecite-core/src/citation/written.rs`
 
 ## 10. `codecite-d37`
 
-> Where is the isolation built so a coding assistant cannot see the personal folder or the genuine repositories?
+> Where is the isolation built so a coding assistant can't see the personal folder or the genuine repositories?
 
 Labels (codecite):
 - `evals/lib/sandbox.mjs`
 
 ## 11. `codecite-d40`
 
-> Where is a language engine asked to rate the quality of a submitted patch against a scoring guide?
+> Where is an LLM asked to rate the quality of a submitted patch against a scoring guide?
 
 Labels (codecite):
 - `evals/lib/judge.mjs`
 
 ## 12. `identity-model-d02`
 
-> Where do we stop a burst of queries for an unrecognised key label from hammering the vendor, by limiting how often a re-download may happen?
+> Where do we stop a burst of lookups for an unknown key label from hammering the vendor, by limiting how often a re-download may happen?
 
 Labels (identity-model):
 - `go/pkg/jwks/cache.go`
 
 ## 13. `identity-model-d05`
 
-> Where does a protected interface decide stamped evidence of key ownership is too old, or disagrees with the verb and address of the call it arrived with?
+> Where does a protected API decide the stamped evidence of key ownership is too old, or disagrees with the verb and address of the call?
 
 Labels (identity-model):
 - `go/pkg/dpop/verify.go`
@@ -118,14 +118,14 @@ Labels (identity-stack):
 
 ## 16. `identity-stack-d36`
 
-> How is a hosted sign-on setup built for a lone-screen app, with a one-time proof key mandatory and refreshable sessions?
+> How is a hosted sign-on setup built for a single-screen app, with a one-time proof key mandatory and refreshable sessions?
 
 Labels (identity-stack):
 - `infra/ory/modules/ory-oidc-app/main.tf`
 
 ## 17. `terraform-provider-descope-d03`
 
-> How is the amount of detail printed from backend replies controlled by how verbose the logging is?
+> How is the amount of detail logged from API replies controlled by how verbose logging is?
 
 Labels (terraform-provider-descope):
 - `internal/infra/debug.go`
@@ -139,14 +139,14 @@ Labels (terraform-provider-descope):
 
 ## 19. `terraform-provider-descope-d06`
 
-> How do items like connectors, roles, templates and lists refer to one another by label in configuration while the backend uses identifiers?
+> How do connectors, roles, templates and lists point at one another by name in the configuration while the API uses IDs?
 
 Labels (terraform-provider-descope):
 - `internal/models/helpers/references.go`
 
 ## 20. `terraform-provider-descope-d20`
 
-> Where is the policy for how strong a person's secret phrase must be, its lifetime and recycling rules defined?
+> Where is the policy for how strong a person's secret phrase must be, its lifetime and lockout after repeated mistakes defined?
 
 Labels (terraform-provider-descope):
 - `internal/models/project/authentication/password.go`

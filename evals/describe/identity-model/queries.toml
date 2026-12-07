@@ -6,55 +6,55 @@ corpus = "history-identity-model"
 [[query]]
 id = "identity-model-d01"
 class = "describe"
-text = "How long are fetched verification certificates remembered before asking the vendor again, and how can an operator change that duration?"
+text = "How long are fetched signing certificates remembered before we ask the vendor again, and how can an operator change that duration?"
 answers = ["py/src/py_identity_model/core/jwks_cache.py"]
 
 [[query]]
 id = "identity-model-d02"
 class = "describe"
-text = "Where do we stop a burst of queries for an unrecognised key label from hammering the vendor, by limiting how often a re-download may happen?"
+text = "Where do we stop a burst of lookups for an unknown key label from hammering the vendor, by limiting how often a re-download may happen?"
 answers = ["go/pkg/jwks/cache.go"]
 
 [[query]]
 id = "identity-model-d03"
 class = "describe"
-text = "Which functions create the secret text and its scrambled form that prove the same caller both started and finished a sign-in?"
+text = "Which functions create the random secret and its hashed form that prove the same app both started and finished a sign-in?"
 answers = ["py/src/py_identity_model/core/pkce.py", "go/pkg/token/pkce.go"]
 
 [[query]]
 id = "identity-model-d04"
 class = "describe"
-text = "How does an outgoing web requester automatically repeat itself once the remote end demands a brand-new one-time value to be woven into the stamped evidence of key ownership?"
+text = "How does an outgoing web caller automatically try again when the remote end demands a fresh one-time value?"
 answers = ["go/pkg/dpop/transport.go"]
 
 [[query]]
 id = "identity-model-d05"
 class = "describe"
-text = "Where does a protected interface decide stamped evidence of key ownership is too old, or disagrees with the verb and address of the call it arrived with?"
+text = "Where does a protected API decide the stamped evidence of key ownership is too old, or disagrees with the verb and address of the call?"
 answers = ["go/pkg/dpop/verify.go"]
 
 [[query]]
 id = "identity-model-d06"
 class = "describe"
-text = "How do I read a secret key built on bent-line mathematics or RSA from a PEM text file or from its JavaScript-object layout, and derive its fingerprint?"
+text = "How do I read an elliptic-curve or RSA secret key from a PEM file or from its JavaScript-object layout and derive its fingerprint?"
 answers = ["go/pkg/dpop/key.go"]
 
 [[query]]
 id = "identity-model-d07"
 class = "describe"
-text = "Which Python helper builds the stamped evidence that ties a bearer value to one program's secret key, and hashes the bearer value into it?"
+text = "Which Python helper builds the stamped evidence that ties a bearer value to one program's secret key, and hashes that value into it?"
 answers = ["py/src/py_identity_model/core/dpop.py"]
 
 [[query]]
 id = "identity-model-d08"
 class = "describe"
-text = "How is the thumb mark of a TLS credential file compared with the one embedded in a ticket, to confirm the ticket belongs to that transport channel?"
+text = "How is the fingerprint of a TLS keypair file compared with the one embedded in a credential, to confirm the credential belongs to that connection?"
 answers = ["py/src/py_identity_model/core/mtls.py"]
 
 [[query]]
 id = "identity-model-d09"
 class = "describe"
-text = "What defends the way back from a login against forgery by comparing the echoed random text without leaking speed differences, and checking who originated the answer?"
+text = "What protects the way back from a login against forgery by comparing the echoed random value without leaking timing?"
 answers = ["py/src/py_identity_model/core/state_validation.py"]
 
 [[query]]
@@ -66,31 +66,31 @@ answers = ["py/src/py_identity_model/core/response_processors.py"]
 [[query]]
 id = "identity-model-d11"
 class = "describe"
-text = "How is it decided that unencrypted connections are tolerated only for the developer's own laptop when locating a vendor's description of itself?"
+text = "How is plain unencrypted connection allowed only for the developer's own machine when looking up a vendor's self-description?"
 answers = ["py/src/py_identity_model/core/discovery_policy.py"]
 
 [[query]]
 id = "identity-model-d12"
 class = "describe"
-text = "How are momentary throttling replies re-attempted with growing pauses, honouring a pause hint sent back by the other end?"
+text = "How are momentary throttling and 5xx answers repeated with growing pauses, honouring a wait hint sent by the other end?"
 answers = ["py/src/py_identity_model/core/http_utils.py", "py/src/py_identity_model/aio/http_client.py"]
 
 [[query]]
 id = "identity-model-d13"
 class = "describe"
-text = "How can I hand over my own pooled web caller with start-up and shut-down handling rather than the shared built-in one?"
+text = "How can I hand over my own pooled web caller with start-up and shut-down handling instead of the shared built-in one?"
 answers = ["py/src/py_identity_model/aio/managed_client.py", "py/src/py_identity_model/sync/managed_client.py"]
 
 [[query]]
 id = "identity-model-d14"
 class = "describe"
-text = "How are passwords kept out of displayed setup, and how does a bad setup get refused up front with every complaint listed together?"
+text = "How is a bad setup refused at construction, with every complaint listed together instead of just the first?"
 answers = ["py/src/py_identity_model/core/config.py"]
 
 [[query]]
 id = "identity-model-d15"
 class = "describe"
-text = "How can my program plug in its own conditions on the unpacked contents of a ticket, such as demanding a team affiliation, and merge multiple conditions so that all or any must hold?"
+text = "How can my program plug in its own conditions on the decoded contents of a credential, such as requiring a team, and merge several so that all or any must hold?"
 answers = ["py/src/py_identity_model/core/claims_validation.py", "go/pkg/jwt/claims_validation.go"]
 
 [[query]]
@@ -108,7 +108,7 @@ answers = ["go/pkg/idtoken/idtoken.go", "py/src/py_identity_model/core/id_token_
 [[query]]
 id = "identity-model-d18"
 class = "describe"
-text = "Where is a sign-out notification pushed by the vendor to the program confirmed as genuine?"
+text = "Where is a sign-out notice pushed by the vendor to the app confirmed as genuine?"
 answers = ["py/src/py_identity_model/core/logout_logic.py"]
 
 [[query]]
@@ -132,7 +132,7 @@ answers = ["py/src/py_identity_model/core/client_assertion.py"]
 [[query]]
 id = "identity-model-d22"
 class = "describe"
-text = "Where is the timestamp of a person's latest edit permitted to arrive as a whole count, a fraction or a quoted digit run?"
+text = "Where is the timestamp of a person's latest profile edit allowed to arrive as a whole count, a fraction or a quoted digit run?"
 answers = ["go/pkg/userinfo/response.go"]
 
 [[query]]
@@ -144,13 +144,13 @@ answers = ["py/src/py_identity_model/core/fapi.py"]
 [[query]]
 id = "identity-model-d24"
 class = "describe"
-text = "How does a television-style app wait while the person approves on a phone, slowing its repeated checking when told to?"
+text = "How does a television-style app keep checking while the person approves on a phone, slowing its checks when told to?"
 answers = ["py/src/py_identity_model/core/device_auth_logic.py"]
 
 [[query]]
 id = "identity-model-d25"
 class = "describe"
-text = "How is one ticket swapped for a different one meant for a downstream service?"
+text = "How is one credential swapped for a different one meant for a downstream service?"
 answers = ["py/src/py_identity_model/core/token_exchange_logic.py", "go/pkg/token/token.go"]
 
 [[query]]
@@ -162,7 +162,7 @@ answers = ["py/src/py_identity_model/core/registration_logic.py"]
 [[query]]
 id = "identity-model-d27"
 class = "describe"
-text = "Which code lets a caller lodge the details of a login attempt with the vendor first and get back a short handle to use in the link?"
+text = "Which code lets an app lodge the details of a login attempt with the vendor first and get back a short handle to use in the link?"
 answers = ["py/src/py_identity_model/core/par_logic.py"]
 
 [[query]]
@@ -180,7 +180,7 @@ answers = ["py/src/py_identity_model/core/authorize_response.py"]
 [[query]]
 id = "identity-model-d30"
 class = "describe"
-text = "How do we pick the right verifying certificate for a ticket when its preamble labels no key, and refuse certificates whose stated cipher disagrees?"
+text = "How do we pick the right verifying certificate for a credential when its preamble labels no key, and refuse ones whose stated cipher disagrees?"
 answers = ["py/src/py_identity_model/core/parsers.py"]
 
 [[query]]
@@ -204,7 +204,7 @@ answers = ["py/src/py_identity_model/ssl_config.py"]
 [[query]]
 id = "identity-model-d34"
 class = "describe"
-text = "How does the web framework layer inspect the ticket on every inbound hit while letting liveness probes and documentation pages through unchecked?"
+text = "How does the web framework layer inspect the credential on every inbound hit while letting liveness probes and documentation pages through unchecked?"
 answers = ["py/packages/fastapi-identity-model/fastapi_identity_model/middleware.py", "py/packages/fastapi-identity-model/fastapi_identity_model/config.py"]
 
 [[query]]
@@ -228,17 +228,17 @@ answers = ["py/packages/fastapi-identity-model/fastapi_identity_model/token_mana
 [[query]]
 id = "identity-model-d38"
 class = "describe"
-text = "How does the maintenance helper steer a genuine web navigator to mint a new API key for the testing vendor and park it as a variable on the code-hosting site?"
+text = "How does the maintenance helper steer a real web navigator to mint a new API key for the testing vendor and park it as a variable on the code-hosting site?"
 answers = ["conformance/scripts/rotate_conformance_token.py"]
 
 [[query]]
 id = "identity-model-d39"
 class = "describe"
-text = "Where are deliberately broken tickets fabricated, such as one with a doctored seal or one that insists it needs no seal?"
+text = "Where are deliberately invalid logins fabricated, such as one with a doctored seal or one that insists it needs no seal?"
 answers = ["py/src/tests/harness/corpus.py", "py/src/tests/harness/mock_op.py"]
 
 [[query]]
 id = "identity-model-d40"
 class = "describe"
-text = "What stands in as a throwaway authorisation vendor for laptop trials, with its customers and secrets kept only in memory?"
+text = "What stands in as a throwaway sign-on vendor for laptop trials, with its customers and secrets kept only in memory?"
 answers = ["infra/node-oidc-provider/provider.js"]

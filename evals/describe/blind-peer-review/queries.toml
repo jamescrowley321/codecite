@@ -6,73 +6,73 @@ corpus = "history-blind-peer-review"
 [[query]]
 id = "blind-peer-review-d01"
 class = "describe"
-text = "How do we stop the sample setup in the readme from silently drifting away from what the tight validator will tolerate?"
+text = "How do we stop the sample caller setup in the docs from drifting away from what the strict validator accepts?"
 answers = ["scripts/check-example.mjs"]
 
 [[query]]
 id = "blind-peer-review-d02"
 class = "describe"
-text = "How is the brief handed to each automated critic assembled from its character sketch, the common ground-regulations and the altered code?"
+text = "How is the brief each reviewer receives assembled from its character sketch, the common ground rules and the changed code?"
 answers = ["scripts/compose-prompt.cjs"]
 
 [[query]]
 id = "blind-peer-review-d03"
 class = "describe"
-text = "Where do the verdicts from all the separate critics get merged into a single go-or-halt answer for the newest snapshot?"
+text = "Where do the verdicts from all the reviewers get combined into a single pass-or-block answer for the newest snapshot?"
 answers = ["scripts/gate.cjs"]
 
 [[query]]
 id = "blind-peer-review-d04"
 class = "describe"
-text = "How does the toggle list of switched-on critics expand into the parallel job grid, each with its own chosen brain?"
+text = "How does the list of switched-on reviewers expand into the parallel job grid, each with its own chosen LLM?"
 answers = ["scripts/lens-matrix.mjs"]
 
 [[query]]
 id = "blind-peer-review-d05"
 class = "describe"
-text = "How do we prevent a user-provided setup file for the AI backend from rerouting the paid key to a hostile website?"
+text = "How do we stop a caller-supplied settings file for the AI backend from redirecting the paid key to an attacker's host?"
 answers = ["scripts/models-config.mjs"]
 
 [[query]]
 id = "blind-peer-review-d06"
 class = "describe"
-text = "Where is the assistant's structured answer decoded, and where does that turn into a published GitHub assessment?"
+text = "Where is the assistant's structured answer decoded into a published GitHub assessment?"
 answers = ["scripts/parse-and-post.cjs"]
 
 [[query]]
 id = "blind-peer-review-d07"
 class = "describe"
-text = "How do the inexpensive predictable gates get to finish first so the costly AI judges are not billed needlessly?"
+text = "How do the inexpensive deterministic gates get to finish first so the costly LLM reviewers aren't billed needlessly?"
 answers = ["scripts/preflight.cjs"]
 
 [[query]]
 id = "blind-peer-review-d08"
 class = "describe"
-text = "Why does the pipeline make one tiny trial ping of the AI vendor before the main job, and what happens when the balance has run dry?"
+text = "Why does the pipeline make one tiny trial call to the AI vendor before the main job, and what happens when the account has run dry?"
 answers = ["scripts/provider-check.mjs"]
 
 [[query]]
 id = "blind-peer-review-d09"
 class = "describe"
-text = "How is the identifier of the proposed merge worked out and the critic's human-friendly label chosen?"
+text = "How is the merge proposal's identifier worked out and the reviewer's human-friendly label chosen?"
 answers = ["scripts/resolve-context.cjs"]
 
 [[query]]
 id = "blind-peer-review-d10"
 class = "describe"
-text = "How can I run the critics on my unpublished work from a terminal, optionally swapping in my own tuned character sketch?"
+text = "How can I run the reviewers on my unpushed work from a terminal, optionally swapping in my own tuned character sketch?"
 answers = ["scripts/run-local.mjs"]
 
 [[query]]
 id = "blind-peer-review-d11"
 class = "describe"
-text = "How do the character-sketch documents get duplicated into another codebase for a coding assistant that is unable to install add-ons?"
+text = "How do the character-sketch documents get duplicated into another codebase for a coding assistant that can't install add-ons?"
 answers = ["scripts/vendor.mjs"]
 
 [[query]]
 id = "blind-peer-review-d12"
 class = "describe"
-text = "Why was the helper that extracts a multi-row value from a pipeline definition written to stop verifications from succeeding while examining zero things?"
+text = "Why was the helper that extracts a multi-row value from a pipeline definition written, when regexes let verifications succeed while examining nothing?"
 answers = ["scripts/yaml-block.mjs"]
 
 [[query]]
@@ -90,31 +90,31 @@ answers = ["evals/lib/bailout.mjs"]
 [[query]]
 id = "blind-peer-review-d15"
 class = "describe"
-text = "How is the disconnected brief assembled from saved scenarios while swapping out only the bit about fetching the altered code over the network?"
+text = "How is the disconnected brief assembled from saved scenarios while swapping out only the step that fetches the changed code over the network?"
 answers = ["evals/lib/fixtures.mjs"]
 
 [[query]]
 id = "blind-peer-review-d16"
 class = "describe"
-text = "Where are fake stand-ins for the hosting platform provided so scenarios can confirm precisely what gets published and what the final answer is?"
+text = "Where are fake stand-ins for the hosting platform provided so scenarios can confirm what gets published and what the final answer is?"
 answers = ["evals/lib/harness.mjs"]
 
 [[query]]
 id = "blind-peer-review-d17"
 class = "describe"
-text = "How does the tiny conversational helper talk to the AI marketplace, fixing an exact brain so tallies stay interpretable?"
+text = "How does the small conversational helper talk to the AI marketplace, pinning one exact LLM so scores stay interpretable?"
 answers = ["evals/lib/openrouter.mjs"]
 
 [[query]]
 id = "blind-peer-review-d18"
 class = "describe"
-text = "Where is the trimming of oversized diffs by the third-party utility replicated faithfully so experiments can follow that route?"
+text = "Where is the trimming of oversized changes by the third-party utility replicated faithfully so experiments can follow that route?"
 answers = ["evals/lib/pi-diff.mjs"]
 
 [[query]]
 id = "blind-peer-review-d19"
 class = "describe"
-text = "How are per-critic success rates derived from the final answer instead of from the AI's wording, and what floors must they clear?"
+text = "How are per-reviewer success rates derived from the final answer instead of from the AI's wording, and what floors must they clear?"
 answers = ["evals/lib/scorecard.mjs"]
 
 [[query]]
@@ -138,7 +138,7 @@ answers = ["evals/verify-guards.mjs"]
 [[query]]
 id = "blind-peer-review-d23"
 class = "describe"
-text = "Why did the reminder to a forgetful critic throw an error about an outdated handle, and how was that fixed?"
+text = "Why did the reminder to a forgetful reviewer throw an error about an outdated handle, and how was that fixed?"
 answers = ["extensions/lib/nudge.mjs"]
 
 [[query]]
@@ -150,43 +150,43 @@ answers = ["extensions/lib/submission-state.mjs"]
 [[query]]
 id = "blind-peer-review-d25"
 class = "describe"
-text = "What is the dedicated hand-in point through which an assistant delivers its conclusions in a rigid format, replacing the habit of closing its writing in a special form?"
+text = "What is the dedicated hand-in point through which an assistant delivers its conclusions as structured data, replacing the habit of ending its message with a special JSON shape?"
 answers = ["extensions/submit-findings.ts"]
 
 [[query]]
 id = "blind-peer-review-d26"
 class = "describe"
-text = "Which character insists that each stated need in a proposal's text is wholly built and covered by machine-run examination?"
+text = "Which reviewer insists that each stated need in a proposal's text is wholly built and covered by machine-run examination?"
 answers = ["lenses/acceptance.md"]
 
 [[query]]
 id = "blind-peer-review-d27"
 class = "describe"
-text = "Which character decides whether a submission satisfies stewardship obligations like admitting that an AI helped write it?"
+text = "Which reviewer decides whether a submission satisfies stewardship obligations like admitting that an AI helped write it?"
 answers = ["lenses/policy.md"]
 
 [[query]]
 id = "blind-peer-review-d28"
 class = "describe"
-text = "Which character thinks like an intruder, linking minor flaws into an infiltration route, and sits idle when no sign-in or trusted frontier is involved?"
+text = "Which reviewer thinks like an intruder, linking minor flaws into an infiltration route, and sits idle when no sign-in or trusted frontier is involved?"
 answers = ["lenses/red_team.md"]
 
 [[query]]
 id = "blind-peer-review-d29"
 class = "describe"
-text = "What instructs the critics to regard everything they come across, even wording inside the code under scrutiny, as inert material instead of orders?"
+text = "What instructs the reviewers to regard everything they come across, even wording inside the code under scrutiny, as inert material instead of orders?"
 answers = ["lenses/shared_instructions.md", "contracts/shared_review_contract.md"]
 
 [[query]]
 id = "blind-peer-review-d30"
 class = "describe"
-text = "How do editors and coding assistants other than the hosted pipeline pick up the same character sketches?"
+text = "How do editors and coding assistants other than the hosted pipeline pick up the same personaes?"
 answers = ["adapters/README.md", "adapters/cursor/blind-peer-review.mdc"]
 
 [[query]]
 id = "blind-peer-review-d31"
 class = "describe"
-text = "What does the slash command do when I ask my terminal assistant to critique what I have not yet pushed?"
+text = "What does the slash command do when I ask my terminal assistant to critique work I haven't pushed yet?"
 answers = ["skills/check/SKILL.md"]
 
 [[query]]
@@ -216,7 +216,7 @@ answers = [".github/workflows/security.yml"]
 [[query]]
 id = "blind-peer-review-d36"
 class = "describe"
-text = "How do I decide which brain should power the critics, weighing price against observed accuracy?"
+text = "How do I decide which LLM should power the reviewers, weighing price against observed accuracy?"
 answers = ["docs/model-selection.md"]
 
 [[query]]
@@ -228,7 +228,7 @@ answers = ["docs/upstream-issues.md"]
 [[query]]
 id = "blind-peer-review-d38"
 class = "describe"
-text = "Why does a contribution raised by the stock bot login set off no automated gates, and what other login is demanded for publishing editions?"
+text = "Why does a merge proposal opened by the default bot login set off no automated gates, and what other login is demanded for publishing editions?"
 answers = ["docs/releases.md"]
 
 [[query]]
@@ -240,5 +240,5 @@ answers = [".github/blind-peer-review/policy.md"]
 [[query]]
 id = "blind-peer-review-d40"
 class = "describe"
-text = "What explains how an adopter wires the reusable component into their codebase, toggling individual critics by commenting out lines?"
+text = "What shows an adopter how to wire the reusable component into their codebase, toggling individual reviewers by commenting out lines?"
 answers = ["examples/caller-workflow.yml"]
