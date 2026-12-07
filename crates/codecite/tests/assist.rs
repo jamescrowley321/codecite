@@ -68,12 +68,19 @@ impl Demo {
     /// Runs the binary with its data directory in the scratch directory and
     /// `stdin` as its standard input.
     fn run(&self, args: &[&str], stdin: &str) -> Output {
+        self.run_with(args, stdin, &[])
+    }
+
+    /// [`Demo::run`] with extra environment variables.
+    fn run_with(&self, args: &[&str], stdin: &str, envs: &[(&str, &str)]) -> Output {
         let mut child = Command::new(env!("CARGO_BIN_EXE_codecite"))
             .current_dir(self.tmp.path().join("work"))
             .env("HOME", self.tmp.path())
             .env("XDG_DATA_HOME", self.tmp.path().join("data"))
             .env("XDG_CACHE_HOME", self.tmp.path().join("cache"))
             .env_remove("CODECITE_ASSIST_DEBUG")
+            .env_remove("CODECITE_HOOK_DEBUG")
+            .envs(envs.iter().copied())
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -345,13 +352,27 @@ fn embed_demo(demo: &Demo) {
     store.set_embeddings_model(Some(MODEL_ID)).unwrap();
 }
 
-/// A corpus with embeddings makes assist load the model for a free-text
-/// search, as `codecite search` does: here the model cache is a file, so
-/// the load fails with a note on stderr and assist still prints its block
-/// from BM25. A symbol lookup that finds its definition never loads it.
+/// The `codecite assist` arguments for a grep of `pattern`.
+#[cfg(feature = "embeddings")]
+fn grep_args(pattern: &str) -> Vec<String> {
+    vec![
+        "assist".to_owned(),
+        "demo".to_owned(),
+        "--tool".to_owned(),
+        "grep".to_owned(),
+        "--input".to_owned(),
+        format!(r#"{{"pattern": "{pattern}"}}"#),
+    ]
+}
+
+/// A corpus with embeddings makes assist try the model for a free-text
+/// search, as `codecite search` does, but a model that can't load (here the
+/// model cache is a file) only leaves it BM25: the block is still printed,
+/// stderr says nothing unless `CODECITE_HOOK_DEBUG` is set, and a symbol
+/// lookup that finds its definition never tries the model.
 #[cfg(feature = "embeddings")]
 #[test]
-fn assist_uses_dense_when_the_corpus_has_embeddings() {
+fn assist_falls_back_to_bm25_when_the_model_cannot_load() {
     let demo = Demo::new();
     fs::create_dir_all(demo.tmp.path().join("cache/codecite")).unwrap();
     fs::write(
@@ -360,28 +381,56 @@ fn assist_uses_dense_when_the_corpus_has_embeddings() {
     )
     .unwrap();
     embed_demo(&demo);
-    let args = |pattern: &str| {
-        vec![
-            "assist".to_owned(),
-            "demo".to_owned(),
-            "--tool".to_owned(),
-            "grep".to_owned(),
-            "--input".to_owned(),
-            format!(r#"{{"pattern": "{pattern}"}}"#),
-        ]
+    let run = |pattern: &str, envs: &[(&str, &str)]| {
+        let args = grep_args(pattern);
+        demo.run_with(
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+            "",
+            envs,
+        )
     };
-    let run = |pattern: &str| {
-        let args = args(pattern);
-        demo.run(&args.iter().map(String::as_str).collect::<Vec<_>>(), "")
-    };
-    let search = run("logout.*token");
-    assert!(search.status.success());
+    let quiet = run("logout.*token", &[]);
+    assert!(quiet.status.success());
+    assert_eq!(stderr(&quiet), "");
+    assert!(String::from_utf8_lossy(&quiet.stdout).contains("logout.py"));
+    let debug = run("logout.*token", &[("CODECITE_HOOK_DEBUG", "1")]);
     assert!(
-        stderr(&search).contains("searching by BM25 alone"),
+        stderr(&debug).contains("searching by BM25 alone"),
         "{}",
-        stderr(&search)
+        stderr(&debug)
     );
-    assert!(String::from_utf8_lossy(&search.stdout).contains("logout.py"));
-    let symbol = run("validate_logout_token");
+    assert_eq!(debug.stdout, quiet.stdout);
+    let symbol = run("validate_logout_token", &[("CODECITE_HOOK_DEBUG", "1")]);
     assert_eq!(stderr(&symbol), "");
+}
+
+/// With an empty model cache assist never downloads the model: no request
+/// is made (the "fetching the embedding model's" note, printed before every request, is missing
+/// even with debug on), the BM25 block is printed, and it comes back fast.
+#[cfg(feature = "embeddings")]
+#[test]
+fn assist_never_downloads_the_model() {
+    let demo = Demo::new();
+    fs::create_dir_all(demo.tmp.path().join("cache/codecite/models")).unwrap();
+    embed_demo(&demo);
+    let args = grep_args("logout.*token");
+    let start = std::time::Instant::now();
+    let out = demo.run_with(
+        &args.iter().map(String::as_str).collect::<Vec<_>>(),
+        "",
+        &[("CODECITE_HOOK_DEBUG", "1")],
+    );
+    assert!(start.elapsed() < std::time::Duration::from_secs(5));
+    assert!(out.status.success());
+    assert!(
+        !stderr(&out).contains("fetching the embedding model's"),
+        "made a request: {}",
+        stderr(&out)
+    );
+    assert!(
+        stderr(&out).contains("never download it"),
+        "{}",
+        stderr(&out)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("logout.py"));
 }

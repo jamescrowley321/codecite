@@ -361,11 +361,14 @@ with, and search uses the vectors only while that record is there (see
 [With embeddings](#with-embeddings)).
 
 - **Assist.** `codecite assist` and the hook's post-tool-use search fuse the
-  dense ranking too, for a corpus embedded with the binary's model: each is
-  a fresh process, so it loads the model and embeds the query, about 0.25 s
-  more than BM25's 15 ms (p90 under 0.3 s on 22 CPUs; see
-  `experiments/embedding-assist-latency`). A model that can't load leaves
-  it BM25.
+  dense ranking too, for a corpus embedded with the binary's model. Each is
+  a fresh process, so it loads the model and embeds the query: about 0.25 s
+  more than BM25's 15 ms (p90 under 0.3 s on 22 CPUs, timed on
+  `codecite assist`, which the hook runs the same way; see
+  `experiments/embedding-assist-latency`). Unlike `search`, they never
+  download the model: with a cache that lacks a file, or holds one that no
+  longer matches its pin, they stay BM25. They say nothing about the model
+  on stderr unless `CODECITE_HOOK_DEBUG` is set.
 - **Switched off.** A manifest without `embeddings = true` embeds nothing
   and removes the record, so search is BM25 alone; the vectors that still
   match a chunk are kept, so switching back on embeds only what changed.

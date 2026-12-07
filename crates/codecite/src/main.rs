@@ -1027,7 +1027,7 @@ impl Model {
         {
             let _ = corpus;
             if self.loaded.is_none() {
-                self.loaded = Some(load_model(models)?);
+                self.loaded = Some(load_model(models, ModelAccess::Fetch)?);
             }
             Ok(self
                 .loaded
@@ -1037,12 +1037,52 @@ impl Model {
     }
 }
 
-/// Loads the pinned embedding model from `models`, fetching any file the
-/// cache lacks over HTTPS, and saying so on stderr, as it does when a
-/// cached file no longer matches its pin and is fetched again.
+/// How a command may get the embedding model's files.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(feature = "embeddings"), allow(dead_code))]
+enum ModelAccess {
+    /// `search`, the MCP server: fetch any file the cache lacks over HTTPS,
+    /// saying so on stderr.
+    Fetch,
+    /// `assist` and the hooks: use only files already cached and verified,
+    /// so a cold cache costs nothing and a call never waits on a download
+    /// (a missing model leaves the call BM25). The notes about the model
+    /// go to stderr only with `notes`.
+    CacheOnly { notes: bool },
+}
+
+impl ModelAccess {
+    /// The access for `assist` and the hooks: notes only with
+    /// `CODECITE_HOOK_DEBUG` (or `CODECITE_ASSIST_DEBUG`) set.
+    fn cache_only() -> Self {
+        ModelAccess::CacheOnly {
+            notes: std::env::var_os("CODECITE_HOOK_DEBUG").is_some()
+                || std::env::var_os("CODECITE_ASSIST_DEBUG").is_some(),
+        }
+    }
+
+    #[cfg(feature = "embeddings")]
+    fn notes(self) -> bool {
+        match self {
+            ModelAccess::Fetch => true,
+            ModelAccess::CacheOnly { notes } => notes,
+        }
+    }
+}
+
+/// Loads the pinned embedding model from `models`. With
+/// [`ModelAccess::Fetch`] it fetches any file the cache lacks over HTTPS,
+/// saying so on stderr, as it does when a cached file no longer matches its
+/// pin and is fetched again; with [`ModelAccess::CacheOnly`] it makes no
+/// request, and a file that is missing or no longer matches is an error.
 #[cfg(feature = "embeddings")]
-fn load_model(models: &Path) -> anyhow::Result<codecite_embed::Embedder> {
+fn load_model(models: &Path, access: ModelAccess) -> anyhow::Result<codecite_embed::Embedder> {
     let fetch = |url: &str| {
+        if matches!(access, ModelAccess::CacheOnly { .. }) {
+            return Err(codecite_embed::Error::download(format!(
+                "{url} is not in the model cache, and assist and the hooks never download it"
+            )));
+        }
         eprintln!("codecite: fetching the embedding model's {url}");
         codecite_index::download(
             url,
@@ -1052,39 +1092,51 @@ fn load_model(models: &Path) -> anyhow::Result<codecite_embed::Embedder> {
         .map_err(codecite_embed::Error::download)
     };
     let stale = |path: &Path, sha256: &str| {
-        eprintln!(
-            "codecite: cached {} no longer matches {sha256}; fetching it again",
-            escape_controls(&path.display().to_string())
-        );
+        if access.notes() {
+            let then = match access {
+                ModelAccess::Fetch => "fetching it again",
+                ModelAccess::CacheOnly { .. } => "not fetching it",
+            };
+            eprintln!(
+                "codecite: cached {} no longer matches {sha256}; {then}",
+                escape_controls(&path.display().to_string())
+            );
+        }
     };
     codecite_embed::load_noting(models, &fetch, &stale)
         .with_context(|| format!("loading the embedding model from {}", models.display()))
 }
 
-/// The model a search embeds its query with, to fuse a dense ranking for a
+/// The model a command embeds its query with, to fuse a dense ranking for a
 /// corpus embedded with it: loaded from the model cache the first time a
 /// search needs it, then kept for the process. A model that can't be
-/// loaded leaves search to BM25, which stderr says. `None` built without
-/// the `embeddings` feature.
-fn query_model(dirs: &directories::ProjectDirs) -> Option<Arc<dyn codecite_core::EmbedQuery>> {
+/// loaded leaves search to BM25, which stderr says (when `access` allows
+/// notes). `None` built without the `embeddings` feature.
+fn query_model(
+    dirs: &directories::ProjectDirs,
+    access: ModelAccess,
+) -> Option<Arc<dyn codecite_core::EmbedQuery>> {
     #[cfg(not(feature = "embeddings"))]
     {
-        let _ = dirs;
+        let _ = (dirs, access);
         None
     }
     #[cfg(feature = "embeddings")]
     {
         let models = dirs.cache_dir().join("models");
-        let load: codecite_core::LoadQueryModel = Box::new(move || match load_model(&models) {
-            Ok(model) => Ok(Box::new(model) as Box<dyn codecite_core::EmbedQuery>),
-            Err(err) => {
-                eprintln!(
-                    "codecite: {}; searching by BM25 alone",
-                    escape_controls(&format!("{err:#}"))
-                );
-                Err(codecite_core::Error::Embed(err.into()))
-            }
-        });
+        let load: codecite_core::LoadQueryModel =
+            Box::new(move || match load_model(&models, access) {
+                Ok(model) => Ok(Box::new(model) as Box<dyn codecite_core::EmbedQuery>),
+                Err(err) => {
+                    if access.notes() {
+                        eprintln!(
+                            "codecite: {}; searching by BM25 alone",
+                            escape_controls(&format!("{err:#}"))
+                        );
+                    }
+                    Err(codecite_core::Error::Embed(err.into()))
+                }
+            });
         Some(Arc::new(codecite_core::LazyQueryModel::new(
             codecite_embed::MODEL_ID,
             load,
@@ -1312,7 +1364,7 @@ fn check_corpus_name(corpus: &str) -> anyhow::Result<()> {
 fn search(corpus: &str, query: &SearchQuery<'_>, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let model = query_model(&dirs);
+    let model = query_model(&dirs, ModelAccess::Fetch);
     let (results, stale) = stale_beside(&store, corpus, || {
         Ok(store.search_with_model(query, model.as_deref())?)
     })?;
@@ -1435,7 +1487,7 @@ fn assist(corpus: &str, tool: assist::Tool, input: &str, max_bytes: usize) {
         }
         let dirs = project_dirs()?;
         let store = open_corpus(dirs.data_dir(), corpus)?;
-        let model = query_model(&dirs);
+        let model = query_model(&dirs, ModelAccess::cache_only());
         assist::run(
             &store,
             corpus,
@@ -1585,7 +1637,11 @@ fn mcp() -> anyhow::Result<()> {
         env!("CARGO_PKG_VERSION"),
         data_dir.display()
     );
-    codecite_mcp::serve_stdio(data_dir, Some(policy_pins), query_model(&dirs))?;
+    codecite_mcp::serve_stdio(
+        data_dir,
+        Some(policy_pins),
+        query_model(&dirs, ModelAccess::Fetch),
+    )?;
     Ok(())
 }
 

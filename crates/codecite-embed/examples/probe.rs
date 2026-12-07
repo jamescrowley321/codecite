@@ -5,7 +5,8 @@
 //! Usage: `cargo run --release -p codecite-embed --example probe -- <cache dir> [texts.json [vectors.json]]`
 //! where `texts.json` is a JSON array of strings; `vectors.json`, if given,
 //! receives their int8 vectors. `CODECITE_EMBED_BUDGET` sets the batch
-//! token budget; `CODECITE_PROBE_QUERY` the query it embeds; the peak RSS (`VmHWM`) is printed at the end on Linux.
+//! token budget, and `CODECITE_PROBE_QUERY` the query it embeds. The peak
+//! RSS (`VmHWM`) is printed at the end on Linux.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};

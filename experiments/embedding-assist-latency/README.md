@@ -1,6 +1,7 @@
 # embedding assist latency
 
-Whether `codecite assist` may use the dense path. The rule: it does only if
+Whether `codecite assist` (and the hook, which runs the same code in a
+fresh process, so timing `assist` times it) may use the dense path. The rule: it does only if
 the model's load plus one query embedding is under 500 ms at p90; otherwise
 assist stays BM25.
 
@@ -26,7 +27,7 @@ over half the 500 ms bound, so the gate passes and `assist` (and the hook's
 post-tool-use search) pass the lazily loaded query model to
 `Store::search_with_model`, as `codecite search` does. A corpus without
 vectors, or embedded with another model, never loads it; a model that
-can't load leaves the call BM25 with a note on stderr. The dense path costs
+can't load, or isn't fully cached (assist and the hook never download it), leaves the call BM25, with a note on stderr only when `CODECITE_HOOK_DEBUG` is set. The dense path costs
 about 0.27 s a call over BM25's 15 ms, almost all of it the model.
 
 ## Method
