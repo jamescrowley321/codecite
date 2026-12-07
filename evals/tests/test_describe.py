@@ -1,0 +1,72 @@
+"""The describe benchmark's name check: a query must not name what it asks for."""
+
+import subprocess
+import textwrap
+
+from codecite_evals import describe
+
+
+def test_a_query_naming_a_function_in_its_file_leaks():
+    files = {"src/pkce.py": "def verify_code_challenge(verifier, challenge): ..."}
+    assert describe.leaks("where is verify_code_challenge checked?", files) == ["verify_code_challenge"]
+
+
+def test_split_identifier_words_leak():
+    files = {"src/pkce.py": "def verify_code_challenge(): ..."}
+    assert "challenge" in describe.leaks("which code checks the challenge?", files)
+
+
+def test_plain_english_and_short_words_do_not_leak():
+    files = {"src/a.py": "def get_the_value(): pass"}
+    assert describe.leaks("where do we get the value from the user?", files) == []
+
+
+def test_path_components_leak():
+    assert describe.leaks("what does the middleware do?", {"src/middleware/auth.py": ""}) == ["middleware"]
+
+
+def test_camel_case_splits():
+    assert describe.leaks("how is the tokenizer built?", {"a.go": "func NewTokenizer() {}"}) == ["tokenizer"]
+
+
+def git(cwd, *args):
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def test_check_lists_leaking_queries(tmp_path, capsys):
+    history = tmp_path / "history" / "r"
+    history.mkdir(parents=True)
+    clone = tmp_path / "clones" / "r"
+    clone.mkdir(parents=True)
+    git(clone, "init", "-q")
+    (clone / "pkce.py").write_text("def verify_code_challenge(): ...\n")
+    git(clone, "add", ".")
+    git(clone, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")
+    commit = git(clone, "rev-parse", "HEAD")
+    (history / "manifest.toml").write_text(f'name = "history-r"\n\n[[source]]\nkind = "git"\nname = "r"\ncommit = "{commit}"\n')
+    describe_dir = tmp_path / "describe" / "r"
+    describe_dir.mkdir(parents=True)
+    (describe_dir / "queries.toml").write_text(
+        textwrap.dedent(
+            """\
+            corpus = "history-r"
+
+            [[query]]
+            id = "ok"
+            class = "describe"
+            text = "what proves the client holds the secret it started with?"
+            answers = ["pkce.py"]
+
+            [[query]]
+            id = "bad"
+            class = "describe"
+            text = "where is the challenge verified?"
+            answers = ["pkce.py"]
+            """
+        )
+    )
+    status = describe.main(["check", str(tmp_path / "clones")], describe_root=tmp_path / "describe", history_root=tmp_path / "history")
+    out = capsys.readouterr().out
+    assert status == 1
+    assert "r bad: challenge" in out
+    assert "r ok" not in out

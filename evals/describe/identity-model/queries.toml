@@ -1,0 +1,4 @@
+# Describe benchmark queries for identity-model: plain-words descriptions of behaviour that name
+# nothing in their answers. Check with `python -m codecite_evals.describe check <clone-root>`.
+
+corpus = "history-identity-model"
