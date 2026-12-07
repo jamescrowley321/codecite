@@ -1366,9 +1366,24 @@ fn search(corpus: &str, query: &SearchQuery<'_>, json: bool) -> anyhow::Result<(
     let store = open_corpus(dirs.data_dir(), corpus)?;
     let model = query_model(&dirs, ModelAccess::Fetch);
     let (results, stale) = stale_beside(&store, corpus, || {
+        #[cfg(feature = "embeddings")]
+        if let Some(model) = model.as_deref().filter(|_| dense_only()) {
+            return Ok(store.dense_search(query, model)?);
+        }
         Ok(store.search_with_model(query, model.as_deref())?)
     })?;
     to_stdout(|out| write_results(out, results, json, stale.as_deref()))
+}
+
+/// Whether `CODECITE_BENCH_DENSE_ONLY` is set: `codecite search` then ranks
+/// by the dense ranking alone ([`Store::dense_search`]), failing where a
+/// search would fall back to BM25. It is the describe benchmark's dense
+/// arm (`codecite-bench --describe`), not a user setting, so it is no flag
+/// and not documented; a build without the `embeddings` feature never
+/// reads it.
+#[cfg(feature = "embeddings")]
+fn dense_only() -> bool {
+    std::env::var_os("CODECITE_BENCH_DENSE_ONLY").is_some()
 }
 
 /// `codecite grep`: opens the corpus read-only and prints the matching

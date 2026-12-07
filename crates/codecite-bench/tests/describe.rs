@@ -1,0 +1,332 @@
+//! `codecite-bench --describe`: a two-query fixture scored by the BM25,
+//! dense and hybrid arms, against a stand-in `codecite` that answers each
+//! arm differently, and once more with the real binary and model.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+/// A stand-in for `codecite`: `index` writes a corpus file, refusing a
+/// manifest that still has a `use` key and, unless `FAKE_FEATURE` is set,
+/// one that turns embeddings on, as a build without the feature does;
+/// `search` answers by arm: dense with `CODECITE_BENCH_DENSE_ONLY`, hybrid
+/// on a corpus indexed with embeddings, BM25 otherwise.
+const FAKE: &str = r#"#!/bin/sh
+set -eu
+data="$XDG_DATA_HOME/codecite"
+case "$1" in
+index)
+  manifest="$4"
+  if grep -q '^use' "$manifest"; then echo "error: a source sets use" >&2; exit 1; fi
+  mkdir -p "$data"
+  if grep -q '^embeddings = true' "$manifest"; then
+    if [ -z "${FAKE_FEATURE:-}" ]; then
+      echo "error: corpus \`$2\` sets \`embeddings = true\`, but this codecite was built without the \`embeddings\` feature; install one built with \`--features embeddings\`, or remove the field" >&2
+      exit 1
+    fi
+    printf 'vectors and chunks' >"$data/$2.db"
+    echo "indexed corpus \`$2\`"
+    echo "chunks: 3 written"
+    echo "embeddings: embedded 3, reused 0, embedding 0.01s"
+  else
+    printf 'chunks' >"$data/$2.db"
+    echo "indexed corpus \`$2\`"
+    echo "chunks: 3 written"
+  fi
+  ;;
+search)
+  corpus="$7"
+  text="$8"
+  if [ -n "${CODECITE_BENCH_DENSE_ONLY:-}" ]; then arm=dense
+  elif grep -q vectors "$data/$corpus.db"; then arm=hybrid
+  else arm=bm25; fi
+  c() { printf '{"citation":"fake@0123abcd:%s#L1"}' "$1"; }
+  case "$arm:$text" in
+  bm25:first*) out="$(c a.rs)" ;;
+  bm25:second*) out="$(c c.rs),$(c c.rs),$(c b.rs)" ;;
+  dense:first*) out="$(c c.rs)" ;;
+  dense:second*) out="$(c b.rs)" ;;
+  hybrid:*) out="$(c a.rs),$(c b.rs)" ;;
+  esac
+  printf '{"results":[%s]}\n' "$out"
+  ;;
+esac
+"#;
+
+/// The fixture: one repository, `fake`, with two describe queries, its
+/// manifest in a history directory, and the stand-in binary.
+struct Fixture {
+    tmp: tempfile::TempDir,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::create_dir_all(root.join("describe/fake")).unwrap();
+        fs::create_dir_all(root.join("history/fake")).unwrap();
+        fs::write(
+            root.join("describe/fake/queries.toml"),
+            r#"corpus = "fake"
+
+[[query]]
+id = "fake-d01"
+class = "describe"
+text = "first: what turns the thing on"
+answers = ["a.rs"]
+
+[[query]]
+id = "fake-d02"
+class = "describe"
+text = "second: what turns it off again"
+answers = ["b.rs"]
+"#,
+        )
+        .unwrap();
+        fs::write(
+            root.join("history/fake/manifest.toml"),
+            r#"# A frozen manifest.
+name = "fake"
+
+[[source]]
+kind = "git"
+name = "fake"
+url = "https://example.com/fake"
+commit = "0123abcd0123abcd0123abcd0123abcd0123abcd"
+use = "adapt"
+"#,
+        )
+        .unwrap();
+        let fake = root.join("codecite");
+        fs::write(&fake, FAKE).unwrap();
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+        Fixture { tmp }
+    }
+
+    fn path(&self, rel: &str) -> PathBuf {
+        self.tmp.path().join(rel)
+    }
+
+    fn run(&self, codecite: &Path, vars: &[(&str, &str)]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_codecite-bench"))
+            .args(["--describe".as_ref(), self.path("describe").as_os_str()])
+            .args(["--manifests".as_ref(), self.path("history").as_os_str()])
+            .args(["--codecite".as_ref(), codecite.as_os_str()])
+            .env_remove("FAKE_FEATURE")
+            .env_remove("CODECITE_BENCH_DENSE_ONLY")
+            .envs(vars.iter().copied())
+            .output()
+            .unwrap()
+    }
+
+    fn report(&self) -> serde_json::Value {
+        serde_json::from_slice(&fs::read(self.path("describe/results/fake.json")).unwrap()).unwrap()
+    }
+
+    fn scorecard(&self) -> String {
+        fs::read_to_string(self.path("describe/results/scorecard.md")).unwrap()
+    }
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// The first answer's rank of each query in `arm`, in query order.
+fn ranks(report: &serde_json::Value, arm: &str) -> Vec<Option<u64>> {
+    report["arms"][arm]["outcomes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["rank"].as_u64())
+        .collect()
+}
+
+#[test]
+fn each_arm_scores_the_two_queries() {
+    let fixture = Fixture::new();
+    let output = fixture.run(&fixture.path("codecite"), &[("FAKE_FEATURE", "1")]);
+    assert!(output.status.success(), "{}", stderr(&output));
+
+    let report = fixture.report();
+    assert_eq!(report["repo"], "fake");
+    // BM25 finds a.rs first and b.rs second (c.rs's two chunks count once).
+    assert_eq!(ranks(&report, "bm25"), [Some(1), Some(2)]);
+    assert_eq!(ranks(&report, "dense"), [None, Some(1)]);
+    assert_eq!(ranks(&report, "hybrid"), [Some(1), Some(2)]);
+    assert_eq!(report["arms"]["bm25"]["scores"]["recall_at_10"], 1.0);
+    assert_eq!(report["arms"]["bm25"]["scores"]["mrr"], 0.75);
+    assert_eq!(report["arms"]["dense"]["scores"]["recall_at_10"], 0.5);
+    assert!(report["skipped"].is_null());
+    // Both index runs are measured: the embedded corpus is the larger.
+    let plain = &report["index"]["bm25"];
+    let embedded = &report["index"]["embeddings"];
+    assert_eq!(plain["bytes"], 6);
+    assert_eq!(embedded["bytes"], 18);
+    assert!(plain["seconds"].as_f64().unwrap() >= 0.0);
+    assert_eq!(plain["chunks"], "chunks: 3 written");
+    assert_eq!(
+        embedded["embeddings"],
+        "embeddings: embedded 3, reused 0, embedding 0.01s"
+    );
+
+    let card = fixture.scorecard();
+    assert!(
+        card.contains("| fake | 2 | 1.00 | 0.50 | 1.00 | 0.75 | 0.50 | 0.75 |"),
+        "{card}"
+    );
+    assert!(
+        card.contains("| **pooled** | 2 | 1.00 | 0.50 | 1.00 |"),
+        "{card}"
+    );
+    // Hybrid ties BM25, so it does not beat it: the rule fails.
+    assert!(card.contains("Ship rule: FAIL"), "{card}");
+    assert!(card.contains("largest drop 0 queries"), "{card}");
+    // stdout is the scorecard too.
+    assert_eq!(String::from_utf8_lossy(&output.stdout), card);
+}
+
+#[test]
+fn without_the_feature_dense_and_hybrid_are_skipped() {
+    let fixture = Fixture::new();
+    let output = fixture.run(&fixture.path("codecite"), &[]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(stderr(&output).contains("skipped"), "{}", stderr(&output));
+
+    let report = fixture.report();
+    assert_eq!(ranks(&report, "bm25"), [Some(1), Some(2)]);
+    assert!(report["arms"]["dense"].is_null());
+    assert!(report["arms"]["hybrid"].is_null());
+    assert!(report["index"]["embeddings"].is_null());
+    assert!(
+        report["skipped"].as_str().unwrap().contains("embeddings"),
+        "{report}"
+    );
+    let card = fixture.scorecard();
+    assert!(
+        card.contains("| fake | 2 | 1.00 | skipped | skipped | 0.75 |"),
+        "{card}"
+    );
+    assert!(card.contains("Ship rule: not checked"), "{card}");
+}
+
+#[test]
+fn a_repository_that_fails_is_reported_and_fails_the_run() {
+    let fixture = Fixture::new();
+    // A corpus line that isn't the manifest's name.
+    let queries = fixture.path("describe/fake/queries.toml");
+    let text = fs::read_to_string(&queries).unwrap();
+    fs::write(
+        &queries,
+        text.replace("corpus = \"fake\"", "corpus = \"other\""),
+    )
+    .unwrap();
+    let output = fixture.run(&fixture.path("codecite"), &[("FAKE_FEATURE", "1")]);
+    assert!(!output.status.success());
+    assert!(stderr(&output).contains("fake"), "{}", stderr(&output));
+    assert!(!fixture.path("describe/results/fake.json").exists());
+    assert!(
+        fixture.scorecard().contains("fake: "),
+        "{}",
+        fixture.scorecard()
+    );
+}
+
+/// With a `codecite` built with the `embeddings` feature (`CODECITE_BIN`)
+/// and a filled model cache (`CODECITE_EMBED_MODEL_DIR`), each arm runs for
+/// real over a three-file local repository.
+#[test]
+#[ignore = "needs CODECITE_BIN (built with --features embeddings) and CODECITE_EMBED_MODEL_DIR"]
+fn the_real_binary_scores_each_arm() {
+    let bin = PathBuf::from(std::env::var_os("CODECITE_BIN").expect("CODECITE_BIN"));
+    let models = PathBuf::from(
+        std::env::var_os("CODECITE_EMBED_MODEL_DIR").expect("CODECITE_EMBED_MODEL_DIR"),
+    );
+    let fixture = Fixture::new();
+    let repo = fixture.path("work");
+    fs::create_dir_all(&repo).unwrap();
+    for (path, text) in [
+        (
+            "retry.rs",
+            "/// Sleeps twice as long before each new attempt.\npub fn backoff(delay: u64) -> u64 {\n    delay * 2\n}\n",
+        ),
+        (
+            "render.rs",
+            "/// Draws the page header.\npub fn header(title: &str) -> String {\n    format!(\"<h1>{title}</h1>\")\n}\n",
+        ),
+        (
+            "parse.rs",
+            "/// Reads a number from its decimal digits.\npub fn number(digits: &str) -> u64 {\n    digits.parse().unwrap_or(0)\n}\n",
+        ),
+    ] {
+        fs::write(repo.join(path), text).unwrap();
+    }
+    for args in [
+        &["init", "-q"][..],
+        &["add", "."],
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "-m",
+            "init",
+        ],
+    ] {
+        let ok = Command::new("git")
+            .current_dir(&repo)
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(ok.success(), "git {args:?}");
+    }
+    fs::write(
+        fixture.path("history/fake/manifest.toml"),
+        format!(
+            "name = \"fake\"\n\n[[source]]\nkind = \"local\"\nname = \"fake\"\npath = {:?}\n",
+            repo.to_str().unwrap()
+        ),
+    )
+    .unwrap();
+    fs::write(
+        fixture.path("describe/fake/queries.toml"),
+        r#"corpus = "fake"
+
+[[query]]
+id = "fake-d01"
+class = "describe"
+text = "wait longer when it fails"
+answers = ["retry.rs"]
+
+[[query]]
+id = "fake-d02"
+class = "describe"
+text = "turn text into an integer"
+answers = ["parse.rs"]
+"#,
+    )
+    .unwrap();
+    let cache = fixture.path("cache");
+    fs::create_dir_all(cache.join("codecite")).unwrap();
+    std::os::unix::fs::symlink(
+        models.canonicalize().unwrap(),
+        cache.join("codecite/models"),
+    )
+    .unwrap();
+    let output = fixture.run(&bin, &[("XDG_CACHE_HOME", cache.to_str().unwrap())]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let report = fixture.report();
+    for arm in ["bm25", "dense", "hybrid"] {
+        assert_eq!(ranks(&report, arm).len(), 2, "{arm}: {report:#}");
+    }
+    assert_eq!(ranks(&report, "dense")[0], Some(1), "{report:#}");
+    // Three short vectors fit in pages the corpus file already has.
+    let index = &report["index"];
+    assert!(
+        index["embeddings"]["bytes"].as_u64() >= index["bm25"]["bytes"].as_u64(),
+        "{index:#}"
+    );
+}

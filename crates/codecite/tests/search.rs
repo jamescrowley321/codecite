@@ -109,11 +109,17 @@ impl Demo {
 
     /// Runs the binary with its data directory in the scratch directory.
     fn run(&self, args: &[&str]) -> Output {
+        self.run_with(&[], args)
+    }
+
+    /// [`Demo::run`] with these environment variables set too.
+    fn run_with(&self, vars: &[(&str, &str)], args: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_codecite"))
             .current_dir(self.tmp.path().join("work"))
             .env("HOME", self.tmp.path())
             .env("XDG_DATA_HOME", self.tmp.path().join("data"))
             .env("XDG_CACHE_HOME", self.tmp.path().join("cache"))
+            .envs(vars.iter().copied())
             .args(args)
             .output()
             .unwrap()
@@ -467,6 +473,52 @@ fn a_corpus_with_embeddings_searched_without_the_feature_falls_back() {
     assert!(!stderr(&output).contains("embed"), "{}", stderr(&output));
 }
 
+/// The variable the describe benchmark sets for its dense arm.
+const DENSE_ONLY: (&str, &str) = ("CODECITE_BENCH_DENSE_ONLY", "1");
+
+/// Without the `embeddings` feature, the benchmark's dense-only variable
+/// changes nothing: search is BM25's, byte for byte.
+#[cfg(not(feature = "embeddings"))]
+#[test]
+fn without_the_feature_the_dense_only_variable_is_ignored() {
+    let demo = Demo::new();
+    embed_demo(&demo);
+    let args = ["search", "demo", "validate token", "--json"];
+    let plain = demo.run(&args);
+    let dense = demo.run_with(&[DENSE_ONLY], &args);
+    assert!(dense.status.success(), "{}", stderr(&dense));
+    assert_eq!(dense.stdout, plain.stdout);
+}
+
+/// With the feature, the benchmark's dense arm fails when the model can't
+/// be loaded instead of scoring BM25 as dense, and when the corpus has no
+/// vectors.
+#[cfg(feature = "embeddings")]
+#[test]
+fn the_dense_only_variable_never_falls_back_to_bm25() {
+    let demo = Demo::new();
+    fs::create_dir_all(demo.tmp.path().join("cache/codecite")).unwrap();
+    fs::write(
+        demo.tmp.path().join("cache/codecite/models"),
+        "not a directory",
+    )
+    .unwrap();
+    let args = ["search", "demo", "validate token", "--json"];
+    let unembedded = demo.run_with(&[DENSE_ONLY], &args);
+    assert!(!unembedded.status.success());
+    assert!(
+        stderr(&unembedded).contains("no vectors for"),
+        "{}",
+        stderr(&unembedded)
+    );
+    embed_demo(&demo);
+    let output = demo.run_with(&[DENSE_ONLY], &args);
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    // Unset, the same search falls back to BM25 as before.
+    assert!(demo.run(&args).status.success());
+}
+
 /// With the feature, a model that can't be loaded (here the model cache is
 /// a file, so no request is made) leaves search to BM25, with a note on
 /// stderr; a corpus without vectors never tries to load it.
@@ -557,4 +609,14 @@ fn with_the_feature_search_fuses_a_dense_ranking() {
         results.iter().all(|r| r["score"].as_f64().unwrap() < 0.1),
         "fused scores: {results:#?}"
     );
+
+    // The benchmark's dense arm ranks it first by meaning alone.
+    let dense = demo.run_with(
+        &[DENSE_ONLY],
+        &["search", "work", "wait longer when it fails", "--json"],
+    );
+    assert!(dense.status.success(), "{}", stderr(&dense));
+    let printed: serde_json::Value = serde_json::from_slice(&dense.stdout).unwrap();
+    let first = printed["results"][0]["citation"].as_str().unwrap();
+    assert!(first.contains(":src/retry.rs#"), "{printed:#?}");
 }

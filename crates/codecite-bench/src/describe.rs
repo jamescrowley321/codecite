@@ -1,0 +1,721 @@
+//! `codecite-bench --describe`: the describe benchmark's three arms.
+//!
+//! For each repository of `evals/describe`, its history manifest (pinned
+//! commit, frozen) is staged twice, without and with `embeddings = true`,
+//! and indexed into two data directories of its own, timed and measured.
+//! Its queries are then scored by three arms of `codecite search`:
+//!
+//! - **bm25**: the corpus indexed without embeddings, as on `main`;
+//! - **hybrid**: the corpus indexed with embeddings, where search fuses the
+//!   dense ranking with BM25's;
+//! - **dense**: the same corpus with `CODECITE_BENCH_DENSE_ONLY` set, which
+//!   makes a `codecite` built with the `embeddings` feature rank by the
+//!   dense ranking alone.
+//!
+//! A `codecite` built without the feature refuses the embedded index, so
+//! dense and hybrid are skipped, and said to be. Each repository's report
+//! goes to `<results>/<repo>.json`, every query's outcome in it, and
+//! `scorecard.md` is rebuilt from every report there, with the ship rule.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Instant;
+
+use anyhow::{Context as _, bail};
+use serde::{Deserialize, Serialize};
+
+use crate::{DEPTH, Outcome, Query, Scores, ranked, read_queries, score};
+
+/// The variable that makes `codecite search` rank by the dense ranking
+/// alone (`crates/codecite/src/main.rs`, `dense_only`).
+const DENSE_ONLY: &str = "CODECITE_BENCH_DENSE_ONLY";
+
+/// What `codecite index` says when it was built without the `embeddings`
+/// feature and a manifest turns them on (`no_embeddings` in
+/// `crates/codecite/src/main.rs`).
+const NO_FEATURE: &str = "built without the `embeddings` feature";
+
+/// The most queries one repository's hybrid Recall@10 may lose against
+/// BM25's and still ship: 0.05 of its 40 queries.
+const MAX_DROP: usize = 2;
+
+/// The arms, in the order the scorecard shows them.
+const ARMS: [&str; 3] = ["bm25", "dense", "hybrid"];
+
+/// Where `--describe` reads and writes, and the `codecite` it runs.
+pub(crate) struct Options<'a> {
+    pub codecite: &'a Path,
+    /// `evals/describe`: one `<repo>/queries.toml` per repository.
+    pub describe: &'a Path,
+    /// `evals/history`: one `<repo>/manifest.toml` per repository.
+    pub manifests: &'a Path,
+    pub results: &'a Path,
+    /// Only these repositories; all when empty.
+    pub repos: &'a [String],
+}
+
+/// One repository's report: `<results>/<repo>.json`.
+#[derive(Serialize, Deserialize)]
+struct Report {
+    repo: String,
+    corpus: String,
+    /// The index runs, without embeddings (`bm25`) and with.
+    index: IndexRuns,
+    /// Why dense and hybrid were not scored, if they weren't.
+    skipped: Option<String>,
+    /// Each arm's scores and every query's outcome; an arm skipped is
+    /// missing.
+    arms: BTreeMap<String, Arm>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct IndexRuns {
+    bm25: IndexRun,
+    embeddings: Option<IndexRun>,
+}
+
+/// One full index of a corpus into an empty data directory.
+#[derive(Serialize, Deserialize)]
+struct IndexRun {
+    /// Wall-clock seconds of `codecite index`.
+    seconds: f64,
+    /// The corpus file's size, with any SQLite side files.
+    bytes: u64,
+    /// The summary's `chunks:` line.
+    chunks: Option<String>,
+    /// The summary's `embeddings:` line.
+    embeddings: Option<String>,
+    /// Whether the run fetched the embedding model, so its time includes
+    /// the download.
+    model_fetched: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Arm {
+    scores: Scores,
+    outcomes: Vec<Outcome>,
+}
+
+/// Runs the benchmark, writes the reports and the scorecard, and prints
+/// the scorecard. False when any repository failed; each failure is in
+/// the scorecard and on stderr, and the others still run.
+pub(crate) fn run(options: &Options<'_>) -> anyhow::Result<bool> {
+    let repos = match options.repos {
+        [] => all_repos(options.describe)?,
+        some => some.to_vec(),
+    };
+    fs::create_dir_all(options.results)
+        .with_context(|| format!("creating {}", options.results.display()))?;
+    let work = Scratch::new()?;
+    let mut failed = Vec::new();
+    for repo in &repos {
+        let path = options.results.join(format!("{repo}.json"));
+        // A failed run leaves no report from an earlier one standing.
+        let _ = fs::remove_file(&path);
+        match run_repo(options, repo, &work.0.join(repo)) {
+            Ok(report) => {
+                if let Some(why) = &report.skipped {
+                    eprintln!("{repo}: dense and hybrid skipped: {why}");
+                }
+                fs::write(&path, serde_json::to_string_pretty(&report)? + "\n")
+                    .with_context(|| format!("writing {}", path.display()))?;
+            }
+            Err(err) => {
+                eprintln!("{repo}: failed: {err:#}");
+                failed.push((repo.clone(), format!("{err:#}")));
+            }
+        }
+    }
+    let card = scorecard(&read_reports(options.results)?, &failed);
+    let path = options.results.join("scorecard.md");
+    fs::write(&path, &card).with_context(|| format!("writing {}", path.display()))?;
+    print!("{card}");
+    Ok(failed.is_empty())
+}
+
+/// Every repository with a `queries.toml` under `describe`, by name.
+fn all_repos(describe: &Path) -> anyhow::Result<Vec<String>> {
+    let mut repos = Vec::new();
+    for entry in
+        fs::read_dir(describe).with_context(|| format!("reading {}", describe.display()))?
+    {
+        let entry = entry?;
+        if entry.path().join("queries.toml").is_file() {
+            repos.push(entry.file_name().to_string_lossy().into_owned());
+        }
+    }
+    repos.sort();
+    Ok(repos)
+}
+
+/// A scratch directory, removed when dropped.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> anyhow::Result<Self> {
+        let dir = std::env::temp_dir().join(format!("codecite-describe-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+        Ok(Scratch(dir))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Indexes `repo` both ways in `work` and scores each arm that can run.
+fn run_repo(options: &Options<'_>, repo: &str, work: &Path) -> anyhow::Result<Report> {
+    let file = read_queries(&options.describe.join(repo).join("queries.toml"))?;
+    let manifest_path = options.manifests.join(repo).join("manifest.toml");
+    let manifest = fs::read_to_string(&manifest_path)
+        .with_context(|| format!("reading {}", manifest_path.display()))?;
+    let name = manifest_name(&manifest)?;
+    if name != file.corpus {
+        bail!(
+            "queries search corpus `{}`, but {} is `{name}`",
+            file.corpus,
+            manifest_path.display()
+        );
+    }
+    fs::create_dir_all(work).with_context(|| format!("creating {}", work.display()))?;
+    let plain = work.join("bm25.toml");
+    let embedded = work.join("embeddings.toml");
+    fs::write(&plain, stage(&manifest, false)?)?;
+    fs::write(&embedded, stage(&manifest, true)?)?;
+
+    // A first run fetches the sources into the shared cache, so neither
+    // measured run pays for the network.
+    index(options.codecite, &work.join("warm"), &file.corpus, &plain)?
+        .map_err(anyhow::Error::msg)?;
+    let bm25_data = work.join("bm25");
+    let bm25_index =
+        index(options.codecite, &bm25_data, &file.corpus, &plain)?.map_err(anyhow::Error::msg)?;
+    let embed_data = work.join("embeddings");
+    let embed_index = index(options.codecite, &embed_data, &file.corpus, &embedded)?;
+
+    let queries: Vec<&Query> = file.query.iter().collect();
+    let arm = |data: &Path, dense: bool| -> anyhow::Result<Arm> {
+        let outcomes = score(&queries, |query, by_file| {
+            let mut cmd = Command::new(options.codecite);
+            cmd.env("XDG_DATA_HOME", data);
+            if dense {
+                cmd.env(DENSE_ONLY, "1");
+            } else {
+                cmd.env_remove(DENSE_ONLY);
+            }
+            ranked(cmd, &file.corpus, &query.text, by_file)
+        })?;
+        Ok(Arm {
+            scores: Scores::of(outcomes.iter()),
+            outcomes,
+        })
+    };
+    let mut arms = BTreeMap::new();
+    arms.insert(
+        "bm25".to_owned(),
+        arm(&bm25_data, false).context("bm25 arm")?,
+    );
+    let skipped = match &embed_index {
+        Ok(_) => {
+            arms.insert(
+                "dense".to_owned(),
+                arm(&embed_data, true).context("dense arm")?,
+            );
+            arms.insert(
+                "hybrid".to_owned(),
+                arm(&embed_data, false).context("hybrid arm")?,
+            );
+            None
+        }
+        Err(why) => Some(why.clone()),
+    };
+    Ok(Report {
+        repo: repo.to_owned(),
+        corpus: file.corpus,
+        index: IndexRuns {
+            bm25: bm25_index,
+            embeddings: embed_index.ok(),
+        },
+        skipped,
+        arms,
+    })
+}
+
+/// The `name` of a corpus manifest.
+fn manifest_name(manifest: &str) -> anyhow::Result<String> {
+    let table: toml::Table = toml::from_str(manifest).context("parsing the manifest")?;
+    match table.get("name") {
+        Some(toml::Value::String(name)) => Ok(name.clone()),
+        _ => bail!("the manifest has no `name`"),
+    }
+}
+
+/// `manifest` as the benchmark indexes it: without its sources' `use` and
+/// `license`, which codecite refuses without the policy opt-in and which
+/// exclude nothing in these frozen manifests (as `without_license_keys` in
+/// `evals/src/codecite_evals/manifest.py`), and with `embeddings = true`
+/// when `embeddings`.
+fn stage(manifest: &str, embeddings: bool) -> anyhow::Result<String> {
+    let mut table: toml::Table = toml::from_str(manifest).context("parsing the manifest")?;
+    if let Some(toml::Value::Array(sources)) = table.get_mut("source") {
+        for source in sources.iter_mut().filter_map(toml::Value::as_table_mut) {
+            if source.get("use").and_then(toml::Value::as_str) == Some("excluded") {
+                bail!("a source is excluded; dropping its `use` would index it");
+            }
+            source.remove("use");
+            source.remove("license");
+        }
+    }
+    if embeddings {
+        table.insert("embeddings".to_owned(), toml::Value::Boolean(true));
+    }
+    Ok(toml::to_string(&table)?)
+}
+
+/// Indexes `corpus` from `manifest` into the empty data directory `data`,
+/// timed. `Ok(Err(why))` when this `codecite` has no `embeddings` feature
+/// for a manifest that turns them on; any other failure is an error.
+fn index(
+    codecite: &Path,
+    data: &Path,
+    corpus: &str,
+    manifest: &Path,
+) -> anyhow::Result<Result<IndexRun, String>> {
+    let start = Instant::now();
+    let output = Command::new(codecite)
+        .env("XDG_DATA_HOME", data)
+        .args([
+            "index".as_ref(),
+            corpus.as_ref(),
+            "--manifest".as_ref(),
+            manifest.as_os_str(),
+        ])
+        .output()
+        .with_context(|| format!("running {}", codecite.display()))?;
+    let seconds = start.elapsed().as_secs_f64();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if !output.status.success() {
+        if stderr.contains(NO_FEATURE) {
+            return Ok(Err(format!("codecite was {NO_FEATURE}")));
+        }
+        // anyhow's report: the error, then each cause on its own line.
+        let why: Vec<&str> = stderr
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && *l != "Caused by:")
+            .collect();
+        bail!("codecite index failed: {}", why.join(": "));
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let line = |prefix: &str| {
+        stdout
+            .lines()
+            .find(|l| l.starts_with(prefix))
+            .map(str::to_owned)
+    };
+    Ok(Ok(IndexRun {
+        seconds,
+        bytes: corpus_bytes(&data.join("codecite"), corpus)?,
+        chunks: line("chunks:"),
+        embeddings: line("embeddings:"),
+        model_fetched: stderr.contains("fetching the embedding model"),
+    }))
+}
+
+/// The size of `corpus`'s file in `dir`, with its `-wal` and `-shm`.
+fn corpus_bytes(dir: &Path, corpus: &str) -> anyhow::Result<u64> {
+    let db = format!("{corpus}.db");
+    let mut bytes = 0;
+    for entry in fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name == db || name.strip_prefix(&db).is_some_and(|s| s.starts_with('-')) {
+            bytes += entry.metadata()?.len();
+        }
+    }
+    Ok(bytes)
+}
+
+/// Every `<repo>.json` report in `results`, by repository.
+fn read_reports(results: &Path) -> anyhow::Result<Vec<Report>> {
+    let mut reports = Vec::new();
+    for entry in fs::read_dir(results).with_context(|| format!("reading {}", results.display()))? {
+        let path = entry?.path();
+        if path.extension().is_some_and(|e| e == "json") {
+            let report: Report = serde_json::from_slice(&fs::read(&path)?)
+                .with_context(|| format!("parsing {}", path.display()))?;
+            reports.push(report);
+        }
+    }
+    reports.sort_by(|a, b| a.repo.cmp(&b.repo));
+    Ok(reports)
+}
+
+/// How many of `arm`'s queries have an answer in the top [`DEPTH`].
+fn hits(arm: &Arm) -> usize {
+    arm.outcomes
+        .iter()
+        .filter(|o| o.rank.is_some_and(|r| r <= DEPTH as usize))
+        .count()
+}
+
+/// The ship rule, from the reports: pooled hybrid Recall@10 must beat
+/// BM25's, and no repository's hybrid may find more than [`MAX_DROP`]
+/// fewer queries in its top 10 than BM25. `None` when any report lacks
+/// the hybrid arm.
+struct ShipRule {
+    bm25: f64,
+    hybrid: f64,
+    /// The repository whose hybrid arm lost the most queries, and how many
+    /// (0 when none lost any).
+    worst: (String, usize),
+}
+
+impl ShipRule {
+    fn of(reports: &[Report]) -> Option<ShipRule> {
+        if reports.is_empty() {
+            return None;
+        }
+        let mut worst = (String::new(), 0);
+        for report in reports {
+            let (bm25, hybrid) = (report.arms.get("bm25")?, report.arms.get("hybrid")?);
+            let drop = hits(bm25).saturating_sub(hits(hybrid));
+            if drop > worst.1 {
+                worst = (report.repo.clone(), drop);
+            }
+        }
+        Some(ShipRule {
+            bm25: pooled(reports, "bm25")?.recall_at_10,
+            hybrid: pooled(reports, "hybrid")?.recall_at_10,
+            worst,
+        })
+    }
+
+    fn passes(&self) -> bool {
+        self.hybrid > self.bm25 && self.worst.1 <= MAX_DROP
+    }
+}
+
+/// `arm`'s scores over every query of every report, or `None` when a
+/// report lacks it.
+fn pooled(reports: &[Report], arm: &str) -> Option<Scores> {
+    let arms: Vec<&Arm> = reports
+        .iter()
+        .map(|r| r.arms.get(arm))
+        .collect::<Option<_>>()?;
+    Some(Scores::of(arms.iter().flat_map(|a| a.outcomes.iter())))
+}
+
+/// The scorecard: Recall@10 and MRR by arm, per repository and pooled, the
+/// ship rule, the index runs, and any repository that failed.
+fn scorecard(reports: &[Report], failed: &[(String, String)]) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    let queries: usize = reports
+        .iter()
+        .filter_map(|r| r.arms.get("bm25"))
+        .map(|a| a.outcomes.len())
+        .sum();
+    let _ = writeln!(out, "# Describe benchmark\n");
+    let _ = writeln!(
+        out,
+        "{queries} queries over {} {}, each ranked to its top {DEPTH} distinct \
+         files. BM25 searches the corpus indexed without embeddings; hybrid fuses the \
+         dense ranking with BM25's on the corpus indexed with them; dense is the dense \
+         ranking alone.\n",
+        reports.len(),
+        if reports.len() == 1 {
+            "repository"
+        } else {
+            "repositories"
+        }
+    );
+    let _ = writeln!(
+        out,
+        "| Repository | Queries | BM25 R@10 | Dense R@10 | Hybrid R@10 | BM25 MRR | Dense MRR | Hybrid MRR |"
+    );
+    let _ = writeln!(
+        out,
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
+    );
+    let cells = |scores: &[Option<&Scores>]| {
+        let r10 = scores
+            .iter()
+            .map(|s| s.map_or("skipped".to_owned(), |s| format!("{:.2}", s.recall_at_10)));
+        let mrr = scores
+            .iter()
+            .map(|s| s.map_or("skipped".to_owned(), |s| format!("{:.2}", s.mrr)));
+        r10.chain(mrr).collect::<Vec<_>>().join(" | ")
+    };
+    for report in reports {
+        let scores: Vec<Option<&Scores>> = ARMS
+            .iter()
+            .map(|a| report.arms.get(*a).map(|a| &a.scores))
+            .collect();
+        let n = report.arms.get("bm25").map_or(0, |a| a.outcomes.len());
+        let _ = writeln!(out, "| {} | {n} | {} |", report.repo, cells(&scores));
+    }
+    let pooled: Vec<Option<Scores>> = ARMS.iter().map(|a| pooled(reports, a)).collect();
+    let pooled: Vec<Option<&Scores>> = pooled.iter().map(Option::as_ref).collect();
+    let _ = writeln!(out, "| **pooled** | {queries} | {} |", cells(&pooled));
+
+    let _ = writeln!(out);
+    match ShipRule::of(reports) {
+        Some(rule) => {
+            let verdict = if rule.passes() { "PASS" } else { "FAIL" };
+            let _ = writeln!(
+                out,
+                "Ship rule: {verdict}: pooled hybrid Recall@10 {:.2} {} BM25's {:.2}; largest \
+                 drop {} queries{} (at most {MAX_DROP} allowed). The history and retrieval \
+                 benchmarks must show no loss too; they are checked on their own.",
+                rule.hybrid,
+                if rule.hybrid > rule.bm25 {
+                    "beats"
+                } else {
+                    "does not beat"
+                },
+                rule.bm25,
+                rule.worst.1,
+                if rule.worst.1 > 0 {
+                    format!(" ({})", rule.worst.0)
+                } else {
+                    String::new()
+                },
+            );
+        }
+        None => {
+            let why = reports
+                .iter()
+                .find_map(|r| r.skipped.as_deref())
+                .unwrap_or("no repository has a hybrid arm");
+            let _ = writeln!(
+                out,
+                "Ship rule: not checked: dense and hybrid skipped ({why})."
+            );
+        }
+    }
+
+    let _ = writeln!(out, "\n## Index\n");
+    let _ = writeln!(
+        out,
+        "| Repository | Chunks | Time | Size | With embeddings: time | Size | Size growth |"
+    );
+    let _ = writeln!(out, "| --- | --- | ---: | ---: | ---: | ---: | ---: |");
+    for report in reports {
+        let plain = &report.index.bm25;
+        // `chunks: 1382 written` shows as `1382`.
+        let chunks = plain
+            .chunks
+            .as_deref()
+            .and_then(|l| l.split_whitespace().nth(1))
+            .unwrap_or("-");
+        let (time, size, growth) = match &report.index.embeddings {
+            Some(e) => (
+                format!(
+                    "{:.1}s{}",
+                    e.seconds,
+                    if e.model_fetched {
+                        " (with the model download)"
+                    } else {
+                        ""
+                    }
+                ),
+                mib(e.bytes),
+                format!("{:.1}x", e.bytes as f64 / plain.bytes.max(1) as f64),
+            ),
+            None => ("skipped".to_owned(), "skipped".to_owned(), "-".to_owned()),
+        };
+        let _ = writeln!(
+            out,
+            "| {} | {chunks} | {:.1}s | {} | {time} | {size} | {growth} |",
+            report.repo,
+            plain.seconds,
+            mib(plain.bytes),
+        );
+    }
+    if !failed.is_empty() {
+        let _ = writeln!(out, "\n## Failed\n");
+        for (repo, why) in failed {
+            let _ = writeln!(out, "- {repo}: {}", why.lines().next().unwrap_or(""));
+        }
+    }
+    out
+}
+
+/// `bytes` in MiB, to one decimal.
+fn mib(bytes: u64) -> String {
+    format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn arm(ranks: &[Option<usize>]) -> Arm {
+        let outcomes: Vec<Outcome> = ranks
+            .iter()
+            .enumerate()
+            .map(|(i, &rank)| Outcome {
+                id: format!("q{i}"),
+                class: "describe".into(),
+                text: "t".into(),
+                rank,
+                top: None,
+            })
+            .collect();
+        Arm {
+            scores: Scores::of(outcomes.iter()),
+            outcomes,
+        }
+    }
+
+    fn run(seconds: f64, bytes: u64) -> IndexRun {
+        IndexRun {
+            seconds,
+            bytes,
+            chunks: Some("chunks: 3 written".into()),
+            embeddings: None,
+            model_fetched: false,
+        }
+    }
+
+    fn report(repo: &str, bm25: &[Option<usize>], hybrid: Option<&[Option<usize>]>) -> Report {
+        let mut arms = BTreeMap::new();
+        arms.insert("bm25".to_owned(), arm(bm25));
+        if let Some(hybrid) = hybrid {
+            arms.insert("dense".to_owned(), arm(hybrid));
+            arms.insert("hybrid".to_owned(), arm(hybrid));
+        }
+        Report {
+            repo: repo.into(),
+            corpus: format!("history-{repo}"),
+            index: IndexRuns {
+                bm25: run(1.0, 1024 * 1024),
+                embeddings: hybrid.map(|_| run(2.0, 3 * 1024 * 1024)),
+            },
+            skipped: hybrid.is_none().then(|| "no feature".to_owned()),
+            arms,
+        }
+    }
+
+    #[test]
+    fn staging_drops_use_and_license_and_can_turn_embeddings_on() {
+        let manifest = "# frozen\nname = \"history-x\"\n\n[[source]]\nkind = \"git\"\nname = \"x\"\nurl = \"u\"\ncommit = \"c\"\nuse = \"adapt\"\nlicense = \"MIT\"\n";
+        let plain: toml::Table = toml::from_str(&stage(manifest, false).unwrap()).unwrap();
+        assert!(plain.get("embeddings").is_none());
+        let source = plain["source"].as_array().unwrap()[0].as_table().unwrap();
+        assert!(source.get("use").is_none() && source.get("license").is_none());
+        assert_eq!(source["commit"].as_str(), Some("c"));
+        let on: toml::Table = toml::from_str(&stage(manifest, true).unwrap()).unwrap();
+        assert_eq!(on["embeddings"].as_bool(), Some(true));
+        assert_eq!(on["name"].as_str(), Some("history-x"));
+        let excluded = manifest.replace("\"adapt\"", "\"excluded\"");
+        assert!(stage(&excluded, false).is_err());
+    }
+
+    #[test]
+    fn the_ship_rule_needs_a_pooled_gain_and_no_repository_down_more_than_two() {
+        // a: hybrid finds one more; b: one fewer. Pooled 5/8 vs 5/8: a tie.
+        let tie = [
+            report(
+                "a",
+                &[Some(1), None, None, None],
+                Some(&[Some(1), Some(3), None, None]),
+            ),
+            report(
+                "b",
+                &[Some(1), Some(2), Some(4), None],
+                Some(&[Some(1), Some(2), None, None]),
+            ),
+        ];
+        let rule = ShipRule::of(&tie).unwrap();
+        assert_eq!(rule.worst, ("b".to_owned(), 1));
+        assert!(!rule.passes(), "a tie does not beat BM25");
+
+        // a gains three, b loses two: passes.
+        let gain = [
+            report(
+                "a",
+                &[None, None, None, None],
+                Some(&[Some(1), Some(2), Some(3), None]),
+            ),
+            report(
+                "b",
+                &[Some(1), Some(2), None, None],
+                Some(&[None, None, None, None]),
+            ),
+        ];
+        let rule = ShipRule::of(&gain).unwrap();
+        assert_eq!(rule.worst, ("b".to_owned(), 2));
+        assert!(rule.passes());
+
+        // b loses three: fails, even with a pooled gain.
+        let drop = [
+            report("a", &[None; 4], Some(&[Some(1), Some(2), Some(3), Some(4)])),
+            report("b", &[Some(1), Some(2), Some(3), None], Some(&[None; 4])),
+        ];
+        let rule = ShipRule::of(&drop).unwrap();
+        assert_eq!(rule.worst, ("b".to_owned(), 3));
+        assert!(rule.hybrid > rule.bm25);
+        assert!(!rule.passes());
+
+        // A rank past the top 10 is a miss.
+        let deep = [report("a", &[Some(11)], Some(&[Some(10)]))];
+        assert!(ShipRule::of(&deep).unwrap().passes());
+
+        // Any repository without hybrid: not checked.
+        let skipped = [
+            report("a", &[Some(1)], Some(&[Some(1)])),
+            report("b", &[Some(1)], None),
+        ];
+        assert!(ShipRule::of(&skipped).is_none());
+    }
+
+    #[test]
+    fn the_scorecard_pools_every_query_and_shows_the_index_runs() {
+        let reports = [
+            report("a", &[Some(1), None], Some(&[Some(1), Some(2)])),
+            report("b", &[Some(2), None], Some(&[Some(1), None])),
+        ];
+        let card = scorecard(
+            &reports,
+            &[("c".to_owned(), "cannot clone\nmore".to_owned())],
+        );
+        assert!(card.contains("4 queries over 2 repositories"), "{card}");
+        assert!(
+            card.contains("| a | 2 | 0.50 | 1.00 | 1.00 | 0.50 | 0.75 | 0.75 |"),
+            "{card}"
+        );
+        // Pooled: BM25 2/4, MRR (1 + 0.5) / 4; hybrid 3/4, (1 + 0.5 + 1) / 4.
+        assert!(
+            card.contains("| **pooled** | 4 | 0.50 | 0.75 | 0.75 | 0.38 | 0.62 | 0.62 |"),
+            "{card}"
+        );
+        assert!(card.contains("Ship rule: PASS: pooled hybrid Recall@10 0.75 beats BM25's 0.50; largest drop 0 queries (at most 2 allowed)"), "{card}");
+        assert!(
+            card.contains("| a | 3 | 1.0s | 1.0 MiB | 2.0s | 3.0 MiB | 3.0x |"),
+            "{card}"
+        );
+        assert!(card.contains("- c: cannot clone\n"), "{card}");
+    }
+
+    #[test]
+    fn only_the_corpus_and_its_side_files_count_toward_its_size() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, len) in [
+            ("x.db", 10),
+            ("x.db-wal", 5),
+            ("x.db.lock", 100),
+            ("xy.db", 100),
+        ] {
+            fs::write(dir.path().join(name), vec![0; len]).unwrap();
+        }
+        assert_eq!(corpus_bytes(dir.path(), "x").unwrap(), 15);
+    }
+}

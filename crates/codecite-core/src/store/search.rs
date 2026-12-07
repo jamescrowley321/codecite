@@ -382,6 +382,42 @@ impl Store {
         }
     }
 
+    /// The dense ranking alone, which no command exposes: the describe
+    /// benchmark's dense arm, set beside BM25 and the fusion. The best
+    /// `query.limit` current chunks passing `query`'s filters by the dot
+    /// product of their `model` vectors with the query's, each scored
+    /// `1 / (RRF_K + rank)`, rank from 1.
+    ///
+    /// Where [`Store::search_with_model`] falls back to BM25, this fails
+    /// with [`Error::Embed`], so a benchmark never scores BM25 as dense: a
+    /// corpus not embedded with `model`, or with no vector for it, and a
+    /// query the model fails to embed.
+    pub fn dense_search(
+        &self,
+        query: &SearchQuery<'_>,
+        model: &dyn crate::EmbedQuery,
+    ) -> Result<Vec<SearchResult>> {
+        self.check_fresh(query.allow_stale)?;
+        let id = model.model_id();
+        if self.dense_model()?.as_deref() != Some(id) || !self.has_embeddings(id)? {
+            return Err(Error::Embed(
+                format!("the corpus has no vectors for {id}").into(),
+            ));
+        }
+        let vector = model.embed_query(query.text)?;
+        let snapshot = self.conn.unchecked_transaction()?;
+        let mut results = self
+            .dense_ranked(&vector, id, query)?
+            .into_iter()
+            .take(query.limit as usize)
+            .enumerate()
+            .map(|(i, chunk)| self.ranked_result(chunk, 1.0 / (RRF_K + (i + 1) as f64)))
+            .collect::<Result<Vec<_>>>()?;
+        snapshot.finish()?;
+        self.add_older_versions(results.iter_mut().filter(|r| r.role == "spec"))?;
+        Ok(results)
+    }
+
     /// The model whose vectors the dense ranking reads: the one the corpus
     /// records, when its schema has the chunk hashes the ranking joins on
     /// (a file at an older, read-compatible schema has none).
@@ -3456,5 +3492,59 @@ mod tests {
             plain
         );
         assert_eq!(model.calls(), 1);
+    }
+
+    #[test]
+    fn dense_search_ranks_by_the_vectors_alone() {
+        let (_dir, store) = embedded();
+        let model = FakeModel::new(TEST_MODEL);
+        // The query's words match chunks BM25 ranks, but the order is the
+        // dense one `nomatch` shows, with no BM25-only chunk in it.
+        let dense = store
+            .dense_search(&query("widget sprocket"), &model)
+            .unwrap();
+        let fused_by_nothing = store.search(&dense_query("nomatch")).unwrap();
+        assert_eq!(cited(&dense), cited(&fused_by_nothing));
+        assert!(
+            !cited(&dense).iter().any(|c| c.contains("alpha")),
+            "alpha has no vector: {dense:?}"
+        );
+        assert!(
+            dense.windows(2).all(|w| w[0].score > w[1].score),
+            "{dense:?}"
+        );
+        assert_eq!(model.calls(), 1);
+        // Filters and the limit hold as they do for search.
+        let rust = SearchQuery {
+            language: Some("rust"),
+            limit: 1,
+            ..query("widget")
+        };
+        assert_eq!(
+            cited(&store.dense_search(&rust, &model).unwrap()),
+            [format!("app@{HEAD}:src/gamma.rs#L1")]
+        );
+    }
+
+    #[test]
+    fn dense_search_refuses_rather_than_fall_back_to_bm25() {
+        let (_dir, store) = embedded();
+        let other = FakeModel::new("other-model@2222222");
+        assert!(matches!(
+            store.dense_search(&query("widget"), &other),
+            Err(Error::Embed(_))
+        ));
+        assert_eq!(other.calls(), 0);
+        let broken = FakeModel {
+            fail: true,
+            ..FakeModel::new(TEST_MODEL)
+        };
+        assert!(store.dense_search(&query("widget"), &broken).is_err());
+        store.conn.execute("DELETE FROM embedding", []).unwrap();
+        let model = FakeModel::new(TEST_MODEL);
+        assert!(matches!(
+            store.dense_search(&query("widget"), &model),
+            Err(Error::Embed(_))
+        ));
     }
 }
