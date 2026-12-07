@@ -2,3 +2,243 @@
 # nothing in their answers. Check with `python -m codecite_evals.describe check <clone-root>`.
 
 corpus = "history-terraform-provider-descope"
+
+[[query]]
+id = "terraform-provider-descope-d01"
+class = "describe"
+text = "How are throttled and 5xx responses from the Descope API retried, waiting as long as the header in the reply says?"
+answers = ["internal/infra/retry.go"]
+
+[[query]]
+id = "terraform-provider-descope-d02"
+class = "describe"
+text = "Where does a Descope validation error code get unwrapped into a message a user can read?"
+answers = ["internal/infra/errors.go"]
+
+[[query]]
+id = "terraform-provider-descope-d03"
+class = "describe"
+text = "How is the amount of detail logged from API responses controlled by the log level?"
+answers = ["internal/infra/debug.go"]
+
+[[query]]
+id = "terraform-provider-descope-d04"
+class = "describe"
+text = "How does the wrapper over the internal management HTTP API reuse one connection per project?"
+answers = ["internal/infra/client.go"]
+
+[[query]]
+id = "terraform-provider-descope-d05"
+class = "describe"
+text = "When a computed attribute is not yet known during planning, how do we reuse its earlier saved value only when that is safe?"
+answers = ["internal/models/helpers/unknown.go"]
+
+[[query]]
+id = "terraform-provider-descope-d06"
+class = "describe"
+text = "How do connectors, roles, templates and lists refer to one another by name in the config while the API uses IDs?"
+answers = ["internal/models/helpers/references.go"]
+
+[[query]]
+id = "terraform-provider-descope-d07"
+class = "describe"
+text = "How does a refresh right after bringing in an existing resource differ from an ordinary one in deciding whether null values may be filled in?"
+answers = ["internal/models/helpers/import.go"]
+
+[[query]]
+id = "terraform-provider-descope-d08"
+class = "describe"
+text = "How is the user warned that their plugin release is out of date when the server's schema is newer?"
+answers = ["internal/models/helpers/version.go"]
+
+[[query]]
+id = "terraform-provider-descope-d09"
+class = "describe"
+text = "Where do we pair up items of a list between plan and state by their keys, falling back to names for older configurations?"
+answers = ["internal/models/attrs/listattr/match.go"]
+
+[[query]]
+id = "terraform-provider-descope-d10"
+class = "describe"
+text = "How do we avoid a spurious diff when one side says 120 seconds and the other says 2 minutes?"
+answers = ["internal/models/attrs/durationattr/duration.go"]
+
+[[query]]
+id = "terraform-provider-descope-d11"
+class = "describe"
+text = "How are the custom attribute types built so nested objects and lists of objects can be modelled generically?"
+answers = ["internal/models/attrs/types/objtype/type.go", "internal/models/attrs/types/listtype/type.go"]
+
+[[query]]
+id = "terraform-provider-descope-d12"
+class = "describe"
+text = "What handles switching an API key on and off once it exists?"
+answers = ["internal/resources/access_key.go"]
+
+[[query]]
+id = "terraform-provider-descope-d13"
+class = "describe"
+text = "Why does destroying the FGA blueprint resource only forget it locally instead of deleting it remotely?"
+answers = ["internal/resources/fgaschema.go"]
+
+[[query]]
+id = "terraform-provider-descope-d14"
+class = "describe"
+text = "How is single sign-on configured by creating the configuration slot first, then the type, then reading it back?"
+answers = ["internal/resources/sso.go"]
+
+[[query]]
+id = "terraform-provider-descope-d15"
+class = "describe"
+text = "How do we avoid a spurious change when a customer account's baseline roles are listed in a different order?"
+answers = ["internal/resources/tenant.go"]
+
+[[query]]
+id = "terraform-provider-descope-d16"
+class = "describe"
+text = "What rule requires that an admin account be a company admin or have at least one role assignment?"
+answers = ["internal/models/descoper/rbac.go"]
+
+[[query]]
+id = "terraform-provider-descope-d17"
+class = "describe"
+text = "How is a full export of a project exposed so its contents can be used elsewhere in the configuration?"
+answers = ["internal/datasources/projectexport.go"]
+
+[[query]]
+id = "terraform-provider-descope-d18"
+class = "describe"
+text = "Which lookup-only source answers whether a given subject has a given relation over a resource?"
+answers = ["internal/datasources/fgacheck.go", "internal/models/fga/check.go"]
+
+[[query]]
+id = "terraform-provider-descope-d19"
+class = "describe"
+text = "Where do we require that the setup for carrying sessions over from another provider has a coherent set of fields?"
+answers = ["internal/models/project/settings/migration.go"]
+
+[[query]]
+id = "terraform-provider-descope-d20"
+class = "describe"
+text = "Where is the policy for how strong a user's login secret must be (minimum length, expiry and lockout after failed attempts) defined?"
+answers = ["internal/models/project/authentication/password.go"]
+
+[[query]]
+id = "terraform-provider-descope-d21"
+class = "describe"
+text = "How is social login configured, including the per-provider credentials and scopes requested?"
+answers = ["internal/models/project/authentication/oauth.go"]
+
+[[query]]
+id = "terraform-provider-descope-d22"
+class = "describe"
+text = "Where are the project-wide enterprise single sign-on options defined, such as merging users, requiring domain verification and required profile fields?"
+answers = ["internal/models/project/authentication/sso.go"]
+
+[[query]]
+id = "terraform-provider-descope-d23"
+class = "describe"
+text = "Where must the names of the email message layouts be unique and each carry a valid configuration?"
+answers = ["internal/models/project/templates/emailservice.go"]
+
+[[query]]
+id = "terraform-provider-descope-d24"
+class = "describe"
+text = "How are visual themes and journey graphs described in the config, keyed by ID?"
+answers = ["internal/models/project/flows/flow.go", "internal/models/project/flows/styles.go"]
+
+[[query]]
+id = "terraform-provider-descope-d25"
+class = "describe"
+text = "How do the collections of IPs, texts or JSON data keep a sensible value when the API omits one?"
+answers = ["internal/models/project/lists/list.go"]
+
+[[query]]
+id = "terraform-provider-descope-d26"
+class = "describe"
+text = "How are the settings that shape the contents of issued tokens, such as adding a jti or the rule for blank claims, modelled?"
+answers = ["internal/models/project/jwttemplates/jwttemplate.go"]
+
+[[query]]
+id = "terraform-provider-descope-d27"
+class = "describe"
+text = "How does the top-level definition of a workspace pull together authentication, authorization, connectors and flows into one tree?"
+answers = ["internal/models/project/project.go"]
+
+[[query]]
+id = "terraform-provider-descope-d28"
+class = "describe"
+text = "Which code scans Go source for top-level variables with an Attributes suffix to discover what to generate from?"
+answers = ["tools/terragen/schema/schema.go"]
+
+[[query]]
+id = "terraform-provider-descope-d29"
+class = "describe"
+text = "How does the code generator work out the type name, output file and members of each third-party integration from its definition?"
+answers = ["tools/terragen/conngen/connector.go", "tools/terragen/conngen/field.go"]
+
+[[query]]
+id = "terraform-provider-descope-d30"
+class = "describe"
+text = "What generates the user-facing documentation pages from the schema definitions?"
+answers = ["tools/terragen/docgen/parse.go"]
+
+[[query]]
+id = "terraform-provider-descope-d31"
+class = "describe"
+text = "How are leftover resources from test runs, recognised by a name prefix, deleted from the Descope account?"
+answers = ["tools/testcleanup/main.go"]
+
+[[query]]
+id = "terraform-provider-descope-d32"
+class = "describe"
+text = "How is the GPG key used to sign releases created and uploaded to the code host and the Terraform Registry?"
+answers = ["tools/gpg-setup/main.go"]
+
+[[query]]
+id = "terraform-provider-descope-d33"
+class = "describe"
+text = "How do acceptance test helpers assert that a field should be present or absent in the saved state?"
+answers = ["tools/testacc/attribute.go", "tools/testacc/resource.go"]
+
+[[query]]
+id = "terraform-provider-descope-d34"
+class = "describe"
+text = "Where does an end-to-end test build the plugin once, point the infrastructure tool at it, and clean up whatever remains after a run?"
+answers = ["tests/integration/harness.go"]
+
+[[query]]
+id = "terraform-provider-descope-d35"
+class = "describe"
+text = "How do end-to-end tests double-check results by asking the Descope SDK directly instead of trusting Terraform state?"
+answers = ["tests/integration/verify.go"]
+
+[[query]]
+id = "terraform-provider-descope-d36"
+class = "describe"
+text = "What guide explains the pieces that must stay in sync when adding a new attribute to an existing model?"
+answers = ["internal/models/README.md"]
+
+[[query]]
+id = "terraform-provider-descope-d37"
+class = "describe"
+text = "How are the platform archives, checksums and signatures of a published version assembled?"
+answers = [".goreleaser.yml", ".github/workflows/release.yml"]
+
+[[query]]
+id = "terraform-provider-descope-d38"
+class = "describe"
+text = "Which workflow builds the plugin and runs the unit and integration tests whenever a PR is opened?"
+answers = [".github/workflows/ci.yml"]
+
+[[query]]
+id = "terraform-provider-descope-d39"
+class = "describe"
+text = "Where does the build file define commands to install the local build and set up the config file that points Terraform at it?"
+answers = ["Makefile"]
+
+[[query]]
+id = "terraform-provider-descope-d40"
+class = "describe"
+text = "How does the plugin read its credentials from its configuration block or from environment variables?"
+answers = ["internal/provider/provider.go"]

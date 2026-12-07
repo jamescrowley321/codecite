@@ -21,11 +21,24 @@ import tomllib
 from pathlib import Path
 
 MIN_WORD = 4
-# Plain English that identifiers use all the time; naming one of these gives
-# nothing away.
+# Plain English that identifiers and comments use all the time; naming one of
+# these gives nothing away. The checker reads whole files, comments included,
+# so function words (pronouns, prepositions, auxiliaries, light verbs) must be
+# free or no natural question could pass. Content words stay checked.
 ALLOWED = {
     "where", "which", "value", "when", "with", "from", "that", "this", "user",
     "file", "code", "data", "list", "name", "type", "test", "error",
+    "what", "does", "into", "each", "their", "they", "them", "there", "then",
+    "than", "over", "only", "back", "also", "here", "have", "been", "were",
+    "will", "would", "could", "should", "must", "might", "about", "after",
+    "before", "other", "such", "some", "more", "most", "many", "much", "very",
+    "just", "like", "make", "makes", "made", "uses", "used", "using", "same",
+    "every", "both", "once", "again", "being", "those", "these", "your",
+    "while", "whether", "because", "between", "under", "within", "without",
+    "onto", "upon", "through", "against", "around", "across", "until", "still",
+    "even", "ever", "never", "always", "need", "needs", "want", "gets", "goes",
+    "take", "takes", "give", "gives", "tell", "know", "come", "comes", "long",
+    "look", "something", "anything", "everything", "whole", "else",
 }  # fmt: skip
 
 TOKEN = re.compile(r"[A-Za-z0-9_]+")
@@ -43,28 +56,108 @@ def words(identifier: str) -> list[str]:
     return [w.lower() for part in identifier.split("_") for w in CASE.findall(part)]
 
 
-def label_vocabulary(files: dict[str, str]) -> tuple[set[str], set[str]]:
-    """The whole identifiers (lower-case) and the words in the files' contents and paths."""
-    whole: set[str] = set()
-    parts: set[str] = set()
-    for path, text in files.items():
-        for ident in TOKEN.findall(path) + TOKEN.findall(text):
-            whole.add(ident.lower())
-            parts.update(words(ident))
-    return whole, parts
+DEFINITION = re.compile(
+    r"\b(?:def|fn|func|function|class|struct|enum|trait|interface|type|impl|const|let|var|resource|module|macro|package)"
+    r"(?:<[^>]*>)?\s+(?:\([^)]*\)\s*)?([A-Za-z_][A-Za-z0-9_]*)"
+)
+GROUP_OPEN = re.compile(r"^\s*(?:type|const|var)\s*\(\s*$")
+GROUP_NAME = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)")
+COMMENT = ("//", "#", "*", "/*", "--", ";")
+MAX_JOIN = 6
+
+
+def is_compound(identifier: str) -> bool:
+    return "_" in identifier or len(words(identifier)) > 1
+
+
+def norm(text: str) -> str:
+    """Lower-case with every separator removed, so `RefreshToken` and `refresh_token` agree."""
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def definition_names(text: str) -> list[str]:
+    """Names after a definition keyword, and the names inside Go `type (`, `const (` and `var (` groups."""
+    names: list[str] = []
+    grouped = False
+    for line in text.splitlines():
+        if line.lstrip().startswith(COMMENT):
+            continue
+        if grouped:
+            if line.startswith(")"):
+                grouped = False
+                continue
+            found = GROUP_NAME.match(line)
+            if found:
+                names.append(found.group(1))
+            continue
+        if GROUP_OPEN.match(line):
+            grouped = True
+            continue
+        names.extend(DEFINITION.findall(line))
+    return names
+
+
+def file_stems(files: dict[str, str]) -> set[str]:
+    """The stem of each labelled file (`sso` for `internal/resources/sso.go`), separators removed."""
+    stems = set()
+    for path in files:
+        name = path.rsplit("/", 1)[-1]
+        stems.add(norm(name.rsplit(".", 1)[0] if "." in name else name))
+    stems.discard("")
+    return stems
+
+
+def label_vocabulary(files: dict[str, str]) -> set[str]:
+    """What a query may not say, each with its separators removed and lower-cased.
+
+    Whole compound identifiers (one with `_` or a case change, comments
+    included), every name after a definition keyword and each labelled file's
+    stem. A query names one of them with a single word (a one-word name or
+    stem) or with consecutive words that join into it. A lone word that is only
+    a part of a compound, or a directory name, is not in it.
+    """
+    vocabulary: set[str] = file_stems(files)
+    for text in files.values():
+        vocabulary.update(norm(ident) for ident in TOKEN.findall(text) if is_compound(ident))
+        vocabulary.update(norm(name) for name in definition_names(text))
+    vocabulary.discard("")
+    return vocabulary
+
+
+def free(word: str) -> bool:
+    return len(word) < MIN_WORD or word in ALLOWED
 
 
 def leaks(text: str, files: dict[str, str]) -> list[str]:
-    """The identifier words in `text` that occur in the files' identifiers or paths."""
-    whole, parts = label_vocabulary(files)
+    """The names in `text` that a labelled file's identifiers, definitions or file stems have."""
+    vocabulary = label_vocabulary(files)
+    stems = file_stems(files)
     found: list[str] = []
-    for token in TOKEN.findall(text):
-        pieces = [token.lower()] if "_" in token and token.lower() in whole else words(token)
-        for piece in pieces:
-            if len(piece) < MIN_WORD or piece in ALLOWED:
+
+    def report(name: str) -> None:
+        if name not in found:
+            found.append(name)
+
+    flat: list[tuple[int, str]] = []
+    reported_tokens: set[int] = set()
+    for index, token in enumerate(TOKEN.findall(text)):
+        pieces = words(token)
+        flat.extend((index, piece) for piece in pieces)
+        if len(norm(token)) >= MIN_WORD and not (len(pieces) == 1 and free(pieces[0])) and norm(token) in vocabulary:
+            report(token.lower())
+            reported_tokens.add(index)
+        elif len(norm(token)) >= 2 and norm(token) in stems and norm(token) not in ALLOWED:
+            report(token.lower())
+            reported_tokens.add(index)
+    for start in range(len(flat)):
+        for end in range(start + 2, min(len(flat), start + MAX_JOIN) + 1):
+            window = flat[start:end]
+            if len({index for index, _ in window}) == 1 and window[0][0] in reported_tokens:
                 continue
-            if (piece in whole or piece in parts) and piece not in found:
-                found.append(piece)
+            pieces = [piece for _, piece in window]
+            joined = "".join(pieces)
+            if len(joined) >= MIN_WORD and joined in vocabulary:
+                report(" ".join(pieces))
     return found
 
 
@@ -82,17 +175,23 @@ def pinned_commit(manifest: Path) -> str:
 
 
 def check(clone_root: Path, describe_root: Path, history_root: Path) -> list[str]:
-    """One line per leaking query: `<repo> <id>: <words>`."""
+    """One line per problem query: leaking words, a missing answer file or a missing clone."""
     lines = []
     for queries in sorted(describe_root.glob("*/queries.toml")):
         repo = queries.parent.name
         commit = pinned_commit(history_root / repo / "manifest.toml")
         clone = clone_root / repo
         for query in tomllib.loads(queries.read_text()).get("query", []):
+            if not clone.is_dir():
+                lines.append(f"{repo} {query['id']}: missing clone {clone}")
+                continue
             files = {}
             for path in query["answers"]:
                 text = read_at(clone, commit, path)
-                files[path] = text if text is not None else ""
+                if text is None:
+                    lines.append(f"{repo} {query['id']}: missing answer {path}")
+                else:
+                    files[path] = text
             found = leaks(query["text"], files)
             if found:
                 lines.append(f"{repo} {query['id']}: {', '.join(found)}")
