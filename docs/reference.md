@@ -342,19 +342,33 @@ is fetched again, and stderr names it.
 
 The embedding step runs after the index is published. A vector is kept per
 chunk text, so a later run embeds only text it hasn't seen, and an
-interrupted run keeps what it embedded. Embedding is slow, minutes per
-thousand chunks, so the summary gains a line with its cost:
+interrupted run keeps what it embedded. The summary gains a line with its
+cost, here for a crate of 80 chunks, first indexed and then after one file
+changed (release build, 22-CPU laptop at load 8):
 
 ```text
-embeddings: embedded 412, reused 13056, embedding 61.30s
+chunks: 80 written
+embeddings: embedded 80, reused 0, embedding 10.28s
+...
+chunks: 8 written
+embeddings: embedded 1, reused 80, embedding 0.07s
 ```
 
-`embedded` counts the texts embedded by this run, `reused` the chunks whose
-text had a vector already, and `, removed N` the vectors no current chunk
-has any more, which every run deletes. A run with the switch off embeds
-nothing and keeps the vectors that still match a chunk, so a git hook that
-leaves out `--embeddings` throws nothing away; it prints `embeddings:
-removed N that no current chunk has` when it deletes any.
+`embedded` counts the texts embedded by this run, `reused` the chunks that
+needed no new vector, and `, removed N` the vectors no current chunk has any
+more, which every run deletes. The corpus records the model it was embedded
+with, and search uses the vectors only while that record is there.
+
+- **Switched off.** A manifest without `embeddings = true` embeds nothing
+  and removes the record, so search is BM25 alone; the vectors that still
+  match a chunk are kept, so switching back on embeds only what changed.
+- **A git hook.** A work tree indexed without `--embeddings` embeds nothing
+  and leaves the record as it is. Pass `--embeddings` in the hook too
+  (`codecite index --if-stale --embeddings`) to embed new chunks; with it,
+  `--if-stale` also counts the corpus stale while any chunk lacks a vector.
+
+A run with the switch off prints `embeddings: removed N that no current
+chunk has` when it deletes any vectors.
 
 The model is built only with the `embeddings` cargo feature (`cargo install
 codecite --features embeddings`). A binary without it refuses a manifest
@@ -392,7 +406,9 @@ Later runs rewrite only the files that changed.
 - **The settings file.** A `.codecite.toml` that is a symlink is refused, so
   a cloned repository can't point codecite at a file outside it.
 - **No pins.** A work tree pins nothing, so `--manifest` and
-  `--print-hashes` need a corpus name.
+  `--print-hashes` need a corpus name. `--embeddings` is the other way
+  round: it is for a work tree only, and a manifest sets `embeddings = true`
+  instead.
 
 An optional `.codecite.toml` at the repository's root holds settings for it.
 Every key is optional, unknown keys are errors, and committing the file is

@@ -761,10 +761,23 @@ fn with_the_feature_the_flag_embeds_each_chunk_once() {
         ],
     );
 
-    let first = stdout(&codecite(&repo, home, &["index", "--embeddings"]));
+    // Indexed without embeddings, the tree is fresh, but `--if-stale
+    // --embeddings` still finds its chunks lack vectors.
+    let plain = stdout(&codecite(&repo, home, &["index"]));
+    assert!(!plain.contains("embed"), "{plain}");
+    let first = stdout(&codecite(
+        &repo,
+        home,
+        &["index", "--if-stale", "--embeddings"],
+    ));
     assert!(
         first.contains("embeddings: embedded 3, reused 0, embedding "),
         "{first}"
+    );
+    let fresh = codecite(&repo, home, &["index", "--if-stale", "--embeddings"]);
+    assert!(
+        String::from_utf8_lossy(&fresh.stderr).contains("is up to date"),
+        "{fresh:?}"
     );
     let second = stdout(&codecite(&repo, home, &["index", "--embeddings"]));
     assert!(
@@ -774,4 +787,22 @@ fn with_the_feature_the_flag_embeds_each_chunk_once() {
     // Without the flag nothing is embedded and the vectors stay.
     let off = stdout(&codecite(&repo, home, &["index"]));
     assert!(!off.contains("embed"), "{off}");
+}
+
+/// A model that can't be loaded stops the run before the corpus file is
+/// made: here the model cache is a file, so no request is ever made.
+#[cfg(feature = "embeddings")]
+#[test]
+fn a_model_that_cannot_load_leaves_no_corpus_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    fs::create_dir_all(home.join("cache/codecite")).unwrap();
+    fs::write(home.join("cache/codecite/models"), "not a directory").unwrap();
+    let repo = tmp.path().join("app");
+    repo_with(&repo, &[("src/lib.rs", "pub fn validate_token() {}\n")]);
+
+    let refused = stderr(&codecite(&repo, home, &["index", "--embeddings"]));
+    assert!(refused.contains("loading the embedding model"), "{refused}");
+    assert!(!home.join("data/codecite/app.db").exists());
+    assert!(!home.join("data/codecite/app.db.lock").exists());
 }

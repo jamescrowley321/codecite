@@ -20,8 +20,8 @@ use codecite_core::{
     SearchResults, Store, escape_controls, is_corpus_name,
 };
 use codecite_index::{
-    CONFIG_FILE, Clones, Fetcher, Manifest, NamedBy, RepoCorpus, Source, WalkOptions, add_sources,
-    embed_chunks, index_corpus,
+    CONFIG_FILE, Clones, Fetcher, Manifest, NamedBy, RepoCorpus, Source, Switch, WalkOptions,
+    add_sources, embed_chunks, index_corpus,
 };
 use codecite_policy::Policy;
 use codecite_spec::{DiffOptions, DiffResult, Requirements, RequirementsOptions};
@@ -873,10 +873,18 @@ fn run_index(
     }
     let dirs = project_dirs()?;
     let path = dirs.data_dir().join(format!("{corpus}.db"));
-    if if_stale && !needs_index(&path, manifest) {
+    let embed = |manifest: &Manifest| manifest.embeddings || embeddings;
+    if if_stale && !needs_index(&path, manifest, embed(manifest)) {
         eprintln!("codecite: {corpus} is up to date");
         return Ok(());
     }
+    // Loaded before the corpus file is opened, so a first fetch that fails
+    // leaves no empty corpus behind, and the index lock isn't held while
+    // the model downloads. A pass whose reloaded manifest turns embeddings
+    // on loads it then.
+    let models = dirs.cache_dir().join("models");
+    let mut model = Model::default();
+    model.get(corpus, manifest.embeddings, embeddings, &models)?;
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
@@ -914,14 +922,12 @@ fn run_index(
     }
     let fetcher = Fetcher::new(dirs.cache_dir().join("documents"));
     let clones = Clones::new(dirs.cache_dir().join("repos"));
-    let models = dirs.cache_dir().join("models");
-    let mut model = Model::default();
     index_until_settled(
         &mut store,
         if_stale,
         manifest.clone(),
         || reload(corpus, from),
-        |store, manifest| Ok(is_stale(store, manifest)),
+        |store, manifest| Ok(is_stale(store, manifest) || lacks_embeddings(store, embed(manifest))),
         |store, manifest| {
             // Where the run came from is recorded in the run's own
             // transaction, so a corpus never holds a manifest's sources
@@ -952,7 +958,14 @@ fn run_index(
                 &skip,
             )
             .with_context(|| format!("indexing corpus `{corpus}`"))?;
-            summary.embeddings = embed_chunks(store, embedder).with_context(|| {
+            let switch = match (embedder, from) {
+                (Some(model), _) => Switch::On(model),
+                // The manifest is what turns embeddings off; a work tree
+                // run without the flag (a git hook) says nothing either way.
+                (None, IndexFrom::Manifest(_)) => Switch::Off,
+                (None, IndexFrom::WorkTree(_)) => Switch::Untouched,
+            };
+            summary.embeddings = embed_chunks(store, switch).with_context(|| {
                 format!(
                     "embedding corpus `{corpus}`: its index is published, and the chunks \
                      embedded so far are kept for the next run"
@@ -1110,11 +1123,29 @@ fn reload(corpus: &str, from: IndexFrom<'_>) -> anyhow::Result<Manifest> {
 /// missing or can't be read, holds no published run, was last built from
 /// another manifest (a work tree's is its `.codecite.toml`), or a source
 /// is stale by [`Store::staleness`]. Any error reading it counts as stale,
-/// so the index run that follows reports it.
-fn needs_index(path: &Path, manifest: &Manifest) -> bool {
+/// so the index run that follows reports it. With `embed`, a corpus where
+/// any current chunk lacks a vector for the model is stale too.
+fn needs_index(path: &Path, manifest: &Manifest, embed: bool) -> bool {
     match Store::open_read_only(path) {
-        Ok(store) => is_stale(&store, manifest),
+        Ok(store) => is_stale(&store, manifest) || lacks_embeddings(&store, embed),
         Err(_) => true,
+    }
+}
+
+/// The model id this binary embeds with, or `None` built without the
+/// `embeddings` feature.
+#[cfg(feature = "embeddings")]
+const EMBED_MODEL_ID: Option<&str> = Some(codecite_embed::MODEL_ID);
+#[cfg(not(feature = "embeddings"))]
+const EMBED_MODEL_ID: Option<&str> = None;
+
+/// Whether a run that embeds (`embed`) has chunks to embed in `store`: any
+/// current chunk without a vector for this binary's model. An error
+/// reading it counts as yes.
+fn lacks_embeddings(store: &Store, embed: bool) -> bool {
+    match EMBED_MODEL_ID {
+        Some(model) if embed => store.embeddings_missing(model).unwrap_or(true),
+        _ => false,
     }
 }
 

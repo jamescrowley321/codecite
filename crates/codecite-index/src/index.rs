@@ -86,6 +86,21 @@ pub struct Embeddings {
     pub elapsed: Duration,
 }
 
+/// What a run asks of the embedding step.
+#[derive(Clone, Copy)]
+pub enum Switch<'a> {
+    /// Embed with this model, and record it as the corpus's
+    /// ([`Store::embeddings_model`]).
+    On(&'a dyn Embed),
+    /// The manifest turns embeddings off: embed nothing and remove the
+    /// record, so search no longer fuses the vectors that are left.
+    Off,
+    /// Nothing says either way, as a work tree indexed without
+    /// `--embeddings` (a git hook, say): embed nothing and leave the
+    /// record as it is.
+    Untouched,
+}
+
 /// The most texts [`embed_chunks`] hands the model in one call, so the
 /// tokenized batch stays small whatever the corpus's size. The model
 /// splits each call again by its own token budget.
@@ -93,29 +108,33 @@ pub const EMBED_SLICE: usize = 256;
 
 /// The embedding step, run after [`index_corpus`] has published.
 ///
-/// With `embedder`, every current chunk whose embedding input (its path,
+/// With [`Switch::On`], every current chunk whose embedding input (its path,
 /// heading or symbol, and text) has no vector for the embedder's model
 /// is embedded, [`EMBED_SLICE`] texts at a time, and each slice's vectors
 /// are stored in their own transaction, so an interrupted run keeps what
 /// it embedded and the next run embeds only the rest. A text two chunks
-/// share is embedded once.
+/// share is embedded once. The model is then recorded as the corpus's;
+/// [`Switch::Off`] removes that record and [`Switch::Untouched`] leaves it.
 ///
-/// With or without one, vectors whose text no current chunk has are then
+/// Whatever the switch, vectors whose text no current chunk has are then
 /// deleted, so a vector left in the corpus always belongs to a chunk's
 /// current text. Without a model nothing is embedded and the vectors that
-/// still match are kept, so a run with the switch off (a git hook that
-/// leaves out `--embeddings`, say) doesn't throw away what an opted-in run
-/// paid for. A corpus with no vectors is not read at all.
+/// still match are kept, so turning the switch off, or a git hook that
+/// leaves out `--embeddings`, doesn't throw away what an opted-in run paid
+/// for. A corpus with no vectors is not read at all.
 ///
 /// # Errors
 ///
 /// When the store can't be read or written, the model fails, or it returns
 /// another number of vectors than it was given texts. The slices stored
 /// before the error stay.
-pub fn embed_chunks(store: &mut Store, embedder: Option<&dyn Embed>) -> Result<Embeddings> {
+pub fn embed_chunks(store: &mut Store, switch: Switch<'_>) -> Result<Embeddings> {
     store.lock_for_index()?;
     let mut done = Embeddings::default();
-    if let Some(embedder) = embedder {
+    if let Switch::Off = switch {
+        store.set_embeddings_model(None)?;
+    }
+    if let Switch::On(embedder) = switch {
         let started = Instant::now();
         done.on = true;
         let model = embedder.model_id();
@@ -148,6 +167,7 @@ pub fn embed_chunks(store: &mut Store, embedder: Option<&dyn Embed>) -> Result<E
             done.embedded += rows.len();
         }
         done.reused = total - done.embedded;
+        store.set_embeddings_model(Some(model))?;
         done.elapsed = started.elapsed();
     }
     done.removed = store.prune_embeddings()?;
@@ -3879,7 +3899,11 @@ mod tests {
         ) -> IndexSummary {
             let mut summary = self.index(manifest);
             let mut store = Store::open_read_write(&self.path()).unwrap();
-            summary.embeddings = embed_chunks(&mut store, embedder).unwrap();
+            let switch = match embedder {
+                Some(model) => Switch::On(model),
+                None => Switch::Off,
+            };
+            summary.embeddings = embed_chunks(&mut store, switch).unwrap();
             summary
         }
 
@@ -4020,12 +4044,41 @@ mod tests {
             ..Stub::default()
         };
         let mut store = Store::open_read_write(&corpus.path()).unwrap();
-        let err = embed_chunks(&mut store, Some(&stub)).unwrap_err();
+        let err = embed_chunks(&mut store, Switch::On(&stub)).unwrap_err();
         assert!(
             error_chain(&err).contains("vectors for"),
             "{}",
             error_chain(&err)
         );
         assert_eq!(corpus.embedding_rows(), 0);
+    }
+
+    #[test]
+    fn the_corpus_records_the_model_it_was_embedded_with() {
+        let repo = fixture();
+        let m = manifest(vec![local(&repo, Some("app"))]);
+        let corpus = Corpus::new();
+        let model = |corpus: &Corpus| {
+            Store::open_read_only(&corpus.path())
+                .unwrap()
+                .embeddings_model()
+                .unwrap()
+        };
+        corpus.index_embedding(&m, Some(&Stub::default()));
+        assert_eq!(model(&corpus).as_deref(), Some("stub@0"));
+        let rows = corpus.embedding_rows();
+
+        // A work tree indexed without the flag leaves the record.
+        corpus.index(&m);
+        let mut store = Store::open_read_write(&corpus.path()).unwrap();
+        let untouched = embed_chunks(&mut store, Switch::Untouched).unwrap();
+        drop(store);
+        assert!(!untouched.on);
+        assert_eq!(model(&corpus).as_deref(), Some("stub@0"));
+
+        // A manifest without the field removes it, and keeps the vectors.
+        corpus.index_embedding(&m, None);
+        assert_eq!(model(&corpus), None);
+        assert_eq!(corpus.embedding_rows(), rows);
     }
 }

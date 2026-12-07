@@ -7,7 +7,7 @@
 
 use std::collections::HashSet;
 
-use rusqlite::params;
+use rusqlite::{OptionalExtension as _, params};
 use sha2::{Digest as _, Sha256};
 
 use super::Store;
@@ -66,6 +66,46 @@ impl Store {
             [model],
             |row| row.get(0),
         )?)
+    }
+
+    /// The model the corpus was last embedded with, as `meta`'s
+    /// `embeddings_model` records it: set by an index run that embeds,
+    /// removed by one whose manifest turns embeddings off. Search fuses
+    /// dense results only when this is its own model.
+    pub fn embeddings_model(&self) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'embeddings_model'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Records `model` as the one the corpus is embedded with, or with
+    /// `None` removes the record. The vectors are left as they are.
+    pub fn set_embeddings_model(&self, model: Option<&str>) -> Result<()> {
+        match model {
+            Some(model) => self.conn.execute(
+                "INSERT OR REPLACE INTO meta (key, value) VALUES ('embeddings_model', ?1)",
+                [model],
+            )?,
+            None => self
+                .conn
+                .execute("DELETE FROM meta WHERE key = 'embeddings_model'", [])?,
+        };
+        Ok(())
+    }
+
+    /// Whether any current chunk's text has no vector for `model`, so an
+    /// index run with embeddings on has work to do.
+    pub fn embeddings_missing(&self, model: &str) -> Result<bool> {
+        let have = self.embedding_hashes(model)?;
+        Ok(self
+            .chunks_to_embed()?
+            .iter()
+            .any(|(_, hash, _)| !have.contains(hash)))
     }
 
     /// The hashes `model` has a vector for.
@@ -296,6 +336,39 @@ mod tests {
         assert_eq!(store.prune_embeddings().unwrap(), 1);
         assert_eq!(store.embedding_hashes("m").unwrap().len(), 1);
         assert_eq!(store.embedding_hashes("n").unwrap().len(), 1);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_model_record_is_set_read_and_removed() {
+        let (store, _, dir) = store("model-record");
+        assert_eq!(store.embeddings_model().unwrap(), None);
+        store.set_embeddings_model(Some("m@1")).unwrap();
+        assert_eq!(store.embeddings_model().unwrap().as_deref(), Some("m@1"));
+        store.set_embeddings_model(Some("m@2")).unwrap();
+        assert_eq!(store.embeddings_model().unwrap().as_deref(), Some("m@2"));
+        store.set_embeddings_model(None).unwrap();
+        assert_eq!(store.embeddings_model().unwrap(), None);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn missing_vectors_are_found_per_model() {
+        let (mut store, source, dir) = store("missing");
+        // No chunks: nothing is missing.
+        assert!(!store.embeddings_missing("m").unwrap());
+        write(&mut store, source, "fn a() {}\nfn b() {}\n");
+        assert!(store.embeddings_missing("m").unwrap());
+        let chunks = store.chunks_to_embed().unwrap();
+        store
+            .put_embeddings("m", &[(chunks[0].1, vec![1])])
+            .unwrap();
+        assert!(store.embeddings_missing("m").unwrap());
+        store
+            .put_embeddings("m", &[(chunks[1].1, vec![1])])
+            .unwrap();
+        assert!(!store.embeddings_missing("m").unwrap());
+        assert!(store.embeddings_missing("other").unwrap());
         fs::remove_dir_all(&dir).unwrap();
     }
 
