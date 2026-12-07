@@ -18,7 +18,7 @@ answers = ["py/src/py_identity_model/core/jwks_cache.py", "go/pkg/jwks/cache.go"
 [[query]]
 id = "identity-model-d03"
 class = "describe"
-text = "Which code generates the random secret and its SHA-256 hash that prove the same client both started and finished a login?"
+text = "Which code generates the random secret and its hash that prove the same client both started and finished a login?"
 answers = ["py/src/py_identity_model/core/pkce.py", "go/pkg/token/pkce.go", "rust/src/token/pkce.rs"]
 
 [[query]]
@@ -36,7 +36,7 @@ answers = ["go/pkg/dpop/verify.go"]
 [[query]]
 id = "identity-model-d06"
 class = "describe"
-text = "How do we compute the RFC 7638 fingerprint of a sender-constraining key?"
+text = "How do we compute the RFC 7638 fingerprint of the credential that ties requests to their sender?"
 answers = ["py/src/py_identity_model/core/dpop.py", "go/pkg/dpop/key.go"]
 
 [[query]]
@@ -180,7 +180,7 @@ answers = ["py/src/py_identity_model/core/authorize_response.py"]
 [[query]]
 id = "identity-model-d30"
 class = "describe"
-text = "How do we reject a JWT whose signing algorithm doesn't suit the key it is supposed to be signed with?"
+text = "How do we reject a signed assertion whose algorithm doesn't suit the signing material it is supposed to be checked with?"
 answers = ["py/src/py_identity_model/core/parsers.py", "go/pkg/jwt/jwt.go", "rust/src/jwt/mod.rs"]
 
 [[query]]

@@ -108,7 +108,7 @@ answers = ["crates/codecite-core/src/terms.rs"]
 [[query]]
 id = "codecite-d18"
 class = "describe"
-text = "What format is used to point at a range of rows of a file at one revision?"
+text = "What format is used to point at part of a file at one revision?"
 answers = ["crates/codecite-core/src/citation/code.rs", "crates/codecite-core/src/citation.rs"]
 
 [[query]]
@@ -120,7 +120,7 @@ answers = ["crates/codecite-core/src/citation/written.rs"]
 [[query]]
 id = "codecite-d20"
 class = "describe"
-text = "Where are the uppercase obligation terms in an RFC (MUST, SHOULD and so on) detected in a paragraph?"
+text = "Where are the uppercase keywords in an RFC (MUST, SHOULD and so on) detected in a paragraph?"
 answers = ["crates/codecite-core/src/keyword.rs"]
 
 [[query]]
@@ -186,7 +186,7 @@ answers = ["crates/codecite-bench/src/main.rs", "crates/codecite-bench/src/answe
 [[query]]
 id = "codecite-d31"
 class = "describe"
-text = "How does an expected file-level label get satisfied by a cited range of rows inside that file?"
+text = "How does an expected file-level label get satisfied by a cited range of lines inside that file?"
 answers = ["crates/codecite-bench/src/answer.rs"]
 
 [[query]]

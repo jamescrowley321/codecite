@@ -30,7 +30,7 @@ answers = ["scripts/lens-matrix.mjs"]
 [[query]]
 id = "blind-peer-review-d05"
 class = "describe"
-text = "How do we stop a caller-supplied models.json from redirecting the API key to an attacker's host?"
+text = "How do we stop a caller-supplied models.json from redirecting the secret credential to an attacker's host?"
 answers = ["scripts/models-config.mjs"]
 
 [[query]]

@@ -66,7 +66,7 @@ answers = ["backend/app/routers/fga.py"]
 [[query]]
 id = "identity-stack-d11"
 class = "describe"
-text = "Which endpoints let an integration create and revoke long-lived API keys that can be limited to certain workspaces?"
+text = "Which endpoints let an integration create and revoke long-lived API keys that can be limited to certain tenants?"
 answers = ["backend/app/routers/accesskeys.py"]
 
 [[query]]
@@ -102,8 +102,8 @@ answers = ["backend/app/routers/internal.py"]
 [[query]]
 id = "identity-stack-d17"
 class = "describe"
-text = "How do we stop two drift-repair runs against the identity provider from running at the same time?"
-answers = ["backend/app/services/reconciliation.py", "backend/app/routers/reconciliation.py"]
+text = "How do we stop two drift-repair runs against the external login service from running at the same time?"
+answers = ["backend/app/services/reconciliation.py", "backend/app/dependencies/identity.py"]
 
 [[query]]
 id = "identity-stack-d18"
@@ -198,7 +198,7 @@ answers = ["frontend/src/hooks/use-mobile.ts"]
 [[query]]
 id = "identity-stack-d33"
 class = "describe"
-text = "How do parts of the UI get hidden unless the user holds a particular permission in the workspace they are acting in?"
+text = "How do parts of the UI get hidden unless the user holds a particular permission in the tenant they are acting in?"
 answers = ["frontend/src/components/auth/RequirePermission.tsx", "frontend/src/hooks/useRBAC.ts"]
 
 [[query]]

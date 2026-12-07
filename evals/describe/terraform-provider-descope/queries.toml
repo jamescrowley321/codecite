@@ -6,7 +6,7 @@ corpus = "history-terraform-provider-descope"
 [[query]]
 id = "terraform-provider-descope-d01"
 class = "describe"
-text = "How are throttled and 5xx responses from the Descope API repeated, waiting as long as the header in the reply says?"
+text = "How are throttled and 5xx responses from the Descope API retried, waiting as long as the header in the reply says?"
 answers = ["internal/infra/retry.go"]
 
 [[query]]
@@ -60,7 +60,7 @@ answers = ["internal/models/attrs/listattr/match.go"]
 [[query]]
 id = "terraform-provider-descope-d10"
 class = "describe"
-text = "How do we avoid a spurious diff when one side says 90 seconds and the other says 1m30s?"
+text = "How do we avoid a spurious diff when one side says 120 seconds and the other says 2 minutes?"
 answers = ["internal/models/attrs/durationattr/duration.go"]
 
 [[query]]
@@ -84,7 +84,7 @@ answers = ["internal/resources/fgaschema.go"]
 [[query]]
 id = "terraform-provider-descope-d14"
 class = "describe"
-text = "How is SSO configured by creating the configuration slot first, then the type, then reading it back?"
+text = "How is single sign-on configured by creating the configuration slot first, then the type, then reading it back?"
 answers = ["internal/resources/sso.go"]
 
 [[query]]
@@ -132,7 +132,7 @@ answers = ["internal/models/project/authentication/oauth.go"]
 [[query]]
 id = "terraform-provider-descope-d22"
 class = "describe"
-text = "Where are the project-wide enterprise SSO options defined, such as merging users, requiring domain verification and required profile fields?"
+text = "Where are the project-wide enterprise single sign-on options defined, such as merging users, requiring domain verification and required profile fields?"
 answers = ["internal/models/project/authentication/sso.go"]
 
 [[query]]
@@ -174,7 +174,7 @@ answers = ["tools/terragen/schema/schema.go"]
 [[query]]
 id = "terraform-provider-descope-d29"
 class = "describe"
-text = "How does the code generator work out the type name, file name and members of each third-party integration from its definition?"
+text = "How does the code generator work out the type name, output file and members of each third-party integration from its definition?"
 answers = ["tools/terragen/conngen/connector.go", "tools/terragen/conngen/field.go"]
 
 [[query]]
