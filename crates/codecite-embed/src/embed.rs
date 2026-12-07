@@ -12,9 +12,11 @@ use crate::{Error, ModelSpec, Result};
 /// question lands near the passages that answer it.
 pub const QUERY_PREFIX: &str = "Represent this sentence for searching relevant passages: ";
 
-/// The most tokens one batch holds, padding included: 16 chunks of the
-/// full 512 tokens, or many more short ones.
-pub const TOKEN_BUDGET: usize = 8_192;
+/// The most tokens one batch holds, padding included: 4 chunks of the full
+/// 512 tokens, or many more short ones. Measured against 4,096 and 8,192 on
+/// the spike's 300 chunks, it was as fast and peaked at about a third of
+/// 8,192's memory (see the crate's README).
+pub const TOKEN_BUDGET: usize = 2_048;
 
 /// The pinned model, loaded and ready to embed. Build it with
 /// [`crate::load`].
@@ -23,6 +25,7 @@ pub struct Embedder {
     tokenizer: Tokenizer,
     device: Device,
     dim: usize,
+    token_budget: usize,
 }
 
 impl std::fmt::Debug for Embedder {
@@ -63,7 +66,16 @@ impl Embedder {
             tokenizer,
             device,
             dim: spec.dim,
+            token_budget: TOKEN_BUDGET,
         })
+    }
+
+    /// The same model with batches of at most `tokens` tokens, padding
+    /// included, in place of [`TOKEN_BUDGET`]: fewer trade memory for
+    /// speed. A text longer than the budget still runs, alone.
+    pub fn with_token_budget(mut self, tokens: usize) -> Self {
+        self.token_budget = tokens;
+        self
     }
 
     /// One int8 vector per passage, in order. A text past the model's
@@ -75,7 +87,7 @@ impl Embedder {
             .map_err(Error::Tokenize)?;
         let lengths: Vec<usize> = encodings.iter().map(Encoding::len).collect();
         let mut vectors = vec![Vec::new(); texts.len()];
-        for batch in batches(&lengths, TOKEN_BUDGET) {
+        for batch in batches(&lengths, self.token_budget) {
             let batch_encodings: Vec<&Encoding> = batch.iter().map(|&i| &encodings[i]).collect();
             for (i, vector) in batch.iter().zip(self.run(&batch_encodings)?) {
                 vectors[*i] = vector;
@@ -118,7 +130,7 @@ impl Embedder {
 /// The dot product of two int8 vectors: their cosine similarity times
 /// 127², since both were L2-normalised before quantising.
 pub fn dot(a: &[i8], b: &[i8]) -> i32 {
-    debug_assert_eq!(a.len(), b.len());
+    assert_eq!(a.len(), b.len(), "vectors of different lengths");
     a.iter()
         .zip(b)
         .map(|(&x, &y)| i32::from(x) * i32::from(y))
@@ -184,6 +196,12 @@ mod tests {
         assert_eq!(dot(&[127; 384], &[127; 384]), 127 * 127 * 384);
         assert_eq!(dot(&[-128; 384], &[-128; 384]), 128 * 128 * 384);
         assert_eq!(dot(&[], &[]), 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "vectors of different lengths")]
+    fn dot_refuses_vectors_of_different_lengths() {
+        dot(&[1, 2], &[1]);
     }
 
     #[test]

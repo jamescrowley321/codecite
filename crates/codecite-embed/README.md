@@ -36,7 +36,7 @@ request.
 - Texts are tokenized with the pinned `tokenizer.json` and truncated to 512
   tokens; an empty text embeds like any other.
 - Batches are sorted by length and sized so that the padded batch holds at
-  most 8,192 tokens (16 chunks of 512, or many more short ones).
+  most 2,048 tokens (4 chunks of 512, or many more short ones).
 - bge pools by the `[CLS]` token. The vector is L2-normalised and quantised
   to int8 as `round(x * 127)`; `dot` of two vectors is their cosine times
   127².
@@ -59,7 +59,8 @@ same load:
 | candle | 21 | 171.2 |
 | ONNX (spike's fastembed) | 28 | 160.8 |
 
-candle is 1.1 to 1.3 times the ONNX figure here, inside the plan's 2× limit,
+These candle runs used 8,192-token batches; the 2,048 the crate now uses was
+no slower (below). candle is 1.1 to 1.3 times the ONNX figure here, inside the plan's 2× limit,
 and within the spike's own range (100 to 155 s per 1k across the full run at
 load 28 to 46, 242 s per 1k for this sample at load 46). Its int8 vectors
 match the spike's ONNX vectors on all 300 chunks at cosine 0.9997 or more
@@ -68,9 +69,26 @@ match the spike's ONNX vectors on all 300 chunks at cosine 0.9997 or more
 Loading from a warm cache takes about 0.5 s (hashing 127 MiB included); one
 query embeds in about 200 ms at load 20, against the spike's 93 ms median.
 
-Peak memory (`VmHWM`) for loading the model and embedding 64 chunks of 512
-tokens is about 1.22 GiB (1,279,188 KiB); `tests/memory.rs` fails past 1.5
-times that. Most of it is the attention of one full 8,192-token batch.
+### Batch size
+
+The token budget per batch was chosen by running the probe on the same 300
+chunks at three budgets, back to back, twice round, at load 12 to 18
+(`CODECITE_EMBED_BUDGET=<n> probe <cache> texts300.json`; each run is a fresh
+process, so its peak includes loading the model):
+
+| Budget (tokens) | Seconds per 1k chunks, rounds 1 and 2 | Peak RSS (`VmHWM`) |
+| ---: | ---: | ---: |
+| 8,192 | 156.6, 137.7 | 1,247,048 KiB (1.19 GiB) |
+| 4,096 | 149.7, 131.9 | 747,376 KiB (730 MiB) |
+| 2,048 | 132.6, 125.3 | 455,168 KiB (445 MiB) |
+
+The smallest budget was no slower, so `TOKEN_BUDGET` is 2,048: most of the
+memory at 8,192 was the attention of one full batch (16 × 12 heads × 512 ×
+512 floats per score tensor).
+
+Peak memory for loading the model and embedding 64 chunks of 512 tokens
+(`tests/memory.rs`, release build) is now about 430 MiB (440,268 KiB, against
+1,279,188 KiB at 8,192); the test fails past 1.5 times that.
 
 ## Tests
 

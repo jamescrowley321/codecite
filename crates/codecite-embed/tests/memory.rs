@@ -12,7 +12,7 @@ const PEAK_RSS_BOUND_KIB: u64 = PEAK_MEASURED_KIB * 3 / 2;
 
 /// The peak this test measured on Linux x86_64 when the bound was set
 /// (release build, 2026-12-07).
-const PEAK_MEASURED_KIB: u64 = 1_279_188;
+const PEAK_MEASURED_KIB: u64 = 440_268;
 
 /// The process's peak resident set (`VmHWM`), in KiB.
 fn peak_rss_kib() -> u64 {

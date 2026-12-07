@@ -85,9 +85,16 @@ pub const MAX_FILE_SIZE: u64 = 256 * 1024 * 1024;
 /// `codecite_index::download` with [`MAX_FILE_SIZE`]. Once every file is
 /// cached, loading makes no request.
 pub fn load(cache_dir: &Path, fetch: &dyn Fn(&str) -> Result<Vec<u8>>) -> Result<Embedder> {
-    let files = fetch_files(&MODEL, cache_dir, fetch)?;
-    let [config, tokenizer, weights] =
-        <[Vec<u8>; 3]>::try_from(files).unwrap_or_else(|_| unreachable!("MODEL pins three files"));
+    let mut files = fetch_files(&MODEL, cache_dir, fetch)?;
+    let mut take = |name: &str| {
+        let i = MODEL.files.iter().position(|f| f.name == name);
+        std::mem::take(&mut files[i.unwrap_or_else(|| unreachable!("MODEL pins {name}"))])
+    };
+    let (config, tokenizer, weights) = (
+        take("config.json"),
+        take("tokenizer.json"),
+        take("model.safetensors"),
+    );
     Embedder::new(&MODEL, &config, &tokenizer, weights)
 }
 
@@ -276,6 +283,13 @@ mod tests {
             format!("bge-small-en-v1.5@{}", &MODEL.commit[..7])
         );
         assert_eq!((MODEL.dim, MODEL.max_tokens), (384, 512));
+        // `load` takes these three by name.
+        let mut names: Vec<_> = MODEL.files.iter().map(|f| f.name).collect();
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            ["config.json", "model.safetensors", "tokenizer.json"]
+        );
     }
 
     #[test]

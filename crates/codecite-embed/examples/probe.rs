@@ -4,7 +4,8 @@
 //!
 //! Usage: `cargo run --release -p codecite-embed --example probe -- <cache dir> [texts.json [vectors.json]]`
 //! where `texts.json` is a JSON array of strings; `vectors.json`, if given,
-//! receives their int8 vectors.
+//! receives their int8 vectors. `CODECITE_EMBED_BUDGET` sets the batch
+//! token budget; the peak RSS (`VmHWM`) is printed at the end on Linux.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -18,7 +19,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .map_err(codecite_embed::Error::download)
     };
     let start = Instant::now();
-    let model = codecite_embed::load(&cache, &fetch)?;
+    let mut model = codecite_embed::load(&cache, &fetch)?;
+    if let Some(budget) = std::env::var_os("CODECITE_EMBED_BUDGET") {
+        let budget = budget.to_str().ok_or("CODECITE_EMBED_BUDGET")?.parse()?;
+        model = model.with_token_budget(budget);
+    }
     println!("load_s={:.2}", start.elapsed().as_secs_f64());
 
     let start = Instant::now();
@@ -38,11 +43,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let seconds = start.elapsed().as_secs_f64();
         let load = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
         println!(
-            "n={} s_per_1k={:.1} load={} cpus={}",
+            "n={} s_per_1k={:.1} load={} cpus={} peak_rss_kib={}",
             texts.len(),
             seconds / texts.len() as f64 * 1000.0,
             load.split_whitespace().next().unwrap_or("?"),
             std::thread::available_parallelism().map_or(0, |n| n.get()),
+            std::fs::read_to_string("/proc/self/status")
+                .ok()
+                .and_then(|s| s
+                    .lines()
+                    .find(|l| l.starts_with("VmHWM:"))
+                    .map(str::to_owned))
+                .and_then(|l| l.split_whitespace().nth(1).map(str::to_owned))
+                .unwrap_or_else(|| "?".into()),
         );
         if let Some(out) = args.next() {
             std::fs::write(out, serde_json::to_vec(&vectors)?)?;
