@@ -47,7 +47,7 @@ from inspect_ai.scorer import Score, Target, accuracy, scorer, stderr
 from inspect_ai.solver import Generate, TaskState, solver
 from inspect_ai.util import OutputLimitExceededError, sandbox, store
 
-from codecite_evals import assist, claude_code, config, plugin, scrub
+from codecite_evals import agents_md, assist, claude_code, config, plugin, scrub
 
 ARMS = {"both": ("baseline", "codecite"), "baseline": ("baseline",)}
 PROJECT = "/work/project"
@@ -297,7 +297,7 @@ def ab_task(task_id: str, arms: str = "ab", corpus: str = "") -> Task:
             )
             for label, condition in config.ARMS[arms]
         ],
-        solver=[condition_to_store(), *([corpus_staged(size)] if size else []), coding_agent()],
+        solver=[condition_to_store(), *([corpus_staged(size)] if size else []), agents_md_staged(), coding_agent()],
         scorer=hidden_tests_and_checks(task_id),
         sandbox=("docker", str(config.COMPOSE)),
     )
@@ -310,7 +310,7 @@ def pi_command(condition: str, prompt: str) -> list[str]:
     its hook's."""
     if condition == "plugin":
         raise ValueError("the plugin arm has no pi version until the pi package lands (spec step 3)")
-    if condition == "codecite":
+    if condition in ("codecite", "agents-md"):
         flags, tools = [*PI_FLAGS, "-e", "builtin:mcp"], [*PI_TOOLS, *CODECITE_TOOLS]
     elif condition == "codegraph":
         flags, tools = [*PI_FLAGS, "-e", "builtin:mcp"], [*PI_TOOLS, *CODEGRAPH_TOOLS]
@@ -365,6 +365,22 @@ def corpus_staged(size: str):
 
 
 @solver
+def agents_md_staged():
+    """The agents-md arm's section and import in the project's AGENTS.md and
+    CLAUDE.md, before the agent starts; every other arm is left as it is."""
+
+    async def solve(state: TaskState, generate: Generate) -> TaskState:
+        if state.metadata["condition"] == "agents-md":
+            for cmd in agents_md.stage_agents_md(PROJECT):
+                res = await sandbox().exec(["sh", "-c", cmd])
+                if not res.success:
+                    raise RuntimeError(f"failed to stage AGENTS.md: {res.stderr}")
+        return state
+
+    return solve
+
+
+@solver
 def condition_to_store():
     """Hand the sample's condition to the agent, which sees only its messages."""
 
@@ -394,7 +410,7 @@ async def prepare_arm(sb, condition: str, mcp_path: str, mcp_config: dict) -> di
     its hook (codecite kept, but off PATH), give the plugin arm the plugin
     (codecite on PATH, with its corpus), or give the codecite/codegraph arm
     the agent's MCP config, and return the arm's base env."""
-    if condition in ("codecite", "codegraph"):
+    if condition in ("codecite", "codegraph", "agents-md"):
         await sb.write_file(mcp_path, json.dumps(mcp_config, indent=2))
     # Every other arm loses CodeGraph, its config, and every `.codegraph/`
     # index, so the arms differ only by the tool under test.
@@ -408,7 +424,7 @@ async def prepare_arm(sb, condition: str, mcp_path: str, mcp_config: dict) -> di
             raise RuntimeError(f"failed to remove codegraph: {res.stderr}")
     # Preserve assist's off-PATH codecite binary and the plugin arm's codecite
     # on PATH; every other non-codecite arm loses it.
-    if condition not in ("codecite", "assist", "plugin"):
+    if condition not in ("codecite", "agents-md", "assist", "plugin"):
         res = await sb.exec(STRIP_CODECITE)
         if res is not None and not res.success:
             raise RuntimeError(f"failed to remove codecite: {res.stderr}")
@@ -418,7 +434,7 @@ async def prepare_arm(sb, condition: str, mcp_path: str, mcp_config: dict) -> di
     elif condition == "plugin":
         for path, text in plugin.files().items():
             await sb.write_file(path, text)
-    first = {"codecite": "/opt/codecite/bin:", "codegraph": "/opt/codegraph/bin:", "plugin": "/opt/codecite/bin:"}.get(condition, "")
+    first = {"codecite": "/opt/codecite/bin:", "agents-md": "/opt/codecite/bin:", "codegraph": "/opt/codegraph/bin:", "plugin": "/opt/codecite/bin:"}.get(condition, "")
     path = first + "/usr/local/bin:/usr/bin:/bin"
     # The plugin arm drops --strict-mcp-config, so the account's claude.ai
     # connectors are switched off here instead.

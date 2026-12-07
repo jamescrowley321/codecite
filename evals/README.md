@@ -501,6 +501,8 @@ on CI, dispatch with `arms: assist`.
 
 `-T arms=plugin` runs baseline against a `plugin` arm: Claude Code with the codecite plugin (`plugins/codecite`: the skill, the MCP server and the session-start hook) loaded with `--plugin-dir /opt/codecite-plugin`. `src/codecite_evals/plugin.py` copies the plugin's files into the sandbox. `codecite` stays on `PATH`, since the plugin's MCP server and hook run it, and `CODECITE_CORPUS=eval` names the corpus. The prompt is baseline's: the skill and the session note are the plugin's own. On CI, dispatch with `arms: plugin`.
 
+`-T arms=channels` runs baseline against four ways of telling the agent about codecite: `codecite` (the prompt note), `agents-md`, `assist` and `plugin`. The `agents-md` arm runs like `codecite` (binary on `PATH`, MCP config) with no note in the prompt; instead a solver appends `agents-md/codecite.md` to the project's `AGENTS.md` and makes `CLAUDE.md` import it with `@AGENTS.md`. pi reads `AGENTS.md` itself.
+
 ## The tools arms
 
 `ARMS=tools inspect/panel.sh quick` logs to `inspect/logs/<tier>-tools/<task>/`;

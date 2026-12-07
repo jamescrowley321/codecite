@@ -68,7 +68,7 @@ def test_the_arms_differ_only_by_the_note_at_every_size():
 
 def test_a_size_dial_task_checks_the_staged_size_before_the_agent():
     solvers = task.ab_task(TASK, "baseline", "l").solver
-    assert len(solvers) == 3
+    assert len(solvers) == 4
 
 
 class StagedSandbox:

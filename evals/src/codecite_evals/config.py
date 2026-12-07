@@ -26,6 +26,15 @@ ARMS = {
     "assist": (("baseline", "baseline"), ("assist", "assist")),
     # Claude Code with the codecite plugin installed (plugin.py).
     "plugin": (("baseline", "baseline"), ("plugin", "plugin")),
+    # Five ways to put codecite in front of the agent: none, the prompt note,
+    # the repository's own AGENTS.md (agents_md.py), the hook, the plugin.
+    "channels": (
+        ("baseline", "baseline"),
+        ("codecite", "codecite"),
+        ("agents-md", "agents-md"),
+        ("assist", "assist"),
+        ("plugin", "plugin"),
+    ),
     # A third arm for another tool: baseline, codecite and codegraph in one
     # run, so the two tools meet the same host and the same noise.
     "tools": (("baseline", "baseline"), ("codecite", "codecite"), ("codegraph", "codegraph")),
