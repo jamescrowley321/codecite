@@ -13,4 +13,7 @@ benchmark's.
   reads every answer file at the pinned commit and exits non-zero, listing each
   query whose text uses a word (four letters or more, split on case changes,
   `_`, `-`, `.` and `/`) found in the identifiers or paths of its answers. A
-  query that leaks must be reworded to paraphrase.
+  query that leaks must be reworded to paraphrase. The read covers whole
+  files, comments too, so common function words (`what`, `does`, `into`,
+  `each`, ...) are exempt; every content word is checked. A missing answer
+  file or clone also fails the check.

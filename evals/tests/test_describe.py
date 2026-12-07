@@ -98,3 +98,8 @@ def test_check_fails_on_a_missing_answer_file_or_clone(tmp_path, capsys):
     out = capsys.readouterr().out
     assert status == 1
     assert "r typo: missing clone" in out
+
+
+def test_function_words_found_in_a_file_do_not_leak():
+    files = {"src/a.rs": "// what does it do with each of them, into the whole\nfn run() {}"}
+    assert describe.leaks("what does it do with each of them, into the whole?", files) == []

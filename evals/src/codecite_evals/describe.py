@@ -21,11 +21,24 @@ import tomllib
 from pathlib import Path
 
 MIN_WORD = 4
-# Plain English that identifiers use all the time; naming one of these gives
-# nothing away.
+# Plain English that identifiers and comments use all the time; naming one of
+# these gives nothing away. The checker reads whole files, comments included,
+# so function words (pronouns, prepositions, auxiliaries, light verbs) must be
+# free or no natural question could pass. Content words stay checked.
 ALLOWED = {
     "where", "which", "value", "when", "with", "from", "that", "this", "user",
     "file", "code", "data", "list", "name", "type", "test", "error",
+    "what", "does", "into", "each", "their", "they", "them", "there", "then",
+    "than", "over", "only", "back", "also", "here", "have", "been", "were",
+    "will", "would", "could", "should", "must", "might", "about", "after",
+    "before", "other", "such", "some", "more", "most", "many", "much", "very",
+    "just", "like", "make", "makes", "made", "uses", "used", "using", "same",
+    "every", "both", "once", "again", "being", "those", "these", "your",
+    "while", "whether", "because", "between", "under", "within", "without",
+    "onto", "upon", "through", "against", "around", "across", "until", "still",
+    "even", "ever", "never", "always", "need", "needs", "want", "gets", "goes",
+    "take", "takes", "give", "gives", "tell", "know", "come", "comes", "long",
+    "look", "something", "anything", "everything", "whole", "else",
 }  # fmt: skip
 
 TOKEN = re.compile(r"[A-Za-z0-9_]+")
