@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Starts run.sh detached as a user unit with a unique name, logging to
-# experiments/agent-channels/run-<timestamp>.log (gitignored). RETRY and
+# experiments/agent-channels/run-<timestamp>.log (gitignored). RETRY, EPOCHS and
 # TASKS in the environment pass through.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 stamp=$(date +%Y%m%d-%H%M%S)
 unit="agent-channels-$stamp"
 env_args=()
-for v in RETRY TASKS; do
+for v in RETRY TASKS EPOCHS; do
   [[ -n "${!v:-}" ]] && env_args+=(-E "$v=${!v}")
 done
 systemd-run --user --unit "$unit" --collect \
