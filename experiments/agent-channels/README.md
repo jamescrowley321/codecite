@@ -26,17 +26,18 @@ interval, are in `results/`.
 ### Did the agent call codecite?
 
 A run counts when the agent called codecite itself: an MCP tool or the
-binary in Bash. For `assist` that is the agent's own call, not the hook.
+binary in Bash. For `assist` that is the agent's own call, not the hook,
+and it is 0 by design: that arm has no binary on PATH and no MCP server.
 Pooled over the three tasks where use can be measured (15 runs per cell):
 
 | Model | baseline | codecite | agents-md | assist | plugin |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Haiku | 0/15 | 12/15 | 11/15 | 0/15 | 10/15 |
-| Sonnet | 0/15 | 0/15 | 0/15 | 0/15 | 0/15 |
-| Opus | 0/15 | 0/15 | 0/15 | 0/15 | 0/15 |
+| Haiku | 0/15 | 12/15 | 11/15 | 0/15 (by design) | 10/15 |
+| Sonnet | 0/15 | 0/15 | 0/15 | 0/15 (by design) | 0/15 |
+| Opus | 0/15 | 0/15 | 0/15 | 0/15 (by design) | 0/15 |
 
 - **Sonnet and Opus never called codecite**, whichever way they were told.
-  This matches the kernel question eval (Sonnet 1 of 18 runs, Opus 0 of 18).
+  This matches the kernel question eval (Sonnet 1 of 18 questions, Opus 0 of 18).
 - **Haiku did**, about equally under the prompt note, `AGENTS.md` and the
   plugin (10 to 12 of 15).
 - **The assist hook fired in every `assist` run** (60 of 60), so every model
@@ -45,7 +46,8 @@ Pooled over the three tasks where use can be measured (15 runs per cell):
   codecite's own CLI, so agents run the binary they build and edit help text
   that names `codecite`, and the counter counts both: baseline "uses"
   codecite in 3 to 5 of 5 runs. The only clean signal there is the MCP
-  tools, which Haiku's `codecite` arm called in 2 of 5 runs. That repository
+  tools, which Haiku's `codecite` arm called in 2 of 5 runs and Haiku's
+`plugin` arm in 1 (one `context` call). That repository
   also has an `AGENTS.md` of its own, so the `agents-md` arm adds to existing
   guidance there instead of being the only guidance.
 
@@ -91,9 +93,11 @@ is inflated, as above):
 | | Sonnet | 5 · 5 | 5 · 5 | 5 · 4 | 5 · 5 | 5 · 5 |
 | | Opus | 4 · 4 | 4 · 5 | 4 · 5 | 5 · 5 | 3 · 5 |
 
-- **No arm moves pass rate in a way 5 epochs can show.** Every gated pair
-  (`codecite` and `assist` against baseline) is "no loss". The starred
-  pass-rate gaps between arms don't follow codecite use. Haiku's `agents-md`
+- **No arm moves pass rate in a way 5 epochs can show.** All 12 `assist`
+  pairs and the 5 measured `codecite` pairs are "no loss"; `codecite`
+  against baseline wasn't measured in 7 of 12 cells because the agent never
+  called it. 4 of the 120 pairwise comparisons have a starred pass-rate
+  interval, and those gaps don't follow codecite use. Haiku's `agents-md`
   passed 1 of 5 on the Terraform task against 5 of 5 for `codecite` and
   `plugin`; its four failures split two with codecite, two without, and the
   other two arms used it in nearly every run and passed. On
@@ -101,10 +105,16 @@ is inflated, as above):
   under `codecite` and 1 of 5 under `plugin`, and called codecite in none of
   those runs. Arms that never touched codecite swing from 20% to 100% on the
   same task: that is the noise at this depth.
+- **`agents-md` may cost pass rate of its own.** Its treatment is the
+  instruction file it adds, not codecite use, and it has the lowest pooled
+  pass rate for Haiku (10/20) and Sonnet (16/20 against baseline's 20/20,
+  with no codecite calls), though the highest for Opus (20/20). The extra
+  instruction file can't be ruled out as a cause at this depth (Sonnet's
+  16/20 against 20/20 is p≈0.1).
 - **The plugin costs tokens whether or not it is used.** It has the highest
   median tokens for every model (Haiku +38%, level with `agents-md`; Sonnet
-  +54%; Opus +55% over baseline, pooled), though Sonnet and Opus never called codecite under it. Its skill
-  and hooks add context to every run.
+  +54%; Opus +55% over baseline, pooled), though Sonnet and Opus never
+  called codecite under it. Its skill and hooks add context to every run.
 - **Assist costs about nothing.** Its median tokens are within a few
   percent of baseline for all three models, though it adds codecite's
   results to every run.
@@ -143,16 +153,25 @@ Half a thousand to two thousand tokens a run, small against runs of
 - **Assist is the only channel that reaches every model.** It puts
   codecite's results in front of the agent on every run, with no change in
   tokens or pass rate this run can see.
-- **Rerun `assist` with embeddings.** It meets the spec's rule, "the arm that
-  gets codecite used most without losing on pass rate", and its results are
-  the ones an embedding ranking would change for every model, not only Haiku.
-  If a second arm is wanted, `codecite` (the prompt note) is the one for
-  Haiku; `agents-md` matches it on use and the plugin adds tokens without
+- **Rerun `assist` with embeddings**, because it is the only channel that
+  reaches Sonnet and Opus. Its premises, stated plainly:
+  - It "gets codecite used most" (the spec's rule) only because the hook
+    firing counts as use, which is 60 of 60 by construction. Nothing here
+    measured whether agents acted on what the hook added.
+  - The hook's queries are the agent's own grep and glob patterns
+    (identifiers, regexes), where embeddings may help least.
+  - So the rerun tests whether a better ranking changes what the hook adds,
+    and whether that changes pass rate, tokens or time. A null result is
+    possible.
+- If a second arm is wanted, `codecite` (the prompt note) is the one for
+  Haiku. `agents-md` matches it on use, but its own instruction file can't be
+  ruled out as costing pass rate (above); the plugin adds tokens without
   adding use.
 - **No extra 5-epoch rerun.** The plan reruns an arm whose use differs from
   `codecite`'s or whose pass rate moves at 5 epochs. This quick tier already
-  ran 5 epochs, and the pass-rate gaps above sit in arms that didn't use
-  codecite, so a rerun at the same depth would only resample the noise.
+  ran 5 epochs, and the pass-rate gaps above don't follow codecite use, so a
+  rerun at the same depth would mostly resample the noise. Settling the
+  `agents-md` question needs more epochs than this run had.
 
 Limits:
 

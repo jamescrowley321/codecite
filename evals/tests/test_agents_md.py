@@ -7,7 +7,7 @@ from codecite_evals import agents_md, claude_code, config, task
 
 def stage(repo, times=1):
     for _ in range(times):
-        subprocess.run(["bash", "-c", " && ".join(agents_md.stage_agents_md(str(repo)))], check=True)
+        subprocess.run(["sh", "-c", " && ".join(agents_md.stage_agents_md(str(repo)))], check=True)
 
 
 def test_the_section_is_appended_to_an_existing_agents_md_once(tmp_path):
@@ -76,6 +76,6 @@ def test_claude_code_gets_the_mcp_config_in_the_agents_md_arm():
     assert "--mcp-config" in cmd and claude_code.MCP in cmd
 
 
-def test_pi_runs_the_agents_md_arm_like_codecite_and_reads_agents_md_itself():
+def test_pi_runs_the_agents_md_arm_with_the_same_command_as_the_codecite_arm():
     cmd = task.pi_command("agents-md", "p")
     assert cmd == task.pi_command("codecite", "p")
