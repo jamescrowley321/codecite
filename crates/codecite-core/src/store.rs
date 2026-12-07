@@ -62,6 +62,8 @@ pub use staleness::{Answer, Staleness};
 mod run;
 pub use run::{FTS_TOKENIZER, IndexRun, RunCounts};
 
+mod embedding;
+
 mod write;
 pub use write::{ChunkRecord, DocumentRecord, SourceRecord, StoredDocument, SymbolRecord};
 
@@ -194,6 +196,12 @@ const MIGRATIONS: &[Migration] = &[
     // has them reads the same.
     Migration {
         sql: include_str!("../migrations/0019_drop_license.sql"),
+        read_compatible: true,
+    },
+    // Adds `embedding`, the opt-in embedding index. No query reads it unless
+    // embeddings are on, so an older file reads the same.
+    Migration {
+        sql: include_str!("../migrations/0020_embedding.sql"),
         read_compatible: true,
     },
 ];
@@ -2259,6 +2267,38 @@ mod tests {
             .unwrap();
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].citation, "app@abc:src/lib.rs#L1");
+        drop(store);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_migration_adds_the_embedding_table_to_an_old_corpus() {
+        let dir = scratch("v19-embedding");
+        let path = dir.join("corpus.db");
+        raw(&path)
+            .execute_batch(&format!(
+                "{}
+                 INSERT INTO meta (key, value) VALUES ('schema_version', '19'),
+                   ('indexed_at', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), ('max_age_days', '30');
+                 INSERT INTO source (id, name, kind, url, revision, indexed_at)
+                   VALUES (1, 'app', 'local', '/src/app', 'abc', 'then');",
+                up_to(19)
+            ))
+            .unwrap();
+        assert!(!table_names(&raw(&path)).contains(&"embedding".to_string()));
+
+        let store = Store::open_read_write(&path).unwrap();
+        assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
+        assert_eq!(
+            table_columns(&store.conn, "embedding"),
+            ["chunk_sha256", "model", "vector"]
+        );
+        assert!(!store.has_embeddings("m").unwrap());
+        let sources: i64 = store
+            .conn
+            .query_row("SELECT count(*) FROM source", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(sources, 1);
         drop(store);
         fs::remove_dir_all(&dir).unwrap();
     }
