@@ -19,8 +19,10 @@ benchmark's.
   and `var (` groups) on a line that is not a comment, (ii) consecutive words
   join into a compound identifier (one with `_` or a case change, comments
   included) or a definition name, so "refresh token" leaks if `refresh_token` or
-  `RefreshToken` is there, or (iii) the query names a labelled file's stem, as
-  one word or as joined words. A lone word that is only a part of a compound, a
-  directory name, prose in a comment and the common function words (`what`,
-  `does`, `into`, ...) are free. A missing answer file or clone also fails the
-  check.
+  `RefreshToken` is there, and "api key" or "SHA-256" leak the same way, whatever
+  the length of the parts (the joined form must be four characters or more), or
+  (iii) the query names a labelled file's stem, as one word of any length
+  (`sso` for `sso.go`) or as joined words. A lone word that is only a part of a
+  compound, a directory name, prose in a comment and the common function words
+  (`what`, `does`, `into`, ...) are free. A missing answer file or clone also
+  fails the check.

@@ -20,7 +20,9 @@ def test_consecutive_words_that_join_into_a_compound_identifier_leak():
 
 
 def test_plain_english_and_short_words_do_not_leak():
-    files = {"src/a.py": "def get_the_value(): pass"}
+    # Changed by round 3: a join leaks whenever it is in the vocabulary, so the
+    # file here no longer holds `get_the_value`.
+    files = {"src/a.py": "def get_value(): pass"}
     assert describe.leaks("where do we get the value from the user?", files) == []
 
 
@@ -148,3 +150,16 @@ def test_generic_impl_and_go_grouped_declarations_name_their_definitions():
     assert describe.leaks("what is the throttle?", {"a.go": go}) == ["throttle"]
     assert describe.leaks("what is the limiter?", {"a.go": go}) == ["limiter"]
     assert describe.leaks("what is the paperwork?", {"a.go": go}) == []
+
+
+def test_short_file_stems_leak_at_any_length():
+    assert describe.leaks("How is SSO configured?", {"internal/resources/sso.go": ""}) == ["sso"]
+    assert describe.leaks("what does the JWT do?", {"go/pkg/jwt/jwt.go": ""}) == ["jwt"]
+    assert describe.leaks("what is the key for?", {"go/pkg/dpop/key.go": ""}) == ["key"]
+
+
+def test_joins_of_short_or_common_words_leak_when_the_joined_form_is_in_the_files():
+    assert describe.leaks("how is an api key made?", {"a.ts": "const apiKey = 1;"}) == ["api key"]
+    assert describe.leaks("where is the user name?", {"a.py": "user_name = 1"}) == ["user name"]
+    assert describe.leaks("which SHA-256 is used?", {"a.py": "def sha256(): ..."}) == ["sha 256"]
+    assert describe.leaks("what is the api for?", {"a.ts": "const apiKey = 1;"}) == []

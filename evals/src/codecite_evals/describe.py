@@ -97,6 +97,16 @@ def definition_names(text: str) -> list[str]:
     return names
 
 
+def file_stems(files: dict[str, str]) -> set[str]:
+    """The stem of each labelled file (`sso` for `internal/resources/sso.go`), separators removed."""
+    stems = set()
+    for path in files:
+        name = path.rsplit("/", 1)[-1]
+        stems.add(norm(name.rsplit(".", 1)[0] if "." in name else name))
+    stems.discard("")
+    return stems
+
+
 def label_vocabulary(files: dict[str, str]) -> set[str]:
     """What a query may not say, each with its separators removed and lower-cased.
 
@@ -106,10 +116,8 @@ def label_vocabulary(files: dict[str, str]) -> set[str]:
     stem) or with consecutive words that join into it. A lone word that is only
     a part of a compound, or a directory name, is not in it.
     """
-    vocabulary: set[str] = set()
-    for path, text in files.items():
-        stem = path.rsplit("/", 1)[-1].rsplit(".", 1)[0] if "." in path.rsplit("/", 1)[-1] else path.rsplit("/", 1)[-1]
-        vocabulary.add(norm(stem))
+    vocabulary: set[str] = file_stems(files)
+    for text in files.values():
         vocabulary.update(norm(ident) for ident in TOKEN.findall(text) if is_compound(ident))
         vocabulary.update(norm(name) for name in definition_names(text))
     vocabulary.discard("")
@@ -123,6 +131,7 @@ def free(word: str) -> bool:
 def leaks(text: str, files: dict[str, str]) -> list[str]:
     """The names in `text` that a labelled file's identifiers, definitions or file stems have."""
     vocabulary = label_vocabulary(files)
+    stems = file_stems(files)
     found: list[str] = []
 
     def report(name: str) -> None:
@@ -137,15 +146,17 @@ def leaks(text: str, files: dict[str, str]) -> list[str]:
         if len(norm(token)) >= MIN_WORD and not (len(pieces) == 1 and free(pieces[0])) and norm(token) in vocabulary:
             report(token.lower())
             reported_tokens.add(index)
+        elif len(norm(token)) >= 2 and norm(token) in stems and norm(token) not in ALLOWED:
+            report(token.lower())
+            reported_tokens.add(index)
     for start in range(len(flat)):
         for end in range(start + 2, min(len(flat), start + MAX_JOIN) + 1):
             window = flat[start:end]
             if len({index for index, _ in window}) == 1 and window[0][0] in reported_tokens:
                 continue
             pieces = [piece for _, piece in window]
-            if all(free(piece) for piece in pieces):
-                continue
-            if "".join(pieces) in vocabulary:
+            joined = "".join(pieces)
+            if len(joined) >= MIN_WORD and joined in vocabulary:
                 report(" ".join(pieces))
     return found
 
