@@ -441,9 +441,10 @@ const MODEL_ID: &str = "bge-small-en-v1.5@5c38ec7";
 /// with embeddings on does.
 fn embed_demo(demo: &Demo) {
     let store = codecite_core::Store::open_read_write(&demo.db()).unwrap();
-    let rows: Vec<([u8; 32], Vec<i8>)> = store
-        .chunks_to_embed()
-        .unwrap()
+    let chunks = store.chunks_to_embed().unwrap();
+    let hashes: Vec<(i64, [u8; 32])> = chunks.iter().map(|(id, h, _)| (*id, *h)).collect();
+    store.set_embed_hashes(&hashes).unwrap();
+    let rows: Vec<([u8; 32], Vec<i8>)> = chunks
         .into_iter()
         .map(|(_, hash, _)| (hash, vec![1; 384]))
         .collect();

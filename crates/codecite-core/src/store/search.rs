@@ -119,11 +119,15 @@ pub struct SearchQuery<'a> {
     pub limit: u32,
     /// Search an index older than its maximum age instead of refusing it.
     pub allow_stale: bool,
-    /// The query's vector from the model the corpus was embedded with,
-    /// which fuses a dense ranking with BM25's ([`rrf`]). Without it, or
-    /// when the corpus records no embedding model, search is BM25 alone.
-    /// [`Store::search_with_model`] sets it when the corpus has vectors
-    /// for its model.
+    /// The query's vector, which fuses a dense ranking with BM25's
+    /// ([`rrf`]) against the vectors of the model the corpus records
+    /// ([`Store::embeddings_model`]). Without it, or when the corpus
+    /// records no model, search is BM25 alone.
+    ///
+    /// The caller must embed the query with that recorded model: search
+    /// checks only each vector's length, so a vector from another model of
+    /// the same width ranks by meaningless dot products. Prefer
+    /// [`Store::search_with_model`], which checks the model and sets it.
     pub dense: Option<&'a [i8]>,
 }
 
@@ -336,7 +340,7 @@ impl Store {
         self.check_fresh(query.allow_stale)?;
         let names = self.boosted_names(query.text)?;
         let model = match query.dense {
-            Some(_) => self.embeddings_model()?,
+            Some(_) => self.dense_model()?,
             None => None,
         };
         let mut results = match (query.dense, model) {
@@ -363,7 +367,7 @@ impl Store {
             return self.search(query);
         };
         let id = model.model_id();
-        if self.embeddings_model()?.as_deref() != Some(id) || !self.has_embeddings(id)? {
+        if self.dense_model()?.as_deref() != Some(id) || !self.has_embeddings(id)? {
             return self.search(query);
         }
         // What `search` refuses, it refuses before the model is loaded.
@@ -376,6 +380,16 @@ impl Store {
             }),
             Err(_) => self.search(query),
         }
+    }
+
+    /// The model whose vectors the dense ranking reads: the one the corpus
+    /// records, when its schema has the chunk hashes the ranking joins on
+    /// (a file at an older, read-compatible schema has none).
+    fn dense_model(&self) -> Result<Option<String>> {
+        if self.schema_version()? < super::EMBED_HASH_VERSION {
+            return Ok(None);
+        }
+        self.embeddings_model()
     }
 
     /// The best `query.limit` chunks by the fusion of BM25's ranking and
@@ -782,14 +796,12 @@ impl Store {
 }
 
 /// Registers codecite's SQL functions, once per connection:
-/// `codecite_role_weight(path, source_kind, has_text)`,
-/// `codecite_name_key(name)`, `codecite_lines(text, start, end)` and
-/// `codecite_embed_hash(path, name, text)`. Search reads the stored
-/// `document.role_weight` and `symbol.name_key` instead (#251), so no query
-/// of codecite's calls the first two; they compute the stored values for ad
-/// hoc SQL. The role weight is the path convention's: a source whose
-/// manifest gives role globs stores weights this function does not know
-/// (#300).
+/// `codecite_role_weight(path, source_kind, has_text)` and
+/// `codecite_name_key(name)`. Search reads the stored `document.role_weight`
+/// and `symbol.name_key` instead (#251), so no query of codecite's calls
+/// these two; they compute the stored values for ad hoc SQL. The role
+/// weight is the path convention's: a source whose manifest gives role
+/// globs stores weights this function does not know (#300).
 pub(super) fn register_functions(conn: &Connection) -> rusqlite::Result<()> {
     conn.create_scalar_function(
         "codecite_role_weight",
@@ -822,22 +834,6 @@ pub(super) fn register_functions(conn: &Connection) -> rusqlite::Result<()> {
             };
             let (start, end): (u32, u32) = (ctx.get(1)?, ctx.get(2)?);
             Ok(super::lines::line_span(text, start, end).map(str::to_owned))
-        },
-    )?;
-    // `codecite_embed_hash(path, name, text)`: the hash a chunk's vector is
-    // stored under, as `chunks_to_embed` computes it. The dense ranking
-    // ([`DENSE`]) looks vectors up by it.
-    conn.create_scalar_function(
-        "codecite_embed_hash",
-        3,
-        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
-        |ctx| {
-            let path: String = ctx.get(0)?;
-            let name: Option<String> = ctx.get(1)?;
-            let text: Option<String> = ctx.get(2)?;
-            let input =
-                super::embedding::embed_text(&path, name.as_deref(), text.as_deref().unwrap_or(""));
-            Ok(super::embedding::text_hash(&input).to_vec())
         },
     )
 }
@@ -879,21 +875,16 @@ macro_rules! rank_sql {
 /// The dense ranking's candidates: every current chunk that `?2`
 /// (language), `?3` (path glob) and `?4` (only specs, or none) keep, as
 /// phase 1's statements filter them, with its source, path and lines for
-/// ties and the vector model `?1` holds for the text it was embedded as
-/// (`embed_text`), or NULL. The vector is looked up by its primary key, one
-/// chunk at a time, so the scan is over the filtered chunks, never over
-/// the vectors.
-const DENSE: &str = "SELECT c.id, s.name, d.path, c.start_line, c.end_line,
-       (SELECT e.vector FROM embedding e
-        WHERE e.chunk_sha256 = codecite_embed_hash(d.path,
-                coalesce(c.title, sym.display_name),
-                coalesce(c.text, codecite_lines(t.text, c.start_line, c.end_line)))
-          AND e.model = ?1)
+/// ties and model `?1`'s vector for the text it was embedded as, which its
+/// stored `embed_sha256` names. A chunk with no stored hash, or no vector
+/// under it, is not a candidate. `CROSS JOIN` keeps the vectors the inner
+/// loop, looked up by primary key: the scan is over the filtered chunks,
+/// never over the vectors, and reads no text.
+const DENSE: &str = "SELECT c.id, s.name, d.path, c.start_line, c.end_line, e.vector
      FROM chunk c
      JOIN document d ON d.id = c.document_id
      JOIN source s ON s.id = d.source_id
-     LEFT JOIN document_text t ON t.document_id = d.id
-     LEFT JOIN symbol sym ON sym.id = c.symbol_id
+     CROSS JOIN embedding e ON e.chunk_sha256 = c.embed_sha256 AND e.model = ?1
      WHERE s.is_current
        AND (?2 IS NULL OR d.language = ?2)
        AND (?3 IS NULL OR d.path GLOB ?3)
@@ -3098,9 +3089,10 @@ mod tests {
                 None
             }
         };
-        let mut rows: Vec<([u8; 32], Vec<i8>)> = store
-            .chunks_to_embed()
-            .unwrap()
+        let chunks = store.chunks_to_embed().unwrap();
+        let hashes: Vec<(i64, [u8; 32])> = chunks.iter().map(|(id, h, _)| (*id, *h)).collect();
+        store.set_embed_hashes(&hashes).unwrap();
+        let mut rows: Vec<([u8; 32], Vec<i8>)> = chunks
             .into_iter()
             .filter_map(|(_, hash, input)| vector_for(&input).map(|v| (hash, v)))
             .collect();
@@ -3176,6 +3168,9 @@ mod tests {
             .unwrap()
             .collect::<rusqlite::Result<_>>()
             .unwrap();
+        // It reads no text and hashes nothing: each chunk names its vector.
+        assert!(!DENSE.contains("text"), "{DENSE}");
+        assert!(!DENSE.contains("codecite_"), "{DENSE}");
         // The chunks are the outer loop, and no step scans the vectors.
         assert!(
             plan.iter()
@@ -3185,6 +3180,72 @@ mod tests {
         assert!(
             !plan.iter().any(|step| step.starts_with("SCAN e")),
             "{plan:?}"
+        );
+    }
+
+    #[test]
+    fn a_chunk_without_its_embed_hash_has_no_dense_rank() {
+        let (_dir, store) = embedded();
+        store
+            .conn
+            .execute(
+                "UPDATE chunk SET embed_sha256 = NULL
+                 WHERE document_id = (SELECT id FROM document WHERE path = 'web/delta.ts')",
+                [],
+            )
+            .unwrap();
+        let citations: Vec<String> = store
+            .search(&dense_query("nomatch"))
+            .unwrap()
+            .into_iter()
+            .map(|r| r.citation)
+            .collect();
+        assert_eq!(citations.len(), 4, "{citations:?}");
+        assert!(
+            !citations.iter().any(|c| c.contains("delta")),
+            "{citations:?}"
+        );
+
+        // A corpus embedded before chunks stored the hash: BM25 alone.
+        let plain = store.search(&query("widget sprocket")).unwrap();
+        store
+            .conn
+            .execute("UPDATE chunk SET embed_sha256 = NULL", [])
+            .unwrap();
+        assert_eq!(
+            store.search(&dense_query("widget sprocket")).unwrap(),
+            plain
+        );
+    }
+
+    #[test]
+    fn a_corpus_from_before_the_embed_hash_searches_by_bm25() {
+        let (dir, store) = embedded();
+        let plain = store.search(&query("widget sprocket")).unwrap();
+        drop(store);
+        // The file as schema 20 left it: vectors and a model record, but
+        // no `chunk.embed_sha256`. It is read-compatible, so queries open it.
+        let path = dir.path().join("demo.db");
+        let raw = rusqlite::Connection::open(&path).unwrap();
+        raw.execute_batch(
+            "ALTER TABLE chunk DROP COLUMN embed_sha256;
+             UPDATE meta SET value = '20' WHERE key = 'schema_version';",
+        )
+        .unwrap();
+        drop(raw);
+        let store = Store::open_read_only(&path).unwrap();
+        assert!(store.schema_warning().is_some());
+        let model = FakeModel::new(TEST_MODEL);
+        assert_eq!(
+            store
+                .search_with_model(&query("widget sprocket"), Some(&model))
+                .unwrap(),
+            plain
+        );
+        assert_eq!(model.calls(), 0, "the model isn't loaded for it");
+        assert_eq!(
+            store.search(&dense_query("widget sprocket")).unwrap(),
+            plain
         );
     }
 

@@ -98,9 +98,43 @@ impl Store {
         Ok(())
     }
 
-    /// Whether any current chunk's text has no vector for `model`, so an
+    /// Stores each chunk's embed hash, `(chunk ID, hash of its
+    /// [`embed_text`])` as [`Store::chunks_to_embed`] returns them, in
+    /// `chunk.embed_sha256`, where search joins it to the vectors. An index
+    /// run that embeds sets it for every current chunk; a chunk written
+    /// since has none, and no dense rank, until the next such run. Rows
+    /// that already hold the hash are not written.
+    pub fn set_embed_hashes(&self, hashes: &[(i64, [u8; 32])]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        {
+            let mut set = tx.prepare(
+                "UPDATE chunk SET embed_sha256 = ?2
+                 WHERE id = ?1 AND embed_sha256 IS NOT ?2",
+            )?;
+            for (id, hash) in hashes {
+                set.execute(params![id, hash.as_slice()])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Whether any current chunk's text has no vector for `model`, or the
+    /// chunk has no stored embed hash ([`Store::set_embed_hashes`]), so an
     /// index run with embeddings on has work to do.
     pub fn embeddings_missing(&self, model: &str) -> Result<bool> {
+        // A chunk that doesn't name its vector can't be ranked by it.
+        let unnamed: bool = self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM chunk c
+               JOIN document d ON d.id = c.document_id
+               JOIN source s ON s.id = d.source_id
+               WHERE s.is_current AND c.embed_sha256 IS NULL)",
+            [],
+            |row| row.get(0),
+        )?;
+        if unnamed {
+            return Ok(true);
+        }
         let have = self.embedding_hashes(model)?;
         Ok(self
             .chunks_to_embed()?
@@ -271,6 +305,49 @@ mod tests {
             .unwrap();
     }
 
+    /// Each chunk's stored embed hash, by chunk ID.
+    fn stored_hashes(store: &Store) -> Vec<(i64, Option<Vec<u8>>)> {
+        let mut stmt = store
+            .conn
+            .prepare("SELECT id, embed_sha256 FROM chunk ORDER BY id")
+            .unwrap();
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn set_embed_hashes_stores_each_chunks_hash() {
+        let (mut store, source, dir) = store("embed-hashes");
+        write(&mut store, source, "fn a() {}\nfn b() {}");
+        assert!(stored_hashes(&store).iter().all(|(_, h)| h.is_none()));
+        let chunks = store.chunks_to_embed().unwrap();
+        let hashes: Vec<(i64, [u8; 32])> = chunks.iter().map(|(id, h, _)| (*id, *h)).collect();
+        store.set_embed_hashes(&hashes).unwrap();
+        let stored = stored_hashes(&store);
+        for (id, hash) in &hashes {
+            assert!(stored.contains(&(*id, Some(hash.to_vec()))), "{stored:?}");
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_chunk_without_its_embed_hash_counts_as_missing() {
+        let (mut store, source, dir) = store("hash-missing");
+        write(&mut store, source, "fn a() {}");
+        let chunks = store.chunks_to_embed().unwrap();
+        let rows: Vec<([u8; 32], Vec<i8>)> = chunks.iter().map(|(_, h, _)| (*h, vec![1])).collect();
+        store.put_embeddings("m", &rows).unwrap();
+        // Every text has a vector, but the chunk doesn't name it yet: a
+        // corpus embedded before the column existed.
+        assert!(store.embeddings_missing("m").unwrap());
+        let hashes: Vec<(i64, [u8; 32])> = chunks.iter().map(|(id, h, _)| (*id, *h)).collect();
+        store.set_embed_hashes(&hashes).unwrap();
+        assert!(!store.embeddings_missing("m").unwrap());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn put_then_hashes_round_trips() {
         let (store, _, dir) = store("round-trip");
@@ -360,6 +437,8 @@ mod tests {
         write(&mut store, source, "fn a() {}\nfn b() {}\n");
         assert!(store.embeddings_missing("m").unwrap());
         let chunks = store.chunks_to_embed().unwrap();
+        let hashes: Vec<(i64, [u8; 32])> = chunks.iter().map(|(id, h, _)| (*id, *h)).collect();
+        store.set_embed_hashes(&hashes).unwrap();
         store
             .put_embeddings("m", &[(chunks[0].1, vec![1])])
             .unwrap();

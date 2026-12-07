@@ -597,6 +597,29 @@ Code, prose and specs are ranked together, in one score order, so a spec
 section comes above a code chunk only when it scores higher. `--only spec` or
 `--only code` keeps one kind and leaves the order as it is.
 
+```text
+2 results · indexed 2026-10-20T22:56:30Z
+rfc9449@sha256:2d8657f07291#section-11.1 · section · 11.1. DPoP Proof Replay
+rfc9449@sha256:2d8657f07291#section-4.3/step-2 · step · Check that the jti has not been used before.
+```
+
+A header says how many results there are, or `no results` when no chunk
+holds a word of the query (on a corpus with embeddings, results can come
+from meaning alone: see [With embeddings](#with-embeddings)). Then one line
+per result: its citation, then its kind (`function`, `class`, `variable`,
+`type_alias`, `section`, `step` or `window`) and symbol, or a heading's title, then the first line of
+its text. `--json` adds a heading section's `title` and `anchor`, which `read`
+takes in place of the lines. Results come
+best first; `--json` adds each one's score. When the results share an index
+time, the header gives it once; otherwise each line carries its own, before
+the text:
+
+```text
+2 results
+rfc9449@sha256:2d8657f07291#section-4.3/step-2 · step · indexed 2026-10-20T22:56:30Z · Check that the jti has not been used before.
+app@0123456789ab:src/dpop.rs#L40-L58 · function check_jti · indexed 2026-10-20T22:56:30Z · pub fn check_jti(&self, jti: &str) -> bool {
+```
+
 #### With embeddings
 
 A corpus [embedded](#embed-the-chunks) with the model this codecite embeds
@@ -615,6 +638,13 @@ and one BM25 doesn't match can come from the dense side alone. The score
 `--json` prints is the fused one, at most 1.5/61 (about 0.025), not BM25's.
 The same weights hold for every corpus and language.
 
+Each chunk names its vector by the hash an index run with embeddings on
+stores on it, so search reads no chunk text for the dense side. A chunk
+written by a run with embeddings off (a git hook without `--embeddings`), or
+a corpus embedded before codecite stored that hash, has no dense rank until
+the next run with embeddings on, which stores it without embedding the text
+again; `--if-stale --embeddings` counts such a corpus stale.
+
 Search is BM25 alone, as above, when the corpus records no model or another
 one (embeddings switched off, or embedded by another model), when it holds no
 vectors for the model, or when codecite was built without the `embeddings`
@@ -625,27 +655,6 @@ loaded leaves search to BM25 and says so on stderr:
 
 ```text
 codecite: loading the embedding model from /home/me/.cache/codecite/models: ...; searching by BM25 alone
-```
-
-```text
-2 results · indexed 2026-10-20T22:56:30Z
-rfc9449@sha256:2d8657f07291#section-11.1 · section · 11.1. DPoP Proof Replay
-rfc9449@sha256:2d8657f07291#section-4.3/step-2 · step · Check that the jti has not been used before.
-```
-
-A header says how many results there are, or `no results`. Then one line
-per result: its citation, then its kind (`function`, `class`, `variable`,
-`type_alias`, `section`, `step` or `window`) and symbol, or a heading's title, then the first line of
-its text. `--json` adds a heading section's `title` and `anchor`, which `read`
-takes in place of the lines. Results come
-best first; `--json` adds each one's score. When the results share an index
-time, the header gives it once; otherwise each line carries its own, before
-the text:
-
-```text
-2 results
-rfc9449@sha256:2d8657f07291#section-4.3/step-2 · step · indexed 2026-10-20T22:56:30Z · Check that the jti has not been used before.
-app@0123456789ab:src/dpop.rs#L40-L58 · function check_jti · indexed 2026-10-20T22:56:30Z · pub fn check_jti(&self, jti: &str) -> bool {
 ```
 
 To search a spec, see [Specs](specs.md#search-a-spec-in-its-own-terms).

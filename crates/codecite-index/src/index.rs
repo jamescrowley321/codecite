@@ -140,6 +140,12 @@ pub fn embed_chunks(store: &mut Store, switch: Switch<'_>) -> Result<Embeddings>
         let model = embedder.model_id();
         let mut have = store.embedding_hashes(model)?;
         let chunks = store.chunks_to_embed()?;
+        // Every current chunk names its vector, filling any a run without
+        // embeddings, or one before the column existed, left empty.
+        let hashes: Vec<(i64, [u8; 32])> =
+            chunks.iter().map(|(id, hash, _)| (*id, *hash)).collect();
+        store.set_embed_hashes(&hashes)?;
+        drop(hashes);
         let total = chunks.len();
         let todo: Vec<([u8; 32], String)> = chunks
             .into_iter()
@@ -3976,6 +3982,56 @@ mod tests {
             "{report}"
         );
         assert!(report.contains(", removed 1"), "{report}");
+    }
+
+    /// How many current chunks have no stored embed hash, and how many
+    /// have one other than their embed text's.
+    fn hash_gaps(corpus: &Corpus) -> (usize, usize) {
+        let store = Store::open_read_only(&corpus.path()).unwrap();
+        let sql = corpus.sql();
+        let mut missing = 0;
+        let mut wrong = 0;
+        for (id, hash, _) in store.chunks_to_embed().unwrap() {
+            let stored: Option<Vec<u8>> = sql
+                .query_row(
+                    "SELECT embed_sha256 FROM chunk WHERE id = ?1",
+                    [id],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            match stored {
+                None => missing += 1,
+                Some(s) if s != hash => wrong += 1,
+                Some(_) => {}
+            }
+        }
+        (missing, wrong)
+    }
+
+    #[test]
+    fn an_embedding_run_stores_each_chunks_embed_hash() {
+        let repo = fixture();
+        let m = manifest(vec![local(&repo, Some("app"))]);
+        let corpus = Corpus::new();
+        corpus.index_embedding(&m, None);
+        assert_eq!(
+            hash_gaps(&corpus),
+            (corpus.chunk_count(), 0),
+            "off fills nothing"
+        );
+
+        let stub = Stub::default();
+        corpus.index_embedding(&m, Some(&stub));
+        assert_eq!(hash_gaps(&corpus), (0, 0));
+        // A corpus embedded before the column existed: the next run fills
+        // it, though every text already has its vector.
+        corpus
+            .sql()
+            .execute("UPDATE chunk SET embed_sha256 = NULL", [])
+            .unwrap();
+        let again = corpus.index_embedding(&m, Some(&stub));
+        assert_eq!(again.embeddings.embedded, 0, "{again}");
+        assert_eq!(hash_gaps(&corpus), (0, 0));
     }
 
     #[test]
