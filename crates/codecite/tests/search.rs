@@ -432,3 +432,128 @@ fn grep_errors_name_the_problem() {
         );
     }
 }
+
+/// The model id the `embeddings` feature embeds with.
+const MODEL_ID: &str = "bge-small-en-v1.5@5c38ec7";
+
+/// Gives every chunk of the demo corpus a 384-dimension vector under
+/// [`MODEL_ID`] and records the corpus as embedded with it, as an index run
+/// with embeddings on does.
+fn embed_demo(demo: &Demo) {
+    let store = codecite_core::Store::open_read_write(&demo.db()).unwrap();
+    let rows: Vec<([u8; 32], Vec<i8>)> = store
+        .chunks_to_embed()
+        .unwrap()
+        .into_iter()
+        .map(|(_, hash, _)| (hash, vec![1; 384]))
+        .collect();
+    assert!(!rows.is_empty());
+    store.put_embeddings(MODEL_ID, &rows).unwrap();
+    store.set_embeddings_model(Some(MODEL_ID)).unwrap();
+}
+
+/// A binary without the `embeddings` feature searches a corpus that has
+/// vectors by BM25 alone, and says nothing about them.
+#[cfg(not(feature = "embeddings"))]
+#[test]
+fn a_corpus_with_embeddings_searched_without_the_feature_falls_back() {
+    let demo = Demo::new();
+    let before = demo.json(&["validate token"]);
+    embed_demo(&demo);
+    assert_eq!(demo.json(&["validate token"]), before);
+    let output = demo.run(&["search", "demo", "validate token"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(!stderr(&output).contains("embed"), "{}", stderr(&output));
+}
+
+/// With the feature, a model that can't be loaded (here the model cache is
+/// a file, so no request is made) leaves search to BM25, with a note on
+/// stderr; a corpus without vectors never tries to load it.
+#[cfg(feature = "embeddings")]
+#[test]
+fn a_model_that_cannot_load_leaves_search_to_bm25() {
+    let demo = Demo::new();
+    fs::create_dir_all(demo.tmp.path().join("cache/codecite")).unwrap();
+    fs::write(
+        demo.tmp.path().join("cache/codecite/models"),
+        "not a directory",
+    )
+    .unwrap();
+    let plain = demo.run(&["search", "demo", "validate token"]);
+    assert!(plain.status.success(), "{}", stderr(&plain));
+    assert!(
+        !stderr(&plain).contains("embedding model"),
+        "{}",
+        stderr(&plain)
+    );
+    let before = demo.json(&["validate token"]);
+
+    embed_demo(&demo);
+    let output = demo.run(&["search", "demo", "validate token", "--json"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let note = stderr(&output);
+    assert!(note.contains("loading the embedding model"), "{note}");
+    assert!(note.contains("searching by BM25 alone"), "{note}");
+    let mut printed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let after: Vec<serde_json::Value> = serde_json::from_value(printed["results"].take()).unwrap();
+    assert_eq!(after, before);
+}
+
+/// With the feature and a filled model cache in `CODECITE_EMBED_MODEL_DIR`,
+/// a search of a work tree indexed with `--embeddings` finds by meaning a
+/// chunk that shares no word with the query, with fused scores.
+#[cfg(feature = "embeddings")]
+#[test]
+#[ignore = "needs CODECITE_EMBED_MODEL_DIR: a model cache filled by codecite-embed's probe"]
+fn with_the_feature_search_fuses_a_dense_ranking() {
+    let models = std::env::var_os("CODECITE_EMBED_MODEL_DIR")
+        .expect("CODECITE_EMBED_MODEL_DIR names a filled model cache");
+    let tmp = tempfile::tempdir().unwrap();
+    fs::create_dir_all(tmp.path().join("cache/codecite")).unwrap();
+    std::os::unix::fs::symlink(
+        Path::new(&models).canonicalize().unwrap(),
+        tmp.path().join("cache/codecite/models"),
+    )
+    .unwrap();
+    let repo = tmp.path().join("work");
+    fs::create_dir_all(repo.join("src")).unwrap();
+    git(&repo, &["init", "-q"]);
+    for (path, text) in [
+        (
+            "src/retry.rs",
+            "/// Sleeps twice as long before each new attempt.\npub fn backoff(delay: u64) -> u64 {\n    delay * 2\n}\n",
+        ),
+        (
+            "src/render.rs",
+            "/// Draws the page header.\npub fn header(title: &str) -> String {\n    format!(\"<h1>{title}</h1>\")\n}\n",
+        ),
+        (
+            "src/parse.rs",
+            "/// Reads a number from its decimal digits.\npub fn number(digits: &str) -> u64 {\n    digits.parse().unwrap_or(0)\n}\n",
+        ),
+    ] {
+        fs::write(repo.join(path), text).unwrap();
+    }
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "init"]);
+    let demo = Demo { tmp };
+    let indexed = demo.run(&["index", "--embeddings"]);
+    assert!(indexed.status.success(), "{}", stderr(&indexed));
+
+    // No word of the query is in retry.rs; `wait` is in none of them.
+    let output = demo.run(&["search", "work", "wait longer when it fails", "--json"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let printed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let results = printed["results"].as_array().unwrap();
+    assert!(
+        results[0]["citation"]
+            .as_str()
+            .unwrap()
+            .contains(":src/retry.rs#"),
+        "{results:#?}"
+    );
+    assert!(
+        results.iter().all(|r| r["score"].as_f64().unwrap() < 0.1),
+        "fused scores: {results:#?}"
+    );
+}

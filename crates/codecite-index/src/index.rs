@@ -1580,6 +1580,7 @@ mod tests {
                 only: None,
                 limit: 20,
                 allow_stale: true,
+                dense: None,
             };
             store
                 .search(&query)
@@ -2328,6 +2329,7 @@ mod tests {
                 only: None,
                 limit: 20,
                 allow_stale: true,
+                dense: None,
             };
             let mut roles: Vec<_> = store
                 .search(&query)

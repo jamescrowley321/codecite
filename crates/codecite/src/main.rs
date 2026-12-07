@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{Context as _, bail};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -565,6 +566,7 @@ fn main() -> anyhow::Result<()> {
                 only: only.map(Scope::from),
                 limit,
                 allow_stale,
+                dense: None,
             };
             search(&corpus, &query, json)
         }
@@ -1059,6 +1061,37 @@ fn load_model(models: &Path) -> anyhow::Result<codecite_embed::Embedder> {
         .with_context(|| format!("loading the embedding model from {}", models.display()))
 }
 
+/// The model a search embeds its query with, to fuse a dense ranking for a
+/// corpus embedded with it: loaded from the model cache the first time a
+/// search needs it, then kept for the process. A model that can't be
+/// loaded leaves search to BM25, which stderr says. `None` built without
+/// the `embeddings` feature.
+fn query_model(dirs: &directories::ProjectDirs) -> Option<Arc<dyn codecite_core::EmbedQuery>> {
+    #[cfg(not(feature = "embeddings"))]
+    {
+        let _ = dirs;
+        None
+    }
+    #[cfg(feature = "embeddings")]
+    {
+        let models = dirs.cache_dir().join("models");
+        let load: codecite_core::LoadQueryModel = Box::new(move || match load_model(&models) {
+            Ok(model) => Ok(Box::new(model) as Box<dyn codecite_core::EmbedQuery>),
+            Err(err) => {
+                eprintln!(
+                    "codecite: {}; searching by BM25 alone",
+                    escape_controls(&format!("{err:#}"))
+                );
+                Err(codecite_core::Error::Embed(err.into()))
+            }
+        });
+        Some(Arc::new(codecite_core::LazyQueryModel::new(
+            codecite_embed::MODEL_ID,
+            load,
+        )))
+    }
+}
+
 /// Indexes the corpus `store` holds the lock on from `manifest`, then
 /// indexes it again for as long as another run leaves the rerun marker and
 /// `stale` says the corpus needs it, so a change made during a run is
@@ -1279,7 +1312,10 @@ fn check_corpus_name(corpus: &str) -> anyhow::Result<()> {
 fn search(corpus: &str, query: &SearchQuery<'_>, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let (results, stale) = stale_beside(&store, corpus, || Ok(store.search(query)?))?;
+    let model = query_model(&dirs);
+    let (results, stale) = stale_beside(&store, corpus, || {
+        Ok(store.search_with_model(query, model.as_deref())?)
+    })?;
     to_stdout(|out| write_results(out, results, json, stale.as_deref()))
 }
 
@@ -1540,7 +1576,7 @@ fn mcp() -> anyhow::Result<()> {
         env!("CARGO_PKG_VERSION"),
         data_dir.display()
     );
-    codecite_mcp::serve_stdio(data_dir, Some(policy_pins))?;
+    codecite_mcp::serve_stdio(data_dir, Some(policy_pins), query_model(&dirs))?;
     Ok(())
 }
 
@@ -2439,6 +2475,7 @@ mod tests {
                 only: None,
                 limit: 10,
                 allow_stale: false,
+                dense: None,
             })
             .unwrap();
         assert!(

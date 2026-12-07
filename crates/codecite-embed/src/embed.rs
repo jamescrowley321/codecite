@@ -186,6 +186,16 @@ impl codecite_core::Embed for Embedder {
     }
 }
 
+impl codecite_core::EmbedQuery for Embedder {
+    fn model_id(&self) -> &str {
+        crate::MODEL_ID
+    }
+
+    fn embed_query(&self, text: &str) -> codecite_core::Result<Vec<i8>> {
+        Embedder::embed_query(self, text).map_err(|e| codecite_core::Error::Embed(Box::new(e)))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

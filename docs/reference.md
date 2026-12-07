@@ -357,7 +357,8 @@ embeddings: embedded 1, reused 80, embedding 0.07s
 `embedded` counts the texts embedded by this run, `reused` the chunks that
 needed no new vector, and `, removed N` the vectors no current chunk has any
 more, which every run deletes. The corpus records the model it was embedded
-with, and search uses the vectors only while that record is there.
+with, and search uses the vectors only while that record is there (see
+[With embeddings](#with-embeddings)).
 
 - **Switched off.** A manifest without `embeddings = true` embeds nothing
   and removes the record, so search is BM25 alone; the vectors that still
@@ -595,6 +596,36 @@ flowchart TD
 Code, prose and specs are ranked together, in one score order, so a spec
 section comes above a code chunk only when it scores higher. `--only spec` or
 `--only code` keeps one kind and leaves the order as it is.
+
+#### With embeddings
+
+A corpus [embedded](#embed-the-chunks) with the model this codecite embeds
+with is searched two ways, and the two rankings are fused:
+
+- **BM25:** the first 50 results in the order above, role weights and name
+  boosts applied.
+- **Dense:** the 200 current chunks whose vectors are nearest the query's,
+  by dot product, among those `--language`, `--path` and `--only` keep.
+  The query is embedded with the model's query prefix.
+
+Each chunk scores `1/(60 + its BM25 rank) + 0.5/(60 + its dense rank)`,
+ranks counted from 1, a ranking it isn't in adding nothing; the best
+`--limit` come first. A chunk without a vector still ranks by its BM25 share,
+and one BM25 doesn't match can come from the dense side alone. The score
+`--json` prints is the fused one, at most 1.5/61 (about 0.025), not BM25's.
+The same weights hold for every corpus and language.
+
+Search is BM25 alone, as above, when the corpus records no model or another
+one (embeddings switched off, or embedded by another model), when it holds no
+vectors for the model, or when codecite was built without the `embeddings`
+feature; a corpus with vectors never makes search fail. Only then, when it
+will fuse, does search load the model, once per process: the MCP server
+loads it on the first such search and keeps it. A model that can't be
+loaded leaves search to BM25 and says so on stderr:
+
+```text
+codecite: loading the embedding model from /home/me/.cache/codecite/models: ...; searching by BM25 alone
+```
 
 ```text
 2 results · indexed 2026-10-20T22:56:30Z

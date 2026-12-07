@@ -3,6 +3,7 @@
 
 use std::num::NonZeroU32;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use codecite_core::{
     Answer, Context, ContextQuery, ContextTarget, Corpora, DEFAULT_MAX_LINES, DEFAULT_SEARCH_LIMIT,
@@ -403,6 +404,9 @@ pub struct Server {
     /// Reads a manifest's pins, so `corpora` can say which corpora they
     /// have moved past.
     pins: Option<PinReader>,
+    /// The model `search` embeds a query with, loaded at most once for the
+    /// process, and only when a corpus was embedded with it.
+    query_model: Option<QueryModel>,
     /// The tools, built from the `#[tool]` methods below.
     tool_router: ToolRouter<Self>,
 }
@@ -413,6 +417,7 @@ impl Server {
         Server {
             data_dir,
             pins: None,
+            query_model: None,
             tool_router: Self::tool_router(),
         }
     }
@@ -422,6 +427,26 @@ impl Server {
     pub fn with_pins(mut self, pins: PinReader) -> Self {
         self.pins = Some(pins);
         self
+    }
+
+    /// The same server, with `search` embedding a query by `model` to fuse
+    /// a dense ranking when a corpus was embedded with it
+    /// ([`Store::search_with_model`]).
+    pub fn with_query_model(mut self, model: Arc<dyn codecite_core::EmbedQuery>) -> Self {
+        self.query_model = Some(QueryModel(model));
+        self
+    }
+}
+
+/// A query model the server's tool calls share.
+#[derive(Clone)]
+struct QueryModel(Arc<dyn codecite_core::EmbedQuery>);
+
+impl std::fmt::Debug for QueryModel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("QueryModel")
+            .field(&self.0.model_id())
+            .finish()
     }
 }
 
@@ -481,19 +506,23 @@ impl Server {
         Parameters(params): Parameters<SearchParams>,
     ) -> Result<Json<Output<Answer<SearchResults>>>, Json<Output<Answer<SearchResults>>>> {
         let dir = self.data_dir.clone();
+        let model = self.query_model.clone();
         // `params` moves into the closure, which owns it on the blocking
         // pool; `SearchQuery` borrows from it there.
         blocking(move || {
             let store = open(&dir, params.corpus.as_deref())?;
+            let model = model.as_ref().map(|m| &*m.0);
             store.answer_beside(|| {
-                let results = store.search(&SearchQuery {
+                let query = SearchQuery {
                     text: &params.query,
                     language: params.language.as_deref(),
                     path: params.path.as_deref(),
                     only: params.only,
                     limit: params.limit.get(),
                     allow_stale: params.allow_stale,
-                })?;
+                    dense: None,
+                };
+                let results = store.search_with_model(&query, model)?;
                 Ok(SearchResults { results })
             })
         })
@@ -740,7 +769,14 @@ impl ServerHandler for Server {}
 ///
 /// stdout carries only MCP messages, so anything else codecite prints goes
 /// to stderr.
-pub fn serve_stdio(data_dir: PathBuf, pins: Option<PinReader>) -> Result<()> {
+///
+/// With `query_model`, `search` fuses a dense ranking for a corpus embedded
+/// with it, loading the model the first time one does.
+pub fn serve_stdio(
+    data_dir: PathBuf,
+    pins: Option<PinReader>,
+    query_model: Option<Arc<dyn codecite_core::EmbedQuery>>,
+) -> Result<()> {
     // One thread is plenty for one client, and the blocking pool still
     // runs the SQLite work beside it.
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -750,6 +786,9 @@ pub fn serve_stdio(data_dir: PathBuf, pins: Option<PinReader>) -> Result<()> {
         let mut server = Server::new(data_dir);
         if let Some(pins) = pins {
             server = server.with_pins(pins);
+        }
+        if let Some(model) = query_model {
+            server = server.with_query_model(model);
         }
         let running = server
             .serve(rmcp::transport::stdio())
@@ -971,6 +1010,21 @@ mod tests {
             Session { client, server }
         }
 
+        /// As [`Session::start`], with `search` fusing by `model`.
+        async fn start_with_model(
+            dir: &std::path::Path,
+            model: Arc<dyn codecite_core::EmbedQuery>,
+        ) -> Session {
+            let (server_end, client_end) = tokio::io::duplex(64 * 1024);
+            let server = Server::new(dir.to_path_buf()).with_query_model(model);
+            let server = tokio::spawn(async move {
+                let running = server.serve(server_end).await.unwrap();
+                running.waiting().await.unwrap();
+            });
+            let client = Client.serve(client_end).await.unwrap();
+            Session { client, server }
+        }
+
         /// Calls `tool` with `arguments`, a JSON object.
         async fn call(&self, tool: &'static str, arguments: Value) -> CallToolResult {
             let Value::Object(arguments) = arguments else {
@@ -1023,6 +1077,7 @@ mod tests {
                 only: None,
                 limit: 5,
                 allow_stale: false,
+                dense: None,
             })
             .unwrap();
         serde_json::to_value(store.answer(SearchResults { results }).unwrap()).unwrap()
@@ -1271,6 +1326,85 @@ mod tests {
                 "{only}"
             );
         }
+        session.stop().await;
+    }
+
+    /// A query model that hands back the same 4-dimension vector and
+    /// counts its calls.
+    #[derive(Debug, Default)]
+    struct FakeModel {
+        id: &'static str,
+        calls: std::sync::atomic::AtomicUsize,
+    }
+
+    impl codecite_core::EmbedQuery for FakeModel {
+        fn model_id(&self) -> &str {
+            self.id
+        }
+
+        fn embed_query(&self, _text: &str) -> codecite_core::Result<Vec<i8>> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(vec![100, 0, 0, 0])
+        }
+    }
+
+    #[tokio::test]
+    async fn search_fuses_with_the_servers_query_model() {
+        let dir = fixture();
+        {
+            let store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+            let rows: Vec<([u8; 32], Vec<i8>)> = store
+                .chunks_to_embed()
+                .unwrap()
+                .into_iter()
+                .enumerate()
+                .map(|(i, (_, hash, _))| (hash, vec![100 - i as i8, 0, 0, 0]))
+                .collect();
+            store.put_embeddings("fake@0000000", &rows).unwrap();
+            store.set_embeddings_model(Some("fake@0000000")).unwrap();
+        }
+        let plain = store_search(dir.path(), "validate");
+        let fused = {
+            let store = Store::open_corpus(dir.path(), "demo").unwrap();
+            let model = FakeModel {
+                id: "fake@0000000",
+                ..FakeModel::default()
+            };
+            let query = SearchQuery {
+                text: "validate",
+                language: None,
+                path: None,
+                only: None,
+                limit: 5,
+                allow_stale: false,
+                dense: None,
+            };
+            let results = store.search_with_model(&query, Some(&model)).unwrap();
+            serde_json::to_value(store.answer(SearchResults { results }).unwrap()).unwrap()
+        };
+        assert_ne!(plain, fused);
+
+        let model = Arc::new(FakeModel {
+            id: "fake@0000000",
+            ..FakeModel::default()
+        });
+        let session = Session::start_with_model(dir.path(), model.clone()).await;
+        for _ in 0..2 {
+            let found = session.ok("search", json!({"query": "validate"})).await;
+            assert_eq!(found, fused);
+        }
+        assert_eq!(model.calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+        session.stop().await;
+
+        // A model the corpus wasn't embedded with is never asked.
+        let other = Arc::new(FakeModel {
+            id: "other@1111111",
+            ..FakeModel::default()
+        });
+        let session = Session::start_with_model(dir.path(), other.clone()).await;
+        let found = session.ok("search", json!({"query": "validate"})).await;
+        assert_eq!(found, plain);
+        assert_eq!(other.calls.load(std::sync::atomic::Ordering::SeqCst), 0);
         session.stop().await;
     }
 

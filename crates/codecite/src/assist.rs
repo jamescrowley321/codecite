@@ -277,6 +277,7 @@ fn search(
         // More than are shown, so dropping what grep found leaves some.
         limit: 4 * MAX_HITS as u32,
         allow_stale: false,
+        dense: None,
     });
     let results = match results {
         Ok(results) => results,
