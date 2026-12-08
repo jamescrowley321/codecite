@@ -1,5 +1,6 @@
 {
   "id": "linux-questions",
+  "frozen_reason": "Out of band, too easy: the quick calibration on the baseline arm passed 94% of 108 runs pooled (Haiku 30/36, Sonnet 36/36, Opus 36/36; local run 2026-12-08, README round 4). No question is broken, and dropping the ones every model passed leaves six that Opus and Sonnet still pass. Frozen as an easy control on a 1.37M-chunk repository and judged on its A/B result, not on the band.",
   "kind": "repo-questions",
   "repo": {
     "name": "linux",

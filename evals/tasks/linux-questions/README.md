@@ -152,6 +152,25 @@ A container can't hide `/proc/kallsyms` (Docker refuses any mount inside
 `/proc`), so `prompt-task.md` says the target machines run a kernel built
 from the tree and this one runs a different one.
 
+Round 4, the calibration this task froze on (2026-12-08, the 36 questions,
+the default condition, after merging `main`): 102 of 108 runs passed (94%),
+out of band. Opus and Sonnet passed all 36; Haiku passed 30. Haiku's six
+failures repeat round 1's: two `move` answers named the function instead of
+the file, one named `alloc_fd`, the helper beside the renamed function, one
+gave the ceiling's upper bound (`sysctl_nr_open_max`) for its default, one
+cited a `BUG_ON` that still exists (`from memory`), and one wrote no
+`answer:` line.
+
+No question changed. None is broken: every one passed on Opus and Sonnet,
+so every label matches the tree, and each Haiku failure is a misreading of a
+well-posed question. Dropping the 30 that every model passed would leave six
+questions picked by one Haiku run each, which Opus and Sonnet still pass,
+so it would be no closer to the band and would be tuned to one run's noise.
+Four rounds now agree that a single-fact question over a tree in front of
+the agent is easy for this panel, so the task is frozen out of band as an
+easy control on a 1.37M-chunk repository, and is judged on its A/B result,
+not on the band (`frozen_reason` in `task.json`).
+
 ## Tasks
 
 `tasks.toml` puts the changed facts inside a piece of work instead

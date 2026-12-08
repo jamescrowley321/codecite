@@ -255,26 +255,24 @@ p95 guardrail of 150 ms.
   (`inspect/compose-offline.yaml`). One epoch is a run per question, so its
   `task.json` sets 1 epoch on the quick tier and 3 on the full.
 
-- **`linux-questions`** (#378, `"kind": "repo-questions"`): where is the
-  code that does X, in the Linux kernel at
-  `7d0a66e4bb9081d75c82ec4957c50034cb0ea449` (6.18), the pin of the retrieval
-  benchmark's Linux cases. One question per sample, asked without naming the
-  definition: 30 in `questions.toml`, six kept from
-  `experiments/retrieval-generalization/cases.json` and 24 drawn from source
-  with its `sample.py` (seed 378), labelled by reading the source (the
-  task's README lists the draws left out). The agent writes
-  `location: <path>:<line>`, or pastes a codecite citation, to
-  `/work/answer.txt`; the scorer reads it back and passes it on the host when
-  the path is labelled and the line falls inside that definition's range,
-  which takes in the comment above it. The tree is staged from the local
-  clone `LINUX_REPO` names (default `~/repos/linux`) as a one-commit,
-  packed repository in `/work/project` for both arms, with ripgrep, and the
-  `eval` corpus indexes that commit; there is no network. It runs locally
-  only, as the tree and its index are too large for CI. The image builds no
-  CodeGraph index of Linux (about 10 minutes and 10 GB), so CodeGraph arms
-  are refused. One epoch is a run per question: 1 on the quick tier, 3 on
-  the full. `python -m codecite_evals.repo_questions` checks the labels
-  against the tree.
+- **`linux-questions`** (#378, `"kind": "repo-questions"`): facts about
+  the Linux kernel at `7d0a66e4bb9081d75c82ec4957c50034cb0ea449` (6.18)
+  after the deliberate changes in its `changes.toml` (renames, changed
+  defaults, moves, near copies, a module renamed and `fs/namei.c` split), so
+  an answer from memory of the real kernel fails. 36 questions in
+  `questions.toml`, asked without naming the definition; the agent writes
+  `answer:` and `location: <path>:<line>` to `/work/answer.txt`, and the
+  scorer passes it on the host when the answer is accepted and the line
+  falls inside the labelled definition. `prepare.sh` stages the tree from
+  the local clone `LINUX_REPO` names (default `~/repos/linux`), applies the
+  changes, and commits it as a one-commit, packed repository in
+  `/work/project` for both arms, with ripgrep; the `eval` corpus indexes
+  that commit, and there is no network. It runs locally only, as the tree
+  and its index are too large for CI. The image builds no CodeGraph index
+  of Linux unless `CODEGRAPH_INDEX=1`. One epoch is a run per question: 1
+  on the quick tier, 3 on the full. `python -m codecite_evals.repo_questions`
+  checks the labels against the changed tree; the task's README has the
+  changes, the calibration rounds and why it froze out of band.
 
 - **Replay tasks** (`replay-<repo>-<pr>`, `"kind": "replay"`): real past
   work. The prompt is an issue as it was asked, the project is its repository
