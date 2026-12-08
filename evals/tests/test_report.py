@@ -933,3 +933,19 @@ def test_the_displacement_table_shows_median_read_and_grep_calls():
 def test_logs_without_stored_calls_get_no_hook_or_displacement_tables():
     out = scorecard([tools_log()])
     assert not any("hook runs" in h or "Read" in h for h, _ in tables(out))
+
+
+@pytest.mark.parametrize("unused", ["codegraph", "codegraph-nohook"])
+def test_the_directive_head_to_head_requires_codegraph_adoption_too(unused):
+    # codecite-directive comes after the CodeGraph arms, so it is the second
+    # arm of these pairs; the CodeGraph arm's floor must hold as well.
+    l = adoption_log()
+    for s in l.samples:
+        if s.metadata["arm"] == unused:
+            s.events = []
+    _, rows = table(scorecard([l]))
+    verdicts = dict(v.split(": ", 1) for v in rows[("claude-code/m", "codecite-directive")]["verdict"].split("; "))
+    assert verdicts[f"vs {unused}"].startswith("not measured (codegraph used in 0 of 2 runs)"), verdicts
+    other = ({"codegraph", "codegraph-nohook"} - {unused}).pop()
+    assert verdicts[f"vs {other}"].startswith("reported, not gated (pass"), verdicts
+    assert verdicts["vs baseline"].startswith("reported, not gated (pass"), verdicts

@@ -640,7 +640,10 @@ def table(rng, name, runs, planned, arms):
                 p, t, s = found["pass"], found["tokens"], found["time"]
                 ranges = f" (pass {p[0]:+.0%}..{p[1]:+.0%}, tokens {t[0]:+.0%}..{t[1]:+.0%}, time {s[0]:+.0%}..{s[1]:+.0%})"
                 adoption_arms = [(b_condition, second)]
-                if CONDITION_TOOL.get(b_condition) == "codegraph" and a_condition in ("codecite", "codecite-directive"):
+                # A CodeGraph arm against a codecite arm, in either order:
+                # both tools must meet the floor.
+                tools = {CONDITION_TOOL.get(c) or c for c in (a_condition, b_condition)}
+                if tools in ({"codegraph", "codecite"}, {"codegraph", "codecite-directive"}):
                     adoption_arms.append((a_condition, first))
                 if aa:
                     # Noise alone made these differences: no verdict, only which
