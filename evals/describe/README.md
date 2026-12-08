@@ -26,8 +26,8 @@ bge-small-en-v1.5@5c38ec7)`). Full scorecard and per-query outcomes:
 | terraform-provider-descope | 40 | 0.55 | 0.65 | 0.55 | 0.31 | 0.35 | 0.35 |
 | **pooled** | 200 | 0.77 | 0.80 | 0.80 | 0.48 | 0.50 | 0.58 |
 
-Hybrid lifts pooled Recall@10 by 0.03 (6 queries of 200) and pooled MRR by
-0.10. The gain in Recall@10 is small and rests on identity-stack (+4 queries),
+Hybrid lifts pooled Recall@10 by 0.035 (153 to 160 hits, 7 queries of 200) and
+pooled MRR by 0.10. The gain in Recall@10 is small and rests on identity-stack (+4 queries),
 identity-model (+2) and blind-peer-review (+1); codecite and
 terraform-provider-descope are unchanged. Dense alone beats BM25 on three
 repositories and loses on identity-model.
@@ -39,11 +39,16 @@ repositories and loses on identity-model.
 | Pooled hybrid R@10 beats BM25 | Pass: 0.80 against 0.77 |
 | No repository drops by more than 2 queries | Pass: the largest drop is 0 queries |
 | History benchmark shows no loss | Pass: Recall@10 is equal or higher on every repository (below) |
-| Retrieval benchmark shows no loss | Pass: Recall@10 is higher in every class (below) |
+| Retrieval benchmark shows no loss | Pass on quality: Recall@10 is equal or higher in every class (below) |
 
-Verdict on these numbers: the rule passes, so the index ships, opt-in. One
-cost is outside the rule: a search process loads the model, so a query takes
-about 250 to 275 ms with embeddings against 6 to 13 ms without (below).
+Verdict: the four quality clauses pass, but the ship decision is open. Every
+fresh CLI process that searches an embedded corpus takes about 250 to 275 ms,
+against 6 to 13 ms for BM25: 20 to 40 times slower (below). Under `AGENTS.md` a
+slowdown counts as a drop, and a drop blocks the merge until James accepts it.
+That acceptance has not been given. Two facts bear on it: the index is opt-in,
+and `codecite assist`'s p90 of 260 to 330 ms is under the spec's 500 ms
+threshold. `experiments/cli-vs-rg`, the speed comparison `AGENTS.md` asks for,
+was not run.
 
 ### Index time and size
 
@@ -75,7 +80,9 @@ Scorecards: [`history-bm25-scorecard.md`](results/history-bm25-scorecard.md),
 | identity-stack | 46 | 0.26 | 0.30 | 0.67 | 0.76 | 0.38 | 0.42 |
 | terraform-provider-descope | 32 | 0.41 | 0.56 | 0.84 | 0.84 | 0.58 | 0.66 |
 
-No repository loses at Recall@1, Recall@10 or MRR. The spike (#411) measured hybrid 0.78 against BM25 0.74 pooled on this
+In the "all" class no repository loses at Recall@1, Recall@10 or MRR (some
+single classes dip, for example blind-peer-review's history-title Recall@1,
+0.34 to 0.31). The spike (#411) measured hybrid 0.78 against BM25 0.74 pooled on this
 benchmark; per repository the gains here are 0.00 to 0.09 at Recall@10.
 
 Cost per query in the same runs (median ms, 90th percentile in parentheses;
@@ -91,9 +98,9 @@ Cost per query in the same runs (median ms, 90th percentile in parentheses;
 
 Each embedded search process loads the model and embeds the query, which is
 about 0.25 s. That is a slowdown of 20 to 40 times against BM25 on every
-repository, so it counts as a drop on the speed side of the benchmarks' rule
-in `AGENTS.md` for anyone who reads "no loss" to include latency; the
-ship-rule clause names only quality. Flagged for James.
+repository. Under `AGENTS.md` that is a speed drop, and it needs James's
+acceptance; the ship-rule clauses name only quality, so they do not settle it.
+The assist path's p90 of 260 to 330 ms is under the spec's 500 ms threshold.
 
 ### Retrieval benchmark, without and with embeddings
 
@@ -130,13 +137,15 @@ subtree is `fs/` and `include/linux/` of `~/repos/linux` at
 
 111,151 chunks were embedded and 757 reused (identical text). That is 173
 seconds per 1,000 chunks at load 19 to 25 on the shared machine; the
-identity-model corpus ran at 118 to 139 s per 1,000 at load 8 to 15.
+identity-model describe corpus ran at 139 s per 1,000 and the retrieval
+corpus at 118 s per 1,000, at load 8 to 15.
 
 Full tree, indexed with BM25 only (no embeddings): 91,064 files, 1,761,230
 chunks, 361.1 s, 3.0 GiB (load 7). Extrapolating linearly, **not run**:
 
 - Embedding time: 1,761,230 chunks at 118 to 173 s per 1,000, which is 58 to 85
-  hours (2.4 to 3.5 days).
+  hours (2.4 to 3.5 days). The band is the subtree's rate and one mid-size corpus's, not a bound; the
+  five describe corpora ran at 84 to 235 s per 1,000.
 - Size: about 580 bytes of vectors per embedded chunk (the subtree's growth)
   gives about 3.9 GiB with embeddings, against 3.0 GiB without.
 
@@ -162,6 +171,8 @@ chunks, 361.1 s, 3.0 GiB (load 7). Extrapolating linearly, **not run**:
   `Makefile` was refused as an answer; `Answer::parse` now accepts a bare
   capitalised word as a root file, and that repository was rerun (same build).
 
+
+## The benchmark
 
 Queries that describe a behaviour in plain words without naming it, so a
 search has to match meaning, not identifiers. They are scored like the history
