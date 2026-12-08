@@ -2,9 +2,207 @@
 
 Why do coding agents call CodeGraph when, in the agent channel run
 (`experiments/agent-channels/`), Sonnet and Opus never called codecite
-however they were told? This reads CodeGraph's shipped code and what its
-installer writes. Nothing here ran an agent. Plan for the eval:
+however they were told? The eval below runs CodeGraph as its installer sets
+it up, with and without its prompt hook, against codecite told the way
+CodeGraph tells. The research it rests on follows it. Plan:
 `docs/superpowers/plans/2026-12-07-codegraph-arm.md`.
+
+| Arm | What the agent gets |
+| --- | --- |
+| `baseline` | Neither tool |
+| `codecite` | The prompt's paragraph, the binary on PATH and the MCP server, as in the channels run |
+| `codegraph` | `codegraph install --yes` as shipped: MCP entry with `alwaysLoad`, auto-allow, the `UserPromptSubmit` hook and its `~/.claude/CLAUDE.md` block; no prompt note |
+| `codegraph-nohook` | The same with `CODEGRAPH_NO_PROMPT_HOOK=1`: the hook runs and injects nothing |
+| `codecite-directive` | codecite with a CodeGraph-style block in `~/.claude/CLAUDE.md` (`evals/agents-md/codecite-directive.md`), only `search` and `read` listed, `alwaysLoad`; no note, no hook |
+
+The same four replay tasks, Claude Code on Haiku, Sonnet and Opus, 5
+epochs: 300 runs, every one scored, no sandbox errors, 6 agent timeouts,
+at most 5 sandboxes. CodeGraph 1.6.7. A first attempt at 7 sandboxes
+failed its samples when Docker ran out of network address pools; this is
+the rerun at 5. Scorecards, with every interval, are in
+`results/`.
+
+## Eval results
+
+### Did the agent call the tool itself?
+
+A run counts when the agent called the arm's tool: an MCP call or the
+binary in Bash. CodeGraph's hook calls CodeGraph itself, outside the
+transcript, and is never counted here. Pooled over the three tasks where
+use is clean (15 runs per cell); every counted run used MCP, none the CLI
+alone:
+
+| Model | baseline | codecite | codegraph | codegraph-nohook | codecite-directive |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Haiku | 0/15 | 15/15 | 8/15 | 15/15 | 15/15 |
+| Sonnet | 0/15 | 0/15 | 0/15 | 9/15 | 5/15 |
+| Opus | 0/15 | 0/15 | 0/15 | 3/15 | 0/15 |
+
+`replay-codecite-189-v2` is left out, as in the channels run: its task
+edits codecite's own CLI, so agents run the `codecite` binary they build,
+and the counter counts that (baseline "uses" codecite in 14 of 15 runs).
+Its clean signal, MCP calls, is in the per-task table below.
+
+- **The hook replaces the agent's own calls.** With the hook, Sonnet and
+  Opus never called CodeGraph (0/15 each), and Haiku did in 8 of 15. With
+  the hook off, Sonnet called it in 9 of 15, Opus in 3 and Haiku in 15.
+  The agent already holds the hook's ~9 KB of source and doesn't ask again.
+- **CodeGraph's instructions move Sonnet; Opus barely.** `codegraph-nohook`
+  is the only arm where Sonnet called a tool on two tasks (908: 4/5, 449:
+  5/5), and the only one where Opus called one at all (3 runs).
+- **`codecite-directive` got Sonnet's first codecite calls, on one task.**
+  5/5 on `replay-identity-stack-449`, none on the other two; plus MCP calls
+  in 2 of 5 runs on `replay-codecite-189-v2`. Opus: none. It closes about
+  half of Sonnet's gap with `codegraph-nohook` (5 against 9 of 15) and none
+  of Opus's. The plain `codecite` arm stays at 0 for both, as in the
+  channels run.
+- **Haiku uses whatever it is given**, and calls codecite more under the
+  directive: a median of 4 calls per run, against 1 under `codecite`.
+
+Per task, use · pass, out of 5 (on `replay-codecite-189-v2` the codecite
+arms' use is inflated; MCP-only use there is Haiku 0, 0, 1, 5, 4 and
+Sonnet 0, 0, 0, 0, 2 across the five arms, Opus 0 throughout):
+
+| Task | Model | baseline | codecite | codegraph | codegraph-nohook | codecite-directive |
+| --- | --- | --- | --- | --- | --- | --- |
+| `replay-identity-model-908-v2` | Haiku | 0 · 5 | 5 · 5 | 0 · 5 | 5 · 5 | 5 · 5 |
+| | Sonnet | 0 · 5 | 0 · 5 | 0 · 5 | 4 · 5 | 0 · 5 |
+| | Opus | 0 · 5 | 0 · 5 | 0 · 5 | 2 · 5 | 0 · 5 |
+| `replay-identity-stack-449` | Haiku | 0 · 1 | 5 · 1 | 5 · 2 | 5 · 0 | 5 · 0 |
+| | Sonnet | 0 · 4 | 0 · 5 | 0 · 4 | 5 · 4 | 5 · 4 |
+| | Opus | 0 · 3 | 0 · 5 | 0 · 5 | 1 · 2 | 0 · 3 |
+| `replay-terraform-provider-descope-75-v2` | Haiku | 0 · 1 | 5 · 1 | 3 · 5 | 5 · 5 | 5 · 2 |
+| | Sonnet | 0 · 4 | 0 · 4 | 0 · 5 | 0 · 4 | 0 · 4 |
+| | Opus | 0 · 5 | 0 · 5 | 0 · 5 | 0 · 5 | 0 · 5 |
+| `replay-codecite-189-v2` | Haiku | 4 · 3 | 1 · 3 | 1 · 4 | 5 · 2 | 5 · 5 |
+| | Sonnet | 5 · 5 | 5 · 3 | 0 · 3 | 0 · 3 | 5 · 5 |
+| | Opus | 5 · 4 | 5 · 5 | 0 · 5 | 0 · 5 | 5 · 3 |
+
+### What the hook injected
+
+| Arm | Runs with an injection | Tier | Bytes per run | Tokens added (bytes / 4) |
+| --- | ---: | --- | ---: | ---: |
+| `codegraph` | 60/60 | high in 60 | 9,245–9,315 (median 9,258) | ~2,300 |
+| `codegraph-nohook` | 0/60 (the hook ran in 60, empty) | none in 60 | 0 | 0 |
+
+Every prompt tripped the hook's top tier, and every injection is about
+9.25 KB, the size of its 9,000-character cap. The hook ran once per run,
+twice in 10 of 60 (Opus 6, Haiku 2, Sonnet 2).
+
+### Pass rate, tokens and time
+
+Pooled over all four tasks (20 runs per cell). Tokens and time are medians
+across tasks of different sizes: a rough level.
+
+| Model | Arm | Pass | Median tokens | Median time |
+| --- | --- | ---: | ---: | ---: |
+| Haiku | baseline | 10/20 | 431k | 217s |
+| Haiku | codecite | 10/20 | 563k | 175s |
+| Haiku | codegraph | 16/20 | 504k | 176s |
+| Haiku | codegraph-nohook | 12/20 | 575k | 184s |
+| Haiku | codecite-directive | 12/20 | 727k | 157s |
+| Sonnet | baseline | 18/20 | 127k | 92s |
+| Sonnet | codecite | 17/20 | 192k | 72s |
+| Sonnet | codegraph | 17/20 | 195k | 119s |
+| Sonnet | codegraph-nohook | 16/20 | 154k | 80s |
+| Sonnet | codecite-directive | 18/20 | 152k | 69s |
+| Opus | baseline | 17/20 | 273k | 230s |
+| Opus | codecite | 20/20 | 313k | 240s |
+| Opus | codegraph | 20/20 | 302k | 201s |
+| Opus | codegraph-nohook | 17/20 | 264k | 172s |
+| Opus | codecite-directive | 16/20 | 246k | 251s |
+
+- **No arm moves pass rate in a way 5 epochs can show.** 9 of the 120
+  pairwise pass intervals are starred, and none follows tool use. Six are
+  Haiku on the Terraform task, where baseline and `codecite` passed 1 of 5
+  and both CodeGraph arms 5 of 5; but `codecite` was used in all five of
+  its runs and still failed four, `codegraph` passed in the two runs that
+  never called it, and the channels run's Haiku baseline passed 4 of 5 on
+  the same task. The other three: Opus's `codegraph-nohook` 2/5 on
+  `replay-identity-stack-449` against 5/5 for `codecite` and `codegraph`,
+  with no use in either; Haiku's `codecite-directive` 5/5 against
+  `codegraph-nohook` 2/5 on `replay-codecite-189-v2`. Haiku's 16/20 under
+  `codegraph` comes mostly from that Terraform cell.
+- **Time doesn't separate the arms either.** 6 of the 120 time intervals
+  exclude zero, with no pattern by arm or by use; two are starred (Sonnet's
+  two CodeGraph arms slower than `codecite` on `replay-identity-stack-449`).
+  Tokens are reported, not judged; the hook's ~2,300 tokens are in
+  `codegraph`'s totals.
+
+### Did it displace Read and grep?
+
+Median calls per run, pooled over the four tasks:
+
+| Model | Arm | Read | Grep | Glob | Bash |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Haiku | baseline | 1.5 | 0 | 0 | 11 |
+| Haiku | codecite | 3 | 0 | 0 | 8 |
+| Haiku | codegraph | 2 | 1 | 0 | 8 |
+| Haiku | codegraph-nohook | 3 | 1 | 0 | 8 |
+| Haiku | codecite-directive | 3 | 0 | 0 | 8 |
+| Sonnet | baseline | 1 | 0.5 | 0 | 8 |
+| Sonnet | codecite | 2 | 0.5 | 0 | 7 |
+| Sonnet | codegraph | 0 | 0 | 0 | 8 |
+| Sonnet | codegraph-nohook | 0 | 0 | 0 | 8 |
+| Sonnet | codecite-directive | 0 | 0.5 | 0 | 7 |
+| Opus | baseline | 0 | 0 | 0 | 10.5 |
+| Opus | codecite | 0 | 0 | 0 | 10 |
+| Opus | codegraph | 0 | 0 | 0 | 9.5 |
+| Opus | codegraph-nohook | 0 | 0 | 0 | 10 |
+| Opus | codecite-directive | 0 | 0 | 0 | 10 |
+
+Nothing much to displace: on these edit tasks the models search and read
+through Bash (and build and test there), and their median Read and Grep
+calls are 0 to 3 in every arm. "Do not Read a file shown here" has no
+visible effect at this scale.
+
+### Was anything deferred?
+
+No. Every run's `system/init` event lists its tools directly, and
+`ToolSearch` is listed in none of the 300:
+
+- `codecite`: all 11 codecite tools in 60 of 60 runs, beside Claude Code's
+  six built-ins (Bash, Edit, Glob, Grep, Read, Write). So the channels
+  run's codecite tools weren't hidden behind tool search either: Sonnet and
+  Opus saw them and didn't call them.
+- `codegraph` and `codegraph-nohook`: `mcp__codegraph__codegraph_explore`
+  alone, from the installer's user-level server, in 60 of 60 each.
+- `codecite-directive`: exactly `mcp__codecite__search` and
+  `mcp__codecite__read` in 60 of 60; `--disallowedTools` removes the other
+  nine from the listing, not only from use.
+- `baseline`: no MCP server.
+
+The image build reused cached layers, so this run's log has no CodeGraph
+index build time.
+
+### What it means
+
+- **The hook moves exposure, not the agent.** It puts CodeGraph's output
+  in front of every model in every run, and in exchange the agent's own
+  calls fall (Sonnet 9 → 0, Haiku 15 → 8). It is assist's lesson again:
+  context added for the agent reaches every model, and nothing changes in
+  pass rate at this depth.
+- **The instructions are what moved Sonnet**, and only partly: CodeGraph's
+  got it to call in 9 of 15 runs, codecite's CodeGraph-style directive in 5,
+  all on one task. Opus barely moved under any arm (3 of 15 at most).
+- **`codecite-directive` didn't close the gap with `codegraph-nohook`.** It
+  closed about half of it for Sonnet and none for Opus. What it couldn't
+  change is codecite's own MCP instructions and the shape of `search`'s
+  results, which is where the two still differ.
+
+For #416: build the instruction side (changes 2 and 3: the two-tool
+surface, imperative server instructions and Read-shaped results), since
+the directive is the first thing that got Sonnet calling codecite, and
+rerun to see whether moving it into codecite closes the rest of the gap.
+Don't build the prompt hook as an adoption lever: it replaces the agent's
+calls rather than adding to them, and assist already gives that exposure.
+Expect no Opus movement and no pass-rate signal at 5 epochs, so the
+issue's "Sonnet and Opus above #414" criterion should read Sonnet.
+
+## What CodeGraph does (research)
+
+This part reads CodeGraph's shipped code and what its installer writes; it
+ran no agent.
 
 Read from the installed `@colbymchenry/codegraph` 1.6.0 (its
 `codegraph-linux-x64` package, `lib/dist/`) and from 1.6.4 and 1.6.7, the version the
@@ -14,7 +212,7 @@ below; nothing the installer writes differs. Install and
 index were run under a scratch `HOME` on a scratch copy of `crates/`, with
 no network (`unshare -rn`).
 
-## Results
+### Findings
 
 CodeGraph does five things that codecite's channels don't. Each gets it
 used more, and the first one calls it whether or not the agent decides to.

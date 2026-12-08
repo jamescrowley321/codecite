@@ -338,11 +338,17 @@ inspect/compose.yaml build`). `panel.sh` runs the task `TASK_ID` names
 Every task takes `-T arms=baseline` to run the baseline arm alone, a
 calibration (see below). `-T arms=tools` runs baseline, codecite and codegraph
 in one run on the same host (`docs/superpowers/specs/2026-11-21-codegraph-arm-design.md`).
-The codegraph arm gets a mirrored prompt note on coding tasks, CodeGraph 1.6.4
+The codegraph arm gets a mirrored prompt note on coding tasks, CodeGraph 1.6.7
 baked into the image and indexes built at image build time over the sources
-codecite's `eval` corpus indexes, no more; every other arm strips CodeGraph
-and its indexes, and every arm without codecite strips codecite's index with
-its binary. `used` counts each arm's own tool. CodeGraph comparisons are
+codecite's `eval` corpus indexes, no more. `-T arms=adoption` runs baseline,
+codecite, `codegraph` (CodeGraph as `codegraph install --yes` sets it up, prompt
+hook included, no note), `codegraph-nohook` (the same with CodeGraph's
+`CODEGRAPH_NO_PROMPT_HOOK=1`) and `codecite-directive` (codecite with a
+CodeGraph-style block in `/root/.claude/CLAUDE.md`, only `search` and `read`
+listed, `alwaysLoad`); `ARMS=adoption inspect/panel.sh` logs to
+`inspect/logs/<tier>-adoption/<task>/` (`experiments/codegraph-adoption/`).
+Every arm without CodeGraph strips it and its indexes, and every arm without
+codecite strips codecite's index with its binary. `used` counts each arm's own tool. CodeGraph comparisons are
 reported, never gated, and the direct CodeGraph-vs-codecite comparison is
 `not measured` if either tool was used in fewer than half its usable runs.
 The codecite-vs-baseline gate is unchanged.
