@@ -1,0 +1,14 @@
+[project]
+name = "hybrid-embeddings"
+version = "0"
+description = "Spike: local embeddings fused with codecite's BM25 by RRF, on the history benchmark (#95)"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "click>=8.1",
+    "numpy>=2",
+    "model2vec>=0.6",
+    "fastembed>=0.7",
+]
+
+[tool.uv]
+package = false
