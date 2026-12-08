@@ -4,8 +4,11 @@ name: describe-warm
 # pinned embedding model and each describe repository's corpus indexed with
 # embeddings, keyed by scripts/describe-cache-key.sh. Embedding the five
 # corpora takes hours, which is why the bench job never does it. Dispatch it
-# on main, whose caches every pull request can read, after the model or a
-# history manifest's pinned commit changes.
+# on main, whose caches every pull request can read, after a change to
+# anything scripts/describe-cache-key.sh hashes (the embedding code, the
+# model libraries' locked versions or a history manifest). The first
+# dispatch measures how long a runner takes; it must finish within the
+# timeout, since a run that fails or times out saves nothing.
 on:
   workflow_dispatch:
 

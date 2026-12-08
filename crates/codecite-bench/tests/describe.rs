@@ -334,6 +334,13 @@ fn cached_only_needs_an_embedded_directory() {
     let fixture = Fixture::new();
     let output = fixture.run_with(&fixture.path("codecite"), &[], &["--cached-only"]);
     assert!(!output.status.success());
+    // Refused by clap for the missing `--embedded`, not for another reason.
+    assert!(
+        stderr(&output).contains("--embedded"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(!fixture.path("describe/results").exists());
 }
 
 /// Reports from two builds are not pooled into a ship-rule verdict.

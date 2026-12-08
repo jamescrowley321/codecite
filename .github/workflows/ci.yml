@@ -41,6 +41,7 @@ jobs:
           fetch-depth: 2
       - run: scripts/tests/ci-docs-only.test.sh
       - run: scripts/tests/release-upload.test.sh
+      - run: scripts/tests/describe-cache-key.test.sh
       - id: docs
         if: github.event_name == 'pull_request'
         # The base branch's copy decides, so a PR can't edit the classifier
@@ -202,9 +203,12 @@ jobs:
       # The describe benchmark (evals/describe): BM25, dense and hybrid.
       # Embedding its five corpora from scratch takes hours, so this job only
       # restores them, with the pinned model, from the cache that the
-      # describe-warm workflow saves (dispatch it on main after the model or
-      # a history manifest's pin changes). On a miss it scores BM25 alone
-      # and reports dense and hybrid as skipped.
+      # describe-warm workflow saves (dispatch it on main after a change to
+      # anything scripts/describe-cache-key.sh hashes: the embedding code,
+      # the model libraries or a history manifest). On a miss it scores
+      # BM25 alone and reports dense and hybrid as skipped. On a hit, a
+      # change to chunking re-embeds the changed chunks here, capped by the
+      # step's timeout.
       - name: Compute the describe cache key
         id: describe-key
         run: echo "key=$(scripts/describe-cache-key.sh)" >>"$GITHUB_OUTPUT"
@@ -220,6 +224,7 @@ jobs:
         if: steps.describe-cache.outputs.cache-hit == 'true'
         run: CODECITE_EMBED_MODEL_DIR="$HOME/.cache/codecite/models" cargo test --release --locked -p codecite-embed -- --ignored
       - name: Run the describe benchmark
+        timeout-minutes: 60
         env:
           CACHE_HIT: ${{ steps.describe-cache.outputs.cache-hit }}
         run: |

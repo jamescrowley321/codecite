@@ -145,7 +145,7 @@ chunks, 361.1 s, 3.0 GiB (load 7). Extrapolating linearly, **not run**:
 
 - Embedding time: 1,761,230 chunks at 118 to 173 s per 1,000, which is 58 to 85
   hours (2.4 to 3.5 days). The band is the subtree's rate and one mid-size corpus's, not a bound; the
-  five describe corpora ran at 84 to 235 s per 1,000.
+  five describe corpora ran at 84 to 236 s per 1,000.
 - Size: about 580 bytes of vectors per embedded chunk (the subtree's growth)
   gives about 3.9 GiB with embeddings, against 3.0 GiB without.
 
@@ -178,8 +178,10 @@ The `bench` job builds with `--features codecite/embeddings` and runs
 `codecite-bench --describe evals/describe --embedded ~/.cache/codecite-describe
 --cached-only`. Embedding the five corpora takes hours, so the job never does:
 it restores the pinned model and each repository's embedded corpus from an
-Actions cache keyed by `scripts/describe-cache-key.sh` (the model's pins and
-the history manifests). On a miss it scores BM25 alone and the scorecard shows
+Actions cache keyed by `scripts/describe-cache-key.sh` (the embedding crate,
+the embed-text builder, the model libraries' locked versions and the history
+manifests, so a change to how vectors are made misses rather than scoring
+old vectors). On a miss it scores BM25 alone and the scorecard shows
 dense and hybrid as skipped; on a hit it also runs the model's ignored tests
 (`cargo test --release -p codecite-embed -- --ignored`). The `describe-warm`
 workflow, dispatched by hand on `main`, builds the corpora with `--embedded`
