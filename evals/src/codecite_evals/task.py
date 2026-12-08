@@ -448,13 +448,18 @@ async def prepare_arm(sb, condition: str, mcp_path: str, mcp_config: dict) -> di
         res = await sb.exec(["sh", "-c", " && ".join(codegraph_install.install_commands())])
         if res is not None and not res.success:
             raise RuntimeError(f"codegraph install failed: {res.stderr}")
+    if installed:
+        await sb.write_file(codegraph_install.SHIM_PATH, codegraph_install.shim())
+        res = await sb.exec(["chmod", "755", codegraph_install.SHIM_PATH])
+        if res is not None and not res.success:
+            raise RuntimeError(f"failed to stage the codegraph shim: {res.stderr}")
     first = {
         "codecite": "/opt/codecite/bin:",
         "agents-md": "/opt/codecite/bin:",
         "codecite-directive": "/opt/codecite/bin:",
         "codegraph": "/opt/codegraph/bin:",
-        "codegraph-install": "/opt/codegraph/bin:",
-        "codegraph-nohook": "/opt/codegraph/bin:",
+        "codegraph-install": "/opt/codegraph-shim:/opt/codegraph/bin:",
+        "codegraph-nohook": "/opt/codegraph-shim:/opt/codegraph/bin:",
         "plugin": "/opt/codecite/bin:",
     }.get(condition, "")
     path = first + "/usr/local/bin:/usr/bin:/bin"
@@ -466,6 +471,19 @@ async def prepare_arm(sb, condition: str, mcp_path: str, mcp_config: dict) -> di
         if condition == "codegraph-nohook":
             extra.update(codegraph_install.NO_HOOK_ENV)
     return {"PATH": path, "HOME": "/root", **extra}
+
+
+async def keep_hook_measures(sb, condition: str) -> None:
+    """The codegraph arms' prompt-hook measures, from the shim's log, into the
+    store; none for any other arm. A missing log is zero runs."""
+    if condition not in codegraph_install.CONDITIONS:
+        return
+    try:
+        log = await sb.read_file(codegraph_install.HOOK_LOG)
+    except Exception:
+        log = ""
+    for key, value in codegraph_install.measures(log).items():
+        store().set(key, value)
 
 
 async def keep_assist_measures(sb, condition: str) -> None:
@@ -553,7 +571,10 @@ def claude(model: str) -> Agent:
         for key, value in claude_code.measures(stdout, tool).items():
             store().set(key, value)
         store().set("tool_calls", claude_code.tool_calls(stdout))
+        for key, value in claude_code.init(stdout).items():
+            store().set(key, value)
         await keep_assist_measures(sb, condition)
+        await keep_hook_measures(sb, condition)
         if result is None:
             return state
         if result.returncode == 124 or (result.returncode == 137 and ran >= AGENT_TIMEOUT):

@@ -299,3 +299,20 @@ def test_the_codegraph_arm_writes_claude_graph_mcp_and_strips_codecite(monkeypat
     assert json.loads(sb.files[claude_code.GRAPH_MCP]) == claude_code.GRAPH_MCP_CONFIG
     assert task.STRIP_CODECITE in sb.commands
     assert sb.envs[0]["PATH"].startswith("/opt/codegraph/bin:")
+
+
+def test_init_keeps_the_tool_and_server_lists():
+    out = stream(
+        {"type": "system", "subtype": "hook_started"},
+        {"type": "system", "subtype": "init", "tools": ["Read", "mcp__codegraph__codegraph_explore"], "mcp_servers": [{"name": "codegraph", "status": "connected"}]},
+        {"type": "system", "subtype": "init", "tools": ["Later"], "mcp_servers": []},
+    )
+    assert claude_code.init(out) == {
+        "init_tools": ["Read", "mcp__codegraph__codegraph_explore"],
+        "init_mcp_servers": [{"name": "codegraph", "status": "connected"}],
+    }
+
+
+def test_a_run_with_no_init_event_records_none():
+    assert claude_code.init(stream({"type": "result"})) == {"init_tools": None, "init_mcp_servers": None}
+    assert claude_code.init("") == {"init_tools": None, "init_mcp_servers": None}

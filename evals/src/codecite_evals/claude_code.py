@@ -124,6 +124,16 @@ def events(stdout: str):
             yield event
 
 
+def init(stdout: str) -> dict:
+    """The tools and MCP servers Claude Code listed at start, from the first
+    system/init event; None for both when the run has none. This shows what a
+    run could call, as opposed to what it called."""
+    for event in events(stdout):
+        if event.get("type") == "system" and event.get("subtype") == "init":
+            return {"init_tools": event.get("tools"), "init_mcp_servers": event.get("mcp_servers")}
+    return {"init_tools": None, "init_mcp_servers": None}
+
+
 # The most characters of one tool call's input kept in the store.
 MAX_CALL_CHARS = 300
 
