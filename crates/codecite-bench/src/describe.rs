@@ -13,7 +13,11 @@
 //!   dense ranking alone.
 //!
 //! A `codecite` built without the feature refuses the embedded index, so
-//! dense and hybrid are skipped, and said to be. Each repository's report
+//! dense and hybrid are skipped, and said to be. With `--embedded` the
+//! embedded corpus lives on in a directory of its own, so a later run
+//! re-indexes it and reuses its vectors; with `--cached-only` as well, a
+//! repository whose embedded corpus isn't there skips dense and hybrid
+//! rather than embed from scratch (CI on a cold cache). Each repository's report
 //! goes to `<results>/<repo>.json`, every query's outcome in it, and
 //! `scorecard.md` is rebuilt from every report there, with the ship rule.
 
@@ -54,6 +58,12 @@ pub(crate) struct Options<'a> {
     pub results: &'a Path,
     /// Only these repositories; all when empty.
     pub repos: &'a [String],
+    /// Where each repository's embedded corpus is kept, `<dir>/<repo>`; a
+    /// scratch directory when `None`.
+    pub embedded: Option<&'a Path>,
+    /// Skip dense and hybrid for a repository with no embedded corpus in
+    /// `embedded`.
+    pub cached_only: bool,
 }
 
 /// One repository's report: `<results>/<repo>.json`.
@@ -137,6 +147,10 @@ struct IndexRun {
     /// Whether the run fetched the embedding model, so its time includes
     /// the download.
     model_fetched: bool,
+    /// Whether it re-indexed a corpus kept from an earlier run (`--embedded`),
+    /// reusing its vectors, so its time is not a full index's.
+    #[serde(default)]
+    cached: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -248,8 +262,23 @@ fn run_repo(
     let bm25_data = work.join("bm25");
     let bm25_index =
         index(options.codecite, &bm25_data, &file.corpus, &plain)?.map_err(anyhow::Error::msg)?;
-    let embed_data = work.join("embeddings");
-    let embed_index = index(options.codecite, &embed_data, &file.corpus, &embedded)?;
+    let embed_data = match options.embedded {
+        Some(dir) => dir.join(repo),
+        None => work.join("embeddings"),
+    };
+    let cached = embed_data
+        .join("codecite")
+        .join(format!("{}.db", file.corpus))
+        .is_file();
+    let embed_index = if options.cached_only && !cached {
+        Err(format!(
+            "no cached embedded corpus in {}",
+            embed_data.display()
+        ))
+    } else {
+        index(options.codecite, &embed_data, &file.corpus, &embedded)?
+            .map(|run| IndexRun { cached, ..run })
+    };
 
     let queries: Vec<&Query> = file.query.iter().collect();
     let arm = |data: &Path, dense: bool| -> anyhow::Result<Arm> {
@@ -331,8 +360,8 @@ fn stage(manifest: &str, embeddings: bool) -> anyhow::Result<String> {
     Ok(toml::to_string(&table)?)
 }
 
-/// Indexes `corpus` from `manifest` into the empty data directory `data`,
-/// timed. `Ok(Err(why))` when this `codecite` has no `embeddings` feature
+/// Indexes `corpus` from `manifest` into the data directory `data`, empty
+/// unless it holds a corpus kept by `--embedded`, timed. `Ok(Err(why))` when this `codecite` has no `embeddings` feature
 /// for a manifest that turns them on; any other failure is an error.
 fn index(
     codecite: &Path,
@@ -378,6 +407,7 @@ fn index(
         chunks: line("chunks:"),
         embeddings: line("embeddings:"),
         model_fetched: stderr.contains("fetching the embedding model"),
+        cached: false,
     }))
 }
 
@@ -604,10 +634,15 @@ fn scorecard(reports: &[Report], failed: &[(String, String)]) -> String {
         let (time, size, growth) = match &report.index.embeddings {
             Some(e) => (
                 format!(
-                    "{:.1}s{}",
+                    "{:.1}s{}{}",
                     e.seconds,
                     if e.model_fetched {
                         " (with the model download)"
+                    } else {
+                        ""
+                    },
+                    if e.cached {
+                        " (re-index of a cached corpus)"
                     } else {
                         ""
                     }
@@ -678,6 +713,7 @@ mod tests {
             chunks: Some("chunks: 3 written".into()),
             embeddings: None,
             model_fetched: false,
+            cached: false,
         }
     }
 

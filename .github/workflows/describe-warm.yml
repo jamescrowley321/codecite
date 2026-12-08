@@ -1,0 +1,46 @@
+name: describe-warm
+
+# Fills the cache the CI bench job's describe benchmark restores: the
+# pinned embedding model and each describe repository's corpus indexed with
+# embeddings, keyed by scripts/describe-cache-key.sh. Embedding the five
+# corpora takes hours, which is why the bench job never does it. Dispatch it
+# on main, whose caches every pull request can read, after the model or a
+# history manifest's pinned commit changes.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  warm:
+    name: warm
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Compute the describe cache key
+        id: describe-key
+        run: echo "key=$(scripts/describe-cache-key.sh)" >>"$GITHUB_OUTPUT"
+      # Saved only when the run succeeds, so a half-warm cache never stands
+      # under the key; an exact hit re-indexes and embeds nothing new.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/codecite/models
+            ~/.cache/codecite-describe
+          key: ${{ steps.describe-key.outputs.key }}
+      - run: cargo build --release --locked -p codecite -p codecite-bench --features codecite/embeddings
+      - name: Embed the describe corpora
+        run: |
+          target/release/codecite-bench --describe evals/describe \
+            --results "$RUNNER_TEMP/describe" \
+            --embedded "$HOME/.cache/codecite-describe"
+          cat "$RUNNER_TEMP/describe/scorecard.md" >>"$GITHUB_STEP_SUMMARY"

@@ -172,6 +172,20 @@ chunks, 361.1 s, 3.0 GiB (load 7). Extrapolating linearly, **not run**:
   capitalised word as a root file, and that repository was rerun (same build).
 
 
+## In CI
+
+The `bench` job builds with `--features codecite/embeddings` and runs
+`codecite-bench --describe evals/describe --embedded ~/.cache/codecite-describe
+--cached-only`. Embedding the five corpora takes hours, so the job never does:
+it restores the pinned model and each repository's embedded corpus from an
+Actions cache keyed by `scripts/describe-cache-key.sh` (the model's pins and
+the history manifests). On a miss it scores BM25 alone and the scorecard shows
+dense and hybrid as skipped; on a hit it also runs the model's ignored tests
+(`cargo test --release -p codecite-embed -- --ignored`). The `describe-warm`
+workflow, dispatched by hand on `main`, builds the corpora with `--embedded`
+and saves the cache. A re-index of a cached corpus reuses its vectors, so the
+scorecard's embedding time there is not a full index's.
+
 ## The benchmark
 
 Queries that describe a behaviour in plain words without naming it, so a

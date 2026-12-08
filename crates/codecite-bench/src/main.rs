@@ -81,6 +81,15 @@ struct Cli {
     /// Only this repository of `--describe`; repeat for more [default: all].
     #[arg(long = "repo", requires = "describe")]
     repos: Vec<String>,
+    /// Keep each repository's corpus indexed with embeddings in
+    /// `<DIR>/<repo>` instead of a scratch directory, so a later run
+    /// re-indexes it and reuses its vectors rather than embed from scratch.
+    #[arg(long, value_name = "DIR", requires = "describe")]
+    embedded: Option<PathBuf>,
+    /// With `--embedded`: skip dense and hybrid for a repository whose
+    /// embedded corpus isn't in that directory yet, rather than embed it.
+    #[arg(long, requires = "embedded")]
+    cached_only: bool,
 }
 
 /// The queries file.
@@ -161,6 +170,8 @@ fn main() -> anyhow::Result<()> {
             manifests: &cli.manifests,
             results: &results,
             repos: &cli.repos,
+            embedded: cli.embedded.as_deref(),
+            cached_only: cli.cached_only,
         })?;
         if !ok {
             std::process::exit(1);

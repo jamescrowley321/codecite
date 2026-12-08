@@ -126,10 +126,15 @@ use = "adapt"
     }
 
     fn run(&self, codecite: &Path, vars: &[(&str, &str)]) -> Output {
+        self.run_with(codecite, vars, &[])
+    }
+
+    fn run_with(&self, codecite: &Path, vars: &[(&str, &str)], args: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_codecite-bench"))
             .args(["--describe".as_ref(), self.path("describe").as_os_str()])
             .args(["--manifests".as_ref(), self.path("history").as_os_str()])
             .args(["--codecite".as_ref(), codecite.as_os_str()])
+            .args(args)
             .env_remove("FAKE_FEATURE")
             .env_remove("CODECITE_BENCH_DENSE_ONLY")
             .envs(vars.iter().copied())
@@ -260,6 +265,75 @@ fn without_the_feature_dense_and_hybrid_are_skipped() {
         "{card}"
     );
     assert!(card.contains("Ship rule: not checked"), "{card}");
+}
+
+/// With `--embedded`, the embedded corpus lives on in that directory, so a
+/// later run re-indexes it and reuses its vectors; with `--cached-only` a
+/// repository whose embedded corpus isn't there yet skips dense and hybrid
+/// rather than embed it from scratch, which is what CI does on a cold cache.
+#[test]
+fn a_cached_embedded_corpus_is_reused_and_a_cold_one_skipped() {
+    let fixture = Fixture::new();
+    let embedded = fixture.path("embedded");
+    let dir = embedded.to_str().unwrap();
+    let feature = [("FAKE_FEATURE", "1")];
+
+    // Cold: nothing cached, so nothing is embedded and nothing is written.
+    let output = fixture.run_with(
+        &fixture.path("codecite"),
+        &feature,
+        &["--embedded", dir, "--cached-only"],
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    let report = fixture.report();
+    assert_eq!(ranks(&report, "bm25"), [Some(1), Some(2)]);
+    assert!(report["arms"]["hybrid"].is_null(), "{report:#}");
+    assert!(report["index"]["embeddings"].is_null(), "{report:#}");
+    assert!(
+        report["skipped"]
+            .as_str()
+            .unwrap()
+            .contains("no cached embedded corpus"),
+        "{report:#}"
+    );
+    assert!(!embedded.join("fake").exists());
+    let card = fixture.scorecard();
+    assert!(
+        card.contains("| fake | 2 | 1.00 | skipped | skipped |"),
+        "{card}"
+    );
+    assert!(card.contains("Ship rule: not checked"), "{card}");
+
+    // Warming: the embedded corpus is built in the directory and kept.
+    let output = fixture.run_with(&fixture.path("codecite"), &feature, &["--embedded", dir]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(embedded.join("fake/codecite/fake.db").is_file());
+    let report = fixture.report();
+    assert_eq!(ranks(&report, "hybrid"), [Some(2), Some(1)]);
+    assert_eq!(report["index"]["embeddings"]["cached"], false);
+
+    // Warm: the cached corpus is re-indexed and every arm scored.
+    let output = fixture.run_with(
+        &fixture.path("codecite"),
+        &feature,
+        &["--embedded", dir, "--cached-only"],
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    let report = fixture.report();
+    assert!(report["skipped"].is_null(), "{report:#}");
+    assert_eq!(ranks(&report, "dense"), [None, Some(1)]);
+    assert_eq!(ranks(&report, "hybrid"), [Some(2), Some(1)]);
+    assert_eq!(report["index"]["embeddings"]["cached"], true);
+    let card = fixture.scorecard();
+    assert!(card.contains("(re-index of a cached corpus)"), "{card}");
+    assert!(card.contains("Ship rule: FAIL"), "{card}");
+}
+
+#[test]
+fn cached_only_needs_an_embedded_directory() {
+    let fixture = Fixture::new();
+    let output = fixture.run_with(&fixture.path("codecite"), &[], &["--cached-only"]);
+    assert!(!output.status.success());
 }
 
 /// Reports from two builds are not pooled into a ship-rule verdict.
