@@ -1,0 +1,52 @@
+{
+ "model": "potion-base-8M",
+ "load_s": 0.34,
+ "repos": {
+  "blind-peer-review": {
+   "chunks": 1382,
+   "dim": 256,
+   "seconds": 0.15,
+   "s_per_1k": 0.11,
+   "float32_bytes": 1415168,
+   "int8_bytes": 353792,
+   "db_bytes": 3330048
+  },
+  "codecite": {
+   "chunks": 2233,
+   "dim": 256,
+   "seconds": 0.01,
+   "s_per_1k": 0.0,
+   "float32_bytes": 2286592,
+   "int8_bytes": 571648,
+   "db_bytes": 4943872
+  },
+  "identity-model": {
+   "chunks": 9910,
+   "dim": 256,
+   "seconds": 0.02,
+   "s_per_1k": 0.0,
+   "float32_bytes": 10147840,
+   "int8_bytes": 2536960,
+   "db_bytes": 14999552
+  },
+  "identity-stack": {
+   "chunks": 3723,
+   "dim": 256,
+   "seconds": 0.01,
+   "s_per_1k": 0.0,
+   "float32_bytes": 3812352,
+   "int8_bytes": 953088,
+   "db_bytes": 5890048
+  },
+  "terraform-provider-descope": {
+   "chunks": 3830,
+   "dim": 256,
+   "seconds": 0.01,
+   "s_per_1k": 0.0,
+   "float32_bytes": 3921920,
+   "int8_bytes": 980480,
+   "db_bytes": 5017600
+  }
+ },
+ "cpu": 22
+}
