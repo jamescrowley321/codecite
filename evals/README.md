@@ -17,8 +17,7 @@ it, so it is measured, not assumed. Three benchmarks keep it honest (see
 - **Describe benchmark** (`describe/`): 200 queries over the history
   repositories that describe a behaviour without naming it, scored for BM25,
   dense and hybrid search; CI runs it on every PR, with dense and hybrid only
-  when the embedding cache is warm. See
-  [`describe/README.md`](describe/README.md).
+  when the embedding cache is warm. See `describe/README.md`.
 
 ## History benchmark
 
