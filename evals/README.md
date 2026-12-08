@@ -14,6 +14,11 @@ it, so it is measured, not assumed. Three benchmarks keep it honest (see
   on every PR. See below.
 - **Retrieval benchmark** (`retrieval/`): labelled queries run through
   `codecite-bench`; CI runs it on every PR.
+- **Describe benchmark** (`describe/`): 200 queries over the history
+  repositories that describe a behaviour without naming it, scored for BM25,
+  dense and hybrid search; CI runs it on every PR, with dense and hybrid only
+  when the embedding cache is warm. See
+  [`describe/README.md`](describe/README.md).
 
 ## History benchmark
 
@@ -97,6 +102,7 @@ p95 guardrail of 150 ms.
 | `fixtures/node-oidc/` | The IdP the fastapi-middleware hidden tests take tokens from |
 | `retrieval/` | The retrieval benchmark's queries and corpus manifest |
 | `history/` | The history benchmark: queries mined from merged PRs, one directory per repository, `run.sh`, and `results/` |
+| `describe/` | The describe benchmark: hand-written queries, one directory per history repository, the spot check, and `results/`; run with `codecite-bench --describe evals/describe` |
 | `tasks/_replay/` | `check.sh`, which proves a replay task sound |
 
 ## Tasks

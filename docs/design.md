@@ -166,7 +166,7 @@ pub trait Provider: Send + Sync {
 
 ## Indexing and retrieval
 
-Search is BM25 over code-aware terms. No vectors are built: embeddings are parked in #95.
+Search is BM25 over code-aware terms. An embedding index is opt-in (`embeddings = true` in the manifest, or `--embeddings`; a binary built with the `embeddings` cargo feature): it embeds every chunk on the CPU with bge-small-en-v1.5, pinned by commit and sha256, and keeps one int8 vector per distinct chunk text in the corpus file, so an unchanged chunk is never embedded again. Search on an embedded corpus fuses the dense ranking with BM25's (reciprocal rank fusion); a corpus without vectors for the binary's model, or a model that fails to load, searches by BM25 alone. See `docs/superpowers/specs/2026-12-06-embedding-index-and-agent-channels-design.md`.
 
 ### Indexing pipeline
 
@@ -187,6 +187,7 @@ Search is BM25 over code-aware terms. No vectors are built: embeddings are parke
 - Ties are broken by citation, never by indexing order, so a reindexed corpus ranks the same as a fresh one.
 - Ranking runs in two phases, so only the `limit` best results have their text read; FTS5 still scores every match, so cost grows with the match count (see Speed targets). The first phase ranks IDs from the score's inputs alone. It first tries a pre-cut to the best raw BM25 matches, and falls back to a full ranking when it can't prove the cut exact. The second phase reads text for the `limit` best only. The results are the same as a single-pass query.
 - A question about a spec asked in plain words shares no terms with the section that answers it: BM25 found 0 of 22 on the retrieval benchmark. So the MCP `search` tool's description tells the agent to search in the spec's own terms. Rewritten that way, the queries found 19 of 22, more than any embedding tried (9). See `docs/superpowers/specs/2026-10-23-hybrid-retrieval-design.md`.
+- On the describe benchmark (`evals/describe/`, 200 queries that describe a behaviour without naming it, five repositories), hybrid lifts pooled Recall@10 from 0.77 to 0.80 and MRR from 0.48 to 0.58, with no repository losing a query. It loses nothing on the history benchmark (Recall@10 equal or up to 0.09 higher per repository) or the retrieval benchmark (0.48 to 0.57). The cost: embedding took 85 to 235 s per 1,000 chunks on a shared 22-CPU machine, the corpus file grows 1.2 to 1.4 times, and a fresh search process loads the model, about 0.25 s against 6 to 13 ms for BM25. These numbers are provisional until the benchmark's spot check (`evals/describe/README.md`).
 - Only the current version of a document is searched. Older pinned versions are reached by citation or compared with `diff`.
 
 ### Grep
@@ -322,6 +323,7 @@ codecite earns its place only if it helps. Every change is judged on determinist
 ### Benchmarks
 
 - **Retrieval benchmark.** 100 labelled queries over the identity corpus (`evals/retrieval/`), about half of them spec queries. It reports Recall@1, Recall@10 and MRR per class, with a target, not a CI gate, of 0.8 Recall@10 for BM25 alone.
+- **Describe benchmark.** 200 hand-written queries over the history benchmark's five repositories (`evals/describe/`), each describing a behaviour without naming its identifiers, labelled with the files that implement it. It scores BM25, dense and hybrid arms. CI restores the embedded corpora from a cache the `describe-warm` workflow fills; on a miss it scores BM25 alone.
 - **History benchmark.** Queries mined from merged PRs in five repositories (`evals/history/`). The PR's title and the issue it closes are the question, and the files it changed are the answer, so no label is written by hand. It is scored against a `git grep` ranking and a query-blind popular-files floor. A ranking or indexing change that loses on any repository doesn't merge.
 - **CLI against `rg`** (`experiments/cli-vs-rg/`). It measures latency and output size against `rg`, `git grep` and CodeGraph, cold and warm, on small and large repositories.
 - **Observational studies** (`experiments/retrieval-generalization/`, `experiments/rework/`). These classify misses on held-out repositories and count review rework. They inform decisions and never gate.
@@ -360,7 +362,7 @@ The order of the work and the reasons for it are in the [roadmap](roadmap.md). P
 | --- | --- | --- | --- |
 | Language | Rust | A single static binary | Never for the core |
 | Storage | SQLite with FTS5 | Embedded, portable, and readable with any SQLite client | Speed falls short at 1M+ chunks; then tantivy |
-| Vectors | Not built; `sqlite-vec` and `fastembed` are parked (#95) | BM25 carries code search, and for specs the agent's rewritten query beat every embedding | A benchmark shows hybrid ranking wins by a wide margin |
+| Vectors | Opt-in: bge-small-en-v1.5 int8 vectors in the corpus file, fused with BM25 by reciprocal rank fusion, behind the `embeddings` cargo feature | On the describe benchmark hybrid lifts pooled Recall@10 0.77 to 0.80 and MRR 0.48 to 0.58 and loses nowhere, but each fresh search process pays about 0.25 s to load the model, so BM25 stays the default (`evals/describe/README.md`) | The model load stops dominating search time, or hybrid's lead grows enough to justify it by default |
 | Corpus layout | One SQLite file per corpus, one corpus per repository, found from the current directory | Portable and rebuildable on its own; people work in one repository at a time | Searching across repositories becomes daily use |
 | `.codecite.toml` | Optional, at the work tree's root; committing it is recommended | Settings travel with the repository, and nobody is forced to add a file | Per-user settings need to override a committed file |
 | Symbol IDs | SCIP symbol strings | An open standard that precise indexers share | SCIP stops being maintained |
