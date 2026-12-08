@@ -8,7 +8,8 @@ Every call is a fresh process, as the hook runs it. Usage:
              <corpus> <runs> [queries.toml]
 
 Run from the identity-model clone the corpus was indexed from (indexed with
-`codecite index --embeddings`), with XDG_DATA_HOME pointing at that corpus.
+`retrieval = "hybrid"` in its `.codecite.toml`), with XDG_DATA_HOME pointing
+at that corpus.
 Prints a Markdown table and the load average before and after.
 """
 import json, os, statistics, subprocess, sys, time, tomllib

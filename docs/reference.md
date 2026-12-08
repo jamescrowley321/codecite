@@ -16,7 +16,7 @@ out.
 ```toml
 name = "mywork"
 max_age_days = 30              # queries refuse an older index of git or document sources unless --allow-stale
-embeddings = true              # optional: also embed every chunk (see Embed the chunks)
+retrieval = "bm25"             # optional: "bm25" (default), "hybrid" or "dense" (see Embed the chunks)
 
 # A checkout on this machine, indexed as its HEAD plus uncommitted changes.
 [[source]]
@@ -74,7 +74,8 @@ imports = ["requests", "httpx"]
 | `obsoleted_by`, `updated_by` | `document` | Hand-written relations to later documents |
 
 Two keys sit at the top level, beside `name`: `max_age_days` (default 30)
-and `embeddings` (default `false`; see [Embed the chunks](#embed-the-chunks)).
+and `retrieval`, how search ranks the corpus: `"bm25"` (the default),
+`"hybrid"` or `"dense"` (see [Embed the chunks](#embed-the-chunks)).
 
 Unknown keys are errors, and every error names the source and the field.
 A source's `use` and `license` are read only under the license policy (see
@@ -325,16 +326,28 @@ unchanged file isn't chunked again, so a later run doesn't count it.
 
 ```toml
 name = "mywork"
-embeddings = true
+retrieval = "hybrid"
 ```
 
-```sh
-codecite index --embeddings    # a work tree without a manifest
-```
+`retrieval` says how search ranks the corpus, in a manifest or in a work
+tree's `.codecite.toml`:
 
-Off by default. With `embeddings = true` in the manifest, or `--embeddings`
-for a work tree, `codecite index` also embeds every chunk with a model pinned
-in code (bge-small-en-v1.5 at one commit, each file checked by its sha256),
+| Value | Search ranks by | `codecite index` |
+| --- | --- | --- |
+| `"bm25"` (default) | BM25 alone, with role weights and name boosts | embeds nothing |
+| `"hybrid"` | the dense ranking fused with BM25's (see [With embeddings](#with-embeddings)) | embeds every chunk |
+| `"dense"` | the dense ranking alone | embeds every chunk |
+
+It is a setting of the corpus, not of a command: the index run records it in
+the corpus file, beside the model, and `search`, `assist`, the hooks and the
+MCP server all rank that corpus the same way. `index` has no flag to
+override it, as it has none for any other manifest field. The field
+`embeddings`, which `retrieval` replaced, is an error that names
+`retrieval`. A cloned repository's `.codecite.toml` can set it too; what that
+adds is the CPU time to embed and the one download of the pinned model below.
+
+With `"hybrid"` or `"dense"`, `codecite index` also embeds every chunk with a
+model pinned in code (bge-small-en-v1.5 at one commit, each file checked by its sha256),
 run on the CPU. The first run fetches the model's files over HTTPS into
 `~/.cache/codecite/models/<sha256>/` (about 130 MB), saying so on stderr;
 later runs make no request. A cached file that no longer matches its sha256
@@ -357,11 +370,11 @@ embeddings: embedded 1, reused 80, embedding 0.07s
 `embedded` counts the texts embedded by this run, `reused` the chunks that
 needed no new vector, and `, removed N` the vectors no current chunk has any
 more, which every run deletes. The corpus records the model it was embedded
-with, and search uses the vectors only while that record is there (see
-[With embeddings](#with-embeddings)).
+with and the mode, and search uses the vectors only while that record is
+there (see [With embeddings](#with-embeddings)).
 
-- **Assist.** `codecite assist` and the hook's post-tool-use search fuse the
-  dense ranking too, for a corpus embedded with the binary's model. Each is
+- **Assist.** `codecite assist` and the hook's post-tool-use search rank by
+  the corpus's mode too, for a corpus embedded with the binary's model. Each is
   a fresh process, so it loads the model and embeds the query: about 0.25 s
   more than BM25's 15 ms (p90 under 0.3 s on 22 CPUs, timed on
   `codecite assist`, which the hook runs the same way; see
@@ -369,23 +382,23 @@ with, and search uses the vectors only while that record is there (see
   download the model: with a cache that lacks a file, or holds one that no
   longer matches its pin, they stay BM25. They say nothing about the model
   on stderr unless `CODECITE_HOOK_DEBUG` is set.
-- **Switched off.** A manifest without `embeddings = true` embeds nothing
-  and removes the record, so search is BM25 alone; the vectors that still
-  match a chunk are kept, so switching back on embeds only what changed.
-- **A git hook.** A work tree indexed without `--embeddings` embeds nothing
-  and leaves the record as it is. Pass `--embeddings` in the hook too
-  (`codecite index --if-stale --embeddings`) to embed new chunks; with it,
-  `--if-stale` also counts the corpus stale while any chunk lacks a vector.
+- **Back to `bm25`.** A run with `retrieval = "bm25"` embeds nothing and
+  removes the model record, so search is BM25 alone; the vectors that still
+  match a chunk are kept, so switching to `hybrid` or `dense` again embeds
+  only what changed, and switching between those two embeds nothing.
+- **A git hook.** `codecite index --if-stale` reads the same `.codecite.toml`,
+  so it embeds new chunks of a `hybrid` or `dense` tree, and counts the
+  corpus stale while any chunk lacks a vector.
 
-A run with the switch off prints `embeddings: removed N that no current
-chunk has` when it deletes any vectors.
+A `bm25` run prints `embeddings: removed N that no current chunk has` when
+it deletes any vectors.
 
 The model is built only with the `embeddings` cargo feature. Release
 binaries (every target under [Verify a release binary](#verify-a-release-binary))
 are built with it; from source, `cargo install codecite --features
-embeddings`. The feature changes nothing until a corpus turns embeddings on. A binary without it refuses a manifest
-with `embeddings = true`, and `--embeddings`, naming the feature, before it
-writes anything.
+embeddings`. The feature changes nothing until a corpus sets `retrieval` to
+`hybrid` or `dense`. A binary without it refuses to index such a corpus,
+naming the feature, before it writes anything, and searches one by BM25.
 
 ### Index a work tree without a manifest
 
@@ -418,9 +431,7 @@ Later runs rewrite only the files that changed.
 - **The settings file.** A `.codecite.toml` that is a symlink is refused, so
   a cloned repository can't point codecite at a file outside it.
 - **No pins.** A work tree pins nothing, so `--manifest` and
-  `--print-hashes` need a corpus name. `--embeddings` is the other way
-  round: it is for a work tree only, and a manifest sets `embeddings = true`
-  instead.
+  `--print-hashes` need a corpus name.
 
 An optional `.codecite.toml` at the repository's root holds settings for it.
 Every key is optional, unknown keys are errors, and committing the file is
@@ -432,6 +443,7 @@ include = ["src/**"]        # index only these paths; everything when empty
 exclude = ["vendor/**"]     # skip these paths
 include_generated = false   # true indexes lockfiles, generated, vendored and minified files
 max_file_size = "20 MB"     # larger files are skipped; default and maximum 1 GB
+retrieval = "bm25"          # how search ranks: "bm25" (default), "hybrid" or "dense"
 
 [roles]                     # as a manifest source's roles (see the manifest's `[source.roles]`)
 test = ["spec/**"]
@@ -444,6 +456,7 @@ test = ["spec/**"]
 | `exclude` | Globs of paths to skip |
 | `include_generated` | `true` indexes lockfiles, minified files and files `.gitattributes` marks generated or vendored, which are skipped by default |
 | `max_file_size` | Files larger than this are skipped as `oversized`: bytes, or a size such as `"20 MB"`. Default and maximum 1 GB |
+| `retrieval` | How search ranks the corpus: `"bm25"` (default), `"hybrid"` or `"dense"`, as in a manifest (see [Embed the chunks](#embed-the-chunks)) |
 | `[roles]` | `test`, `example` and `docs` globs that replace the path conventions |
 
 `scip` and `scip_sha256` are refused here. A SCIP indexer runs project code,
@@ -634,7 +647,10 @@ app@0123456789ab:src/dpop.rs#L40-L58 · function check_jti · indexed 2026-10-20
 #### With embeddings
 
 A corpus [embedded](#embed-the-chunks) with the model this codecite embeds
-with is searched two ways, and the two rankings are fused:
+with is searched the way its `retrieval` says. A `dense` corpus returns the
+dense ranking below alone, each result scored `1/(60 + its dense rank)`; a
+chunk without a vector is not in it. A `hybrid` corpus is searched two ways,
+and the two rankings are fused:
 
 - **BM25:** the first 50 results in the order above, role weights and name
   boosts applied.
@@ -649,18 +665,17 @@ and one BM25 doesn't match can come from the dense side alone. The score
 `--json` prints is the fused one, at most 1.5/61 (about 0.025), not BM25's.
 The same weights hold for every corpus and language.
 
-Each chunk names its vector by the hash an index run with embeddings on
-stores on it, so search reads no chunk text for the dense side. A chunk
-written by a run with embeddings off (a git hook without `--embeddings`), or
-a corpus embedded before codecite stored that hash, has no dense rank until
-the next run with embeddings on, which stores it without embedding the text
-again; `--if-stale --embeddings` counts such a corpus stale.
+Each chunk names its vector by the hash an index run that embeds stores on
+it, so search reads no chunk text for the dense side. A chunk in a corpus
+embedded before codecite stored that hash has no dense rank until the next
+run that embeds, which stores it without embedding the text again;
+`--if-stale` counts such a corpus stale.
 
-Search is BM25 alone, as above, when the corpus records no model or another
-one (embeddings switched off, or embedded by another model), when it holds no
-vectors for the model, or when codecite was built without the `embeddings`
-feature; a corpus with vectors never makes search fail. Only then, when it
-will fuse, does search load the model, once per process: the MCP server
+Search is BM25 alone, as above, whatever the corpus's `retrieval`, when the
+corpus records no model or another one (`bm25`, or embedded by another
+model), when it holds no vectors for the model, or when codecite was built
+without the `embeddings` feature; a corpus with vectors never makes search
+fail. Only when it will use the vectors does search load the model, once per process: the MCP server
 loads it on the first such search and keeps it. A model that can't be
 loaded leaves search to BM25 and says so on stderr:
 

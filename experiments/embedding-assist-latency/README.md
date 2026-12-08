@@ -9,7 +9,8 @@ assist stays BM25.
 
 Fresh process per call, as the hook runs it, over the 40 describe queries
 of identity-model (`evals/describe/identity-model/queries.toml`) as grep
-patterns, the corpus indexed with `--embeddings` (9,910 chunks). Release
+patterns, the corpus indexed with embeddings fused with BM25 (then
+`--embeddings`, now `retrieval = "hybrid"`; 9,910 chunks). Release
 builds, 22 CPUs, Linux 6.8.
 
 | Call | p50 ms | p90 ms | max ms |
@@ -44,7 +45,8 @@ cargo build --release --locked -p codecite --features codecite/embeddings
 cargo build --release --locked -p codecite --target-dir <scratch>/target-plain
 cargo build --release --locked -p codecite-embed --example probe
 # in a clone of identity-model at the commit in evals/history/identity-model/manifest.toml
-XDG_DATA_HOME=<scratch>/data codecite index --embeddings     # about 19 minutes
+echo 'retrieval = "hybrid"' > .codecite.toml
+XDG_DATA_HOME=<scratch>/data codecite index     # about 19 minutes
 XDG_DATA_HOME=<scratch>/data python3 -I experiments/embedding-assist-latency/measure.py \
   <dense codecite> <plain codecite> <probe> identity-model <runs> <queries.toml>
 ```

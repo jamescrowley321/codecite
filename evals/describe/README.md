@@ -105,7 +105,8 @@ The assist path's p90 of 260 to 330 ms is under the spec's 500 ms threshold.
 ### Retrieval benchmark, without and with embeddings
 
 `identity-bench` (122 labelled queries), indexed from the manifest as CI does,
-and again from a copy with `embeddings = true` added. Raw output:
+and again from a copy with `embeddings = true` added (now `retrieval =
+"hybrid"`). Raw output:
 [`retrieval-bm25.txt`](results/retrieval-bm25.txt),
 [`retrieval-embeddings.txt`](results/retrieval-embeddings.txt).
 
@@ -159,14 +160,19 @@ chunks, 361.1 s, 3.0 GiB (load 7). Extrapolating linearly, **not run**:
   s), kernel subtree about 14 and 19 to 25 while it ran. Timings are single
   runs, not minimums; the embedding times in particular are noisy.
 - Describe: `codecite-bench --describe evals/describe`. Three arms per
-  repository, each in its own empty data directory. The scores are single runs
-  of deterministic code.
+  repository, each a corpus whose staged manifest sets `retrieval` to the
+  arm's name, so the corpus records how search ranks it: `bm25` in its own
+  empty data directory, `hybrid` in another, and `dense` that same corpus
+  indexed again with `retrieval = "dense"`, which reuses every vector. These
+  results were scored before `retrieval` replaced the `embeddings` field and
+  a hidden dense-only switch; the code that ranks each arm is unchanged. The scores are
+  single runs of deterministic code.
 - History: `evals/history/run.sh`; the embedding arm sets `HISTORY_EMBEDDINGS=1`,
-  which adds `embeddings = true` to the staged manifest (new in this change, so
-  the frozen manifests stay untouched). Each arm's results were copied here and
+  which adds `retrieval = "hybrid"` (then `embeddings = true`) to the staged
+  manifest (new in this change, so the frozen manifests stay untouched). Each arm's results were copied here and
   `evals/history/results/` left as it was.
 - Retrieval: `codecite-bench` against `identity-bench`, with the manifest as it
-  is and then a copy with `embeddings = true`.
+  is and then a copy with `retrieval = "hybrid"` (then `embeddings = true`).
 - A first describe run failed on `terraform-provider-descope` because a label
   `Makefile` was refused as an answer; `Answer::parse` now accepts a bare
   capitalised word as a root file, and that repository was rerun (same build).
