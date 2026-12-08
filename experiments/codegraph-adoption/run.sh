@@ -46,7 +46,7 @@ for task in $TASKS; do
   card="$logs/$task/scorecard.md"
   rm -f "$card"
   rc=0
-  (cd evals && TASK_ID="$task" ARMS=adoption MAX_SANDBOXES=7 inspect/panel.sh quick) || rc=$?
+  (cd evals && TASK_ID="$task" ARMS=adoption MAX_SANDBOXES="${MAX_SANDBOXES:-7}" inspect/panel.sh quick) || rc=$?
   if [[ -f "$card" ]]; then
     cp "$card" "$here/results/$task.md"
   else
