@@ -4,6 +4,53 @@
 
 use crate::{Error, Result};
 
+/// How search ranks a corpus: the manifest's `retrieval` field, recorded
+/// in the corpus by the index run so every command that searches it
+/// (`search`, `assist`, the hooks, the MCP server) ranks the same way.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Retrieval {
+    /// BM25 alone, with role weights and name boosts (`"bm25"`, the
+    /// default). Nothing is embedded.
+    #[default]
+    Bm25,
+    /// The dense ranking fused with BM25's by reciprocal rank fusion
+    /// (`"hybrid"`). The index run embeds every chunk.
+    Hybrid,
+    /// The dense ranking alone (`"dense"`). The index run embeds every
+    /// chunk.
+    Dense,
+}
+
+impl Retrieval {
+    /// The mode's name, as the manifest spells it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Retrieval::Bm25 => "bm25",
+            Retrieval::Hybrid => "hybrid",
+            Retrieval::Dense => "dense",
+        }
+    }
+
+    /// The mode `name` spells, as [`Retrieval::as_str`] writes it.
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Retrieval::Bm25, Retrieval::Hybrid, Retrieval::Dense]
+            .into_iter()
+            .find(|mode| mode.as_str() == name)
+    }
+
+    /// Whether an index run with this mode embeds the corpus's chunks.
+    pub fn embeds(self) -> bool {
+        self != Retrieval::Bm25
+    }
+}
+
+impl std::fmt::Display for Retrieval {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// A text embedding model that turns texts into int8 vectors.
 pub trait Embed {
     /// The model's name and pinned revision, as stored beside its vectors,

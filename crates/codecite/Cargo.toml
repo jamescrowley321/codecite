@@ -15,8 +15,8 @@ workspace = true
 
 [features]
 # The opt-in embedding index: the pinned model and the code that runs it.
-# Without it the binary carries no model code, and a corpus that sets
-# `embeddings = true` (or `codecite index --embeddings`) is an error.
+# Without it the binary carries no model code, and indexing a corpus that
+# sets `retrieval = "hybrid"` or `"dense"` is an error.
 embeddings = ["dep:codecite-embed"]
 
 [dependencies]

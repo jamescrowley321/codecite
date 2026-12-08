@@ -16,7 +16,7 @@ pub use citation::{
 };
 
 mod embed;
-pub use embed::{Embed, EmbedQuery, LazyQueryModel, LoadQueryModel};
+pub use embed::{Embed, EmbedQuery, LazyQueryModel, LoadQueryModel, Retrieval};
 
 mod error;
 pub use error::{Error, Result};

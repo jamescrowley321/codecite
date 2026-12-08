@@ -17,8 +17,8 @@ use clap::{Parser, Subcommand, ValueEnum};
 use codecite_core::{
     Answer, CheckOptions, CiteOptions, CiteResult, Context, ContextQuery, ContextTarget,
     DEFAULT_MAX_LINES, DEFAULT_SEARCH_LIMIT, Definitions, GrepMatch, GrepQuery, GrepResults,
-    MAX_READ_LINES, MAX_SEARCH_LIMIT, ReadOptions, ReadResult, Scope, SearchQuery, SearchResult,
-    SearchResults, Store, escape_controls, is_corpus_name,
+    MAX_READ_LINES, MAX_SEARCH_LIMIT, ReadOptions, ReadResult, Retrieval, Scope, SearchQuery,
+    SearchResult, SearchResults, Store, escape_controls, is_corpus_name,
 };
 use codecite_index::{
     CONFIG_FILE, Clones, Fetcher, Manifest, NamedBy, RepoCorpus, Source, Switch, WalkOptions,
@@ -138,11 +138,6 @@ enum Command {
         /// again when it finishes, and exits 0. For git hooks.
         #[arg(long, conflicts_with = "print_hashes")]
         if_stale: bool,
-        /// Also embed every chunk for the opt-in embedding index, as
-        /// `embeddings = true` does in a manifest. For a work tree; needs
-        /// codecite built with the `embeddings` feature.
-        #[arg(long, conflicts_with = "corpus")]
-        embeddings: bool,
     },
     /// Search a corpus and print ranked, cited results.
     #[command(
@@ -565,10 +560,9 @@ fn main() -> anyhow::Result<()> {
             manifest,
             print_hashes,
             if_stale,
-            embeddings,
         } => match corpus {
             Some(corpus) => index_manifest(&corpus, manifest, print_hashes, if_stale),
-            None => index_repo(if_stale, embeddings),
+            None => index_repo(if_stale),
         },
         Command::Search {
             words,
@@ -774,12 +768,7 @@ fn index_manifest(
         let fetcher = Fetcher::new(dirs.cache_dir().join("documents"));
         return print_document_hashes(&manifest, &fetcher, &policy.skipped());
     }
-    run_index(
-        &manifest,
-        IndexFrom::Manifest(&manifest_path),
-        if_stale,
-        false,
-    )
+    run_index(&manifest, IndexFrom::Manifest(&manifest_path), if_stale)
 }
 
 /// The license policy of the manifest at `manifest_path`: what
@@ -831,9 +820,8 @@ fn policy_pins(path: &Path) -> Option<Vec<codecite_core::ManifestPin>> {
 
 /// `codecite index` with no corpus: indexes the git work tree holding the
 /// current directory as one local source, configured by its optional
-/// `.codecite.toml`. With `if_stale`, it indexes only a stale corpus; with
-/// `embeddings`, it embeds the corpus's chunks too.
-fn index_repo(if_stale: bool, embeddings: bool) -> anyhow::Result<()> {
+/// `.codecite.toml`. With `if_stale`, it indexes only a stale corpus.
+fn index_repo(if_stale: bool) -> anyhow::Result<()> {
     let cwd = std::env::current_dir().context("reading the current directory")?;
     let repo = RepoCorpus::discover(&cwd)?;
     // `discover` checks the name; checking again keeps the file name safe
@@ -856,12 +844,7 @@ fn index_repo(if_stale: bool, embeddings: bool) -> anyhow::Result<()> {
         ),
         _ => {}
     }
-    run_index(
-        &repo.manifest,
-        IndexFrom::WorkTree(&repo.root),
-        if_stale,
-        embeddings,
-    )
+    run_index(&repo.manifest, IndexFrom::WorkTree(&repo.root), if_stale)
 }
 
 /// Where an index run's manifest came from.
@@ -881,23 +864,19 @@ enum IndexFrom<'a> {
 /// after leaving the rerun marker that asks the holder to check again.
 ///
 /// Each pass then runs the embedding step ([`embed_chunks`]), with the
-/// model when the manifest sets `embeddings = true` or `embeddings` (the
-/// `--embeddings` flag) is set, and without it otherwise. A binary built
-/// without the `embeddings` feature refuses either before anything runs.
-fn run_index(
-    manifest: &Manifest,
-    from: IndexFrom<'_>,
-    if_stale: bool,
-    embeddings: bool,
-) -> anyhow::Result<()> {
+/// model when the manifest's `retrieval` is `hybrid` or `dense`, and
+/// without it for `bm25`; the step records the mode in the corpus, so
+/// every command that searches it ranks the same way. A binary built
+/// without the `embeddings` feature refuses `hybrid` and `dense` before
+/// anything runs.
+fn run_index(manifest: &Manifest, from: IndexFrom<'_>, if_stale: bool) -> anyhow::Result<()> {
     let corpus = manifest.name.as_str();
-    if !cfg!(feature = "embeddings") && (manifest.embeddings || embeddings) {
-        bail!(no_embeddings(corpus, manifest.embeddings));
+    if !cfg!(feature = "embeddings") && manifest.retrieval.embeds() {
+        bail!(no_embeddings(corpus, manifest.retrieval));
     }
     let dirs = project_dirs()?;
     let path = dirs.data_dir().join(format!("{corpus}.db"));
-    let embed = |manifest: &Manifest| manifest.embeddings || embeddings;
-    if if_stale && !needs_index(&path, manifest, embed(manifest)) {
+    if if_stale && !needs_index(&path, manifest) {
         eprintln!("codecite: {corpus} is up to date");
         return Ok(());
     }
@@ -907,7 +886,7 @@ fn run_index(
     // on loads it then.
     let models = dirs.cache_dir().join("models");
     let mut model = Model::default();
-    model.get(corpus, manifest.embeddings, embeddings, &models)?;
+    model.get(corpus, manifest.retrieval, &models)?;
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
@@ -950,7 +929,9 @@ fn run_index(
         if_stale,
         manifest.clone(),
         || reload(corpus, from),
-        |store, manifest| Ok(is_stale(store, manifest) || lacks_embeddings(store, embed(manifest))),
+        |store, manifest| {
+            Ok(is_stale(store, manifest) || lacks_embeddings(store, manifest.retrieval.embeds()))
+        },
         |store, manifest| {
             // Where the run came from is recorded in the run's own
             // transaction, so a corpus never holds a manifest's sources
@@ -970,7 +951,7 @@ fn run_index(
             };
             // Loaded before the run, so a model that can't be fetched or
             // loaded stops it before anything is written.
-            let embedder = model.get(corpus, manifest.embeddings, embeddings, &models)?;
+            let embedder = model.get(corpus, manifest.retrieval, &models)?;
             let mut summary = index_corpus(
                 store,
                 manifest,
@@ -981,12 +962,9 @@ fn run_index(
                 &skip,
             )
             .with_context(|| format!("indexing corpus `{corpus}`"))?;
-            let switch = match (embedder, from) {
-                (Some(model), _) => Switch::On(model),
-                // The manifest is what turns embeddings off; a work tree
-                // run without the flag (a git hook) says nothing either way.
-                (None, IndexFrom::Manifest(_)) => Switch::Off,
-                (None, IndexFrom::WorkTree(_)) => Switch::Untouched,
+            let switch = match embedder {
+                Some(model) => Switch::On(model, manifest.retrieval),
+                None => Switch::Off,
             };
             summary.embeddings = embed_chunks(store, switch).with_context(|| {
                 format!(
@@ -1001,21 +979,14 @@ fn run_index(
     )
 }
 
-/// Why a binary without the `embeddings` feature can't index `corpus`: its
-/// manifest sets `embeddings = true` (`field`), or else `--embeddings` was
-/// passed.
-fn no_embeddings(corpus: &str, field: bool) -> String {
-    if field {
-        format!(
-            "corpus `{corpus}` sets `embeddings = true`, but this codecite was built without \
-             the `embeddings` feature; install one built with `--features embeddings`, or \
-             remove the field"
-        )
-    } else {
-        "`--embeddings` needs codecite built with the `embeddings` feature; install one \
-         built with `--features embeddings`"
-            .to_owned()
-    }
+/// Why a binary without the `embeddings` feature can't index `corpus`,
+/// whose manifest sets `retrieval` to `mode`, `hybrid` or `dense`.
+fn no_embeddings(corpus: &str, mode: Retrieval) -> String {
+    format!(
+        "corpus `{corpus}` sets `retrieval = \"{mode}\"`, but this codecite was built without \
+         the `embeddings` feature; install one built with `--features embeddings`, or set \
+         `retrieval = \"bm25\"`"
+    )
 }
 
 /// The embedding model an index run hands [`embed_chunks`]: loaded the
@@ -1027,22 +998,21 @@ struct Model {
 }
 
 impl Model {
-    /// The model when the manifest (`field`) or the flag (`flag`) asks for
-    /// one, loaded from the cache `models`; `None` when neither does.
+    /// The model when the manifest's `retrieval` (`mode`) embeds, loaded
+    /// from the cache `models`; `None` for `bm25`.
     fn get(
         &mut self,
         corpus: &str,
-        field: bool,
-        flag: bool,
+        mode: Retrieval,
         models: &Path,
     ) -> anyhow::Result<Option<&dyn codecite_core::Embed>> {
-        if !field && !flag {
+        if !mode.embeds() {
             return Ok(None);
         }
         #[cfg(not(feature = "embeddings"))]
         {
             let _ = models;
-            bail!(no_embeddings(corpus, field))
+            bail!(no_embeddings(corpus, mode))
         }
         #[cfg(feature = "embeddings")]
         {
@@ -1149,10 +1119,7 @@ fn query_model(
             Box::new(move || match load_model(&models, access) {
                 Ok(model) => Ok(Box::new(model) as Box<dyn codecite_core::EmbedQuery>),
                 Err(err) => {
-                    // The dense arm fails on it instead of falling back.
-                    if dense_only() {
-                        eprintln!("codecite: {}", escape_controls(&format!("{err:#}")));
-                    } else if access.notes() {
+                    if access.notes() {
                         eprintln!(
                             "codecite: {}; searching by BM25 alone",
                             escape_controls(&format!("{err:#}"))
@@ -1232,11 +1199,14 @@ fn reload(corpus: &str, from: IndexFrom<'_>) -> anyhow::Result<Manifest> {
 /// missing or can't be read, holds no published run, was last built from
 /// another manifest (a work tree's is its `.codecite.toml`), or a source
 /// is stale by [`Store::staleness`]. Any error reading it counts as stale,
-/// so the index run that follows reports it. With `embed`, a corpus where
-/// any current chunk lacks a vector for the model is stale too.
-fn needs_index(path: &Path, manifest: &Manifest, embed: bool) -> bool {
+/// so the index run that follows reports it. When the manifest's
+/// `retrieval` embeds, a corpus where any current chunk lacks a vector for
+/// the model is stale too.
+fn needs_index(path: &Path, manifest: &Manifest) -> bool {
     match Store::open_read_only(path) {
-        Ok(store) => is_stale(&store, manifest) || lacks_embeddings(&store, embed),
+        Ok(store) => {
+            is_stale(&store, manifest) || lacks_embeddings(&store, manifest.retrieval.embeds())
+        }
         Err(_) => true,
     }
 }
@@ -1390,24 +1360,9 @@ fn search(corpus: &str, query: &SearchQuery<'_>, json: bool) -> anyhow::Result<(
     let store = open_corpus(dirs.data_dir(), corpus)?;
     let model = query_model(&dirs, ModelAccess::Fetch);
     let (results, stale) = stale_beside(&store, corpus, || {
-        #[cfg(feature = "embeddings")]
-        if let Some(model) = model.as_deref().filter(|_| dense_only()) {
-            return Ok(store.dense_search(query, model)?);
-        }
         Ok(store.search_with_model(query, model.as_deref())?)
     })?;
     to_stdout(|out| write_results(out, results, json, stale.as_deref()))
-}
-
-/// Whether `CODECITE_BENCH_DENSE_ONLY` is set: `codecite search` then ranks
-/// by the dense ranking alone ([`Store::dense_search`]), failing where a
-/// search would fall back to BM25. It is the describe benchmark's dense
-/// arm (`codecite-bench --describe`), not a user setting, so it is no flag
-/// and not documented; a build without the `embeddings` feature never
-/// reads it.
-#[cfg(feature = "embeddings")]
-fn dense_only() -> bool {
-    std::env::var_os("CODECITE_BENCH_DENSE_ONLY").is_some()
 }
 
 /// `codecite grep`: opens the corpus read-only and prints the matching

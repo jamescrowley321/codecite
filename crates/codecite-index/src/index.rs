@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use codecite_core::freshness::Snapshot;
 use codecite_core::{
-    ChunkRecord, DocumentRecord, Embed, IndexRun, ManifestPin, RoleGlobs, RuleScope, RunCounts,
-    ScipDocument, ScipSummary, SourceRecord, Store, SymbolRecord,
+    ChunkRecord, DocumentRecord, Embed, IndexRun, ManifestPin, Retrieval, RoleGlobs, RuleScope,
+    RunCounts, ScipDocument, ScipSummary, SourceRecord, Store, SymbolRecord,
 };
 use sha2::{Digest, Sha256};
 
@@ -86,19 +86,16 @@ pub struct Embeddings {
     pub elapsed: Duration,
 }
 
-/// What a run asks of the embedding step.
+/// What a run asks of the embedding step, from its manifest's `retrieval`.
 #[derive(Clone, Copy)]
 pub enum Switch<'a> {
-    /// Embed with this model, and record it as the corpus's
-    /// ([`Store::embeddings_model`]).
-    On(&'a dyn Embed),
-    /// The manifest turns embeddings off: embed nothing and remove the
-    /// record, so search no longer fuses the vectors that are left.
+    /// `hybrid` or `dense` (the mode): embed with this model, and record
+    /// the model ([`Store::embeddings_model`]) and the mode
+    /// ([`Store::retrieval`]) as the corpus's.
+    On(&'a dyn Embed, Retrieval),
+    /// `bm25`: embed nothing, remove the model record and record `bm25`,
+    /// so search no longer reads the vectors that are left.
     Off,
-    /// Nothing says either way, as a work tree indexed without
-    /// `--embeddings` (a git hook, say): embed nothing and leave the
-    /// record as it is.
-    Untouched,
 }
 
 /// The most texts [`embed_chunks`] hands the model in one call, so the
@@ -113,15 +110,14 @@ pub const EMBED_SLICE: usize = 256;
 /// is embedded, [`EMBED_SLICE`] texts at a time, and each slice's vectors
 /// are stored in their own transaction, so an interrupted run keeps what
 /// it embedded and the next run embeds only the rest. A text two chunks
-/// share is embedded once. The model is then recorded as the corpus's;
-/// [`Switch::Off`] removes that record and [`Switch::Untouched`] leaves it.
+/// share is embedded once. The model and the mode are then recorded as the
+/// corpus's; [`Switch::Off`] removes the model record and records `bm25`.
 ///
 /// Whatever the switch, vectors whose text no current chunk has are then
 /// deleted, so a vector left in the corpus always belongs to a chunk's
 /// current text. Without a model nothing is embedded and the vectors that
-/// still match are kept, so turning the switch off, or a git hook that
-/// leaves out `--embeddings`, doesn't throw away what an opted-in run paid
-/// for. A corpus with no vectors is not read at all.
+/// still match are kept, so switching a corpus back to `bm25` doesn't throw
+/// away what an embedding run paid for. A corpus with no vectors is not read at all.
 ///
 /// # Errors
 ///
@@ -133,8 +129,9 @@ pub fn embed_chunks(store: &mut Store, switch: Switch<'_>) -> Result<Embeddings>
     let mut done = Embeddings::default();
     if let Switch::Off = switch {
         store.set_embeddings_model(None)?;
+        store.set_retrieval(Retrieval::Bm25)?;
     }
-    if let Switch::On(embedder) = switch {
+    if let Switch::On(embedder, mode) = switch {
         let started = Instant::now();
         done.on = true;
         let model = embedder.model_id();
@@ -174,6 +171,7 @@ pub fn embed_chunks(store: &mut Store, switch: Switch<'_>) -> Result<Embeddings>
         }
         done.reused = total - done.embedded;
         store.set_embeddings_model(Some(model))?;
+        store.set_retrieval(mode)?;
         done.elapsed = started.elapsed();
     }
     done.removed = store.prune_embeddings()?;
@@ -1437,7 +1435,7 @@ mod tests {
         Manifest {
             name: "test".into(),
             max_age_days: 30,
-            embeddings: false,
+            retrieval: Retrieval::Bm25,
             sources,
             sha256: String::new(),
         }
@@ -3908,7 +3906,7 @@ mod tests {
             let mut summary = self.index(manifest);
             let mut store = Store::open_read_write(&self.path()).unwrap();
             let switch = match embedder {
-                Some(model) => Switch::On(model),
+                Some(model) => Switch::On(model, Retrieval::Hybrid),
                 None => Switch::Off,
             };
             summary.embeddings = embed_chunks(&mut store, switch).unwrap();
@@ -3930,7 +3928,10 @@ mod tests {
 
     #[test]
     fn the_field_defaults_off_and_indexing_matches_main() {
-        assert!(!Manifest::parse("name = \"test\"\n").unwrap().embeddings);
+        assert_eq!(
+            Manifest::parse("name = \"test\"\n").unwrap().retrieval,
+            Retrieval::Bm25
+        );
         let repo = fixture();
         let m = manifest(vec![local(&repo, Some("app"))]);
         // `index_corpus` alone is the run as it was before the switch.
@@ -4102,7 +4103,7 @@ mod tests {
             ..Stub::default()
         };
         let mut store = Store::open_read_write(&corpus.path()).unwrap();
-        let err = embed_chunks(&mut store, Switch::On(&stub)).unwrap_err();
+        let err = embed_chunks(&mut store, Switch::On(&stub, Retrieval::Hybrid)).unwrap_err();
         assert!(
             error_chain(&err).contains("vectors for"),
             "{}",
@@ -4112,31 +4113,39 @@ mod tests {
     }
 
     #[test]
-    fn the_corpus_records_the_model_it_was_embedded_with() {
+    fn the_corpus_records_the_model_and_the_mode() {
         let repo = fixture();
         let m = manifest(vec![local(&repo, Some("app"))]);
         let corpus = Corpus::new();
-        let model = |corpus: &Corpus| {
-            Store::open_read_only(&corpus.path())
-                .unwrap()
-                .embeddings_model()
-                .unwrap()
+        let recorded = |corpus: &Corpus| {
+            let store = Store::open_read_only(&corpus.path()).unwrap();
+            (
+                store.embeddings_model().unwrap(),
+                store.retrieval().unwrap(),
+            )
         };
         corpus.index_embedding(&m, Some(&Stub::default()));
-        assert_eq!(model(&corpus).as_deref(), Some("stub@0"));
+        assert_eq!(
+            recorded(&corpus),
+            (Some("stub@0".to_owned()), Retrieval::Hybrid)
+        );
         let rows = corpus.embedding_rows();
 
-        // A work tree indexed without the flag leaves the record.
+        // `dense` records its mode, and reuses every vector.
         corpus.index(&m);
         let mut store = Store::open_read_write(&corpus.path()).unwrap();
-        let untouched = embed_chunks(&mut store, Switch::Untouched).unwrap();
+        let dense =
+            embed_chunks(&mut store, Switch::On(&Stub::default(), Retrieval::Dense)).unwrap();
         drop(store);
-        assert!(!untouched.on);
-        assert_eq!(model(&corpus).as_deref(), Some("stub@0"));
+        assert_eq!(dense.embedded, 0);
+        assert_eq!(
+            recorded(&corpus),
+            (Some("stub@0".to_owned()), Retrieval::Dense)
+        );
 
-        // A manifest without the field removes it, and keeps the vectors.
+        // `bm25` removes the model and records its mode, and keeps the vectors.
         corpus.index_embedding(&m, None);
-        assert_eq!(model(&corpus), None);
+        assert_eq!(recorded(&corpus), (None, Retrieval::Bm25));
         assert_eq!(corpus.embedding_rows(), rows);
     }
 }

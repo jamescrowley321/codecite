@@ -129,7 +129,8 @@ jobs:
         with:
           syft-version: v1.57.0
       # With the opt-in embeddings feature (docs/reference.md, Embed the
-      # chunks): it changes nothing until a corpus sets `embeddings = true`.
+      # chunks): it changes nothing until a corpus sets `retrieval` to
+      # `hybrid` or `dense`.
       # Every target builds natively, so candle compiles on each.
       - name: Build
         run: cargo auditable build --release --locked -p codecite --features embeddings

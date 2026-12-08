@@ -675,6 +675,9 @@ fn post_tool_use_with_an_unloadable_model_stays_bm25_and_quiet() {
     store
         .set_embeddings_model(Some("bge-small-en-v1.5@5c38ec7"))
         .unwrap();
+    store
+        .set_retrieval(codecite_core::Retrieval::Hybrid)
+        .unwrap();
     drop(store);
     let input = serde_json::json!({
         "cwd": repo,

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::read::byte_prefix;
 use super::{Store, stored_role};
-use crate::{Error, Result, Role, text_terms};
+use crate::{Error, Result, Retrieval, Role, text_terms};
 
 /// The most lines of a chunk a result's snippet holds. Agents read the
 /// rest through its citation.
@@ -351,19 +351,24 @@ impl Store {
         Ok(results)
     }
 
-    /// Searches as [`Store::search`] does, fusing a dense ranking when
-    /// `model` is the one the corpus records it was embedded with and the
-    /// corpus holds vectors for it: only then is the query embedded, which
-    /// may load the model. Otherwise, as with no `model` (a build without
-    /// the `embeddings` feature), or a corpus whose index turned embeddings
-    /// off, the search is BM25's alone. A query the model fails to embed
-    /// falls back to BM25 too.
+    /// Searches the corpus the way it records it is ranked
+    /// ([`Store::retrieval`], set from the manifest's `retrieval`).
+    ///
+    /// A `bm25` corpus is searched as [`Store::search`] does. A `hybrid`
+    /// one fuses the dense ranking with BM25's, and a `dense` one ranks by
+    /// the dense ranking alone, when `model` is the one the corpus records
+    /// it was embedded with and the corpus holds vectors for it: only then
+    /// is the query embedded, which may load the model. Otherwise, as with
+    /// no `model` (a build without the `embeddings` feature), the search
+    /// is BM25's alone, and so is one whose query the model fails to
+    /// embed.
     pub fn search_with_model(
         &self,
         query: &SearchQuery<'_>,
         model: Option<&dyn crate::EmbedQuery>,
     ) -> Result<Vec<SearchResult>> {
-        let Some(model) = model else {
+        let mode = self.retrieval()?;
+        let Some(model) = model.filter(|_| mode.embeds()) else {
             return self.search(query);
         };
         let id = model.model_id();
@@ -373,41 +378,32 @@ impl Store {
         // What `search` refuses, it refuses before the model is loaded.
         fts_query(query.text).ok_or(Error::EmptyQuery)?;
         self.check_fresh(query.allow_stale)?;
-        match model.embed_query(query.text) {
-            Ok(vector) => self.search(&SearchQuery {
+        let Ok(vector) = model.embed_query(query.text) else {
+            return self.search(query);
+        };
+        match mode {
+            Retrieval::Dense => self.dense_search(query, &vector, id),
+            _ => self.search(&SearchQuery {
                 dense: Some(&vector),
                 ..*query
             }),
-            Err(_) => self.search(query),
         }
     }
 
-    /// The dense ranking alone, which no command exposes: the describe
-    /// benchmark's dense arm, set beside BM25 and the fusion. The best
+    /// The dense ranking alone, for a `dense` corpus: the best
     /// `query.limit` current chunks passing `query`'s filters by the dot
-    /// product of their `model` vectors with the query's, each scored
-    /// `1 / (RRF_K + rank)`, rank from 1.
-    ///
-    /// Where [`Store::search_with_model`] falls back to BM25, this fails
-    /// with [`Error::Embed`], so a benchmark never scores BM25 as dense: a
-    /// corpus not embedded with `model`, or with no vector for it, and a
-    /// query the model fails to embed.
-    pub fn dense_search(
+    /// product of their `model` vectors with `vector`, each scored
+    /// `1 / (RRF_K + rank)`, rank from 1. A chunk with no vector is left
+    /// out.
+    fn dense_search(
         &self,
         query: &SearchQuery<'_>,
-        model: &dyn crate::EmbedQuery,
+        vector: &[i8],
+        model: &str,
     ) -> Result<Vec<SearchResult>> {
-        self.check_fresh(query.allow_stale)?;
-        let id = model.model_id();
-        if self.dense_model()?.as_deref() != Some(id) || !self.has_embeddings(id)? {
-            return Err(Error::Embed(
-                format!("the corpus has no vectors for {id}").into(),
-            ));
-        }
-        let vector = model.embed_query(query.text)?;
         let snapshot = self.conn.unchecked_transaction()?;
         let mut results = self
-            .dense_ranked(&vector, id, query)?
+            .dense_ranked(vector, model, query)?
             .into_iter()
             .take(query.limit as usize)
             .enumerate()
@@ -416,6 +412,37 @@ impl Store {
         snapshot.finish()?;
         self.add_older_versions(results.iter_mut().filter(|r| r.role == "spec"))?;
         Ok(results)
+    }
+
+    /// How search ranks the corpus, as `meta`'s `retrieval` records it: set
+    /// by an index run from its manifest's `retrieval`, beside the model
+    /// ([`Store::embeddings_model`]). A corpus with no record is BM25's,
+    /// unless it records a model: one embedded before the mode was
+    /// recorded, which fused, so it is hybrid. A value this build doesn't
+    /// know reads as BM25.
+    pub fn retrieval(&self) -> Result<Retrieval> {
+        let recorded: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'retrieval'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(match recorded {
+            Some(name) => Retrieval::from_name(&name).unwrap_or_default(),
+            None if self.embeddings_model()?.is_some() => Retrieval::Hybrid,
+            None => Retrieval::Bm25,
+        })
+    }
+
+    /// Records how search ranks the corpus ([`Store::retrieval`]).
+    pub fn set_retrieval(&self, mode: Retrieval) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('retrieval', ?1)",
+            [mode.as_str()],
+        )?;
+        Ok(())
     }
 
     /// The model whose vectors the dense ranking reads: the one the corpus
@@ -3495,13 +3522,35 @@ mod tests {
     }
 
     #[test]
-    fn dense_search_ranks_by_the_vectors_alone() {
+    fn the_retrieval_record_is_set_and_read() {
+        // Embedded before the mode was recorded: it fused.
         let (_dir, store) = embedded();
+        assert_eq!(store.retrieval().unwrap(), Retrieval::Hybrid);
+        store.set_embeddings_model(None).unwrap();
+        assert_eq!(store.retrieval().unwrap(), Retrieval::Bm25);
+        for mode in [Retrieval::Dense, Retrieval::Hybrid, Retrieval::Bm25] {
+            store.set_retrieval(mode).unwrap();
+            assert_eq!(store.retrieval().unwrap(), mode);
+        }
+        store
+            .conn
+            .execute(
+                "UPDATE meta SET value = 'sparse' WHERE key = 'retrieval'",
+                [],
+            )
+            .unwrap();
+        assert_eq!(store.retrieval().unwrap(), Retrieval::Bm25);
+    }
+
+    #[test]
+    fn a_dense_corpus_ranks_by_the_vectors_alone() {
+        let (_dir, store) = embedded();
+        store.set_retrieval(Retrieval::Dense).unwrap();
         let model = FakeModel::new(TEST_MODEL);
         // The query's words match chunks BM25 ranks, but the order is the
         // dense one `nomatch` shows, with no BM25-only chunk in it.
         let dense = store
-            .dense_search(&query("widget sprocket"), &model)
+            .search_with_model(&query("widget sprocket"), Some(&model))
             .unwrap();
         let fused_by_nothing = store.search(&dense_query("nomatch")).unwrap();
         assert_eq!(cited(&dense), cited(&fused_by_nothing));
@@ -3521,30 +3570,65 @@ mod tests {
             ..query("widget")
         };
         assert_eq!(
-            cited(&store.dense_search(&rust, &model).unwrap()),
+            cited(&store.search_with_model(&rust, Some(&model)).unwrap()),
             [format!("app@{HEAD}:src/gamma.rs#L1")]
         );
+        // A hybrid corpus fuses instead, and a bm25 one never embeds.
+        store.set_retrieval(Retrieval::Hybrid).unwrap();
+        let fused = store
+            .search_with_model(&query("widget sprocket"), Some(&model))
+            .unwrap();
+        assert_eq!(
+            fused,
+            store.search(&dense_query("widget sprocket")).unwrap()
+        );
+        assert_ne!(cited(&fused), cited(&dense));
+        store.set_retrieval(Retrieval::Bm25).unwrap();
+        let calls = model.calls();
+        assert_eq!(
+            store
+                .search_with_model(&query("widget sprocket"), Some(&model))
+                .unwrap(),
+            store.search(&query("widget sprocket")).unwrap()
+        );
+        assert_eq!(model.calls(), calls, "a bm25 corpus embedded the query");
     }
 
     #[test]
-    fn dense_search_refuses_rather_than_fall_back_to_bm25() {
+    fn a_dense_corpus_without_its_vectors_falls_back_to_bm25() {
         let (_dir, store) = embedded();
+        store.set_retrieval(Retrieval::Dense).unwrap();
+        let plain = store.search(&query("widget")).unwrap();
         let other = FakeModel::new("other-model@2222222");
-        assert!(matches!(
-            store.dense_search(&query("widget"), &other),
-            Err(Error::Embed(_))
-        ));
+        assert_eq!(
+            store
+                .search_with_model(&query("widget"), Some(&other))
+                .unwrap(),
+            plain
+        );
         assert_eq!(other.calls(), 0);
         let broken = FakeModel {
             fail: true,
             ..FakeModel::new(TEST_MODEL)
         };
-        assert!(store.dense_search(&query("widget"), &broken).is_err());
+        assert_eq!(
+            store
+                .search_with_model(&query("widget"), Some(&broken))
+                .unwrap(),
+            plain
+        );
+        assert_eq!(
+            store.search_with_model(&query("widget"), None).unwrap(),
+            plain
+        );
         store.conn.execute("DELETE FROM embedding", []).unwrap();
         let model = FakeModel::new(TEST_MODEL);
-        assert!(matches!(
-            store.dense_search(&query("widget"), &model),
-            Err(Error::Embed(_))
-        ));
+        assert_eq!(
+            store
+                .search_with_model(&query("widget"), Some(&model))
+                .unwrap(),
+            plain
+        );
+        assert_eq!(model.calls(), 0);
     }
 }

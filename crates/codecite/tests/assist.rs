@@ -335,8 +335,8 @@ fn a_bash_command_that_searches_nothing_prints_nothing() {
 const MODEL_ID: &str = "bge-small-en-v1.5@5c38ec7";
 
 /// Gives every chunk of the demo corpus a 384-dimension vector under
-/// [`MODEL_ID`] and records the corpus as embedded with it, as an index run
-/// with embeddings on does.
+/// [`MODEL_ID`] and records the corpus as embedded with it for `hybrid`, as
+/// an index run with `retrieval = "hybrid"` does.
 #[cfg(feature = "embeddings")]
 fn embed_demo(demo: &Demo) {
     let store = codecite_core::Store::open_read_write(&demo.db()).unwrap();
@@ -350,6 +350,9 @@ fn embed_demo(demo: &Demo) {
     assert!(!rows.is_empty());
     store.put_embeddings(MODEL_ID, &rows).unwrap();
     store.set_embeddings_model(Some(MODEL_ID)).unwrap();
+    store
+        .set_retrieval(codecite_core::Retrieval::Hybrid)
+        .unwrap();
 }
 
 /// The `codecite assist` arguments for a grep of `pattern`.

@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use codecite_core::{RoleGlobs, RoleRules, RuleScope, SectionNumber};
+use codecite_core::{Retrieval, RoleGlobs, RoleRules, RuleScope, SectionNumber};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -17,9 +17,10 @@ pub struct Manifest {
     pub name: String,
     /// How many days an index stays fresh before queries refuse it.
     pub max_age_days: u32,
-    /// Whether `codecite index` also embeds every chunk for the opt-in
-    /// embedding index (`embeddings = true`). Off by default.
-    pub embeddings: bool,
+    /// How search ranks the corpus (`retrieval`): `bm25`, the default,
+    /// or `hybrid` or `dense`, which make `codecite index` embed every
+    /// chunk too. The index run records it in the corpus.
+    pub retrieval: Retrieval,
     /// The sources, in manifest order.
     pub sources: Vec<Source>,
     /// The sha256 of the manifest's text, in hex, which each index run
@@ -238,6 +239,14 @@ pub enum ManifestError {
     #[error("invalid manifest: {0}")]
     Toml(#[from] toml::de::Error),
 
+    /// The manifest sets `embeddings`, which `retrieval` replaced.
+    #[error(
+        "`embeddings` is no longer a manifest field: set `retrieval = \"hybrid\"` to embed \
+         the chunks and fuse them with BM25 (what `embeddings = true` did), \
+         `retrieval = \"dense\"` to rank by the embeddings alone, or remove it for BM25"
+    )]
+    Embeddings,
+
     /// A source has an unknown kind, a missing or unknown key, or a value of
     /// the wrong type.
     #[error("source {source_name}: {message}")]
@@ -334,7 +343,9 @@ struct RawManifest {
     #[serde(default = "default_max_age_days")]
     max_age_days: u32,
     #[serde(default)]
-    embeddings: bool,
+    retrieval: Retrieval,
+    /// The field `retrieval` replaced, taken only to name its successor.
+    embeddings: Option<toml::Value>,
     #[serde(default)]
     source: Vec<toml::Table>,
     /// `codecite-policy`'s table, taken and ignored.
@@ -350,6 +361,9 @@ impl Manifest {
     /// Parses and validates a manifest's TOML text.
     pub fn parse(text: &str) -> Result<Self, ManifestError> {
         let raw: RawManifest = toml::from_str(text)?;
+        if raw.embeddings.is_some() {
+            return Err(ManifestError::Embeddings);
+        }
         let home = std::env::home_dir();
         let sources = raw
             .source
@@ -361,7 +375,7 @@ impl Manifest {
         Ok(Manifest {
             name: raw.name,
             max_age_days: raw.max_age_days,
-            embeddings: raw.embeddings,
+            retrieval: raw.retrieval,
             sources,
             sha256: crate::fetch::hex(&Sha256::digest(text)),
         })
@@ -739,14 +753,38 @@ updated_by = "openid-connect-core-1_0-errata2"
     }
 
     #[test]
+    fn retrieval_names_how_search_ranks() {
+        for (text, mode) in [
+            ("bm25", Retrieval::Bm25),
+            ("hybrid", Retrieval::Hybrid),
+            ("dense", Retrieval::Dense),
+        ] {
+            let m = Manifest::parse(&format!("name = \"m\"\nretrieval = \"{text}\"\n")).unwrap();
+            assert_eq!(m.retrieval, mode, "{text}");
+        }
+        let err = Manifest::parse("name = \"m\"\nretrieval = \"sparse\"\n").unwrap_err();
+        let message = err.to_string();
+        assert!(message.contains("sparse"), "{message}");
+        assert!(message.contains("hybrid"), "{message}");
+    }
+
+    #[test]
+    fn the_old_embeddings_field_names_retrieval() {
+        for value in ["true", "false"] {
+            let err =
+                Manifest::parse(&format!("name = \"m\"\nembeddings = {value}\n")).unwrap_err();
+            assert!(matches!(err, ManifestError::Embeddings), "{err:?}");
+            let message = err.to_string();
+            assert!(message.contains("retrieval = \"hybrid\""), "{message}");
+        }
+    }
+
+    #[test]
     fn defaults() {
         let m = Manifest::parse("name = \"empty\"").unwrap();
         assert_eq!(m.max_age_days, 30);
-        assert!(!m.embeddings);
+        assert_eq!(m.retrieval, Retrieval::Bm25);
         assert!(m.sources.is_empty());
-
-        let m = Manifest::parse("name = \"on\"\nembeddings = true\n").unwrap();
-        assert!(m.embeddings);
 
         let m = Manifest::parse(&manifest(&format!(
             "[[source]]\nurl = \"u\"\ncommit = \"{COMMIT}\"\n"

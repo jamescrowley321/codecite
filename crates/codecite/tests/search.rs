@@ -444,8 +444,13 @@ const MODEL_ID: &str = "bge-small-en-v1.5@5c38ec7";
 
 /// Gives every chunk of the demo corpus a 384-dimension vector under
 /// [`MODEL_ID`] and records the corpus as embedded with it, as an index run
-/// with embeddings on does.
+/// with `retrieval = "hybrid"` does.
 fn embed_demo(demo: &Demo) {
+    embed_demo_as(demo, codecite_core::Retrieval::Hybrid);
+}
+
+/// [`embed_demo`], recording `mode` as the corpus's `retrieval`.
+fn embed_demo_as(demo: &Demo, mode: codecite_core::Retrieval) {
     let store = codecite_core::Store::open_read_write(&demo.db()).unwrap();
     let chunks = store.chunks_to_embed().unwrap();
     let hashes: Vec<(i64, [u8; 32])> = chunks.iter().map(|(id, h, _)| (*id, *h)).collect();
@@ -457,6 +462,7 @@ fn embed_demo(demo: &Demo) {
     assert!(!rows.is_empty());
     store.put_embeddings(MODEL_ID, &rows).unwrap();
     store.set_embeddings_model(Some(MODEL_ID)).unwrap();
+    store.set_retrieval(mode).unwrap();
 }
 
 /// A binary without the `embeddings` feature searches a corpus that has
@@ -473,29 +479,25 @@ fn a_corpus_with_embeddings_searched_without_the_feature_falls_back() {
     assert!(!stderr(&output).contains("embed"), "{}", stderr(&output));
 }
 
-/// The variable the describe benchmark sets for its dense arm.
-const DENSE_ONLY: (&str, &str) = ("CODECITE_BENCH_DENSE_ONLY", "1");
-
-/// Without the `embeddings` feature, the benchmark's dense-only variable
-/// changes nothing: search is BM25's, byte for byte.
+/// Without the `embeddings` feature, a corpus recorded as `dense` is
+/// searched by BM25 alone, byte for byte.
 #[cfg(not(feature = "embeddings"))]
 #[test]
-fn without_the_feature_the_dense_only_variable_is_ignored() {
+fn without_the_feature_a_dense_corpus_is_searched_by_bm25() {
     let demo = Demo::new();
-    embed_demo(&demo);
     let args = ["search", "demo", "validate token", "--json"];
     let plain = demo.run(&args);
-    let dense = demo.run_with(&[DENSE_ONLY], &args);
+    embed_demo_as(&demo, codecite_core::Retrieval::Dense);
+    let dense = demo.run(&args);
     assert!(dense.status.success(), "{}", stderr(&dense));
     assert_eq!(dense.stdout, plain.stdout);
 }
 
-/// With the feature, the benchmark's dense arm fails when the model can't
-/// be loaded instead of scoring BM25 as dense, and when the corpus has no
-/// vectors.
+/// With the feature, a `dense` corpus whose model can't be loaded falls
+/// back to BM25 as a `hybrid` one does, with the same note.
 #[cfg(feature = "embeddings")]
 #[test]
-fn the_dense_only_variable_never_falls_back_to_bm25() {
+fn a_dense_corpus_whose_model_cannot_load_falls_back_to_bm25() {
     let demo = Demo::new();
     fs::create_dir_all(demo.tmp.path().join("cache/codecite")).unwrap();
     fs::write(
@@ -504,23 +506,15 @@ fn the_dense_only_variable_never_falls_back_to_bm25() {
     )
     .unwrap();
     let args = ["search", "demo", "validate token", "--json"];
-    let unembedded = demo.run_with(&[DENSE_ONLY], &args);
-    assert!(!unembedded.status.success());
-    assert!(
-        stderr(&unembedded).contains("no vectors for"),
-        "{}",
-        stderr(&unembedded)
-    );
-    embed_demo(&demo);
-    let output = demo.run_with(&[DENSE_ONLY], &args);
-    assert!(!output.status.success());
-    assert!(output.stdout.is_empty());
-    // It says why the model didn't load, and never that it fell back.
+    let plain = demo.run(&args);
+    assert!(plain.status.success(), "{}", stderr(&plain));
+    embed_demo_as(&demo, codecite_core::Retrieval::Dense);
+    let output = demo.run(&args);
+    assert!(output.status.success(), "{}", stderr(&output));
     let note = stderr(&output);
     assert!(note.contains("loading the embedding model"), "{note}");
-    assert!(!note.contains("BM25"), "{note}");
-    // Unset, the same search falls back to BM25 as before.
-    assert!(demo.run(&args).status.success());
+    assert!(note.contains("searching by BM25 alone"), "{note}");
+    assert_eq!(output.stdout, plain.stdout);
 }
 
 /// With the feature, a model that can't be loaded (here the model cache is
@@ -557,8 +551,9 @@ fn a_model_that_cannot_load_leaves_search_to_bm25() {
 }
 
 /// With the feature and a filled model cache in `CODECITE_EMBED_MODEL_DIR`,
-/// a search of a work tree indexed with `--embeddings` finds by meaning a
-/// chunk that shares no word with the query, with fused scores.
+/// a search of a work tree whose `.codecite.toml` sets `retrieval =
+/// "hybrid"` finds by meaning a chunk that shares no word with the query,
+/// with fused scores; set to `"dense"`, it ranks by meaning alone.
 #[cfg(feature = "embeddings")]
 #[test]
 #[ignore = "needs CODECITE_EMBED_MODEL_DIR: a model cache filled by codecite-embed's probe"]
@@ -591,10 +586,11 @@ fn with_the_feature_search_fuses_a_dense_ranking() {
     ] {
         fs::write(repo.join(path), text).unwrap();
     }
+    fs::write(repo.join(".codecite.toml"), "retrieval = \"hybrid\"\n").unwrap();
     git(&repo, &["add", "."]);
     git(&repo, &["commit", "-q", "-m", "init"]);
     let demo = Demo { tmp };
-    let indexed = demo.run(&["index", "--embeddings"]);
+    let indexed = demo.run(&["index"]);
     assert!(indexed.status.success(), "{}", stderr(&indexed));
 
     // No word of the query is in retry.rs; `wait` is in none of them.
@@ -614,13 +610,22 @@ fn with_the_feature_search_fuses_a_dense_ranking() {
         "fused scores: {results:#?}"
     );
 
-    // The benchmark's dense arm ranks it first by meaning alone.
-    let dense = demo.run_with(
-        &[DENSE_ONLY],
-        &["search", "work", "wait longer when it fails", "--json"],
+    // `dense` ranks it first by meaning alone, reusing every code vector.
+    fs::write(repo.join(".codecite.toml"), "retrieval = \"dense\"\n").unwrap();
+    let indexed = demo.run(&["index"]);
+    assert!(indexed.status.success(), "{}", stderr(&indexed));
+    assert!(
+        // Only `.codecite.toml`'s own chunk changed.
+        String::from_utf8_lossy(&indexed.stdout).contains("embedded 1, reused 3, "),
+        "{}",
+        String::from_utf8_lossy(&indexed.stdout)
     );
+    let dense = demo.run(&["search", "work", "wait longer when it fails", "--json"]);
     assert!(dense.status.success(), "{}", stderr(&dense));
     let printed: serde_json::Value = serde_json::from_slice(&dense.stdout).unwrap();
     let first = printed["results"][0]["citation"].as_str().unwrap();
     assert!(first.contains(":src/retry.rs#"), "{printed:#?}");
+    // Dense scores are 1 / (60 + rank), BM25 plays no part.
+    let score = printed["results"][0]["score"].as_f64().unwrap();
+    assert!((score - 1.0 / 61.0).abs() < 1e-4, "{printed:#?}");
 }
