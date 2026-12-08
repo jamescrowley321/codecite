@@ -34,8 +34,10 @@ impl Answer {
     pub fn parse(label: &str) -> anyhow::Result<Answer> {
         let Some((target, fragment)) = label.split_once('#') else {
             // A path names a directory or an extension; a bare word is more
-            // likely a spec label missing its `#section-<n>`.
-            if label.contains(['/', '.']) {
+            // likely a spec label missing its `#section-<n>`. A capitalised
+            // word is a root file without an extension (`Makefile`,
+            // `Dockerfile`); document names are lowercase.
+            if label.contains(['/', '.']) || label.starts_with(|c: char| c.is_ascii_uppercase()) {
                 return Ok(Answer::File {
                     path: label.to_owned(),
                 });
@@ -217,6 +219,12 @@ mod tests {
     #[test]
     fn bad_labels_are_errors() {
         assert!(Answer::parse("rfc9449").is_err());
+        assert_eq!(
+            Answer::parse("Makefile").unwrap(),
+            Answer::File {
+                path: "Makefile".to_owned()
+            }
+        );
         assert!(Answer::parse("#section-1").is_err());
         assert!(Answer::parse("a.py#Lx").is_err());
         assert!(Answer::parse("openid-connect-core-1_0#IDTokenValidation").is_err());
