@@ -165,7 +165,7 @@ jobs:
   # across the owner's repositories and on the describe benchmark, and fails
   # only if a benchmark can't run or the spec questions don't check out
   # against the index it builds. It builds with the `embeddings` feature;
-  # the retrieval and history manifests leave embeddings off, so they score
+  # the retrieval and history manifests leave `retrieval` at bm25, so they score
   # BM25 as before.
   bench:
     name: bench

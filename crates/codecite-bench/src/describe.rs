@@ -1,16 +1,18 @@
 //! `codecite-bench --describe`: the describe benchmark's three arms.
 //!
 //! For each repository of `evals/describe`, its history manifest (pinned
-//! commit, frozen) is staged twice, without and with `embeddings = true`,
-//! and indexed into two data directories of its own, timed and measured.
-//! Its queries are then scored by three arms of `codecite search`:
+//! commit, frozen) is staged three times, with `retrieval` set to `bm25`,
+//! `hybrid` and `dense`. The `bm25` and `hybrid` manifests are indexed into
+//! two data directories of its own, timed and measured. Its queries are
+//! then scored by three arms of `codecite search`, each on a corpus whose
+//! manifest names the arm, so search ranks it that way:
 //!
 //! - **bm25**: the corpus indexed without embeddings, as on `main`;
-//! - **hybrid**: the corpus indexed with embeddings, where search fuses the
-//!   dense ranking with BM25's;
-//! - **dense**: the same corpus with `CODECITE_BENCH_DENSE_ONLY` set, which
-//!   makes a `codecite` built with the `embeddings` feature rank by the
-//!   dense ranking alone.
+//! - **hybrid**: the corpus indexed with `retrieval = "hybrid"`, where
+//!   search fuses the dense ranking with BM25's;
+//! - **dense**: the same corpus indexed again with `retrieval = "dense"`,
+//!   which reuses every vector, where search ranks by the dense ranking
+//!   alone.
 //!
 //! A `codecite` built without the feature refuses the embedded index, so
 //! dense and hybrid are skipped, and said to be. With `--embedded` the
@@ -32,12 +34,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::{DEPTH, Outcome, Query, Scores, ranked, read_queries, score};
 
-/// The variable that makes `codecite search` rank by the dense ranking
-/// alone (`crates/codecite/src/main.rs`, `dense_only`).
-const DENSE_ONLY: &str = "CODECITE_BENCH_DENSE_ONLY";
+/// What `codecite search` says when it falls back to BM25 because the
+/// embedding model can't be loaded (`query_model` in
+/// `crates/codecite/src/main.rs`): an embedded arm that says it would be
+/// scoring BM25 under another name.
+const FELL_BACK: &str = "searching by BM25 alone";
 
 /// What `codecite index` says when it was built without the `embeddings`
-/// feature and a manifest turns them on (`no_embeddings` in
+/// feature and a manifest's `retrieval` embeds (`no_embeddings` in
 /// `crates/codecite/src/main.rs`).
 const NO_FEATURE: &str = "built without the `embeddings` feature";
 
@@ -251,9 +255,11 @@ fn run_repo(
     }
     fs::create_dir_all(work).with_context(|| format!("creating {}", work.display()))?;
     let plain = work.join("bm25.toml");
-    let embedded = work.join("embeddings.toml");
-    fs::write(&plain, stage(&manifest, false)?)?;
-    fs::write(&embedded, stage(&manifest, true)?)?;
+    let embedded = work.join("hybrid.toml");
+    let dense_manifest = work.join("dense.toml");
+    fs::write(&plain, stage(&manifest, "bm25")?)?;
+    fs::write(&embedded, stage(&manifest, "hybrid")?)?;
+    fs::write(&dense_manifest, stage(&manifest, "dense")?)?;
 
     // A first run fetches the sources into the shared cache, so neither
     // measured run pays for the network.
@@ -281,36 +287,51 @@ fn run_repo(
     };
 
     let queries: Vec<&Query> = file.query.iter().collect();
-    let arm = |data: &Path, dense: bool| -> anyhow::Result<Arm> {
+    let search = |data: &Path| {
+        let mut cmd = Command::new(options.codecite);
+        cmd.env("XDG_DATA_HOME", data);
+        cmd
+    };
+    let arm = |data: &Path| -> anyhow::Result<Arm> {
         let outcomes = score(&queries, |query, by_file| {
-            let mut cmd = Command::new(options.codecite);
-            cmd.env("XDG_DATA_HOME", data);
-            if dense {
-                cmd.env(DENSE_ONLY, "1");
-            } else {
-                cmd.env_remove(DENSE_ONLY);
-            }
-            ranked(cmd, &file.corpus, &query.text, by_file)
+            ranked(search(data), &file.corpus, &query.text, by_file)
         })?;
         Ok(Arm {
             scores: Scores::of(outcomes.iter()),
             outcomes,
         })
     };
+    // An embedded arm whose model can't be loaded would score BM25: each
+    // search is its own process, so one that falls back says so for all.
+    let embedded_arm = |data: &Path| -> anyhow::Result<Arm> {
+        if let Some(query) = queries.first() {
+            let output = search(data)
+                .args(crate::search_args(&file.corpus, &query.text, 1))
+                .output()
+                .with_context(|| format!("running {}", options.codecite.display()))?;
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            if stderr.contains(FELL_BACK) {
+                bail!("codecite search fell back to BM25: {}", stderr.trim());
+            }
+        }
+        arm(data)
+    };
     let mut arms = BTreeMap::new();
-    arms.insert(
-        "bm25".to_owned(),
-        arm(&bm25_data, false).context("bm25 arm")?,
-    );
+    arms.insert("bm25".to_owned(), arm(&bm25_data).context("bm25 arm")?);
     let skipped = match &embed_index {
         Ok(_) => {
             arms.insert(
-                "dense".to_owned(),
-                arm(&embed_data, true).context("dense arm")?,
-            );
-            arms.insert(
                 "hybrid".to_owned(),
-                arm(&embed_data, false).context("hybrid arm")?,
+                embedded_arm(&embed_data).context("hybrid arm")?,
+            );
+            // The same corpus, its manifest now `dense`: every vector is
+            // reused, and the corpus records the mode search ranks by.
+            index(options.codecite, &embed_data, &file.corpus, &dense_manifest)?
+                .map_err(anyhow::Error::msg)
+                .context("indexing the dense arm's corpus")?;
+            arms.insert(
+                "dense".to_owned(),
+                embedded_arm(&embed_data).context("dense arm")?,
             );
             None
         }
@@ -341,9 +362,9 @@ fn manifest_name(manifest: &str) -> anyhow::Result<String> {
 /// `manifest` as the benchmark indexes it: without its sources' `use` and
 /// `license`, which codecite refuses without the policy opt-in and which
 /// exclude nothing in these frozen manifests (as `without_license_keys` in
-/// `evals/src/codecite_evals/manifest.py`), and with `embeddings = true`
-/// when `embeddings`.
-fn stage(manifest: &str, embeddings: bool) -> anyhow::Result<String> {
+/// `evals/src/codecite_evals/manifest.py`), and with `retrieval` set to
+/// `retrieval`.
+fn stage(manifest: &str, retrieval: &str) -> anyhow::Result<String> {
     let mut table: toml::Table = toml::from_str(manifest).context("parsing the manifest")?;
     if let Some(toml::Value::Array(sources)) = table.get_mut("source") {
         for source in sources.iter_mut().filter_map(toml::Value::as_table_mut) {
@@ -354,9 +375,10 @@ fn stage(manifest: &str, embeddings: bool) -> anyhow::Result<String> {
             source.remove("license");
         }
     }
-    if embeddings {
-        table.insert("embeddings".to_owned(), toml::Value::Boolean(true));
-    }
+    table.insert(
+        "retrieval".to_owned(),
+        toml::Value::String(retrieval.to_owned()),
+    );
     Ok(toml::to_string(&table)?)
 }
 
@@ -742,18 +764,20 @@ mod tests {
     }
 
     #[test]
-    fn staging_drops_use_and_license_and_can_turn_embeddings_on() {
+    fn staging_drops_use_and_license_and_sets_the_retrieval_mode() {
         let manifest = "# frozen\nname = \"history-x\"\n\n[[source]]\nkind = \"git\"\nname = \"x\"\nurl = \"u\"\ncommit = \"c\"\nuse = \"adapt\"\nlicense = \"MIT\"\n";
-        let plain: toml::Table = toml::from_str(&stage(manifest, false).unwrap()).unwrap();
-        assert!(plain.get("embeddings").is_none());
+        let plain: toml::Table = toml::from_str(&stage(manifest, "bm25").unwrap()).unwrap();
+        assert_eq!(plain["retrieval"].as_str(), Some("bm25"));
         let source = plain["source"].as_array().unwrap()[0].as_table().unwrap();
         assert!(source.get("use").is_none() && source.get("license").is_none());
         assert_eq!(source["commit"].as_str(), Some("c"));
-        let on: toml::Table = toml::from_str(&stage(manifest, true).unwrap()).unwrap();
-        assert_eq!(on["embeddings"].as_bool(), Some(true));
-        assert_eq!(on["name"].as_str(), Some("history-x"));
+        for mode in ["hybrid", "dense"] {
+            let on: toml::Table = toml::from_str(&stage(manifest, mode).unwrap()).unwrap();
+            assert_eq!(on["retrieval"].as_str(), Some(mode));
+            assert_eq!(on["name"].as_str(), Some("history-x"));
+        }
         let excluded = manifest.replace("\"adapt\"", "\"excluded\"");
-        assert!(stage(&excluded, false).is_err());
+        assert!(stage(&excluded, "bm25").is_err());
     }
 
     #[test]

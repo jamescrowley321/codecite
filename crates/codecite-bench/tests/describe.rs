@@ -7,13 +7,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 /// A stand-in for `codecite`. `--version` names a build, with the model
-/// when `FAKE_FEATURE` is set. `index` writes a corpus file, refusing a
-/// manifest that still has a `use` key and, unless `FAKE_FEATURE` is set,
-/// one that turns embeddings on, as a build without the feature does.
-/// `search` answers by arm, and each arm only on its own corpus: dense
-/// (`CODECITE_BENCH_DENSE_ONLY`) and hybrid only on a corpus indexed with
-/// embeddings, BM25 only on one without; dense asked of a corpus without
-/// vectors fails, as the real one does. Each arm ranks differently.
+/// when `FAKE_FEATURE` is set. `index` writes a corpus file recording the
+/// manifest's `retrieval`, refusing a manifest that still has a `use` key
+/// and, unless `FAKE_FEATURE` is set, one whose `retrieval` embeds, as a
+/// build without the feature does. `search` ranks by the mode the corpus
+/// records, so each arm answers only on a corpus indexed for it, and each
+/// arm ranks differently. With `FAKE_FALLBACK` set, an embedded corpus is
+/// searched by BM25 with the note the real one prints when its model
+/// can't be loaded.
 const FAKE: &str = r#"#!/bin/sh
 set -eu
 case "$1" in
@@ -32,12 +33,13 @@ index)
   manifest="$4"
   if grep -q '^use' "$manifest"; then echo "error: a source sets use" >&2; exit 1; fi
   mkdir -p "$data"
-  if grep -q '^embeddings = true' "$manifest"; then
+  mode="$(sed -n 's/^retrieval = "\(.*\)"$/\1/p' "$manifest")"
+  if [ "$mode" = hybrid ] || [ "$mode" = dense ]; then
     if [ -z "${FAKE_FEATURE:-}" ]; then
-      echo "error: corpus \`$2\` sets \`embeddings = true\`, but this codecite was built without the \`embeddings\` feature; install one built with \`--features embeddings\`, or remove the field" >&2
+      echo "error: corpus \`$2\` sets \`retrieval = \"$mode\"\`, but this codecite was built without the \`embeddings\` feature; install one built with \`--features embeddings\`, or set \`retrieval = \"bm25\"\`" >&2
       exit 1
     fi
-    printf 'vectors and chunks' >"$data/$2.db"
+    printf '%-6s vectors chunks' "$mode" >"$data/$2.db"
     echo "indexed corpus \`$2\`"
     echo "chunks: 3 written"
     echo "embeddings: embedded 3, reused 0, embedding 0.01s"
@@ -50,12 +52,12 @@ index)
 search)
   corpus="$7"
   text="$8"
-  if grep -q vectors "$data/$corpus.db"; then
-    if [ -n "${CODECITE_BENCH_DENSE_ONLY:-}" ]; then arm=dense; else arm=hybrid; fi
-  elif [ -n "${CODECITE_BENCH_DENSE_ONLY:-}" ]; then
-    echo "error: the corpus has no vectors for fake-model@1234567" >&2
-    exit 1
-  else arm=bm25; fi
+  arm="$(cut -c1-6 "$data/$corpus.db" | tr -d ' ')"
+  case "$arm" in hybrid | dense) ;; *) arm=bm25 ;; esac
+  if [ "$arm" != bm25 ] && [ -n "${FAKE_FALLBACK:-}" ]; then
+    echo "codecite: loading the embedding model: gone; searching by BM25 alone" >&2
+    arm=bm25
+  fi
   c() { printf '{"citation":"fake@0123abcd:%s#L1"}' "$1"; }
   case "$arm:$text" in
   bm25:first*) out="$(c a.rs)" ;;
@@ -136,7 +138,7 @@ use = "adapt"
             .args(["--codecite".as_ref(), codecite.as_os_str()])
             .args(args)
             .env_remove("FAKE_FEATURE")
-            .env_remove("CODECITE_BENCH_DENSE_ONLY")
+            .env_remove("FAKE_FALLBACK")
             .envs(vars.iter().copied())
             .output()
             .unwrap()
@@ -174,8 +176,8 @@ fn each_arm_scores_the_two_queries() {
     let report = fixture.report();
     assert_eq!(report["repo"], "fake");
     // BM25 finds a.rs first and b.rs second (c.rs's two chunks count once).
-    // Each arm ranks its own way, so an arm run on the other's corpus, or
-    // without its variable, shows here.
+    // Each arm ranks its own way, so an arm run on a corpus indexed for
+    // another shows here.
     assert_eq!(ranks(&report, "bm25"), [Some(1), Some(2)]);
     assert_eq!(ranks(&report, "dense"), [None, Some(1)]);
     assert_eq!(ranks(&report, "hybrid"), [Some(2), Some(1)]);
@@ -216,7 +218,7 @@ fn each_arm_scores_the_two_queries() {
     let plain = &report["index"]["bm25"];
     let embedded = &report["index"]["embeddings"];
     assert_eq!(plain["bytes"], 6);
-    assert_eq!(embedded["bytes"], 18);
+    assert_eq!(embedded["bytes"], 21);
     assert!(plain["seconds"].as_f64().unwrap() >= 0.0);
     assert_eq!(plain["chunks"], "chunks: 3 written");
     assert_eq!(
@@ -239,6 +241,22 @@ fn each_arm_scores_the_two_queries() {
     assert!(card.contains("largest drop 0 queries"), "{card}");
     // stdout is the scorecard too.
     assert_eq!(String::from_utf8_lossy(&output.stdout), card);
+}
+
+/// An embedded arm whose model can't be loaded would score BM25 under its
+/// name: the repository fails instead.
+#[test]
+fn an_embedded_arm_that_falls_back_to_bm25_fails() {
+    let fixture = Fixture::new();
+    let output = fixture.run(
+        &fixture.path("codecite"),
+        &[("FAKE_FEATURE", "1"), ("FAKE_FALLBACK", "1")],
+    );
+    assert!(!output.status.success());
+    let err = stderr(&output);
+    assert!(err.contains("hybrid arm"), "{err}");
+    assert!(err.contains("fell back to BM25"), "{err}");
+    assert!(!fixture.path("describe/results/fake.json").exists());
 }
 
 #[test]
