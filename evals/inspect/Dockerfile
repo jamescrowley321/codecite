@@ -112,7 +112,7 @@ RUN if [ -s /tmp/corpus.toml ]; then \
 # for a replay or size-dial task), else the project and /opt/corpus. Every
 # arm but the codegraph one removes CodeGraph, its settings and every
 # `.codegraph/` at sample time (task.py).
-ARG CODEGRAPH_VERSION=1.6.4
+ARG CODEGRAPH_VERSION=1.6.7
 RUN npm install -g --prefix /opt/codegraph @colbymchenry/codegraph@${CODEGRAPH_VERSION} \
  && /opt/codegraph/bin/codegraph telemetry off \
  && if [ -n "$(ls -A /opt/identity-model)" ]; then set -- /opt/identity-model; else set -- /work/project /opt/corpus/*; fi \

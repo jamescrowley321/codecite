@@ -38,6 +38,15 @@ ARMS = {
     # A third arm for another tool: baseline, codecite and codegraph in one
     # run, so the two tools meet the same host and the same noise.
     "tools": (("baseline", "baseline"), ("codecite", "codecite"), ("codegraph", "codegraph")),
+    # CodeGraph as its installer sets it up, with and without its prompt hook,
+    # and codecite with a CodeGraph-style directive (codegraph_install.py).
+    "adoption": (
+        ("baseline", "baseline"),
+        ("codecite", "codecite"),
+        ("codegraph", "codegraph-install"),
+        ("codegraph-nohook", "codegraph-nohook"),
+        ("codecite-directive", "codecite-directive"),
+    ),
 }
 
 QUERIES = EVALS_DIR / "retrieval" / "queries.toml"

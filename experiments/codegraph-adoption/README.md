@@ -7,8 +7,10 @@ installer writes. Nothing here ran an agent. Plan for the eval:
 `docs/superpowers/plans/2026-12-07-codegraph-arm.md`.
 
 Read from the installed `@colbymchenry/codegraph` 1.6.0 (its
-`codegraph-linux-x64` package, `lib/dist/`) and from 1.6.4, the version the
-eval image pins (`npm pack`, unpacked in a scratch directory). Install and
+`codegraph-linux-x64` package, `lib/dist/`) and from 1.6.4 and 1.6.7, the version the
+eval image pins (`npm pack`, unpacked in a scratch directory). 1.6.7's server
+instructions, tool descriptions and installer output are the same as 1.6.4's
+below; nothing the installer writes differs. Install and
 index were run under a scratch `HOME` on a scratch copy of `crates/`, with
 no network (`unshare -rn`).
 
@@ -24,7 +26,7 @@ used more, and the first one calls it whether or not the agent decides to.
    `where`, `path`, `call…`, `depend…`, `implement…`, `structur…`,
    `affect…` and about 29 other languages' equivalents) or names an
    identifier that is in the index, the hook runs `codegraph_explore` on
-   the whole prompt. It injects the result, up to 9,000 characters in 1.6.4
+   the whole prompt. It injects the result, up to 9,000 characters in 1.6.4 and 1.6.7
    (16,000 in 1.6.0), as `<codegraph_context note="… treat returned source
    as already read …">`. All four replay prompts trip the keyword gate
    (908: caller, where, path, affected; 449: dependencies, calls, caller;
@@ -55,7 +57,7 @@ used more, and the first one calls it whether or not the agent decides to.
 5. **Its text reaches the agent everywhere.** The installer writes the MCP
    entry, an auto-allow rule (`mcp__codegraph__*`) and an unhedged block in
    the user-level `~/.claude/CLAUDE.md`, which reaches every project and
-   subagents too. 1.6.4 also marks the MCP entry `alwaysLoad: true`, so
+   subagents too. 1.6.4 and 1.6.7 also mark the MCP entry `alwaysLoad: true`, so
    Claude Code doesn't defer the tool behind tool search. The CLAUDE.md
    block covers the deferred case anyway: "If it's listed but deferred,
    load it by name via tool search."
@@ -68,7 +70,7 @@ What these files can't show: how much of CodeGraph's use comes from the
 hook and how much from the instructions. The eval plan splits the two with
 a `codegraph-nohook` arm.
 
-## The text, verbatim (1.6.4 unless noted)
+## The text, verbatim (1.6.4 and 1.6.7 unless noted)
 
 `codegraph_explore` description, the only tool listed by default:
 
@@ -163,7 +165,7 @@ under a scratch `HOME`, writes:
 
 | File | What |
 | --- | --- |
-| `~/.claude.json` | `mcpServers.codegraph = {"type": "stdio", "command": "codegraph", "args": ["serve", "--mcp"]}`, plus `"alwaysLoad": true` in 1.6.4 |
+| `~/.claude.json` | `mcpServers.codegraph = {"type": "stdio", "command": "codegraph", "args": ["serve", "--mcp"]}`, plus `"alwaysLoad": true` in 1.6.4 and 1.6.7 |
 | `~/.claude/settings.json` | `permissions.allow: ["mcp__codegraph__*"]` and `hooks.UserPromptSubmit: [{hooks: [{type: "command", command: "codegraph prompt-hook"}]}]` |
 | `~/.claude/CLAUDE.md` | the marker-fenced block above |
 
@@ -182,8 +184,8 @@ sync.
 Packaging: npm `@colbymchenry/codegraph`, a launcher (`npm-shim.js`, any
 Node) and a per-platform optional dependency
 (`@colbymchenry/codegraph-linux-x64`, 282 MB unpacked) that bundles its
-own Node 24 runtime (it uses `node:sqlite`). The eval image already installs
-1.6.4 with `npm install -g --prefix /opt/codegraph`, turns telemetry off and
+own Node 24 runtime (it uses `node:sqlite`). The eval image installs
+1.6.7 with `npm install -g --prefix /opt/codegraph`, turns telemetry off and
 runs `codegraph init -y` at build (`evals/inspect/Dockerfile`). Off
 switches: `CODEGRAPH_TELEMETRY=0` / `DO_NOT_TRACK=1`, `CODEGRAPH_NO_UPDATE_CHECK=1`,
 and `CODEGRAPH_NO_PROMPT_HOOK=1` for the hook.

@@ -6,7 +6,7 @@
 
 **Architecture:** One new arm set, `adoption`, with five arms. Three are new conditions: `codegraph-install`, which runs `codegraph install --yes` in the sandbox; `codegraph-nohook`, the same with CodeGraph's own prompt-hook kill switch set; and `codecite-directive`, codecite with a CodeGraph-style instruction block, an MCP surface cut to `search` and `read`, and `alwaysLoad`. A PATH shim logs what the CodeGraph prompt hook injects, and every Claude Code run records the tools its `system/init` event lists. The results go in `experiments/codegraph-adoption/`.
 
-**Tech Stack:** Python 3 with uv, Inspect AI, Docker sandboxes, `evals/inspect/panel.sh`, CodeGraph 1.6.4 (already pinned in `evals/inspect/Dockerfile`).
+**Tech Stack:** Python 3 with uv, Inspect AI, Docker sandboxes, `evals/inspect/panel.sh`, CodeGraph 1.6.7 (pinned in `evals/inspect/Dockerfile`).
 
 **Findings this rests on:** `experiments/codegraph-adoption/README.md`. CodeGraph's lever that codecite has no counterpart to is a `UserPromptSubmit` hook. It runs `codegraph_explore` on the prompt before the agent's first turn, and all four replay prompts trip its gate. On top of that come imperative server instructions, one listed tool that returns Read-shaped source, a user-level `CLAUDE.md` block and `alwaysLoad`.
 
@@ -134,7 +134,7 @@ The same as the channels run: median agent tokens (input + output + cache, the `
 - **Does `claude -p` run `UserPromptSubmit` hooks?** If it doesn't, `codegraph-install` and `codegraph-nohook` are the same arm in this eval, and the hook's effect can only be measured interactively. The smoke run settles it.
 - **Is `alwaysLoad` honoured from `--mcp-config`** for `codecite-directive`? CodeGraph writes it to `~/.claude.json`. The init record shows whether it was honoured.
 - **Does `--disallowedTools` remove a tool from what the model sees**, or only refuse calls to it? If it only refuses calls, cutting the surface to two tools needs another route: a codecite flag to list fewer tools, which would change codecite and is out of scope here. The init record shows which.
-- **Version.** The image pins 1.6.4. 1.6.7 is out, and the text has changed between versions: the hook cap went from 16,000 to 9,000 characters, the "Budget" wording was replaced, and `alwaysLoad` was added. Keep 1.6.4 so results line up with the 2026-11-21 arm, or move to the latest and re-quote the README?
+- **Version.** The image pins 1.6.7 (James's ruling), up from 1.6.4. The installer's flags and output, the server instructions, the tool descriptions and the 9,000-character hook cap match 1.6.4's, so the README's quotes stand.
 - **Replay tasks are edit tasks.** CodeGraph's published wins are on architecture questions. If the codegraph arms are used but don't change pass rate or tokens here, a question task (`linux-questions` on its branch, which already supports `arms=tools`) is the next place to look.
 - **Edit needs a prior Read.** Claude Code refuses an Edit to a file not Read in the session, so "treat as already Read" can't remove the Read before an edit. The displacement table shows how much Read it removes otherwise.
 - **The `codecite-directive` text claims what the instructions file can make it claim.** It can't change codecite's own MCP `instructions` (873 characters, reference-style) or the 11-tool listing without changing codecite. If the arm closes the gap, changing those in codecite is the follow-up.
