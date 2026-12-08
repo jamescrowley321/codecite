@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context as _, bail};
-use clap::Parser;
+use clap::{ArgGroup, Parser};
 use serde::Deserialize;
 
 use answer::{Answer, Citation};
@@ -23,6 +23,7 @@ const DEPTH: u32 = 10;
 /// Command-line arguments.
 #[derive(Parser)]
 #[command(about)]
+#[command(group(ArgGroup::new("baseline").args(["grep", "popular"])))]
 struct Cli {
     /// The labelled queries.
     #[arg(long, default_value = "evals/retrieval/queries.toml")]
@@ -40,13 +41,14 @@ struct Cli {
     /// `codecite search`: the baseline the history benchmark compares with.
     #[arg(long, requires = "commit")]
     grep: Option<PathBuf>,
-    /// The commit `--grep` searches.
-    #[arg(long, requires = "grep")]
+    /// The commit `--grep` searches, or `--popular` counts history up to.
+    #[arg(long, requires = "baseline")]
     commit: Option<String>,
-    /// Rank with no search at all: the files the other queries' PRs changed
-    /// most often. A query-blind floor that both engines must beat.
-    #[arg(long, conflicts_with = "grep")]
-    popular: bool,
+    /// Rank with no search at all: the files of `--commit` that this
+    /// repository's history up to it changed in the most commits. A
+    /// query-blind floor that both engines must beat.
+    #[arg(long, conflicts_with = "grep", requires = "commit")]
+    popular: Option<PathBuf>,
     /// Measure what a query costs instead of how well it ranks: output
     /// bytes and time of `codecite search` and of `rg` over this checkout
     /// of the corpus's tree.
@@ -176,9 +178,9 @@ fn main() -> anyhow::Result<()> {
         // fewer files than grep's, so a file-labelled query ranks distinct
         // files: each file's first result, from a deeper search.
         let by_file = answers.iter().all(|a| matches!(a, Answer::File { .. }));
-        let citations = match (&cli.grep, &cli.commit) {
-            _ if cli.popular => Ok(popular_rank(&file.query, query, DEPTH)),
-            (Some(repo), Some(commit)) => grep::grep_rank(repo, commit, &query.text, DEPTH),
+        let citations = match (&cli.grep, &cli.popular, &cli.commit) {
+            (_, Some(repo), Some(commit)) => grep::popular_rank(repo, commit, DEPTH),
+            (Some(repo), _, Some(commit)) => grep::grep_rank(repo, commit, &query.text, DEPTH),
             _ if by_file => search(&codecite, &file.corpus, &query.text, FILE_SEARCH_DEPTH)
                 .map(|c| first_per_file(c, DEPTH)),
             _ => search(&codecite, &file.corpus, &query.text, DEPTH),
@@ -266,7 +268,7 @@ fn engine(cli: &Cli) -> &'static str {
         "cost"
     } else if cli.assist {
         "assist"
-    } else if cli.popular {
+    } else if cli.popular.is_some() {
         "popular"
     } else if cli.grep.is_some() {
         "grep"
@@ -317,31 +319,6 @@ fn first_per_file(citations: Vec<String>, depth: u32) -> Vec<String> {
             _ => true,
         })
         .take(depth as usize)
-        .collect()
-}
-
-/// The files the other PRs' queries name as answers, most PRs first, then by
-/// path, at most `depth`, cited `popular@0:<path>#L1`. A PR is a query's
-/// `source`, so its title and issue queries count once, and never for each
-/// other.
-fn popular_rank(queries: &[Query], query: &Query, depth: u32) -> Vec<String> {
-    let mut prs: BTreeMap<&str, HashSet<&str>> = BTreeMap::new();
-    for other in queries {
-        let pr = other.source.as_deref().unwrap_or(&other.id);
-        if pr == query.source.as_deref().unwrap_or(&query.id) {
-            continue;
-        }
-        for answer in &other.answers {
-            prs.entry(answer.as_str()).or_default().insert(pr);
-        }
-    }
-    let mut ranked: Vec<(&str, usize)> = prs.into_iter().map(|(p, s)| (p, s.len())).collect();
-    // The map is in path order, and the sort is stable.
-    ranked.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
-    ranked
-        .into_iter()
-        .take(depth as usize)
-        .map(|(path, _)| format!("popular@0:{path}#L1"))
         .collect()
 }
 
@@ -468,9 +445,23 @@ mod tests {
         };
         assert_eq!(engine_of(&[]), "codecite");
         assert_eq!(engine_of(&["--grep", "r", "--commit", "abc1234"]), "grep");
-        assert_eq!(engine_of(&["--popular"]), "popular");
+        assert_eq!(
+            engine_of(&["--popular", "r", "--commit", "abc1234"]),
+            "popular"
+        );
         assert_eq!(engine_of(&["--cost", "/c"]), "cost");
         assert_eq!(engine_of(&["--assist"]), "assist");
+    }
+
+    #[test]
+    fn a_git_baseline_and_its_commit_come_together() {
+        let parse = |args: &[&str]| {
+            Cli::try_parse_from(std::iter::once("codecite-bench").chain(args.iter().copied()))
+        };
+        assert!(parse(&["--popular", "r"]).is_err());
+        assert!(parse(&["--grep", "r"]).is_err());
+        assert!(parse(&["--commit", "abc1234"]).is_err());
+        assert!(parse(&["--grep", "r", "--popular", "r", "--commit", "abc1234"]).is_err());
     }
 
     #[test]
@@ -508,25 +499,5 @@ mod tests {
             answers: answers.iter().map(|a| a.to_string()).collect(),
             source: Some(source.into()),
         }
-    }
-
-    #[test]
-    fn the_popular_baseline_ranks_files_by_how_many_other_prs_changed_them() {
-        let queries = vec![
-            query("q1-title", "pr1", &["docs/design.md", "src/a.rs"]),
-            query("q1-issue", "pr1", &["docs/design.md", "src/a.rs"]),
-            query("q2-title", "pr2", &["docs/design.md", "src/b.rs"]),
-            query("q3-title", "pr3", &["docs/design.md", "src/b.rs"]),
-        ];
-        // For pr1: design.md is in pr2 and pr3, b.rs in both; a.rs only in
-        // pr1 itself, so it is left out.
-        assert_eq!(
-            popular_rank(&queries, &queries[0], 10),
-            ["popular@0:docs/design.md#L1", "popular@0:src/b.rs#L1"]
-        );
-        assert_eq!(
-            popular_rank(&queries, &queries[2], 1),
-            ["popular@0:docs/design.md#L1"]
-        );
     }
 }

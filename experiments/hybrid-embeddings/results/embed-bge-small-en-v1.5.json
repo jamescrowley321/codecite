@@ -1,0 +1,52 @@
+{
+ "model": "bge-small-en-v1.5",
+ "load_s": 0.52,
+ "repos": {
+  "blind-peer-review": {
+   "chunks": 1382,
+   "dim": 384,
+   "seconds": 164.74,
+   "s_per_1k": 119.2,
+   "float32_bytes": 2122752,
+   "int8_bytes": 530688,
+   "db_bytes": 3330048
+  },
+  "codecite": {
+   "chunks": 2233,
+   "dim": 384,
+   "seconds": 223.47,
+   "s_per_1k": 100.08,
+   "float32_bytes": 3429888,
+   "int8_bytes": 857472,
+   "db_bytes": 4943872
+  },
+  "identity-model": {
+   "chunks": 9910,
+   "dim": 384,
+   "seconds": 1190.31,
+   "s_per_1k": 120.11,
+   "float32_bytes": 15221760,
+   "int8_bytes": 3805440,
+   "db_bytes": 14999552
+  },
+  "identity-stack": {
+   "chunks": 3723,
+   "dim": 384,
+   "seconds": 495.79,
+   "s_per_1k": 133.17,
+   "float32_bytes": 5718528,
+   "int8_bytes": 1429632,
+   "db_bytes": 5890048
+  },
+  "terraform-provider-descope": {
+   "chunks": 3830,
+   "dim": 384,
+   "seconds": 592.87,
+   "s_per_1k": 154.8,
+   "float32_bytes": 5882880,
+   "int8_bytes": 1470720,
+   "db_bytes": 5017600
+  }
+ },
+ "cpu": 22
+}

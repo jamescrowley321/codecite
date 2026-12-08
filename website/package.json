@@ -45,10 +45,10 @@
     "node": ">=26"
   },
   "overrides": {
-    "cross-spawn": "7.1.0",
+    "cross-spawn": "7.1.1",
     "serialize-javascript": "7.1.4",
     "tinypool": "2.1.2",
     "uuid": "11.1.1",
-    "websocket-driver": "0.8.2"
+    "websocket-driver": "0.8.3"
   }
 }

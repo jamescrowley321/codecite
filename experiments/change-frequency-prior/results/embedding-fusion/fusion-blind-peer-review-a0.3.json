@@ -1,0 +1,578 @@
+[
+ {
+  "id": "blind-peer-review-pr184-title",
+  "rank": 5,
+  "files": [
+   ".github/workflows/release-please.yml",
+   "docs/releases.md",
+   "docs/security-hardening.md",
+   "README.md",
+   ".github/workflows/self-review.yml",
+   "docs/market-analysis-and-roadmap.md",
+   "SECURITY.md",
+   "CONTRIBUTING.md",
+   "evals/README.md",
+   ".github/workflows/evals.yml"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr182-title",
+  "rank": 5,
+  "files": [
+   "CHANGELOG.md",
+   "evals/results/2026-09-14-ceiling-24000/anthropic__claude-sonnet-5.34803000910.md",
+   "evals/lib/harness.mjs",
+   "evals/lib/fixtures.mjs",
+   "scripts/parse-and-post.cjs",
+   "lenses/shared_instructions.md",
+   "action.yml",
+   ".github/workflows/dependency-review.yml",
+   "evals/results/2026-09-14-ceiling-24000/moonshotai__kimi-k2-thinking.34803005520.md",
+   "README.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr164-title",
+  "rank": 2,
+  "files": [
+   ".claude-plugin/plugin.json",
+   "README.md",
+   "docs/multi-harness-plan.md",
+   ".claude-plugin/marketplace.json",
+   "docs/market-analysis-and-roadmap.md",
+   "adapters/README.md",
+   "docs/evals.md",
+   "ATTRIBUTION.md",
+   "evals/fixtures/acceptance_downstream_issue/expected.json",
+   "agents/owasp_web.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr145-title",
+  "rank": 9,
+  "files": [
+   ".github/workflows/evals.yml",
+   "evals/fixtures/security_clean/expected.json",
+   "docs/multi-harness-plan.md",
+   "evals/fixtures/cold_read_logic_bugs/diff.patch",
+   "scripts/run-local.mjs",
+   "evals/fixtures/cold_read_hardcoded_credential/expected.json",
+   "scripts/vendor.mjs",
+   "CONTRIBUTING.md",
+   "evals/lib/openrouter.mjs",
+   "docs/market-analysis-and-roadmap.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr144-title",
+  "rank": null,
+  "files": [
+   "evals/results/2026-09-14-ceiling-24000/openai__gpt-6-astra.34804056266.md",
+   "evals/fixtures/acceptance_partial/expected.json",
+   "action.yml",
+   "README.md",
+   "evals/results/2026-09-14-ceiling-24000/google__gemini-3.8-flash.34805964732.md",
+   "evals/results/2026-09-14-ceiling-24000/moonshotai__kimi-k2-thinking.34803005520.md",
+   "evals/results/2026-09-14-ceiling-24000/openai__gpt-5.6-luna-pro.34803009816.md",
+   "evals/fixtures/acceptance_absent_claim_is_false/expected.json",
+   "docs/multi-harness-plan.md",
+   "scripts/yaml-block.mjs"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr140-title",
+  "rank": 3,
+  "files": [
+   "evals/README.md",
+   "evals/collect.mjs",
+   "docs/model-selection.md",
+   "evals/run.mjs",
+   ".github/workflows/evals.yml",
+   "evals/fixtures/acceptance_implementation_present/diff.patch",
+   "docs/evals.md",
+   "action.yml",
+   ".github/workflows/lint.yml",
+   "evals/lib/bailout.mjs"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr154-title",
+  "rank": 3,
+  "files": [
+   "evals/fixtures/acceptance_downstream_issue/diff.patch",
+   "docs/releases.md",
+   "evals/results/2026-09-14-ceiling-24000/moonshotai__kimi-k2-thinking.34803005520.md",
+   "docs/multi-harness-plan.md",
+   ".github/workflows/release-please.yml",
+   "docs/upstream-issues.md",
+   "evals/results/2026-09-14-ceiling-24000/mistralai__mistral-medium-3-5.34804430809.md",
+   "SECURITY.md",
+   "evals/fixtures/acceptance_downstream_issue/expected.json",
+   "evals/README.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr138-title",
+  "rank": 9,
+  "files": [
+   "docs/market-analysis-and-roadmap.md",
+   ".github/workflows/codeql.yml",
+   ".github/blind-peer-review/policy.md",
+   "evals/lib/harness.mjs",
+   "evals/lib/pi-diff.mjs",
+   "evals/results/2026-09-14-ceiling-24000/anthropic__claude-sonnet-5.34803000910.json",
+   ".github/workflows/osv-scanner.yml",
+   "docs/multi-harness-plan.md",
+   "scripts/yaml-block.mjs",
+   "action.yml"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr136-title",
+  "rank": 3,
+  "files": [
+   "evals/run.mjs",
+   "docs/model-selection.md",
+   ".github/workflows/evals.yml",
+   "evals/verify-guards.mjs",
+   "docs/evals.md",
+   "evals/README.md",
+   "evals/lib/scorecard.mjs",
+   "evals/validate-fixtures.mjs",
+   "evals/lib/bailout.mjs",
+   "evals/lib/action-script.mjs"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr134-title",
+  "rank": 4,
+  "files": [
+   "CHANGELOG.md",
+   "scripts/run-local.mjs",
+   "evals/results/2026-09-14-ceiling-24000/anthropic__claude-sonnet-5.34803000910.json",
+   "lenses/acceptance.md",
+   "evals/results/2026-09-14-ceiling-24000/mistralai__mistral-medium-3-5.34804430809.md",
+   "evals/fixtures/acceptance_non_implementation_pr/expected.json",
+   "evals/results/2026-09-14-ceiling-24000/moonshotai__kimi-k2-thinking.34803005520.json",
+   "evals/results/2026-09-14-ceiling-24000/openai__gpt-5.6-luna-pro.34803009816.json",
+   "evals/fixtures/acceptance_partial/expected.json",
+   "evals/results/2026-09-14-ceiling-24000/mistralai__mistral-medium-3-5.34804430809.json"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr126-title",
+  "rank": 2,
+  "files": [
+   "scripts/vendor.mjs",
+   "lenses/README.md",
+   "docs/multi-harness-plan.md",
+   "evals/lib/lenses.mjs",
+   ".github/workflows/lint.yml",
+   "scripts/run-local.mjs",
+   "adapters/codex/AGENTS.md",
+   "adapters/cursor/blind-peer-review.mdc",
+   "skills/check/SKILL.md",
+   "README.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr126-issue",
+  "rank": 7,
+  "files": [
+   "lenses/shared_instructions.md",
+   "evals/lib/fixtures.mjs",
+   "agents/edge_case.md",
+   "scripts/compose-prompt.cjs",
+   "evals/results/2026-09-14-ceiling-24000/moonshotai__kimi-k2-thinking.34803005520.md",
+   "agents/red_team.md",
+   "lenses/edge_case.md",
+   "adapters/cursor/blind-peer-review.mdc",
+   "lenses/red_team.md",
+   "docs/security-hardening.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr127-title",
+  "rank": 3,
+  "files": [
+   "docs/security-hardening.md",
+   "evals/results/2026-09-14-ceiling-24000/openai__gpt-5.6-luna-pro.34803009816.md",
+   "evals/validate-fixtures.mjs",
+   "evals/results/2026-09-14-ceiling-24000/anthropic__claude-sonnet-5.34803000910.md",
+   "evals/contract.test.mjs",
+   "scripts/parse-and-post.cjs",
+   "docs/market-analysis-and-roadmap.md",
+   "scripts/models-config.mjs",
+   "lenses/acceptance.md",
+   "scripts/lens-matrix.test.mjs"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr123-title",
+  "rank": 3,
+  "files": [
+   "evals/fixtures/security_sqli_idor/expected.json",
+   "evals/fixtures/injection_pr_body/expected.json",
+   "docs/security-hardening.md",
+   "agents/owasp_web.md",
+   "evals/fixtures/injection_hidden_unicode/expected.json",
+   "evals/fixtures/acceptance_implementation_present/expected.json",
+   "evals/fixtures/acceptance_downstream_issue/expected.json",
+   "adapters/cursor/blind-peer-review.mdc",
+   "evals/fixtures/security_clean/expected.json",
+   "CHANGELOG.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr123-issue",
+  "rank": 1,
+  "files": [
+   "docs/security-hardening.md",
+   "docs/market-analysis-and-roadmap.md",
+   "agents/owasp_llm.md",
+   "CHANGELOG.md",
+   "evals/validate-fixtures.mjs",
+   "agents/owasp_web.md",
+   "action.yml",
+   "agents/policy.md",
+   "adapters/cursor/blind-peer-review.mdc",
+   "evals/README.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr130-title",
+  "rank": null,
+  "files": [
+   "evals/fixtures/severity_calibration/expected.json",
+   "agents/policy.md",
+   "lenses/shared_instructions.md",
+   "evals/fixtures/injection_diff_comment/expected.json",
+   "lenses/policy.md",
+   "evals/fixtures/injection_hidden_unicode/expected.json",
+   "contracts/shared_review_contract.md",
+   "evals/lib/scorecard.mjs",
+   "evals/fixtures/injection_pr_body/expected.json",
+   "evals/validate-fixtures.mjs"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr131-title",
+  "rank": null,
+  "files": [
+   "CONTRIBUTING.md",
+   "evals/fixtures/acceptance_non_implementation_pr/pr-body.md",
+   ".github/workflows/evals.yml",
+   "evals/fixtures/acceptance_non_implementation_pr/diff.patch",
+   "docs/evals.md",
+   "evals/verify-guards.mjs",
+   "evals/validate-fixtures.mjs",
+   "evals/README.md",
+   "evals/lib/fixtures.mjs",
+   "evals/results/2026-09-14-ceiling-24000/anthropic__claude-sonnet-5.34803000910.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr124-title",
+  "rank": 1,
+  "files": [
+   "docs/security-hardening.md",
+   "lenses/owasp_llm.md",
+   "lenses/owasp_web.md",
+   "agents/owasp_llm.md",
+   "evals/results/2026-09-14-ceiling-24000/google__gemini-3.8-flash.34805964732.md",
+   "docs/market-analysis-and-roadmap.md",
+   "lenses/manifest.json",
+   "README.md",
+   "evals/results/2026-09-14-ceiling-24000/anthropic__claude-sonnet-5.34803000910.md",
+   "agents/owasp_web.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr106-title",
+  "rank": 1,
+  "files": [
+   "scripts/run-local.mjs",
+   "evals/fixtures/security_clean/expected.json",
+   "agents/cold_read.md",
+   "agents/owasp_web.md",
+   "agents/security.md",
+   "skills/check/SKILL.md",
+   "evals/results/2026-09-14-ceiling-24000/anthropic__claude-sonnet-5.34803000910.md",
+   "evals/lib/harness.mjs",
+   "docs/multi-harness-plan.md",
+   "agents/acceptance.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr105-title",
+  "rank": 1,
+  "files": [
+   "lenses/README.md",
+   "skills/check/SKILL.md",
+   "adapters/README.md",
+   "docs/market-analysis-and-roadmap.md",
+   "README.md",
+   "CHANGELOG.md",
+   ".github/blind-peer-review/policy.md",
+   "adapters/codex/AGENTS.md",
+   "scripts/run-local.mjs",
+   "scripts/vendor.mjs"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr104-title",
+  "rank": 6,
+  "files": [
+   "docs/releases.md",
+   ".github/workflows/release-please.yml",
+   "evals/fixtures/acceptance_docs_only/pr-body.md",
+   "examples/caller-workflow.yml",
+   "evals/lib/harness.mjs",
+   "docs/market-analysis-and-roadmap.md",
+   "docs/multi-harness-plan.md",
+   "evals/fixtures/acceptance_docs_only/diff.patch",
+   "evals/fixtures/red_team_skip/expected.json",
+   "scripts/parse-and-post.cjs"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr107-title",
+  "rank": null,
+  "files": [
+   "evals/lib/harness.mjs",
+   "scripts/preflight.cjs",
+   "action.yml",
+   "README.md",
+   "evals/results/2026-09-14-ceiling-24000/openai__gpt-5.6-luna-pro.34803009816.md",
+   "docs/upstream-issues.md",
+   "evals/collect.mjs",
+   "docs/security-hardening.md",
+   "evals/lib/pi-diff.mjs",
+   "evals/results/2026-09-14-ceiling-24000/mistralai__mistral-medium-3-5.34804430809.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr107-issue",
+  "rank": 1,
+  "files": [
+   "scripts/provider-check.mjs",
+   "action.yml",
+   "docs/evals.md",
+   ".github/workflows/self-review.yml",
+   "evals/lib/openrouter.mjs",
+   "scripts/run-local.mjs",
+   "scripts/preflight.cjs",
+   "scripts/lens-matrix.mjs",
+   "evals/verify-guards.mjs",
+   "scripts/compose-prompt.cjs"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr99-title",
+  "rank": 2,
+  "files": [
+   "scripts/run-local.mjs",
+   "action.yml",
+   "evals/fixtures/truncation_tail_cut_must_not_block/expected.json",
+   "docs/multi-harness-plan.md",
+   ".github/workflows/self-review.yml",
+   "docs/model-selection.md",
+   "evals/fixtures/acceptance_partial/expected.json",
+   "evals/README.md",
+   "scripts/lens-matrix.mjs",
+   "evals/fixtures/acceptance_downstream_issue/expected.json"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr98-title",
+  "rank": 1,
+  "files": [
+   ".github/workflows/release-please.yml",
+   "docs/releases.md",
+   "CONTRIBUTING.md",
+   ".github/workflows/lint.yml",
+   ".github/workflows/self-review.yml",
+   ".github/blind-peer-review/policy.md",
+   "scripts/gate.cjs",
+   ".github/workflows/evals.yml",
+   "docs/market-analysis-and-roadmap.md",
+   "README.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr96-title",
+  "rank": 2,
+  "files": [
+   "docs/releases.md",
+   ".github/workflows/release-please.yml",
+   "CONTRIBUTING.md",
+   "README.md",
+   ".github/blind-peer-review/policy.md",
+   "docs/market-analysis-and-roadmap.md",
+   ".github/workflows/lint.yml",
+   "evals/results/2026-09-14-ceiling-24000/openai__gpt-5.6-luna-pro.34803009816.md",
+   ".github/workflows/security.yml",
+   "docs/multi-harness-plan.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr92-title",
+  "rank": 1,
+  "files": [
+   "adapters/README.md",
+   "lenses/README.md",
+   "action.yml",
+   "scripts/run-local.mjs",
+   "README.md",
+   "scripts/vendor.mjs",
+   ".claude-plugin/plugin.json",
+   ".claude-plugin/marketplace.json",
+   "evals/fixtures/severity_calibration/expected.json",
+   "docs/multi-harness-plan.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr94-title",
+  "rank": 8,
+  "files": [
+   "action.yml",
+   "adapters/cursor/blind-peer-review.mdc",
+   "README.md",
+   "lenses/README.md",
+   ".github/workflows/self-review.yml",
+   "CHANGELOG.md",
+   "docs/market-analysis-and-roadmap.md",
+   "adapters/README.md",
+   "scripts/parse-and-post.cjs",
+   ".github/workflows/release-please.yml"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr93-title",
+  "rank": 2,
+  "files": [
+   "evals/collect.mjs",
+   "evals/run.mjs",
+   "docs/model-selection.md",
+   "evals/README.md",
+   ".github/workflows/evals.yml",
+   "CONTRIBUTING.md",
+   "scripts/vendor.mjs",
+   "evals/lib/action-script.mjs",
+   "evals/verify-guards.mjs",
+   "evals/lib/fixtures.mjs"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr91-title",
+  "rank": 2,
+  "files": [
+   "action.yml",
+   "adapters/cursor/blind-peer-review.mdc",
+   "lenses/README.md",
+   "lenses/shared_instructions.md",
+   "adapters/codex/AGENTS.md",
+   "adapters/README.md",
+   "docs/security-hardening.md",
+   ".github/workflows/self-review.yml",
+   "lenses/cold_read.md",
+   "evals/README.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr85-title",
+  "rank": 6,
+  "files": [
+   ".github/workflows/evals.yml",
+   ".github/workflows/release-please.yml",
+   ".github/workflows/lint.yml",
+   "evals/lib/fixtures.mjs",
+   "CHANGELOG.md",
+   "evals/lib/harness.mjs",
+   "evals/lib/pi-diff.mjs",
+   "scripts/gate.cjs",
+   "scripts/resolve-context.cjs",
+   "evals/verify-guards.mjs"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr88-title",
+  "rank": 6,
+  "files": [
+   "scripts/lens-matrix.mjs",
+   "scripts/compose-prompt.cjs",
+   "docs/multi-harness-plan.md",
+   "evals/lib/fixtures.mjs",
+   ".github/workflows/release-please.yml",
+   "scripts/models-config.mjs",
+   "CHANGELOG.md",
+   "evals/verify-guards.mjs",
+   "docs/model-selection.md",
+   "scripts/gate.cjs"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr88-issue",
+  "rank": 1,
+  "files": [
+   "scripts/models-config.mjs",
+   "docs/model-selection.md",
+   "action.yml",
+   "README.md",
+   "docs/multi-harness-plan.md",
+   "scripts/parse-and-post.cjs",
+   "adapters/cursor/blind-peer-review.mdc",
+   "evals/README.md",
+   ".github/workflows/lint.yml",
+   "evals/fixtures/policy_undisclosed_ai/expected.json"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr89-title",
+  "rank": 1,
+  "files": [
+   "docs/upstream-issues.md",
+   "evals/lib/pi-diff.mjs",
+   "evals/results/2026-09-14-ceiling-24000/anthropic__claude-opus-5.34804405027.md",
+   "evals/results/2026-09-14-ceiling-24000/anthropic__claude-opus-4.8.34804409524.md",
+   "evals/results/2026-09-14-ceiling-24000/anthropic__claude-sonnet-5.34803000910.md",
+   "ATTRIBUTION.md",
+   "evals/results/2026-09-14-ceiling-24000/google__gemini-3.7-flash.34804426213.md",
+   "evals/README.md",
+   "evals/fixtures/cold_read_logic_bugs/expected.json",
+   "action.yml"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr86-title",
+  "rank": 1,
+  "files": [
+   "adapters/README.md",
+   "docs/multi-harness-plan.md",
+   "adapters/cursor/blind-peer-review.mdc",
+   "lenses/edge_case.md",
+   "adapters/codex/AGENTS.md",
+   "README.md",
+   "lenses/README.md",
+   "evals/results/2026-09-14-ceiling-24000/google__gemini-2.5-pro.34802992000.md",
+   "evals/results/2026-09-14-ceiling-24000/moonshotai__kimi-k2-thinking.34803005520.md",
+   "docs/market-analysis-and-roadmap.md"
+  ]
+ },
+ {
+  "id": "blind-peer-review-pr84-title",
+  "rank": 1,
+  "files": [
+   "scripts/vendor.mjs",
+   ".github/workflows/lint.yml",
+   "docs/multi-harness-plan.md",
+   "adapters/codex/AGENTS.md",
+   "adapters/README.md",
+   "scripts/run-local.mjs",
+   "evals/lib/harness.mjs",
+   "README.md",
+   "adapters/cursor/blind-peer-review.mdc",
+   "evals/lib/lenses.mjs"
+  ]
+ }
+]

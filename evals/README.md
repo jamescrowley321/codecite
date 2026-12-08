@@ -41,10 +41,12 @@ labels, so nobody can tune them toward one corpus.
   by matching lines. That is an agent with grep and nothing else. For
   codecite, a file-labelled query ranks distinct files (each file's first
   result from a 50-deep search), so both engines are judged on 10 files.
-  `--popular` ranks without searching at all: the files the other PRs changed
-  most. It is the floor both engines must beat. The scorecard pools each
-  repository's classes in an `all` row, which is the one to judge by, since
-  some classes hold only a few queries.
+  `--popular <clone> --commit <sha>` ranks without searching at all: the
+  files the history up to the pinned commit changed in the most commits. It
+  sees no later commit, so none of the PRs the queries come from. It is the
+  floor both engines must beat. The scorecard pools each repository's
+  classes in an `all` row, which is the one to judge by, since some classes
+  hold only a few queries.
 - **Cost** (`codecite-bench --cost <checkout>`) is a second table in the
   scorecard, `## Cost per query`. For each query with words in it, it runs
   `codecite search` as an agent does (default limit, the human output) and
