@@ -380,8 +380,10 @@ with, and search uses the vectors only while that record is there (see
 A run with the switch off prints `embeddings: removed N that no current
 chunk has` when it deletes any vectors.
 
-The model is built only with the `embeddings` cargo feature (`cargo install
-codecite --features embeddings`). A binary without it refuses a manifest
+The model is built only with the `embeddings` cargo feature. Release
+binaries (every target under [Verify a release binary](#verify-a-release-binary))
+are built with it; from source, `cargo install codecite --features
+embeddings`. The feature changes nothing until a corpus turns embeddings on. A binary without it refuses a manifest
 with `embeddings = true`, and `--embeddings`, naming the feature, before it
 writes anything.
 
@@ -1544,7 +1546,8 @@ A corpus named `check` is checked one citation at a time with
 Each GitHub Release carries a `codecite-<version>-<target>.tar.gz` per
 target (`x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`,
 `aarch64-apple-darwin`), its SPDX SBOM `codecite-<version>-<target>.spdx.json`
-and `SHA256SUMS`. Check that an archive or SBOM was built by this repository's
+and `SHA256SUMS`. Every target's binary is built with the `embeddings`
+feature (see [Embed the chunks](#embed-the-chunks)). Check that an archive or SBOM was built by this repository's
 release workflow from the tagged commit before you run it:
 
 ```sh

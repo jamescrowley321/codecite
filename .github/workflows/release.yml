@@ -2,8 +2,9 @@ name: Release
 
 # A release is a `vX.Y.Z` tag on a commit on main whose version matches
 # `workspace.package.version`. This workflow checks the tag, builds the
-# `codecite` binary for each target with an SBOM, publishes the five crates to
-# crates.io with Trusted Publishing, then attests the binaries' build
+# `codecite` binary for each target with the embeddings feature and an SBOM,
+# publishes the workspace's crates to crates.io with Trusted Publishing,
+# then attests the binaries' build
 # provenance and cuts a GitHub Release. See docs/design.md (Architecture, after the MCP server).
 #
 # crates.io trusts this file by name (release.yml) and the `release`
@@ -127,8 +128,21 @@ jobs:
         id: syft
         with:
           syft-version: v1.57.0
+      # With the opt-in embeddings feature (docs/reference.md, Embed the
+      # chunks): it changes nothing until a corpus sets `embeddings = true`.
+      # Every target builds natively, so candle compiles on each.
       - name: Build
-        run: cargo auditable build --release --locked -p codecite
+        run: cargo auditable build --release --locked -p codecite --features embeddings
+      # A binary without the feature names no model in its version line.
+      - name: Check the binary carries the embedding model
+        run: |
+          set -euo pipefail
+          version="$(target/release/codecite --version)"
+          echo "$version"
+          if [[ "$version" != *"(embeddings: "* ]]; then
+            echo "::error::The release binary was built without the embeddings feature"
+            exit 1
+          fi
       - name: Package the binary and its SBOM
         env:
           VERSION: ${{ needs.verify.outputs.version }}
