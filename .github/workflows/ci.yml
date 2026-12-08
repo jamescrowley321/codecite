@@ -84,6 +84,9 @@ jobs:
           rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # Again with the opt-in embeddings feature, which release binaries
+      # build with; it adds the model code (candle) and its cfg'd paths.
+      - run: cargo clippy --workspace --all-targets --locked --features codecite/embeddings -- -D warnings
 
   test:
     name: test
@@ -100,6 +103,12 @@ jobs:
           rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --workspace --locked
+      # Again with the embeddings feature: its tests (the model never
+      # downloaded by assist or the hooks, quiet and BM25 on a model that
+      # can't load) use an empty or broken model cache, so they need neither
+      # the network nor the model. The model's own tests are #[ignore]d and
+      # run in bench on a warm cache.
+      - run: cargo test --workspace --locked --features codecite/embeddings
 
   evals-test:
     name: evals-test
