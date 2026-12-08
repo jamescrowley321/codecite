@@ -120,7 +120,7 @@ jobs:
           fi
       # cargo-auditable embeds the dependency list in the binary, so the SBOM
       # lists exactly what was linked, not everything in Cargo.lock.
-      - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-auditable@0.7.7
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
