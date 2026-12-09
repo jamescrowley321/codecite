@@ -1,12 +1,14 @@
 //! `codecite-bench`: runs labelled queries through `codecite search` and
 //! reports Recall@1, Recall@10 and MRR for each query class, with every miss.
 //! With `--describe` it scores the describe benchmark's BM25, dense and
-//! hybrid arms ([`describe`]).
+//! hybrid arms ([`describe`]). With `--compare` it gates one run against
+//! a baseline ([`gate`]).
 
 mod answer;
 mod assist;
 mod cost;
 mod describe;
+mod gate;
 mod grep;
 
 use std::collections::{BTreeMap, HashSet};
@@ -27,7 +29,7 @@ const DEPTH: u32 = 10;
 #[derive(Parser)]
 #[command(about)]
 #[command(group(ArgGroup::new("baseline").args(["grep", "popular"])))]
-#[command(group(ArgGroup::new("mode").args(["grep", "popular", "cost", "assist", "describe"])))]
+#[command(group(ArgGroup::new("mode").args(["grep", "popular", "cost", "assist", "describe", "compare"])))]
 struct Cli {
     /// The labelled queries.
     #[arg(long, default_value = "evals/retrieval/queries.toml")]
@@ -90,6 +92,17 @@ struct Cli {
     /// embedded corpus isn't in that directory yet, rather than embed it.
     #[arg(long, requires = "embedded")]
     cached_only: bool,
+    /// Gate a run against a baseline instead of searching: two `--json`
+    /// reports (the retrieval benchmark), or two history results
+    /// directories. Lists the queries whose Recall@10 hit flipped, with a
+    /// paired sign test, and exits 1 on a significant loss.
+    #[arg(
+        long,
+        num_args = 2,
+        value_names = ["BASELINE", "HEAD"],
+        conflicts_with_all = ["queries", "class", "json", "codecite"]
+    )]
+    compare: Vec<PathBuf>,
 }
 
 /// The queries file.
@@ -162,6 +175,19 @@ fn main() -> anyhow::Result<()> {
         None => std::env::current_exe()?
             .with_file_name(format!("codecite{}", std::env::consts::EXE_SUFFIX)),
     };
+    if let [baseline, head] = cli.compare.as_slice() {
+        let gate = gate::run(baseline, head)?;
+        let title = if baseline.is_dir() {
+            "history benchmark"
+        } else {
+            "retrieval benchmark"
+        };
+        print!("{}", gate.markdown(title));
+        if gate.fails() {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     if let Some(dir) = &cli.describe {
         let results = cli.results.clone().unwrap_or_else(|| dir.join("results"));
         let ok = describe::run(&describe::Options {
@@ -338,6 +364,8 @@ fn engine(cli: &Cli) -> &'static str {
         "assist"
     } else if cli.describe.is_some() {
         "describe"
+    } else if !cli.compare.is_empty() {
+        "compare"
     } else if cli.popular.is_some() {
         "popular"
     } else if cli.grep.is_some() {
