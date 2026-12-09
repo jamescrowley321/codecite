@@ -95,6 +95,13 @@ NATIVE = {
     "codecite": ("mcp__codecite__", "mcp__plugin_codecite_codecite__"),
     "codegraph": ("mcp__codegraph__",),
 }
+# The tool each condition's use is counted for; any other condition counts
+# codecite (the directive arm included).
+CONDITION_TOOL = {
+    "codegraph": "codegraph",
+    "codegraph-install": "codegraph",
+    "codegraph-nohook": "codegraph",
+}
 ATTACHMENT = "attachment://"
 
 
@@ -195,6 +202,13 @@ class Run:
     assist_calls: int | None = None
     assist_blocks: int | None = None
     assist_bytes: int | None = None
+    # CodeGraph's prompt hook (codegraph_install.py): its runs, the highest
+    # tier it reached and the bytes it injected. None outside the codegraph arms.
+    hook_runs: int | None = None
+    hook_tier: str | None = None
+    hook_bytes: int | None = None
+    # The Read, Grep, Glob and Bash calls in the run's stored tool calls.
+    displaced: Counter | None = None
 
     @property
     def other_seconds(self):
@@ -448,7 +462,7 @@ def scorecard(logs, tier=None):
                 continue
             arm = s.metadata["arm"]
             condition = dict(pair).get(arm, s.metadata.get("condition"))
-            tool = "codegraph" if condition == "codegraph" else "codecite"
+            tool = CONDITION_TOOL.get(condition, "codecite")
             score = next(iter(s.scores.values()))
             usage = (s.model_usage or {}).values()
             metadata = score.metadata or {}
@@ -474,6 +488,13 @@ def scorecard(logs, tier=None):
                 assist_calls=agent.get("assist_calls"),
                 assist_blocks=agent.get("assist_blocks"),
                 assist_bytes=agent.get("assist_bytes"),
+                hook_runs=agent.get("codegraph_hook_runs"),
+                hook_tier=agent.get("codegraph_hook_tier"),
+                hook_bytes=agent.get("codegraph_hook_bytes"),
+                displaced=(
+                    Counter(c.get("name") for c in agent["tool_calls"] if isinstance(c, dict))
+                    if isinstance(agent.get("tool_calls"), list) else None
+                ),
             ))
             if why == "sandbox_error":
                 # A question's sample is named by its question; a code task's by its arm alone.
@@ -552,7 +573,7 @@ def adoption_shortfall(condition, runs):
     """Why a tool arm did not meet the adoption floor, or None."""
     used = sum(x.used for x in runs)
     if used < ADOPTION * len(runs):
-        tool = "codegraph" if condition == "codegraph" else "codecite"
+        tool = CONDITION_TOOL.get(condition, "codecite")
         return f"{tool} used in {used} of {len(runs)} runs"
 
 
@@ -582,7 +603,7 @@ def table(rng, name, runs, planned, arms):
         "| model | arms | " + " | ".join(measure for measure, _, _ in MEASURES) + " |",
         "|---|---|" + "---|" * len(MEASURES),
     ]
-    assisted = []
+    assisted, hooked_arms, displaced = [], [], []
     for model in sorted({k[1] for k in planned if k[0] == name}):
         label = model.removeprefix("openrouter/")
         pair = arms[(name, model)]
@@ -619,7 +640,10 @@ def table(rng, name, runs, planned, arms):
                 p, t, s = found["pass"], found["tokens"], found["time"]
                 ranges = f" (pass {p[0]:+.0%}..{p[1]:+.0%}, tokens {t[0]:+.0%}..{t[1]:+.0%}, time {s[0]:+.0%}..{s[1]:+.0%})"
                 adoption_arms = [(b_condition, second)]
-                if (b_condition, a_condition) == ("codegraph", "codecite"):
+                # A CodeGraph arm against a codecite arm, in either order:
+                # both tools must meet the floor.
+                tools = {CONDITION_TOOL.get(c) or c for c in (a_condition, b_condition)}
+                if tools in ({"codegraph", "codecite"}, {"codegraph", "codecite-directive"}):
                     adoption_arms.append((a_condition, first))
                 if aa:
                     # Noise alone made these differences: no verdict, only which
@@ -651,7 +675,16 @@ def table(rng, name, runs, planned, arms):
             detail.append(f"| {label} | {arm} | {medians(r)} |")
             if hooked := [x for x in r if x.assist_calls is not None]:
                 assisted.append(f"| {label} | {arm} | {assist_medians(hooked)} |")
-    return out + detail + spans + (ASSISTED + assisted if assisted else [])
+            if hooked := [x for x in r if x.hook_runs is not None]:
+                hooked_arms.append(f"| {label} | {arm} | {hook_cells(hooked)} |")
+            if shown := [x for x in r if x.displaced is not None]:
+                displaced.append(f"| {label} | {arm} | {displacement_cells(shown)} |")
+    return (
+        out + detail + spans
+        + (ASSISTED + assisted if assisted else [])
+        + (HOOKED + hooked_arms if hooked_arms else [])
+        + (DISPLACED + displaced if displaced else [])
+    )
 
 
 ASSISTED = [
@@ -693,3 +726,39 @@ def main():
         print(scorecard(logs(args.logs, args.tier), args.tier))
     except ValueError as e:
         sys.exit(str(e))
+
+
+HOOKED = [
+    "",
+    "What CodeGraph's prompt hook injected, medians per run (tokens are bytes / 4, an estimate);"
+    " tier is how many runs reached each tier at most:",
+    "",
+    "| model | arm | hook runs | tier | bytes | tokens added (est.) |",
+    "|---|---|---|---|---|---|",
+]
+
+
+def hook_cells(runs):
+    """The hook table's cells for one arm's runs."""
+    tiers = Counter(x.hook_tier or "none" for x in runs)
+    order = [t for t in ("high", "medium", "none") if t in tiers] + sorted(set(tiers) - {"high", "medium", "none"})
+    return " | ".join([
+        f"{median(x.hook_runs for x in runs):g}",
+        ", ".join(f"{t} {tiers[t]}" for t in order),
+        f"{median(x.hook_bytes or 0 for x in runs):,.0f}",
+        f"{median(x.hook_bytes or 0 for x in runs) / 4:,.0f}",
+    ])
+
+
+DISPLACED = [
+    "",
+    "Calls that read or search files, median per run (does the tool displace them?):",
+    "",
+    "| model | arm | Read | Grep | Glob | Bash |",
+    "|---|---|---|---|---|---|",
+]
+
+
+def displacement_cells(runs):
+    """The displacement table's cells for one arm's runs."""
+    return " | ".join(f"{median(x.displaced[name] for x in runs):g}" for name in ("Read", "Grep", "Glob", "Bash"))
