@@ -1,0 +1,374 @@
+[
+ {
+  "log": "12953213833-eval-logs-calibration-replay-identity-stack-450/claude-code/2026-10-30T04-11-19-00-00_ab_Dc9XULwXorBjBgBQz7h98o.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12953213833-eval-logs-calibration-replay-identity-stack-450/claude-code/2026-10-30T04-11-19-00-00_ab_JcSpA5pPQrr59UMUgVj2Mk.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12953213833-eval-logs-calibration-replay-identity-stack-450/claude-code/2026-10-30T04-11-19-00-00_ab_LQMEZUPuV4mWQyaB3aUQv8.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12953238578-eval-logs-calibration-replay-identity-model-814/claude-code/2026-10-30T04-10-38-00-00_ab_GchrQwxTQKLQ3thhrpjoiY.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12953238578-eval-logs-calibration-replay-identity-model-814/claude-code/2026-10-30T04-10-38-00-00_ab_SuFaoxKfg7NvwgThDJkXqJ.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12953238578-eval-logs-calibration-replay-identity-model-814/claude-code/2026-10-30T04-10-38-00-00_ab_b7oThHcboCayZcC2mogrB5.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12953309640-eval-logs-calibration-replay-terraform-provider-descope-75/claude-code/2026-10-30T04-12-23-00-00_ab_M56PS8BWTG89vtfMuFV4x8.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12953309640-eval-logs-calibration-replay-terraform-provider-descope-75/claude-code/2026-10-30T04-12-23-00-00_ab_X5ikMDAUe9n524pL7jopTB.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12953309640-eval-logs-calibration-replay-terraform-provider-descope-75/claude-code/2026-10-30T04-12-23-00-00_ab_ZxvRs6DrvghiyR6F5jKwGW.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12953414293-eval-logs-calibration-replay-identity-stack-449/claude-code/2026-10-30T04-10-46-00-00_ab_8qATaWQVkQbjh7VScYeefM.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12953414293-eval-logs-calibration-replay-identity-stack-449/claude-code/2026-10-30T04-10-46-00-00_ab_LZpxTg4t2i69gJKZfAaWGp.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12953414293-eval-logs-calibration-replay-identity-stack-449/claude-code/2026-10-30T04-10-46-00-00_ab_YbXCJXKb8geyn5q8JS8Uqm.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12953817599-eval-logs-calibration-replay-identity-stack-451/claude-code/2026-10-30T04-11-09-00-00_ab_8CKCnkQ77egEZUaJrJgAGV.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12953817599-eval-logs-calibration-replay-identity-stack-451/claude-code/2026-10-30T04-11-09-00-00_ab_DQoidxMHNcwwcHkiBp4Jj9.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12953817599-eval-logs-calibration-replay-identity-stack-451/claude-code/2026-10-30T04-11-09-00-00_ab_jbdKqhSUdGxAXd6HmKDtWN.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12953839687-eval-logs-calibration-replay-terraform-provider-descope-35/claude-code/2026-10-30T04-11-53-00-00_ab_2AdLAbxzhweE9PnS7sLf2F.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12953839687-eval-logs-calibration-replay-terraform-provider-descope-35/claude-code/2026-10-30T04-11-53-00-00_ab_8jHHLvRtqrBgDXMaGJb6Gk.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12953839687-eval-logs-calibration-replay-terraform-provider-descope-35/claude-code/2026-10-30T04-11-53-00-00_ab_kchaHboukTzaAWd925WqXt.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12953962610-eval-logs-calibration-replay-identity-model-908/claude-code/2026-10-30T04-10-45-00-00_ab_2Q6zgMtWphGoYEHzTo7cCX.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12953962610-eval-logs-calibration-replay-identity-model-908/claude-code/2026-10-30T04-10-45-00-00_ab_6fw2TshVEWf8cuR33j9mzN.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12953962610-eval-logs-calibration-replay-identity-model-908/claude-code/2026-10-30T04-10-45-00-00_ab_JSibcCok83EbsqEnFNK2v6.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12954014513-eval-logs-calibration-replay-codecite-168/claude-code/2026-10-30T04-12-25-00-00_ab_Ab6pwtRzzAYmfC5jp2rVec.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12954014513-eval-logs-calibration-replay-codecite-168/claude-code/2026-10-30T04-12-26-00-00_ab_7YMbfahT2usB9gapXcjLQx.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12954014513-eval-logs-calibration-replay-codecite-168/claude-code/2026-10-30T04-12-26-00-00_ab_CBi9yUEeGnehBKrFrjoLKv.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12954580388-eval-logs-calibration-replay-identity-model-826/claude-code/2026-10-30T04-12-43-00-00_ab_4dzpaxXLLeshTydpwvLx3s.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12954580388-eval-logs-calibration-replay-identity-model-826/claude-code/2026-10-30T04-12-43-00-00_ab_L5UL3LdbYee9UPGFtQSGjj.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12954580388-eval-logs-calibration-replay-identity-model-826/claude-code/2026-10-30T04-12-43-00-00_ab_erxQzUzjSyNLe4kjbwDh4k.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12954632133-eval-logs-calibration-replay-codecite-189/claude-code/2026-10-30T04-14-20-00-00_ab_TX4VkCig5oq4NGpje5jm8C.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12954632133-eval-logs-calibration-replay-codecite-189/claude-code/2026-10-30T04-14-20-00-00_ab_Y9Lvm46c3GGA9b9VCW2e7y.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12954632133-eval-logs-calibration-replay-codecite-189/claude-code/2026-10-30T04-14-20-00-00_ab_eZYWzGb9dC7EsvyNUYuUrK.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12954865358-eval-logs-calibration-replay-codecite-167/claude-code/2026-10-30T04-12-16-00-00_ab_DupFQqvGbkXXJPFeJSGVVE.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12954865358-eval-logs-calibration-replay-codecite-167/claude-code/2026-10-30T04-12-16-00-00_ab_HA8pDScgUj2kmDccBZkDb9.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12954865358-eval-logs-calibration-replay-codecite-167/claude-code/2026-10-30T04-12-16-00-00_ab_Z2mYdVrHL23V6QippjBjNP.eval",
+  "samples": 5,
+  "no_calls": 5
+ },
+ {
+  "log": "12955072443-eval-logs-quick-replay-terraform-provider-descope-75/claude-code/2026-10-30T04-49-34-00-00_ab_83Q8X5JT7EkHdqKjoLeHSR.eval",
+  "samples": 10,
+  "no_calls": 10
+ },
+ {
+  "log": "12955072443-eval-logs-quick-replay-terraform-provider-descope-75/claude-code/2026-10-30T04-49-34-00-00_ab_8iYxoTvMoCbmW3LMtTrPdK.eval",
+  "samples": 10,
+  "no_calls": 10
+ },
+ {
+  "log": "12955072443-eval-logs-quick-replay-terraform-provider-descope-75/claude-code/2026-10-30T04-49-34-00-00_ab_RbJFkHAjxTxq3LyxeKP3AL.eval",
+  "samples": 10,
+  "no_calls": 10
+ },
+ {
+  "log": "12955138160-eval-logs-quick-replay-identity-stack-449/claude-code/2026-10-30T04-49-17-00-00_ab_2Q2sNaKUBHEGjgXET7yQea.eval",
+  "samples": 10,
+  "no_calls": 10
+ },
+ {
+  "log": "12955138160-eval-logs-quick-replay-identity-stack-449/claude-code/2026-10-30T04-49-17-00-00_ab_3GZtwHSR7FsAbSaAfSNZj5.eval",
+  "samples": 10,
+  "no_calls": 10
+ },
+ {
+  "log": "12955138160-eval-logs-quick-replay-identity-stack-449/claude-code/2026-10-30T04-49-17-00-00_ab_PnzJ3fZkfsqEoXMfGySsdU.eval",
+  "samples": 10,
+  "no_calls": 10
+ },
+ {
+  "log": "12955209532-eval-logs-quick-replay-identity-model-908/claude-code/2026-10-30T04-49-18-00-00_ab_CBwpJkyLvR4Yyfb6pGaJfS.eval",
+  "samples": 10,
+  "no_calls": 10
+ },
+ {
+  "log": "12955209532-eval-logs-quick-replay-identity-model-908/claude-code/2026-10-30T04-49-18-00-00_ab_RCzT978joTAaKWYtdJG3uf.eval",
+  "samples": 10,
+  "no_calls": 10
+ },
+ {
+  "log": "12955209532-eval-logs-quick-replay-identity-model-908/claude-code/2026-10-30T04-49-18-00-00_ab_jWksJc48F3WDEsB5iJ7ejU.eval",
+  "samples": 10,
+  "no_calls": 10
+ },
+ {
+  "log": "12956521698-eval-logs-quick-replay-codecite-189/claude-code/2026-10-30T04-50-39-00-00_ab_HJwJbGaUYVp5wrG5vRsHtQ.eval",
+  "samples": 10,
+  "no_calls": 10
+ },
+ {
+  "log": "12956521698-eval-logs-quick-replay-codecite-189/claude-code/2026-10-30T04-50-40-00-00_ab_hGtpLwdXdkKvCJCgxQ7bE7.eval",
+  "samples": 10,
+  "no_calls": 10
+ },
+ {
+  "log": "12956521698-eval-logs-quick-replay-codecite-189/claude-code/2026-10-30T04-50-40-00-00_ab_jtdD2AocGJ8rVqp9wKiUDX.eval",
+  "samples": 10,
+  "no_calls": 10
+ },
+ {
+  "log": "13048273913-eval-logs-quick-assist-replay-identity-model-908/claude-code/2026-10-31T15-52-26-00-00_ab_8LaZQTU9UNZvdbfXT5rejC.eval",
+  "samples": 10,
+  "runs": 10,
+  "unlabelled": 36,
+  "intents": 38
+ },
+ {
+  "log": "13048273913-eval-logs-quick-assist-replay-identity-model-908/claude-code/2026-10-31T15-52-26-00-00_ab_CYz2BpPwy5q72sfMtcVaWy.eval",
+  "samples": 10,
+  "runs": 10,
+  "unlabelled": 3,
+  "intents": 46
+ },
+ {
+  "log": "13048273913-eval-logs-quick-assist-replay-identity-model-908/claude-code/2026-10-31T15-52-26-00-00_ab_e6fGKMYAvTRc8SHJfVj4kK.eval",
+  "samples": 10,
+  "runs": 10,
+  "unlabelled": 13,
+  "intents": 22
+ },
+ {
+  "log": "13048374210-eval-logs-quick-assist-replay-terraform-provider-descope-75/claude-code/2026-10-31T15-54-08-00-00_ab_3udRQGJSM2CnmeZA5mGBam.eval",
+  "samples": 10,
+  "runs": 10,
+  "unlabelled": 10,
+  "intents": 85
+ },
+ {
+  "log": "13048374210-eval-logs-quick-assist-replay-terraform-provider-descope-75/claude-code/2026-10-31T15-54-08-00-00_ab_PwvMAFnPr7vU5R9koe5DEr.eval",
+  "samples": 10,
+  "runs": 10,
+  "unlabelled": 37,
+  "intents": 10
+ },
+ {
+  "log": "13048374210-eval-logs-quick-assist-replay-terraform-provider-descope-75/claude-code/2026-10-31T15-54-08-00-00_ab_YBufp8f7HYUjv5azN8ZgBd.eval",
+  "samples": 10,
+  "runs": 10,
+  "unlabelled": 54,
+  "intents": 3
+ },
+ {
+  "log": "13048604447-eval-logs-quick-assist-replay-identity-stack-449/claude-code/2026-10-31T15-52-26-00-00_ab_SsRjdP7izxV85iRpwqG9Yh.eval",
+  "samples": 10,
+  "runs": 10,
+  "unlabelled": 36,
+  "intents": 20
+ },
+ {
+  "log": "13048604447-eval-logs-quick-assist-replay-identity-stack-449/claude-code/2026-10-31T15-52-26-00-00_ab_YVZYiVsgCLA6VDjR7rhkwK.eval",
+  "samples": 10,
+  "runs": 10,
+  "unlabelled": 6,
+  "intents": 103
+ },
+ {
+  "log": "13048604447-eval-logs-quick-assist-replay-identity-stack-449/claude-code/2026-10-31T15-52-26-00-00_ab_bymUJkZbSaNygUBPdCg6eN.eval",
+  "samples": 10,
+  "runs": 10,
+  "unlabelled": 39,
+  "intents": 9
+ },
+ {
+  "log": "13049189586-eval-logs-quick-assist-replay-codecite-189/claude-code/2026-10-31T15-54-25-00-00_ab_FaFikri98cNHSXyTGaNkRx.eval",
+  "samples": 10,
+  "runs": 10,
+  "unlabelled": 49,
+  "intents": 39
+ },
+ {
+  "log": "13049189586-eval-logs-quick-assist-replay-codecite-189/claude-code/2026-10-31T15-54-25-00-00_ab_J5kzH4mBLZ8W8nZ5iyZvrJ.eval",
+  "samples": 10,
+  "runs": 10,
+  "unlabelled": 83,
+  "intents": 0
+ },
+ {
+  "log": "13049189586-eval-logs-quick-assist-replay-codecite-189/claude-code/2026-10-31T15-54-25-00-00_ab_XtdfwuCFFSh7tGQZEk6sQm.eval",
+  "samples": 10,
+  "runs": 10,
+  "unlabelled": 32,
+  "intents": 79
+ },
+ {
+  "log": "14298712904-eval-logs-calibration-replay-terraform-provider-descope-75-v2/claude-code/2026-11-17T04-12-47-00-00_ab_2U9M3xoXT9iMhwNUsCGxAu.eval",
+  "samples": 5,
+  "runs": 5,
+  "unlabelled": 19,
+  "intents": 0
+ },
+ {
+  "log": "14298712904-eval-logs-calibration-replay-terraform-provider-descope-75-v2/claude-code/2026-11-17T04-12-47-00-00_ab_ApcEVA6W8EAHwpN6sLTfvr.eval",
+  "samples": 5,
+  "runs": 5,
+  "unlabelled": 8,
+  "intents": 17
+ },
+ {
+  "log": "14298712904-eval-logs-calibration-replay-terraform-provider-descope-75-v2/claude-code/2026-11-17T04-12-47-00-00_ab_j3xR7h3Av3RJnvt3YbvnZ9.eval",
+  "samples": 5,
+  "runs": 5,
+  "unlabelled": 23,
+  "intents": 0
+ },
+ {
+  "log": "14298892170-eval-logs-calibration-replay-identity-model-908-v2/claude-code/2026-11-17T04-11-19-00-00_ab_4ouk99ZduQqGqSux2gy5pT.eval",
+  "samples": 5,
+  "runs": 5,
+  "unlabelled": 3,
+  "intents": 12
+ },
+ {
+  "log": "14298892170-eval-logs-calibration-replay-identity-model-908-v2/claude-code/2026-11-17T04-11-19-00-00_ab_ZpnSL6re7iTfebDETjSKBm.eval",
+  "samples": 5,
+  "runs": 5,
+  "unlabelled": 2,
+  "intents": 13
+ },
+ {
+  "log": "14298892170-eval-logs-calibration-replay-identity-model-908-v2/claude-code/2026-11-17T04-11-20-00-00_ab_aACUvWHe4HUTXZbH6T3DeN.eval",
+  "samples": 5,
+  "runs": 5,
+  "unlabelled": 24,
+  "intents": 3
+ },
+ {
+  "log": "14299727304-eval-logs-calibration-replay-codecite-189-v2/claude-code/2026-11-17T04-14-55-00-00_ab_XgF7Ja8r6rryKjeTemXVDQ.eval",
+  "samples": 5,
+  "runs": 5,
+  "unlabelled": 4,
+  "intents": 47
+ },
+ {
+  "log": "14299727304-eval-logs-calibration-replay-codecite-189-v2/claude-code/2026-11-17T04-14-56-00-00_ab_F7zsg3MPqTvBztsa45uVvn.eval",
+  "samples": 5,
+  "runs": 5,
+  "unlabelled": 28,
+  "intents": 0
+ },
+ {
+  "log": "14299727304-eval-logs-calibration-replay-codecite-189-v2/claude-code/2026-11-17T04-14-56-00-00_ab_VLpS8nVNDMPoeizBhn9mZR.eval",
+  "samples": 5,
+  "runs": 5,
+  "unlabelled": 30,
+  "intents": 12
+ }
+]
