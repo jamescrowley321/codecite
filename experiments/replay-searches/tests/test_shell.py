@@ -13,7 +13,7 @@ def test_grep_recursive_with_path():
     s = only('grep -rn "build_resolved_config" py/src')
     assert s == dict(kind='bash-grep', pattern='build_resolved_config', paths=['py/src'],
                      ignore_case=False, word=False, fixed=False, flavour='bre', globs=[],
-                     types=[])
+                     types=[], recursive=True)
 
 
 def test_grep_flags_and_include():
@@ -70,3 +70,16 @@ def test_unparseable_commands_give_nothing():
 def test_bre_to_ere():
     assert shell.ere('a\\|b\\(c\\)+') == 'a|b(c)\\+'
     assert shell.ere('x{2}') == 'x\\{2\\}'
+
+
+def test_redirect_targets_are_not_paths():
+    for cmd in ('grep -rn foo src 2>&1 | head', 'grep -rn foo src >&2',
+                'grep -rn foo src &>/dev/null', 'grep -rn foo src 2>/dev/null'):
+        assert only(cmd)['paths'] == ['src'], cmd
+
+
+def test_grep_records_whether_it_recurses():
+    assert only('grep -rn foo src')['recursive'] is True
+    assert only('grep -n foo src/a.py src')['recursive'] is False
+    assert only('rg foo src')['recursive'] is True
+    assert only('git grep foo src')['recursive'] is True

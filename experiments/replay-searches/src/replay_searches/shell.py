@@ -88,7 +88,8 @@ def split(command):
             # A redirection: drop its target, and a file descriptor before it.
             if words and words[-1].isdigit():
                 words.pop()
-            skip = not token.endswith('&') or token == '&>'
+            # Every redirection names a target (`>&2`, `2>&1`, `&>f`), never a path.
+            skip = True
             continue
         words.append(token)
     if words:
@@ -191,8 +192,10 @@ def grep_intent(program, args, cwd, piped=False):
     paths = [p for p in paths if p is not None]
     if not paths:
         return None
+    # rg and git grep always recurse; grep only with -r, else it skips directories.
     return dict(kind='bash-grep', pattern=patterns[0], paths=paths, ignore_case=ignore_case,
-                word=word, fixed=fixed, flavour=flavour, globs=globs, types=types)
+                word=word, fixed=fixed, flavour=flavour, globs=globs, types=types,
+                recursive=recursive or family != 'grep')
 
 
 def find_intent(args, cwd):

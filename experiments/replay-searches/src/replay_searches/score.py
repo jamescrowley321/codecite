@@ -17,12 +17,38 @@ import re
 import shutil
 import subprocess
 import sys
+from collections import Counter
 from fnmatch import fnmatchcase
 from pathlib import Path
 
 from replay_searches import shell
 
 DEPTH = 10
+
+
+class BadPatternError(Exception):
+    """rg could not compile the agent's pattern."""
+
+
+def inside(path, root):
+    """Whether a path found under root still resolves inside it (no symlink out)."""
+    return Path(path).resolve().is_relative_to(Path(root).resolve())
+
+
+def confined(intent):
+    """Whether the intent's paths and glob stay inside the tree: nothing
+    absolute, no `..`. Paths from extraction already are; a Glob's pattern is
+    the agent's own text."""
+    parts = list(intent.get('paths') or [])
+    if intent['kind'] == 'glob':
+        parts.append(intent['pattern'])
+    return not any(p.startswith('/') or '..' in Path(p).parts for p in parts)
+
+
+def label_ok(path):
+    """Whether codecite-bench reads this label as a whole file (`Answer::parse`):
+    no `#`, and a `/`, a `.` or a capital first letter."""
+    return '#' not in path and ('/' in path or '.' in path or path[:1].isupper())
 
 
 def rg_program():
@@ -40,7 +66,8 @@ def expand(paths, root):
     out = []
     for p in paths:
         if any(c in p for c in '*?['):
-            hits = sorted(h.relative_to(root).as_posix() for h in Path(root).glob(p))
+            hits = sorted(h.relative_to(root).as_posix() for h in Path(root).glob(p)
+                          if inside(h, root))
             out += hits or [p]
         else:
             out.append(p)
@@ -89,10 +116,18 @@ def agent_files(intent, root, rg=None):
     for type_ in intent['types']:
         args += ['--type', type_]
     args += ['--regexp', pattern, '--']
-    args += [p or '.' for p in expand(intent['paths'], root)]
+    paths = expand(intent['paths'], root)
+    if not intent.get('recursive', True):
+        # grep without -r skips a directory it is given ("Is a directory").
+        paths = [p for p in paths if p and (root / p).is_file()]
+        if not paths:
+            return []
+    args += [p or '.' for p in paths]
     out = subprocess.run(args, cwd=root, capture_output=True, text=True)
-    if out.returncode not in (0, 1):
-        return []
+    if out.returncode == 2 and not out.stdout:
+        # --no-messages hides file errors, so what is left is the pattern's.
+        raise BadPatternError(out.stderr.strip()[:200])
+    # Exit 2 with output: some path failed, and the matches printed still stand.
     files = (line.removeprefix('./') for line in out.stdout.splitlines())
     return sorted(dict.fromkeys(f for f in files if f))
 
@@ -105,10 +140,10 @@ def names(intent, root):
         if not start.is_dir():
             continue
         if intent['kind'] == 'glob':
-            hits = (p for p in start.glob(intent['pattern']) if p.is_file())
+            hits = (p for p in start.glob(intent['pattern']) if p.is_file() and inside(p, root))
         else:
             pattern = intent['pattern'].lower() if intent['ignore_case'] else intent['pattern']
-            hits = (p for p in start.rglob('*') if p.is_file() and fnmatchcase(
+            hits = (p for p in start.rglob('*') if p.is_file() and inside(p, root) and fnmatchcase(
                 p.name.lower() if intent['ignore_case'] else p.name, pattern))
         found.update(p.relative_to(root).as_posix() for p in hits)
     return sorted(found)
@@ -155,3 +190,51 @@ def queries_toml(corpus, queries):
                 f'text = {json.dumps(text, ensure_ascii=False)}',
                 f'answers = [{", ".join(json.dumps(label) for label in labels)}]', '']
     return '\n'.join(out)
+
+
+def score_task(rows, tree, bench, rg=None):
+    """Score one task's intents against its tree at the base commit.
+
+    Drops, with a counted reason, what can't be scored fairly; replays the rest
+    with the agent's own tool; and asks `bench(queries)` (codecite-bench, or a
+    stub) for codecite's and the grep ranking's ranks, given (id, kind, text,
+    labels) per query and returning {engine: {id: rank}}. Returns the scored
+    rows, in order with ids 00000 up, and the drop counts."""
+    tree = Path(tree)
+    kept, queries, dropped = [], [], Counter()
+    for row in rows:
+        if not confined(row):
+            dropped['reaches outside the tree'] += 1
+            continue
+        labels = [p for p in row['labels'] if (tree / p).is_file()]
+        if not labels:
+            dropped['edited files all new'] += 1
+            continue
+        labels = [p for p in labels if label_ok(p)]
+        if not labels:
+            dropped['no label codecite-bench can parse'] += 1
+            continue
+        if not paths_exist(row, tree):
+            dropped['a searched path is not in the tree'] += 1
+            continue
+        if in_file(row, tree):
+            dropped['searched inside named files'] += 1
+            continue
+        text = query_text(row)
+        if not text:
+            dropped['no words to search'] += 1
+            continue
+        try:
+            files = agent_files(row, tree, rg)
+        except BadPatternError:
+            dropped['not a valid rg regex'] += 1
+            continue
+        qid = f'{len(kept):05d}'
+        kept.append(dict(row, id=qid, labels=labels, text=text,
+                         agent_rank=rank(files, labels), agent_files=len(files)))
+        queries.append((qid, row['kind'], text, labels))
+    ranks = bench(queries) if queries else {'codecite': {}, 'grep': {}}
+    for row in kept:
+        row['codecite_rank'] = ranks['codecite'][row['id']]
+        row['grep_rank'] = ranks['grep'][row['id']]
+    return kept, dict(dropped)

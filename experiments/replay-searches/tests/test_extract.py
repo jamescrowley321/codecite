@@ -27,13 +27,13 @@ def test_each_search_is_labelled_with_the_files_edited_after_it():
         call('Write', file_path='/work/project/py/src/b.py', content='z'),
         call('Grep', pattern='after the last edit'),
     ]
-    intents, unlabelled = extract.intents(calls)
+    intents, counts = extract.intents(calls)
     assert [(i['kind'], i['labels']) for i in intents] == [
         ('grep', ['py/src/a.py', 'py/src/b.py']),
         ('read', ['py/src/a.py', 'py/src/b.py']),
         ('glob', ['py/src/b.py']),
     ]
-    assert unlabelled == 1
+    assert counts['unlabelled'] == 1
     assert intents[0]['paths'] == ['py/src'] and intents[0]['pattern'] == 'validate_token'
     assert intents[1]['pattern'] == 'py/src/a.py'
     assert intents[2]['paths'] == ['']
@@ -83,3 +83,17 @@ def test_runs_reads_task_model_arm_and_calls(tmp_path):
     assert runs[0]['task'] == 'replay-x' and runs[0]['model'] == 'claude-haiku-5-5'
     assert runs[0]['arm'] == 'baseline' and runs[0]['epoch'] == 1
     assert len(runs[0]['calls']) == 1
+
+
+def test_truncated_grep_and_glob_inputs_are_dropped_and_counted():
+    calls = [
+        # The pattern survived, but a path, glob or type after it may not have.
+        {'name': 'Grep', 'input': '{"pattern": "validate", "output_mode": "content", "pa'},
+        {'name': 'Glob', 'input': '{"pattern": "**/*.py", "path": "/work/project/py/sr'},
+        # A Read needs its file_path alone, which survived whole.
+        {'name': 'Read', 'input': '{"file_path": "/work/project/x.py", "offset": 1, "lim'},
+        call('Edit', file_path='/work/project/x.py'),
+    ]
+    intents, counts = extract.intents(calls)
+    assert [i['kind'] for i in intents] == ['read']
+    assert counts['truncated'] == 2

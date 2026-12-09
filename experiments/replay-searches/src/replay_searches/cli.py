@@ -5,9 +5,12 @@
     uv run replay-searches score [--intents intents.jsonl] [--results results]
 """
 
+import functools
 import io
 import json
 import os
+import re
+import shutil
 import subprocess
 import tempfile
 import zipfile
@@ -19,6 +22,10 @@ import click
 from replay_searches import extract, report, score
 
 HERE = Path(__file__).resolve().parents[2]
+# A replay task's id, as evals/tasks/ names them; anything else never reaches a path.
+TASK_ID = re.compile(r'replay-[A-Za-z0-9_-]+')
+# The workflow whose artifacts hold the eval logs.
+WORKFLOW = '.github/workflows/evals.yml'
 REPO = HERE.parents[1]
 
 
@@ -35,32 +42,56 @@ def main():
 def fetch_cmd(dest, repo, match):
     """Download the CI eval workflow's log artifacts into DEST, one directory each
     (needs `gh`, logged in)."""
+    jq = ('.artifacts[] | select(.expired | not) | '
+          '[.id, .name, .workflow_run.id, .workflow_run.head_repository_id, '
+          '.workflow_run.repository_id] | @tsv')
     listing = subprocess.run(
-        ['gh', 'api', '--paginate', f'repos/{repo}/actions/artifacts?per_page=100', '--jq',
-         '.artifacts[] | select(.expired | not) | [.id, .name] | @tsv'],
+        ['gh', 'api', '--paginate', f'repos/{repo}/actions/artifacts?per_page=100', '--jq', jq],
         check=True, capture_output=True, text=True).stdout
     dest.mkdir(parents=True, exist_ok=True)
-    got = 0
+    got, skipped = 0, 0
     for line in listing.splitlines():
-        aid, name = line.split('\t')
+        aid, name, run_id, head_repo, base_repo = line.split('\t')
         if not name.startswith('eval-logs-') or match not in name:
             continue
         target = dest / f'{aid}-{name}'
         if target.exists():
             continue
+        # Only the eval workflow's runs from this repository's own branches:
+        # a fork's run could upload an artifact of the same name.
+        run = json.loads(subprocess.run(
+            ['gh', 'api', f'repos/{repo}/actions/runs/{run_id}'],
+            check=True, capture_output=True, text=True).stdout)
+        if head_repo != base_repo or not run.get('path', '').startswith(WORKFLOW):
+            skipped += 1
+            continue
         data = subprocess.run(['gh', 'api', f'repos/{repo}/actions/artifacts/{aid}/zip'],
                               check=True, capture_output=True).stdout
-        target.mkdir()
-        with zipfile.ZipFile(io.BytesIO(data)) as z:
-            for member in z.namelist():
-                # Artifacts are the eval workflow's own output; still, nothing
-                # may land outside its directory.
-                out = (target / member).resolve()
-                if not out.is_relative_to(target.resolve()):
-                    raise click.ClickException(f'{name}: {member} leaves its directory')
-            z.extractall(target)
+        # Extracted beside the target and renamed only once whole, so a failed
+        # download leaves nothing a later run would skip as done.
+        part = dest / f'.{aid}-{name}.part'
+        shutil.rmtree(part, ignore_errors=True)
+        part.mkdir()
+        try:
+            unzip(data, part, name)
+        except BaseException:
+            shutil.rmtree(part, ignore_errors=True)
+            raise
+        part.rename(target)
         got += 1
+    if skipped:
+        click.echo(f'{skipped} artifacts skipped: not the eval workflow on {repo}')
     click.echo(f'{got} artifacts -> {dest}')
+
+
+def unzip(data, target, name):
+    """Extract an artifact's zip into target, refusing any member that leaves it."""
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        for member in z.namelist():
+            out = (target / member).resolve()
+            if not out.is_relative_to(target.resolve()):
+                raise click.ClickException(f'{name}: {member} leaves its directory')
+        z.extractall(target)
 
 
 @main.command('extract')
@@ -74,24 +105,25 @@ def extract_cmd(logs, out, sources):
     """Read every Claude Code .eval log under LOGS, write each labelled intent
     to --out and what each log held to --sources."""
     rows, held = [], []
-    for log in sorted(p for d in logs for p in d.rglob('*.eval')):
+    found = sorted((p.relative_to(d), p) for d in logs for p in d.rglob('*.eval'))
+    for where, log in found:
         tally = Counter()
         for run in extract.runs(log):
             tally['samples'] += 1
-            if not (run['task'] or '').startswith('replay-'):
+            if not TASK_ID.fullmatch(run['task'] or ''):
                 tally['not_replay'] += 1
                 continue
             if run['calls'] is None:
                 tally['no_calls'] += 1
                 continue
             tally['runs'] += 1
-            intents, unlabelled = extract.intents(run['calls'])
-            tally['unlabelled'] += unlabelled
+            intents, counts = extract.intents(run['calls'])
+            tally.update(counts)
             tally['intents'] += len(intents)
             for n, intent in enumerate(intents):
                 rows.append(dict(log=log.name, task=run['task'], model=run['model'],
                                  arm=run['arm'], epoch=run['epoch'], n=n, **intent))
-        held.append(dict(log=str(log.relative_to(log.parents[2])), **tally))
+        held.append(dict(log=where.as_posix(), **tally))
     out.write_text(''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows))
     sources.write_text(json.dumps(held, indent=1) + '\n')
     click.echo(f'{len(rows)} intents from {sum(h.get("runs", 0) for h in held)} runs '
@@ -100,6 +132,21 @@ def extract_cmd(logs, out, sources):
 
 def git(*args, **kw):
     return subprocess.run(['git', *args], check=True, capture_output=True, **kw)
+
+
+def codecite_bench(queries, *, task, bin_dir, qfile, corpus, clone, base, env):
+    """Ranks from codecite-bench for codecite and the grep ranking, by query id."""
+    qfile.write_text(score.queries_toml(corpus, queries))
+    ranks = {}
+    for engine, extra in (('codecite', ['--codecite', bin_dir / 'codecite']),
+                          ('grep', ['--grep', clone, '--commit', base])):
+        out = subprocess.run([bin_dir / 'codecite-bench', '--queries', qfile, '--json', *extra],
+                             env=env, capture_output=True, text=True)
+        if out.returncode:
+            raise click.ClickException(
+                f'{task}: codecite-bench ({engine}) failed: {out.stderr.strip()}')
+        ranks[engine] = {o['id']: o['rank'] for o in json.loads(out.stdout)['outcomes']}
+    return ranks
 
 
 @main.command('score')
@@ -125,6 +172,8 @@ def score_cmd(intents_path, results, bin_dir, clones, tasks):
     results.mkdir(parents=True, exist_ok=True)
     rg = score.rg_program()
     for task, task_rows in sorted(by_task.items()):
+        if not TASK_ID.fullmatch(task):
+            raise click.ClickException(f'{task!r} is not a replay task id')
         meta = json.loads((REPO / 'evals' / 'tasks' / task / 'task.json').read_text())
         name, base = meta['repo'].split('/')[1], meta['base']
         clone = clones / name
@@ -138,43 +187,17 @@ def score_cmd(intents_path, results, bin_dir, clones, tasks):
             env = {**os.environ, 'XDG_DATA_HOME': str(tmp / 'data')}
             corpus = f'replay-{task}'
             manifest = tmp / 'corpus.toml'
-            manifest.write_text(f'name = "{corpus}"\n\n[[source]]\nkind = "git"\n'
-                                f'name = "{name}"\nurl = "{clone}"\ncommit = "{base}"\n')
+            manifest.write_text(
+                f'name = {json.dumps(corpus)}\n\n[[source]]\nkind = "git"\n'
+                f'name = {json.dumps(name)}\nurl = {json.dumps(str(clone))}\n'
+                f'commit = {json.dumps(base)}\n')
             subprocess.run([bin_dir / 'codecite', 'index', corpus, '--manifest', manifest],
                            env=env, check=True, capture_output=True)
-            kept, queries, dropped = [], [], Counter()
-            for row in task_rows:
-                labels = [p for p in row['labels'] if (tree / p).is_file()]
-                if not labels:
-                    dropped['edited files all new'] += 1
-                    continue
-                if not score.paths_exist(row, tree):
-                    dropped['a searched path is not in the tree'] += 1
-                    continue
-                if score.in_file(row, tree):
-                    dropped['searched inside named files'] += 1
-                    continue
-                text = score.query_text(row)
-                if not text:
-                    dropped['no words to search'] += 1
-                    continue
-                files = score.agent_files(row, tree, rg)
-                qid = f'{len(kept):05d}'
-                kept.append(dict(row, id=qid, labels=labels, text=text,
-                                 agent_rank=score.rank(files, labels), agent_files=len(files)))
-                queries.append((qid, row['kind'], text, labels))
-            qfile = tmp / 'queries.toml'
-            qfile.write_text(score.queries_toml(corpus, queries))
-            ranks = {}
-            for engine, extra in (('codecite', ['--codecite', bin_dir / 'codecite']),
-                                  ('grep', ['--grep', clone, '--commit', base])):
-                out = subprocess.run([bin_dir / 'codecite-bench', '--queries', qfile, '--json',
-                                      *extra], env=env, check=True, capture_output=True,
-                                     text=True).stdout
-                ranks[engine] = {o['id']: o['rank'] for o in json.loads(out)['outcomes']}
-        for row in kept:
-            row['codecite_rank'] = ranks['codecite'][row['id']]
-            row['grep_rank'] = ranks['grep'][row['id']]
+
+            bench = functools.partial(codecite_bench, task=task, bin_dir=bin_dir,
+                                      qfile=tmp / 'queries.toml', corpus=corpus,
+                                      clone=clone, base=base, env=env)
+            kept, dropped = score.score_task(task_rows, tree, bench, rg)
         (results / f'{task}.jsonl').write_text(
             ''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in kept))
         (results / f'{task}-dropped.json').write_text(json.dumps(dict(dropped), indent=1) + '\n')

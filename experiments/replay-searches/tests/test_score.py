@@ -45,10 +45,6 @@ def test_rg_reads_grep_dialects(tree):
     assert score.agent_files(grep('Handler()', fixed=True), tree) == ['go/h.go']
 
 
-def test_a_bad_regex_finds_nothing(tree):
-    assert score.agent_files(grep('('), tree) == []
-
-
 def test_glob_and_find(tree):
     assert score.agent_files(dict(kind='glob', pattern='**/*.py', paths=['py'],
                                   ignore_case=False), tree) == [
@@ -106,3 +102,78 @@ def test_queries_toml_parses_back():
     assert parsed['query'][0] == {'id': '00001', 'class': 'history-grep',
                                   'text': 'say "hi" \\ there', 'answers': ['a.py']}
     assert parsed['query'][1]['class'] == 'history-bash-find'
+
+
+def test_non_recursive_grep_searches_only_its_files(tree):
+    assert score.agent_files(grep('validate', paths=['py/src', 'py/tests/test_a.py'],
+                                  recursive=False), tree) == ['py/tests/test_a.py']
+    assert score.agent_files(grep('validate', paths=['py/src'], recursive=False), tree) == []
+
+
+def test_rg_keeps_its_matches_when_another_path_errors(tree, tmp_path):
+    # Exit 2 for an unreadable path: the matches it printed still count.
+    bad = tree / 'py' / 'locked'
+    bad.mkdir()
+    (bad / 'x.py').write_text('validate_token')
+    bad.chmod(0)
+    try:
+        assert 'py/src/a.py' in score.agent_files(grep('validate_token', paths=['py']), tree)
+    finally:
+        bad.chmod(0o755)
+
+
+def test_a_bad_regex_is_an_error_not_a_miss(tree):
+    with pytest.raises(score.BadPatternError):
+        score.agent_files(grep('('), tree)
+
+
+def test_globs_stay_inside_the_tree(tree):
+    assert not score.confined(dict(kind='glob', pattern='../**/*', paths=['']))
+    assert not score.confined(dict(kind='glob', pattern='/etc/*', paths=['']))
+    assert not score.confined(grep('x', paths=['../up']))
+    assert score.confined(dict(kind='glob', pattern='**/*.py', paths=['py']))
+    assert score.confined(dict(kind='read', pattern='py/src/a.py', paths=[]))
+
+
+def test_label_ok_matches_what_codecite_bench_parses():
+    assert score.label_ok('src/a.py') and score.label_ok('Makefile') and score.label_ok('a.go')
+    assert not score.label_ok('justfile')
+    assert not score.label_ok('docs/a#b.md')
+
+
+class Bench:
+    """A stub codecite-bench: ranks every query 1 for codecite, misses for grep."""
+
+    def __init__(self):
+        self.queries = None
+
+    def __call__(self, queries):
+        self.queries = queries
+        return {'codecite': {q[0]: 1 for q in queries}, 'grep': {q[0]: None for q in queries}}
+
+
+def test_score_task_filters_ids_and_maps_outcomes(tree):
+    rows = [
+        dict(grep('validate_token', paths=['py']), labels=['py/src/a.py']),
+        dict(grep('x', paths=['py/src/a.py']), labels=['py/src/a.py']),      # in-file
+        dict(grep('x'), labels=['new.py']),                                   # new file
+        dict(grep('x', paths=['nope']), labels=['py/src/a.py']),              # no path
+        dict(grep('()'), labels=['py/src/a.py']),                             # no words
+        dict(grep('validate(', paths=['py']), labels=['py/src/a.py']),        # bad regex
+        dict(dict(kind='glob', pattern='../*', paths=[''], ignore_case=False),
+             labels=['py/src/a.py']),                                         # outside
+        dict(grep('validate_token', paths=['py']), labels=['justfile']),      # bad label
+        dict(dict(kind='read', pattern='py/src/b.py', paths=[]), labels=['py/src/a.py']),
+    ]
+    (tree / 'justfile').write_text('x')
+    bench = Bench()
+    kept, dropped = score.score_task(rows, tree, bench)
+    assert [r['id'] for r in kept] == ['00000', '00001']
+    assert kept[0]['agent_rank'] == 1 and kept[0]['agent_files'] == 2
+    assert kept[0]['codecite_rank'] == 1 and kept[0]['grep_rank'] is None
+    assert kept[1]['agent_rank'] is None and kept[1]['text'] == 'py src b py'
+    assert [q[0] for q in bench.queries] == ['00000', '00001']
+    assert dropped == {'searched inside named files': 1, 'edited files all new': 1,
+                       'a searched path is not in the tree': 1, 'no words to search': 1,
+                       'not a valid rg regex': 1, 'reaches outside the tree': 1,
+                       'no label codecite-bench can parse': 1}

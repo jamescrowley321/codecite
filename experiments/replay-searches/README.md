@@ -88,7 +88,18 @@ in the same run. Dropped, and counted per task in `results/<task>-dropped.json`:
   the Go module cache) or a working directory the replay lost;
 - searches whose edited files are all new at the base commit;
 - searches with no word to search with (a regex of punctuation alone);
-- calls whose input was cut at the store's 300 characters inside the pattern.
+- patterns rg can't compile, Globs reaching outside the tree (`..`, an
+  absolute pattern), and labels codecite-bench can't read as a file (a `#`,
+  or a lowercase root name without an extension such as `justfile`): none
+  in these logs;
+- a Grep or Glob whose input was cut at the store's 300 characters, since the
+  cut may have taken its path, glob or type (none here), and the last search
+  of a cut Bash command (51 commands; `sources.json` counts them as
+  `truncated`).
+
+A grep without `-r` skips a directory it is given, so the replay passes rg
+only its file arguments, and a redirection's target (`2>&1`, `&>/dev/null`)
+is never read as a path.
 
 **Engines.** All three see the repository at the task's base commit.
 
@@ -116,9 +127,11 @@ uv run replay-searches extract /tmp/replay-logs   # -> intents.jsonl, sources.js
 uv run replay-searches score                      # -> results/
 ```
 
-`score` takes about a minute per task. `uv run replay-searches report`
+`fetch` takes only artifacts from `evals.yml` runs on this repository's own
+branches, never a fork's, and unpacks each beside its directory, renaming it
+only once whole. `score` takes about a minute per task. `uv run replay-searches report`
 rebuilds `results/scorecard.md` from the per-intent results.
-`uv run --locked pytest` tests the parsing and scoring.
+`uv run --locked pytest` tests the parsing, scoring and CLI steps.
 
 ## Files
 

@@ -9,12 +9,14 @@ not read.
 An intent is one Grep, Glob or Read call, or one grep, rg, git grep or find in
 a Bash call. Its labels are the files the agent edited (Edit, MultiEdit, Write,
 NotebookEdit) after it in the same run. An intent after the run's last edit has
-no label and is counted, not kept.
+no label and is counted, not kept, as is a Grep or Glob whose input was cut
+short.
 """
 
 import json
 import re
 import zipfile
+from collections import Counter
 
 from replay_searches import shell
 
@@ -86,26 +88,33 @@ def tool_intent(name, inp):
 
 
 def intents(calls):
-    """A run's labelled intents in call order, and how many had no edit after them."""
-    found, cwd = [], ''
+    """A run's labelled intents in call order, and counts of what was left out:
+    `unlabelled` (no edit after it) and `truncated` (a Grep or Glob input cut
+    short, which may have lost the path, glob or type that scoped it)."""
+    found, cwd, counts = [], '', Counter()
     for call in calls:
         name, inp = call.get('name'), tool_input(call.get('input') or '')
         if name == 'Bash':
             command = inp.get('command')
             if isinstance(command, str):
                 searches, cwd = shell.searches(command, cwd)
-                if inp.get('_truncated'):
+                if inp.get('_truncated') and searches:
                     # A cut command may have lost the end of its last search.
                     searches = searches[:-1]
+                    counts['truncated'] += 1
                 found.extend(('intent', s) for s in searches)
             continue
         if (path := edited(name, inp)) is not None:
             found.append(('edit', path))
             continue
         intent = tool_intent(name, inp)
-        if intent is not None and not (inp.get('_truncated') and truncated_field(call, intent)):
-            found.append(('intent', intent))
-    labelled, unlabelled = [], 0
+        if intent is None:
+            continue
+        if inp.get('_truncated') and (intent['kind'] != 'read' or truncated_field(call)):
+            counts['truncated'] += 1
+            continue
+        found.append(('intent', intent))
+    labelled = []
     for i, (what, value) in enumerate(found):
         if what != 'intent':
             continue
@@ -113,14 +122,13 @@ def intents(calls):
         if labels:
             labelled.append({**value, 'labels': labels})
         else:
-            unlabelled += 1
-    return labelled, unlabelled
+            counts['unlabelled'] += 1
+    return labelled, counts
 
 
-def truncated_field(call, intent):
-    """Whether the cut fell inside the field the intent searches with."""
-    key = {'grep': 'pattern', 'glob': 'pattern', 'read': 'file_path'}[intent['kind']]
-    return not re.search(rf'"{key}":\s*"(?:[^"\\]|\\.)*"', call.get('input') or '')
+def truncated_field(call):
+    """Whether a Read's cut fell inside its file_path."""
+    return not re.search(r'"file_path":\s*"(?:[^"\\]|\\.)*"', call.get('input') or '')
 
 
 def runs(path):

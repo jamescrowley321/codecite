@@ -235,8 +235,9 @@
   "log": "13048273913-eval-logs-quick-assist-replay-identity-model-908/claude-code/2026-10-31T15-52-26-00-00_ab_CYz2BpPwy5q72sfMtcVaWy.eval",
   "samples": 10,
   "runs": 10,
-  "unlabelled": 3,
-  "intents": 46
+  "truncated": 5,
+  "intents": 46,
+  "unlabelled": 3
  },
  {
   "log": "13048273913-eval-logs-quick-assist-replay-identity-model-908/claude-code/2026-10-31T15-52-26-00-00_ab_e6fGKMYAvTRc8SHJfVj4kK.eval",
@@ -250,14 +251,15 @@
   "samples": 10,
   "runs": 10,
   "unlabelled": 10,
-  "intents": 85
+  "intents": 85,
+  "truncated": 12
  },
  {
   "log": "13048374210-eval-logs-quick-assist-replay-terraform-provider-descope-75/claude-code/2026-10-31T15-54-08-00-00_ab_PwvMAFnPr7vU5R9koe5DEr.eval",
   "samples": 10,
   "runs": 10,
-  "unlabelled": 37,
-  "intents": 10
+  "intents": 10,
+  "unlabelled": 37
  },
  {
   "log": "13048374210-eval-logs-quick-assist-replay-terraform-provider-descope-75/claude-code/2026-10-31T15-54-08-00-00_ab_YBufp8f7HYUjv5azN8ZgBd.eval",
@@ -277,8 +279,9 @@
   "log": "13048604447-eval-logs-quick-assist-replay-identity-stack-449/claude-code/2026-10-31T15-52-26-00-00_ab_YVZYiVsgCLA6VDjR7rhkwK.eval",
   "samples": 10,
   "runs": 10,
-  "unlabelled": 6,
-  "intents": 103
+  "truncated": 3,
+  "intents": 103,
+  "unlabelled": 6
  },
  {
   "log": "13048604447-eval-logs-quick-assist-replay-identity-stack-449/claude-code/2026-10-31T15-52-26-00-00_ab_bymUJkZbSaNygUBPdCg6eN.eval",
@@ -305,8 +308,9 @@
   "log": "13049189586-eval-logs-quick-assist-replay-codecite-189/claude-code/2026-10-31T15-54-25-00-00_ab_XtdfwuCFFSh7tGQZEk6sQm.eval",
   "samples": 10,
   "runs": 10,
-  "unlabelled": 32,
-  "intents": 79
+  "truncated": 14,
+  "intents": 79,
+  "unlabelled": 32
  },
  {
   "log": "14298712904-eval-logs-calibration-replay-terraform-provider-descope-75-v2/claude-code/2026-11-17T04-12-47-00-00_ab_2U9M3xoXT9iMhwNUsCGxAu.eval",
@@ -319,6 +323,7 @@
   "log": "14298712904-eval-logs-calibration-replay-terraform-provider-descope-75-v2/claude-code/2026-11-17T04-12-47-00-00_ab_ApcEVA6W8EAHwpN6sLTfvr.eval",
   "samples": 5,
   "runs": 5,
+  "truncated": 8,
   "unlabelled": 8,
   "intents": 17
  },
@@ -333,15 +338,16 @@
   "log": "14298892170-eval-logs-calibration-replay-identity-model-908-v2/claude-code/2026-11-17T04-11-19-00-00_ab_4ouk99ZduQqGqSux2gy5pT.eval",
   "samples": 5,
   "runs": 5,
-  "unlabelled": 3,
-  "intents": 12
+  "intents": 12,
+  "unlabelled": 3
  },
  {
   "log": "14298892170-eval-logs-calibration-replay-identity-model-908-v2/claude-code/2026-11-17T04-11-19-00-00_ab_ZpnSL6re7iTfebDETjSKBm.eval",
   "samples": 5,
   "runs": 5,
-  "unlabelled": 2,
-  "intents": 13
+  "truncated": 4,
+  "intents": 13,
+  "unlabelled": 2
  },
  {
   "log": "14298892170-eval-logs-calibration-replay-identity-model-908-v2/claude-code/2026-11-17T04-11-20-00-00_ab_aACUvWHe4HUTXZbH6T3DeN.eval",
@@ -354,6 +360,7 @@
   "log": "14299727304-eval-logs-calibration-replay-codecite-189-v2/claude-code/2026-11-17T04-14-55-00-00_ab_XgF7Ja8r6rryKjeTemXVDQ.eval",
   "samples": 5,
   "runs": 5,
+  "truncated": 4,
   "unlabelled": 4,
   "intents": 47
  },
@@ -362,7 +369,8 @@
   "samples": 5,
   "runs": 5,
   "unlabelled": 28,
-  "intents": 0
+  "intents": 0,
+  "truncated": 1
  },
  {
   "log": "14299727304-eval-logs-calibration-replay-codecite-189-v2/claude-code/2026-11-17T04-14-56-00-00_ab_VLpS8nVNDMPoeizBhn9mZR.eval",
