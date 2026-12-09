@@ -116,6 +116,39 @@ PY
   grep -q "^ARG LANGUAGE=$LANGUAGE$" "$HERE/build/Dockerfile" || { echo "prepare: the Dockerfile has no ARG LANGUAGE=none line" >&2; exit 1; }
   exit 0
 fi
+if [[ "$KIND" == repo-questions ]]; then
+  # A question task over one repository (linux-questions): the agent reads its
+  # tree at the pin in /work/project, which becomes a one-commit repository in
+  # the image (ONE_COMMIT), and the `eval` corpus is that commit. The
+  # repository is the local clone the env named by repo.env holds, else
+  # repo.default. No CodeGraph index unless CODEGRAPH_INDEX=1 is set here
+  # (about 10 more minutes of build): a CodeGraph arm needs it. When
+  # task.json names `changes`, the tree is changed on purpose first (changed_tree.py apply, then check), so an answer from
+  # memory of the real tree is wrong; the changes file stays out of build/.
+  read -r NAME COMMIT REPO CHANGES < <(python3 -c '
+import json, os, sys
+t = json.load(open(sys.argv[1])); r = t["repo"]
+print(r["name"], r["commit"], os.path.expanduser(os.environ.get(r["env"]) or r["default"]), t.get("changes") or "-")' "$TASK/task.json")
+  git -C "$REPO" cat-file -e "$COMMIT^{commit}" 2>/dev/null || { echo "prepare: $REPO has no commit $COMMIT" >&2; exit 1; }
+  mkdir "$HERE/build/project"
+  git -C "$REPO" archive "$COMMIT" | tar -x -C "$HERE/build/project"
+  if [[ "$CHANGES" != - ]]; then
+    for step in apply check; do
+      python3 -I "$REPO_ROOT/evals/src/codecite_evals/changed_tree.py" "$step" "$TASK/$CHANGES" "$HERE/build/project" >&2 \
+        || { echo "prepare: changed_tree.py $step failed for $TASK_ID" >&2; exit 1; }
+    done
+  fi
+  : >"$HERE/build/documents.toml"; : >"$HERE/build/specs.tsv"; : >"$HERE/build/warm.sh"
+  echo "$COMMIT" >"$HERE/build/COMMIT"
+  printf 'name = "eval"\n\n[[source]]\nkind = "git"\nname = "%s"\nurl = "/work/project"\ncommit = "@COMMIT@"\n' "$NAME" >"$HERE/build/corpus.toml"
+  GRAPH_INDEX="${CODEGRAPH_INDEX:-0}"
+  [[ "$GRAPH_INDEX" =~ ^[01]$ ]] || { echo "prepare: CODEGRAPH_INDEX must be 0 or 1, not '$GRAPH_INDEX'" >&2; exit 1; }
+  sed -e 's/^ARG ONE_COMMIT=0$/ARG ONE_COMMIT=1/' -e "s/^ARG CODEGRAPH_INDEX=1\$/ARG CODEGRAPH_INDEX=$GRAPH_INDEX/" "$HERE/Dockerfile" >"$HERE/build/Dockerfile"
+  grep -q '^ARG ONE_COMMIT=1$' "$HERE/build/Dockerfile" && grep -q "^ARG CODEGRAPH_INDEX=$GRAPH_INDEX\$" "$HERE/build/Dockerfile" \
+    || { echo "prepare: the Dockerfile has no ARG ONE_COMMIT=0 or ARG CODEGRAPH_INDEX=1 line" >&2; exit 1; }
+  echo "staged build/ for $TASK_ID: $NAME at $COMMIT" >&2
+  exit 0
+fi
 if [[ "$KIND" == replay ]]; then
   read -r NAME BASE LANGUAGE < <(python3 -c 'import json,sys; t=json.load(open(sys.argv[1])); print(t["repo"].split("/")[1], t["base"], t["language"])' "$TASK/task.json")
   REPLAY_REPO="${REPLAY_REPO:-$HOME/.cache/codecite/history/$NAME}"

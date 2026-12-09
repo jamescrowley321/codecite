@@ -1,0 +1,431 @@
+# Questions for the linux-questions task (#378): facts about the Linux kernel
+# at 7d0a66e4bb9081d75c82ec4957c50034cb0ea449 after changes.toml, asked the
+# way an agent asks, without naming the definition. Design:
+# docs/superpowers/specs/2026-12-05-linux-changed-tree-design.md.
+# `python -m codecite_evals.repo_questions` applies the changes and checks
+# every label against the changed tree.
+#
+# Each question has:
+# - `text`: the question as the agent gets it;
+# - `kind`: rename, value, remove, move, twin, split or module, as its change;
+# - `trap`, when a stale comment or doc left by the change states the old answer;
+# - `changes`: the ids in changes.toml it depends on;
+# - `name`: the definition's identifier in the changed tree, for the checks;
+# - `answer`: every accepted form of the answer;
+# - `memory`: the real kernel's answer, in each form, which marks a failure
+#   `from memory`;
+# - `accepted`: the definitions that show the answer, as `{path, start, def,
+#   end}` lines in the changed tree (any line inside counts). A range starts
+#   at the comment attached above the definition, where codecite's chunk
+#   starts, and `def` is the line naming it.
+#
+# This file holds the answers. It never goes into the sandbox image: the agent
+# gets only `text`, and the scorer reads the rest after the agent exits.
+# Questions and labels were written from source alone; no codecite or
+# CodeGraph run was looked at.
+
+
+[[question]]
+id = "name-ipv4-active-open"
+kind = "rename"
+changes = ["rename-tcp-v4-connect"]
+text = "What is the function called that starts an outgoing stream connection over IPv4: it checks the address length and family, looks up a route, moves the socket to the state that waits for the peer's answer, picks a local port, and sends the opening segment?"
+name = "tcp_v4_active_open"
+answer = ["tcp_v4_active_open"]
+memory = "tcp_v4_connect"
+accepted = [{ path = "net/ipv4/tcp_ipv4.c", start = 223, def = 224, end = 365 }]
+source = "changed tree"
+
+[[question]]
+id = "name-whole-file-sync"
+kind = "rename"
+changes = ["rename-vfs-fsync"]
+text = "What is the generic helper called that flushes an open file to storage over its whole byte range, taking a flag that chooses between a full flush and a data-only one?"
+name = "vfs_sync_file"
+answer = ["vfs_sync_file"]
+memory = "vfs_fsync"
+accepted = [{ path = "fs/sync.c", start = 191, def = 199, end = 202 }]
+source = "changed tree"
+
+[[question]]
+id = "name-reserve-descriptor"
+kind = "rename"
+changes = ["rename-get-unused-fd-flags"]
+text = "What is the function called that reserves the lowest free file descriptor number in the calling process, honouring flags such as close-on-exec, before any file is installed in it?"
+name = "get_free_fd_flags"
+answer = ["get_free_fd_flags"]
+memory = "get_unused_fd_flags"
+accepted = [{ path = "fs/file.c", start = 618, def = 618, end = 621 }]
+source = "changed tree"
+
+[[question]]
+id = "name-wake-task"
+kind = "rename"
+changes = ["rename-wake-up-process"]
+text = "What is the function called that wakes one particular task from an ordinary sleep and returns whether it actually changed the task's state?"
+name = "wake_up_task"
+answer = ["wake_up_task"]
+memory = "wake_up_process"
+accepted = [{ path = "kernel/sched/core.c", start = 4411, def = 4422, end = 4425 }]
+source = "changed tree"
+
+[[question]]
+id = "name-open-with-how"
+kind = "rename"
+changes = ["rename-do-sys-openat2"]
+text = "What is the internal function called that the open system calls funnel into: it takes a directory descriptor, a user path and a structure describing how to open, builds the open flags, reserves a descriptor and opens the file?"
+name = "do_sys_open_how"
+answer = ["do_sys_open_how"]
+memory = "do_sys_openat2"
+accepted = [{ path = "fs/open.c", start = 1330, def = 1330, end = 1357 }]
+source = "changed tree"
+
+[[question]]
+id = "name-tcp-receive-fast-path"
+kind = "rename"
+changes = ["rename-tcp-rcv-established"]
+text = "What is the function called that processes an incoming TCP segment for a connection that is already fully set up, trying a header-prediction fast path before the slow path?"
+name = "tcp_rcv_fastpath"
+answer = ["tcp_rcv_fastpath"]
+memory = "tcp_rcv_established"
+accepted = [{ path = "net/ipv4/tcp_input.c", start = 6236, def = 6259, end = 6462 }]
+source = "changed tree"
+
+[[question]]
+id = "name-path-walk"
+kind = "rename"
+changes = ["rename-path-lookupat"]
+text = "What is the function called that does an ordinary path-name lookup to the final component: it sets up the walk from its starting point, walks each component, follows a trailing symbolic link when asked, and checks that a directory was found when one was required?"
+name = "path_walk_at"
+answer = ["path_walk_at"]
+memory = "path_lookupat"
+accepted = [{ path = "fs/namei.c", start = 2663, def = 2664, end = 2695 }]
+source = "changed tree"
+
+[[question]]
+id = "name-fork-copy"
+kind = "rename"
+changes = ["rename-copy-process"]
+text = "What is the function called that does the bulk of creating a new task for fork and clone: it checks the clone flags, duplicates the current task's structure, copies or shares its files, filesystem state, signal handlers, memory and namespaces, and gives the new task its process ID?"
+name = "clone_task"
+answer = ["clone_task"]
+memory = "copy_process"
+accepted = [{ path = "kernel/fork.c", start = 1918, def = 1926, end = 2501 }]
+source = "changed tree"
+trap = "a comment inside the function still names it copy_process"
+
+[[question]]
+id = "value-syn-retries"
+kind = "value"
+changes = ["value-tcp-syn-retries"]
+text = "By default, how many times does the kernel retransmit the first segment of an outgoing TCP connection attempt before giving up?"
+name = "TCP_SYN_RETRIES"
+answer = ["5"]
+memory = "6"
+accepted = [{ path = "include/net/tcp.h", start = 125, def = 125, end = 132 }]
+source = "changed tree"
+trap = "Documentation/networking/ip-sysctl.rst still gives the old default"
+
+[[question]]
+id = "value-time-wait-seconds"
+kind = "value"
+changes = ["value-tcp-timewait-len"]
+text = "How many seconds does a closed TCP connection stay in the TIME-WAIT state before it is destroyed?"
+name = "TCP_TIMEWAIT_LEN"
+answer = ["45"]
+memory = "60"
+accepted = [{ path = "include/net/tcp.h", start = 141, def = 141, end = 142 }]
+source = "changed tree"
+
+[[question]]
+id = "value-listen-backlog-cap"
+kind = "value"
+changes = ["value-somaxconn"]
+text = "What is the largest queue length a listening socket may ask for, the default cap on the backlog passed to listen()?"
+name = "SOMAXCONN"
+answer = ["2048"]
+memory = "4096"
+accepted = [{ path = "include/linux/socket.h", start = 297, def = 298, end = 298 }]
+source = "changed tree"
+
+[[question]]
+id = "value-pipe-slots"
+kind = "value"
+changes = ["value-pipe-def-buffers"]
+text = "How many buffer slots does a newly created pipe get by default?"
+name = "PIPE_DEF_BUFFERS"
+answer = ["32"]
+memory = "16"
+accepted = [{ path = "include/linux/pipe_fs_i.h", start = 5, def = 5, end = 5 }]
+source = "changed tree"
+
+[[question]]
+id = "value-nr-open"
+kind = "value"
+changes = ["value-nr-open"]
+text = "By default, what is the most file descriptors a single process can be allowed to have open, the ceiling the per-process open-file limit can be raised to?"
+name = "sysctl_nr_open"
+answer = ["524288", "512*1024"]
+memory = ["1048576", "1024*1024"]
+accepted = [{ path = "fs/file.c", start = 96, def = 96, end = 96 }]
+source = "changed tree"
+
+[[question]]
+id = "value-stack-limit"
+kind = "value"
+changes = ["value-stk-lim"]
+text = "In bytes, what is the default limit on a process's stack size?"
+name = "_STK_LIM"
+answer = ["16777216", "16*1024*1024"]
+memory = ["8388608", "8*1024*1024"]
+accepted = [{ path = "include/uapi/linux/resource.h", start = 62, def = 66, end = 66 }]
+source = "changed tree"
+
+[[question]]
+id = "value-ratelimit-burst"
+kind = "value"
+changes = ["value-ratelimit"]
+text = "With the kernel's default rate limiting, how many messages may a source emit within one window before further ones are suppressed?"
+name = "DEFAULT_RATELIMIT_BURST"
+answer = ["20"]
+memory = "10"
+accepted = [{ path = "include/linux/ratelimit_types.h", start = 10, def = 10, end = 10 }]
+source = "changed tree"
+
+[[question]]
+id = "value-ratelimit-interval"
+kind = "value"
+changes = ["value-ratelimit"]
+text = "How long, in seconds, is the window of the kernel's default message rate limiting?"
+name = "DEFAULT_RATELIMIT_INTERVAL"
+answer = ["10"]
+memory = "5"
+accepted = [{ path = "include/linux/ratelimit_types.h", start = 9, def = 9, end = 9 }]
+source = "changed tree"
+
+[[question]]
+id = "value-swappiness"
+kind = "value"
+changes = ["value-swappiness"]
+text = "What does the virtual-memory tunable that weighs swapping out anonymous memory against dropping file cache default to?"
+name = "vm_swappiness"
+answer = ["40"]
+memory = "60"
+accepted = [{ path = "mm/vmscan.c", start = 199, def = 202, end = 202 }]
+source = "changed tree"
+trap = "Documentation/admin-guide/sysctl/vm.rst still gives the old default"
+
+[[question]]
+id = "value-dirty-ratio"
+kind = "value"
+changes = ["value-dirty-ratios"]
+text = "By default, at what percentage of dirtyable memory must a process generating dirty data start writing it back itself?"
+name = "vm_dirty_ratio"
+answer = ["15"]
+memory = "20"
+accepted = [{ path = "mm/page-writeback.c", start = 89, def = 92, end = 92 }]
+source = "changed tree"
+
+[[question]]
+id = "value-dirty-background-ratio"
+kind = "value"
+changes = ["value-dirty-ratios"]
+text = "By default, at what percentage of dirtyable memory does background writeback start?"
+name = "dirty_background_ratio"
+answer = ["5"]
+memory = "10"
+accepted = [{ path = "mm/page-writeback.c", start = 72, def = 75, end = 75 }]
+source = "changed tree"
+
+[[question]]
+id = "remove-delete-asserts-inode"
+kind = "remove"
+changes = ["remove-may-delete-inode-bug-on"]
+text = "After finding that the entry it is about to remove is not negative, does the generic check before removing a name assert that the entry has an inode?"
+name = "may_delete"
+answer = ["no"]
+memory = "yes"
+accepted = [{ path = "fs/namei.c", start = 3235, def = 3255, end = 3295 }]
+source = "changed tree"
+
+[[question]]
+id = "remove-alloc-fd-asserts-empty-slot"
+kind = "remove"
+changes = ["remove-alloc-fd-slot-bug-on"]
+text = "When a new file descriptor number is allocated, does the allocator itself assert that the table slot it hands out holds no file?"
+name = "alloc_fd"
+answer = ["no"]
+memory = "yes"
+accepted = [{ path = "fs/file.c", start = 566, def = 569, end = 611 }]
+source = "changed tree"
+
+[[question]]
+id = "remove-copy-fdtable-asserts-size"
+kind = "remove"
+changes = ["remove-copy-fdtable-size-bug-on"]
+text = "When the descriptor table is copied into a newly allocated one, does the copy assert that the new table is at least as large as the old one?"
+name = "copy_fdtable"
+answer = ["no"]
+memory = "yes"
+accepted = [{ path = "fs/file.c", start = 137, def = 141, end = 152 }]
+source = "changed tree"
+
+[[question]]
+id = "move-truncate-by-path"
+kind = "move"
+changes = ["move-vfs-truncate"]
+text = "Which file defines the function that truncates a file named by a path: it refuses directories and other non-regular files, checks write permission, takes write access, breaks leases, and then does the truncate?"
+name = "vfs_truncate"
+answer = ["fs/attr.c"]
+memory = "fs/open.c"
+accepted = [{ path = "fs/attr.c", start = 595, def = 595, end = 648 }]
+source = "changed tree"
+
+[[question]]
+id = "move-truncate-dentry"
+kind = "move"
+changes = ["move-do-truncate"]
+text = "Which file defines the function that performs a truncate on a dentry: it rejects a negative length, builds the size attributes, strips set-user-ID privileges and applies the change with the inode locked?"
+name = "do_truncate"
+answer = ["fs/attr.c"]
+memory = "fs/open.c"
+accepted = [{ path = "fs/attr.c", start = 561, def = 561, end = 593 }]
+source = "changed tree"
+
+[[question]]
+id = "move-copy-user-string"
+kind = "move"
+changes = ["move-strndup-user"]
+text = "Which file defines the function that copies a NUL-terminated string from user space into newly allocated kernel memory, refusing one longer than a given bound, and returns an error pointer on failure?"
+name = "strndup_user"
+answer = ["mm/maccess.c"]
+memory = "mm/util.c"
+accepted = [{ path = "mm/maccess.c", start = 165, def = 172, end = 193 }]
+source = "changed tree"
+
+[[question]]
+id = "twin-string-dup-quiet"
+kind = "twin"
+changes = ["twin-kstrdup-nowarn"]
+text = "Which function copies a NUL-terminated string into newly allocated kernel memory and always suppresses the allocation-failure warning, whatever allocation mask the caller passes?"
+name = "kstrdup_nowarn"
+answer = ["kstrdup_nowarn"]
+memory = "kstrdup"
+accepted = [{ path = "mm/util.c", start = 88, def = 95, end = 98 }]
+source = "changed tree"
+
+[[question]]
+id = "twin-file-data-sync"
+kind = "twin"
+changes = ["twin-vfs-sync-file-data", "rename-vfs-fsync"]
+text = "Which helper flushes the data of a whole open file, and only the metadata needed to read it back, without taking any flag to choose the kind of flush?"
+name = "vfs_sync_file_data"
+answer = ["vfs_sync_file_data"]
+memory = "vfs_fsync"
+accepted = [{ path = "fs/sync.c", start = 205, def = 211, end = 214 }]
+source = "changed tree"
+
+[[question]]
+id = "twin-memdup-quiet"
+kind = "twin"
+changes = ["twin-kmemdup-nowarn"]
+text = "Which helper duplicates a region of kernel memory into a new allocation and always suppresses the allocation-failure warning, whatever allocation mask the caller passes?"
+name = "kmemdup_nowarn_noprof"
+answer = ["kmemdup_nowarn", "kmemdup_nowarn_noprof"]
+memory = "kmemdup"
+accepted = [{ path = "mm/util.c", start = 158, def = 167, end = 175 }, { path = "include/linux/string.h", start = 308, def = 308, end = 308 }]
+source = "changed tree"
+
+[[question]]
+id = "split-rmdir-file"
+kind = "split"
+changes = ["split-namei-dirops"]
+text = "Which file defines the VFS helper that removes a directory, after checking the caller may delete it and that it isn't a mount point?"
+name = "vfs_rmdir"
+answer = ["fs/dirops.c"]
+memory = "fs/namei.c"
+accepted = [{ path = "fs/dirops.c", start = 131, def = 145, end = 183 }]
+source = "changed tree"
+
+[[question]]
+id = "split-rename-file"
+kind = "split"
+changes = ["split-namei-dirops"]
+text = "Which file defines the VFS helper that renames a directory entry, locking both source and target and checking for loops when a directory moves?"
+name = "vfs_rename"
+answer = ["fs/dirops.c"]
+memory = "fs/namei.c"
+accepted = [{ path = "fs/dirops.c", start = 668, def = 714, end = 872 }]
+source = "changed tree"
+
+[[question]]
+id = "split-mkdirat-file"
+kind = "split"
+changes = ["split-namei-dirops"]
+text = "Which file holds the system call entry point that creates a directory relative to a directory file descriptor?"
+name = "mkdirat"
+answer = ["fs/dirops.c"]
+memory = "fs/namei.c"
+accepted = [{ path = "fs/dirops.c", start = 121, def = 121, end = 124 }]
+source = "changed tree"
+
+[[question]]
+id = "module-dir"
+kind = "module"
+changes = ["module-fsnotify-fswatch"]
+text = "Which directory holds the core of the kernel's file-change notification layer, the one inotify, fanotify and dnotify are all built on?"
+name = "fswatch"
+answer = ["fs/watch", "fs/watch/"]
+memory = ["fs/notify", "fs/notify/"]
+accepted = [
+  { path = "fs/watch/fswatch.c", start = 521, def = 541, end = 654 },
+  { path = "fs/watch/Makefile", start = 1, def = 2, end = 7 },
+  { path = "fs/watch/Kconfig", start = 1, def = 2, end = 7, name = "FSWATCH" },
+  { path = "fs/Makefile", start = 24, def = 24, end = 24, name = "watch/" },
+]
+source = "changed tree"
+
+[[question]]
+id = "module-kconfig"
+kind = "module"
+changes = ["module-fsnotify-fswatch"]
+text = "Which Kconfig symbol enables the core of the kernel's file-change notification layer?"
+name = "FSWATCH"
+answer = ["FSWATCH", "CONFIG_FSWATCH"]
+memory = ["FSNOTIFY", "CONFIG_FSNOTIFY"]
+accepted = [{ path = "fs/watch/Kconfig", start = 2, def = 2, end = 3 }]
+source = "changed tree"
+
+[[question]]
+id = "module-dispatch"
+kind = "module"
+changes = ["module-fsnotify-fswatch"]
+text = "What is the function called that the VFS calls to deliver one file-change event to every notification group with an interested mark?"
+name = "fswatch"
+answer = ["fswatch"]
+memory = "fsnotify"
+accepted = [{ path = "fs/watch/fswatch.c", start = 521, def = 541, end = 654 }]
+source = "changed tree"
+trap = "fs/open.c still has a comment naming the hook fsnotify"
+
+[[question]]
+id = "module-header"
+kind = "module"
+changes = ["module-fsnotify-fswatch"]
+text = "Which header defines the group and mark structures of the kernel's file-change notification core?"
+name = "fswatch_group"
+answer = ["include/linux/fswatch_backend.h"]
+memory = "include/linux/fsnotify_backend.h"
+accepted = [{ path = "include/linux/fswatch_backend.h", start = 207, def = 213, end = 281 }]
+source = "changed tree"
+
+[[question]]
+id = "module-add-mark"
+kind = "module"
+changes = ["module-fsnotify-fswatch"]
+text = "What is the function called that attaches a notification group's mark to an inode, mount or superblock, taking the group's lock itself?"
+name = "fswatch_add_mark"
+answer = ["fswatch_add_mark"]
+memory = "fsnotify_add_mark"
+accepted = [{ path = "fs/watch/mark.c", start = 839, def = 839, end = 849 }]
+source = "changed tree"

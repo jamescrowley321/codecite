@@ -260,6 +260,25 @@ p95 guardrail of 150 ms.
   (`inspect/compose-offline.yaml`). One epoch is a run per question, so its
   `task.json` sets 1 epoch on the quick tier and 3 on the full.
 
+- **`linux-questions`** (#378, `"kind": "repo-questions"`): facts about
+  the Linux kernel at `7d0a66e4bb9081d75c82ec4957c50034cb0ea449` (6.18)
+  after the deliberate changes in its `changes.toml` (renames, changed
+  defaults, moves, near copies, a module renamed and `fs/namei.c` split), so
+  an answer from memory of the real kernel fails. 36 questions in
+  `questions.toml`, asked without naming the definition; the agent writes
+  `answer:` and `location: <path>:<line>` to `/work/answer.txt`, and the
+  scorer passes it on the host when the answer is accepted and the line
+  falls inside the labelled definition. `prepare.sh` stages the tree from
+  the local clone `LINUX_REPO` names (default `~/repos/linux`), applies the
+  changes, and commits it as a one-commit, packed repository in
+  `/work/project` for both arms, with ripgrep; the `eval` corpus indexes
+  that commit, and there is no network. It runs locally only, as the tree
+  and its index are too large for CI. The image builds no CodeGraph index
+  of Linux unless `CODEGRAPH_INDEX=1`. One epoch is a run per question: 1
+  on the quick tier, 3 on the full. `python -m codecite_evals.repo_questions`
+  checks the labels against the changed tree; the task's README has the
+  changes, the calibration rounds and why it froze out of band.
+
 - **Replay tasks** (`replay-<repo>-<pr>`, `"kind": "replay"`): real past
   work. The prompt is an issue as it was asked, the project is its repository
   at the merged PR's base, the merge commit's first parent (not the PR's

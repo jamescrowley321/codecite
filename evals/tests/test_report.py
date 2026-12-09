@@ -814,6 +814,34 @@ def test_directory_does_not_silently_select_between_arm_sets(tmp_path):
         list(logs([tmp_path]))
 
 
+def kinded(model, outcomes):
+    """A calibration whose samples carry a question kind and a failure
+    reason, as linux-questions scores them: outcomes are (kind, reason)."""
+    samples = []
+    for e, (kind, reason) in enumerate(outcomes, 1):
+        s = sample("baseline", e, passed=reason == "correct")
+        s.scores["hidden_tests_and_checks"].metadata = {"kind": kind, "reason": reason}
+        samples.append(s)
+    return log(model, samples, arms="baseline", epochs=len(outcomes))
+
+
+def test_calibration_from_memory_column():
+    out = scorecard([
+        kinded("openrouter/m1", [("value", "correct"), ("value", "from memory"), ("rename", "from memory"), ("errno", "wrong answer"), ("value", "from memory")]),
+        kinded("openrouter/m2", [("value", "correct"), ("value", "correct"), ("rename", "correct"), ("errno", "correct"), ("value", "correct")]),
+    ], "quick")
+    header, rows = calibration_table(out)
+    assert header[-1] == "from memory"
+    assert (rows["m1"]["from memory"], rows["m2"]["from memory"]) == ("3 of 4", "0 of 0")
+    assert "From memory by kind: errno 0 of 1, rename 1 of 1, value 2 of 2." in out
+
+
+def test_calibration_without_kinds_is_unchanged():
+    out = scorecard([calibration("openrouter/m1", 2), calibration("openrouter/m2", 3)], "quick")
+    header, _ = calibration_table(out)
+    assert "from memory" not in header and "From memory" not in out
+
+
 def test_a_five_arm_scorecard_compares_each_arm_with_baseline():
     base = [sample("baseline", e, passed=True) for e in (1, 2)]
     runs = {

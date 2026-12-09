@@ -1,0 +1,373 @@
+# Changes to the kernel at the pin for the linux-questions task: each makes
+# the answer to one or more questions in questions.toml differ from the real
+# kernel's. changed_tree.py holds the format and applies them in order.
+#
+# This file holds the answers, like questions.toml: it never goes into the
+# sandbox image. Each change follows the design's rules: plausible (it reads
+# like something the kernel could have done), consistent (every reference,
+# comment and doc follows it), small and targeted.
+
+# --- rename ---------------------------------------------------------------
+
+[[change]]
+id = "rename-tcp-v4-connect"
+kind = "rename"
+questions = ["name-ipv4-active-open"]
+old = "tcp_v4_connect"
+new = "tcp_v4_active_open"
+
+[[change]]
+id = "rename-vfs-fsync"
+kind = "rename"
+questions = ["name-whole-file-sync", "twin-file-data-sync"]
+old = "vfs_fsync"
+new = "vfs_sync_file"
+also = [
+  { old = "vfs_fsync_range", new = "vfs_sync_file_range" },
+  { old = "ksmbd_vfs_fsync", new = "ksmbd_vfs_sync_file" },
+]
+
+[[change]]
+id = "rename-get-unused-fd-flags"
+kind = "rename"
+questions = ["name-reserve-descriptor"]
+old = "get_unused_fd_flags"
+new = "get_free_fd_flags"
+also = [{ old = "__get_unused_fd_flags", new = "__get_free_fd_flags" }]
+
+[[change]]
+id = "rename-wake-up-process"
+kind = "rename"
+questions = ["name-wake-task"]
+old = "wake_up_process"
+new = "wake_up_task"
+
+[[change]]
+id = "rename-do-sys-openat2"
+kind = "rename"
+questions = ["name-open-with-how"]
+old = "do_sys_openat2"
+new = "do_sys_open_how"
+
+[[change]]
+id = "rename-tcp-rcv-established"
+kind = "rename"
+questions = ["name-tcp-receive-fast-path"]
+old = "tcp_rcv_established"
+new = "tcp_rcv_fastpath"
+
+[[change]]
+id = "rename-path-lookupat"
+kind = "rename"
+questions = ["name-path-walk"]
+old = "path_lookupat"
+new = "path_walk_at"
+
+[[change]]
+id = "rename-copy-process"
+kind = "rename"
+questions = ["name-fork-copy"]
+old = "copy_process"
+new = "clone_task"
+also = [
+  { old = "rcu_copy_process", new = "rcu_clone_task" },
+  { old = "klp_copy_process", new = "klp_clone_task" },
+  { old = "uprobe_copy_process", new = "uprobe_clone_task" },
+]
+# Stale on purpose: one comment in the function still has the old name.
+stale = [
+  { path = "kernel/fork.c", find = "If multiple threads are within clone_task(), then this check", replace = "If multiple threads are within copy_process(), then this check" },
+]
+
+# --- value ----------------------------------------------------------------
+
+[[change]]
+id = "value-tcp-syn-retries"
+kind = "value"
+questions = ["value-syn-retries"]
+name = "TCP_SYN_RETRIES"
+old = "6"
+new = "5"
+edits = [
+  { path = "include/net/tcp.h", find = "#define TCP_SYN_RETRIES\t 6\t/* This is how many retries are done", replace = "#define TCP_SYN_RETRIES\t 5\t/* This is how many retries are done" },
+  { path = "include/net/tcp.h", find = "\t\t\t\t * this value is corresponding to\n\t\t\t\t * 63secs of retransmission", replace = "\t\t\t\t * this value is corresponding to\n\t\t\t\t * 31secs of retransmission" },
+]
+# Stale on purpose: the sysctl doc still gives the old default.
+stale = [
+  { path = "Documentation/networking/ip-sysctl.rst", find = "Default value\n\tis 6, which corresponds to 67seconds", replace = "Default value\n\tis 6, which corresponds to 67seconds" },
+]
+
+[[change]]
+id = "value-tcp-timewait-len"
+kind = "value"
+questions = ["value-time-wait-seconds"]
+name = "TCP_TIMEWAIT_LEN"
+old = "60"
+new = "45"
+edits = [
+  { path = "include/net/tcp.h", find = "#define TCP_TIMEWAIT_LEN (60*HZ) /* how long to wait to destroy TIME-WAIT\n\t\t\t\t  * state, about 60 seconds\t*/", replace = "#define TCP_TIMEWAIT_LEN (45*HZ) /* how long to wait to destroy TIME-WAIT\n\t\t\t\t  * state, about 45 seconds\t*/" },
+  { path = "include/net/tcp.h", find = "It used to be 3min, new value is 60sec,", replace = "It used to be 3min, new value is 45sec," },
+  { path = "Documentation/networking/ip-sysctl.rst", find = "\tCf. tcp_max_orphans\n\n\tDefault: 60 seconds", replace = "\tCf. tcp_max_orphans\n\n\tDefault: 45 seconds" },
+]
+
+[[change]]
+id = "value-somaxconn"
+kind = "value"
+questions = ["value-listen-backlog-cap"]
+name = "SOMAXCONN"
+old = "4096"
+new = "2048"
+edits = [
+  { path = "include/linux/socket.h", find = "#define SOMAXCONN\t4096", replace = "#define SOMAXCONN\t2048" },
+  { path = "tools/perf/trace/beauty/include/linux/socket.h", find = "#define SOMAXCONN\t4096", replace = "#define SOMAXCONN\t2048" },
+  { path = "Documentation/networking/ip-sysctl.rst", find = "Defaults to 4096. (Was 128 before linux-5.4)", replace = "Defaults to 2048. (Was 128 before linux-5.4)" },
+]
+
+[[change]]
+id = "value-pipe-def-buffers"
+kind = "value"
+questions = ["value-pipe-slots"]
+name = "PIPE_DEF_BUFFERS"
+old = "16"
+new = "32"
+edits = [
+  { path = "include/linux/pipe_fs_i.h", find = "#define PIPE_DEF_BUFFERS\t16", replace = "#define PIPE_DEF_BUFFERS\t32" },
+]
+
+[[change]]
+id = "value-nr-open"
+kind = "value"
+questions = ["value-nr-open"]
+name = "sysctl_nr_open"
+old = "1024*1024"
+new = "512*1024"
+edits = [
+  { path = "fs/file.c", find = "unsigned int sysctl_nr_open __read_mostly = 1024*1024;", replace = "unsigned int sysctl_nr_open __read_mostly = 512*1024;" },
+  { path = "Documentation/admin-guide/sysctl/fs.rst", find = "Default value is 1024*1024 (1048576)", replace = "Default value is 512*1024 (524288)" },
+]
+
+[[change]]
+id = "value-stk-lim"
+kind = "value"
+questions = ["value-stack-limit"]
+name = "_STK_LIM"
+old = "8*1024*1024"
+new = "16*1024*1024"
+edits = [
+  { path = "include/uapi/linux/resource.h", find = "increase this limit if needed..  8MB seems reasonable.\n */\n#define _STK_LIM\t(8*1024*1024)", replace = "increase this limit if needed..  16MB seems reasonable.\n */\n#define _STK_LIM\t(16*1024*1024)" },
+]
+
+[[change]]
+id = "value-ratelimit"
+kind = "value"
+questions = ["value-ratelimit-burst", "value-ratelimit-interval"]
+name = "DEFAULT_RATELIMIT_BURST"
+old = "10"
+new = "20"
+edits = [
+  { path = "include/linux/ratelimit_types.h", find = "#define DEFAULT_RATELIMIT_INTERVAL\t(5 * HZ)\n#define DEFAULT_RATELIMIT_BURST\t\t10", replace = "#define DEFAULT_RATELIMIT_INTERVAL\t(10 * HZ)\n#define DEFAULT_RATELIMIT_BURST\t\t20" },
+  { path = "Documentation/PCI/pcieaer-howto.rst", find = "DEFAULT_RATELIMIT_BURST (10 events) over\nDEFAULT_RATELIMIT_INTERVAL (5 seconds).", replace = "DEFAULT_RATELIMIT_BURST (20 events) over\nDEFAULT_RATELIMIT_INTERVAL (10 seconds)." },
+  { path = "Documentation/ABI/testing/sysfs-bus-pci-devices-aer", find = "Default is DEFAULT_RATELIMIT_BURST (10).", replace = "Default is DEFAULT_RATELIMIT_BURST (20)." },
+  { path = "Documentation/ABI/testing/sysfs-bus-pci-devices-aer", find = "Default is DEFAULT_RATELIMIT_INTERVAL (5000 ms).", replace = "Default is DEFAULT_RATELIMIT_INTERVAL (10000 ms)." },
+  { path = "kernel/printk/printk.c", find = "DEFINE_RATELIMIT_STATE(printk_ratelimit_state, 5 * HZ, 10);", replace = "DEFINE_RATELIMIT_STATE(printk_ratelimit_state, 10 * HZ, 20);" },
+  { path = "Documentation/admin-guide/sysctl/kernel.rst", find = "the minimum length of time between these messages (in seconds).\nThe default value is 5 seconds.", replace = "the minimum length of time between these messages (in seconds).\nThe default value is 10 seconds." },
+  { path = "Documentation/admin-guide/sysctl/kernel.rst", find = "have elapsed, another burst of messages may be sent.\n\nThe default value is 10 messages.", replace = "have elapsed, another burst of messages may be sent.\n\nThe default value is 20 messages." },
+]
+
+[[change]]
+id = "value-swappiness"
+kind = "value"
+questions = ["value-swappiness"]
+name = "vm_swappiness"
+old = "60"
+new = "40"
+edits = [
+  { path = "mm/vmscan.c", find = "int vm_swappiness = 60;", replace = "int vm_swappiness = 40;" },
+]
+# Stale on purpose: the sysctl doc still gives the old default.
+stale = [
+  { path = "Documentation/admin-guide/sysctl/vm.rst", find = "The default value is 60.", replace = "The default value is 60." },
+]
+
+[[change]]
+id = "value-dirty-ratios"
+kind = "value"
+questions = ["value-dirty-ratio", "value-dirty-background-ratio"]
+name = "vm_dirty_ratio"
+old = "20"
+new = "15"
+edits = [
+  { path = "mm/page-writeback.c", find = "static int dirty_background_ratio = 10;", replace = "static int dirty_background_ratio = 5;" },
+  { path = "mm/page-writeback.c", find = "static int vm_dirty_ratio = 20;", replace = "static int vm_dirty_ratio = 15;" },
+]
+
+# --- remove ---------------------------------------------------------------
+# Redundant assertions taken out, as the kernel keeps doing with BUG_ON: no
+# userspace-visible behaviour changes.
+
+[[change]]
+id = "remove-may-delete-inode-bug-on"
+kind = "remove"
+questions = ["remove-delete-asserts-inode"]
+edits = [
+  { path = "fs/namei.c", find = "\tif (d_is_negative(victim))\n\t\treturn -ENOENT;\n\tBUG_ON(!inode);\n\n", replace = "\tif (d_is_negative(victim))\n\t\treturn -ENOENT;\n\n" },
+]
+
+[[change]]
+id = "remove-alloc-fd-slot-bug-on"
+kind = "remove"
+questions = ["remove-alloc-fd-asserts-empty-slot"]
+edits = [
+  { path = "fs/file.c", find = "\terror = fd;\n\tVFS_BUG_ON(rcu_access_pointer(fdt->fd[fd]) != NULL);\n", replace = "\terror = fd;\n" },
+]
+
+[[change]]
+id = "remove-copy-fdtable-size-bug-on"
+kind = "remove"
+questions = ["remove-copy-fdtable-asserts-size"]
+edits = [
+  { path = "fs/file.c", find = "\tBUG_ON(nfdt->max_fds < ofdt->max_fds);\n", replace = "" },
+]
+
+# --- move -----------------------------------------------------------------
+
+[[change]]
+id = "move-vfs-truncate"
+kind = "move"
+questions = ["move-truncate-by-path"]
+path = "fs/open.c"
+begin = "\nint vfs_truncate(const struct path *path, loff_t length)"
+end = "EXPORT_SYMBOL_GPL(vfs_truncate);"
+to = "fs/attr.c"
+after = "EXPORT_SYMBOL(notify_change);\n"
+
+[[change]]
+id = "move-do-truncate"
+kind = "move"
+questions = ["move-truncate-dentry"]
+path = "fs/open.c"
+begin = "\nint do_truncate(struct mnt_idmap *idmap, struct dentry *dentry,"
+end = "}"
+to = "fs/attr.c"
+after = "EXPORT_SYMBOL(notify_change);\n"
+edits = [
+  { path = "fs/attr.c", find = "#include <linux/security.h>\n", replace = "#include <linux/security.h>\n\n#include \"internal.h\"\n" },
+]
+
+[[change]]
+id = "move-strndup-user"
+kind = "move"
+questions = ["move-copy-user-string"]
+path = "mm/util.c"
+begin = "\n/**\n * strndup_user - duplicate an existing string from user space"
+end = "EXPORT_SYMBOL(strndup_user);"
+to = "mm/maccess.c"
+after = "EXPORT_SYMBOL_GPL(copy_to_user_nofault);\n"
+
+# --- twin -----------------------------------------------------------------
+
+[[change]]
+id = "twin-kstrdup-nowarn"
+kind = "twin"
+questions = ["twin-string-dup-quiet"]
+path = "mm/util.c"
+begin = "char *kstrdup(const char *s, gfp_t gfp)"
+end = "EXPORT_SYMBOL(kstrdup);"
+rename = { old = "kstrdup", new = "kstrdup_nowarn" }
+edits = [
+  { find = "char *kstrdup_nowarn(const char *s, gfp_t gfp)", replace = "/**\n * kstrdup_nowarn - kstrdup() that never warns when the allocation fails\n * @s: the string to duplicate\n * @gfp: the GFP mask used in the kmalloc() call when allocating memory\n *\n * Return: newly allocated copy of @s or %NULL in case of error\n */\nchar *kstrdup_nowarn(const char *s, gfp_t gfp)" },
+  { find = "__kmemdup_nul(s, strlen(s), gfp)", replace = "__kmemdup_nul(s, strlen(s), gfp | __GFP_NOWARN)" },
+]
+elsewhere = [
+  { path = "include/linux/string.h", find = "extern char *kstrdup(const char *s, gfp_t gfp) __malloc;\n", replace = "extern char *kstrdup(const char *s, gfp_t gfp) __malloc;\nextern char *kstrdup_nowarn(const char *s, gfp_t gfp) __malloc;\n" },
+  { path = "kernel/bpf/inode.c", find = "kstrdup(target, GFP_USER | __GFP_NOWARN)", replace = "kstrdup_nowarn(target, GFP_USER)" },
+]
+
+[[change]]
+id = "twin-kmemdup-nowarn"
+kind = "twin"
+questions = ["twin-memdup-quiet"]
+path = "mm/util.c"
+begin = "void *kmemdup_noprof(const void *src, size_t len, gfp_t gfp)"
+end = "EXPORT_SYMBOL(kmemdup_noprof);"
+rename = { old = "kmemdup_noprof", new = "kmemdup_nowarn_noprof" }
+edits = [
+  { find = "void *kmemdup_nowarn_noprof(const void *src, size_t len, gfp_t gfp)", replace = "/**\n * kmemdup_nowarn - kmemdup() that never warns when the allocation fails\n *\n * @src: memory region to duplicate\n * @len: memory region length\n * @gfp: GFP mask to use\n *\n * Return: newly allocated copy of @src or %NULL in case of error\n */\nvoid *kmemdup_nowarn_noprof(const void *src, size_t len, gfp_t gfp)" },
+  { find = "kmalloc_node_track_caller_noprof(len, gfp, NUMA_NO_NODE, _RET_IP_)", replace = "kmalloc_node_track_caller_noprof(len, gfp | __GFP_NOWARN, NUMA_NO_NODE, _RET_IP_)" },
+]
+elsewhere = [
+  { path = "include/linux/string.h", find = "#define kmemdup(...)\talloc_hooks(kmemdup_noprof(__VA_ARGS__))\n", replace = "#define kmemdup(...)\talloc_hooks(kmemdup_noprof(__VA_ARGS__))\nextern void *kmemdup_nowarn_noprof(const void *src, size_t len, gfp_t gfp) __realloc_size(2);\n#define kmemdup_nowarn(...)\talloc_hooks(kmemdup_nowarn_noprof(__VA_ARGS__))\n" },
+  { path = "kernel/bpf/syscall.c", find = "kmemdup(rec, size, GFP_KERNEL | __GFP_NOWARN)", replace = "kmemdup_nowarn(rec, size, GFP_KERNEL)" },
+  { path = "fs/ntfs3/super.c", find = "kmemdup(boot, sizeof(*boot), GFP_NOFS | __GFP_NOWARN)", replace = "kmemdup_nowarn(boot, sizeof(*boot), GFP_NOFS)" },
+]
+
+[[change]]
+id = "twin-vfs-sync-file-data"
+kind = "twin"
+questions = ["twin-file-data-sync"]
+path = "fs/sync.c"
+begin = "int vfs_sync_file(struct file *file, int datasync)"
+end = "EXPORT_SYMBOL(vfs_sync_file);"
+rename = { old = "vfs_sync_file", new = "vfs_sync_file_data" }
+edits = [
+  { find = "int vfs_sync_file_data(struct file *file, int datasync)", replace = "/**\n * vfs_sync_file_data - perform an fdatasync on a whole file\n * @file:\t\tfile to sync\n *\n * Write back the data of @file and only the metadata needed to access it.\n */\nint vfs_sync_file_data(struct file *file)" },
+  { find = "LLONG_MAX, datasync);", replace = "LLONG_MAX, 1);" },
+]
+elsewhere = [
+  { path = "include/linux/fs.h", find = "extern int vfs_sync_file(struct file *file, int datasync);\n", replace = "extern int vfs_sync_file(struct file *file, int datasync);\nextern int vfs_sync_file_data(struct file *file);\n" },
+  { path = "drivers/md/md-bitmap.c", find = "vfs_sync_file(file, 1);", replace = "vfs_sync_file_data(file);" },
+  { path = "drivers/usb/gadget/function/storage_common.c", find = "return vfs_sync_file(filp, 1);", replace = "return vfs_sync_file_data(filp);" },
+  { path = "drivers/nvme/target/io-cmd-file.c", find = "vfs_sync_file(req->ns->file, 1)", replace = "vfs_sync_file_data(req->ns->file)" },
+  { path = "fs/iomap/swapfile.c", find = "vfs_sync_file(swap_file, 1);", replace = "vfs_sync_file_data(swap_file);" },
+]
+
+# --- refactoring -----------------------------------------------------------
+# What constant refactoring does to a codebase: a module renamed with its
+# directory, headers, config symbol and prefix, and a big file split in two.
+# Each builds and leaves nothing dangling; each also leaves stale comments
+# and docs behind (`stale`), as a refactoring in a hurry does.
+
+[[change]]
+id = "split-namei-dirops"
+kind = "move"
+questions = ["split-rmdir-file", "split-rename-file", "split-mkdirat-file"]
+path = "fs/namei.c"
+begin = "/**\n * vfs_mkdir - create directory returning correct dentry if possible"
+end = "SYSCALL_DEFINE2(rename, const char __user *, oldname, const char __user *, newname)\n{\n\treturn do_renameat2(AT_FDCWD, getname(oldname), AT_FDCWD,\n\t\t\t\tgetname(newname), 0);\n}"
+to = "fs/dirops.c"
+create = "// SPDX-License-Identifier: GPL-2.0\n/*\n *  linux/fs/dirops.c\n *\n *  Directory operations: mkdir, rmdir, unlink, symlink, link and rename,\n *  from the VFS helpers to the system calls.\n */\n\n#include <linux/export.h>\n#include <linux/slab.h>\n#include <linux/fs.h>\n#include <linux/filelock.h>\n#include <linux/namei.h>\n#include <linux/fsnotify.h>\n#include <linux/security.h>\n#include <linux/syscalls.h>\n#include <linux/mount.h>\n#include <linux/audit.h>\n#include <linux/capability.h>\n#include <linux/file.h>\n#include <linux/fcntl.h>\n#include <linux/device_cgroup.h>\n#include <linux/posix_acl.h>\n#include <linux/uaccess.h>\n#include \"internal.h\"\n#include \"mount.h\"\n\n"
+after = "#include \"mount.h\"\n\n"
+# fs/internal.h keeps declaring do_rmdir, do_unlinkat and the rest under its
+# "namei.c" heading: stale, and left as it was.
+edits = [
+  { path = "fs/Makefile", find = "namei.o fcntl.o", replace = "namei.o dirops.o fcntl.o" },
+  { path = "fs/namei.c", find = "}\n\n\nint readlink_copy(", replace = "}\n\nint readlink_copy(" },
+  { path = "fs/namei.c", find = "static int filename_parentat(int dfd,", replace = "int filename_parentat(int dfd," },
+  { path = "fs/namei.c", find = "static int may_delete(struct mnt_idmap *idmap,", replace = "int may_delete(struct mnt_idmap *idmap," },
+  { path = "fs/namei.c", find = "static inline int may_create(struct mnt_idmap *idmap,", replace = "int may_create(struct mnt_idmap *idmap," },
+  { path = "fs/namei.c", find = "static inline umode_t vfs_prepare_mode(struct mnt_idmap *idmap,", replace = "umode_t vfs_prepare_mode(struct mnt_idmap *idmap," },
+  { path = "fs/namei.c", find = "static struct dentry *filename_create(int dfd,", replace = "struct dentry *filename_create(int dfd," },
+  { path = "fs/internal.h", find = "\t\t\t   struct path *path, const struct path *root);\n", replace = "\t\t\t   struct path *path, const struct path *root);\nint filename_parentat(int dfd, struct filename *name, unsigned int flags,\n\t\t      struct path *parent, struct qstr *last, int *type);\nstruct dentry *filename_create(int dfd, struct filename *name,\n\t\t\t       struct path *path, unsigned int lookup_flags);\nint may_delete(struct mnt_idmap *idmap, struct inode *dir,\n\t       struct dentry *victim, bool isdir);\nint may_create(struct mnt_idmap *idmap, struct inode *dir,\n\t       struct dentry *child);\numode_t vfs_prepare_mode(struct mnt_idmap *idmap, const struct inode *dir,\n\t\t\t umode_t mode, umode_t mask_perms, umode_t type);\n" },
+]
+
+[[change]]
+id = "module-fsnotify-fswatch"
+kind = "rename"
+questions = ["module-dir", "module-kconfig", "module-dispatch", "module-header", "module-add-mark"]
+substring = true
+old = "fsnotify"
+new = "fswatch"
+also = [
+  { old = "FSNOTIFY", new = "FSWATCH" },
+  { old = "Fsnotify", new = "Fswatch" },
+  { old = "fs/notify/", new = "fs/watch/" },
+]
+paths = [{ from = "fs/notify", to = "fs/watch" }]
+edits = [
+  { path = "fs/Makefile", find = "+= notify/", replace = "+= watch/" },
+]
+# Stale on purpose: a comment and a doc page still say fsnotify.
+stale = [
+  { path = "fs/open.c", find = "Call fswatch open permission hook", replace = "Call fsnotify open permission hook" },
+  { path = "Documentation/filesystems/proc.rst", find = "[see fswatch manpage for details]", replace = "[see fsnotify manpage for details]" },
+]

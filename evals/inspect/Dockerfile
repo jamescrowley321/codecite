@@ -51,10 +51,20 @@ ENV UV_LINK_MODE=copy
 # later history reaches the agent, and a tarball of it the scorer reads as the
 # start (/opt/project-start.tar), before warm.sh (prepare.sh) installs it.
 COPY warm.sh /tmp/warm.sh
-RUN if [ "$LANGUAGE" != none ]; then \
+# ONE_COMMIT=1 (a repo-questions task) makes the same one-commit repository
+# with nothing to install and no start tarball (its scorer reads only the
+# answer), packs it, so a recursive grep reads one pack
+# rather than every loose object, and installs ripgrep for both arms: the
+# tree is a whole kernel.
+ARG ONE_COMMIT=0
+RUN if [ "$ONE_COMMIT" = 1 ]; then \
+      apt-get update && apt-get install -y --no-install-recommends ripgrep && rm -rf /var/lib/apt/lists/*; \
+    fi
+RUN if [ "$LANGUAGE" != none ] || [ "$ONE_COMMIT" = 1 ]; then \
       git init -q . && git add -A \
-      && git -c user.name=eval -c user.email=eval@localhost commit -qm export \
-      && git archive -o /opt/project-start.tar HEAD \
+      && git -c gc.auto=0 -c user.name=eval -c user.email=eval@localhost commit -qm export \
+      && { [ "$ONE_COMMIT" = 1 ] || git archive -o /opt/project-start.tar HEAD; } \
+      && { [ "$ONE_COMMIT" != 1 ] || git gc -q; } \
       && bash /tmp/warm.sh; \
     elif [ -f pyproject.toml ]; then \
       sed -i 's#@IDENTITY_MODEL@#/opt/identity-model#' pyproject.toml \
@@ -113,10 +123,14 @@ RUN if [ -s /tmp/corpus.toml ]; then \
 # arm but the CodeGraph ones (codegraph, codegraph-install, codegraph-nohook)
 # removes CodeGraph, its settings and every `.codegraph/` at sample time
 # (task.py).
+# CODEGRAPH_INDEX=0 (a repo-questions task staged without CODEGRAPH_INDEX=1)
+# installs CodeGraph but builds no index.
 ARG CODEGRAPH_VERSION=1.6.7
+ARG CODEGRAPH_INDEX=1
 RUN npm install -g --prefix /opt/codegraph @colbymchenry/codegraph@${CODEGRAPH_VERSION} \
  && /opt/codegraph/bin/codegraph telemetry off \
- && if [ -n "$(ls -A /opt/identity-model)" ]; then set -- /opt/identity-model; else set -- /work/project /opt/corpus/*; fi \
+ && if [ "$CODEGRAPH_INDEX" != 1 ]; then set --; \
+    elif [ -n "$(ls -A /opt/identity-model)" ]; then set -- /opt/identity-model; else set -- /work/project /opt/corpus/*; fi \
  && for d in "$@"; do \
       if [ -d "$d" ] && [ -n "$(ls -A "$d" 2>/dev/null)" ]; then \
         /opt/codegraph/bin/codegraph init -y "$d" >/dev/null || exit 1; \

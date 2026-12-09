@@ -202,6 +202,9 @@ class Run:
     assist_calls: int | None = None
     assist_blocks: int | None = None
     assist_bytes: int | None = None
+    # A question task's kind of question and failure reason (linux-questions).
+    kind: str | None = None
+    reason: str | None = None
     # CodeGraph's prompt hook (codegraph_install.py): its runs, the highest
     # tier it reached and the bytes it injected. None outside the codegraph arms.
     hook_runs: int | None = None
@@ -488,6 +491,8 @@ def scorecard(logs, tier=None):
                 assist_calls=agent.get("assist_calls"),
                 assist_blocks=agent.get("assist_blocks"),
                 assist_bytes=agent.get("assist_bytes"),
+                kind=metadata.get("kind"),
+                reason=metadata.get("reason"),
                 hook_runs=agent.get("codegraph_hook_runs"),
                 hook_tier=agent.get("codegraph_hook_tier"),
                 hook_bytes=agent.get("codegraph_hook_bytes"),
@@ -529,13 +534,17 @@ def counts(r):
 def calibration(name, runs, planned):
     """One task's baseline alone, per model, and where the pooled pass rate
     falls against the band. No verdict: a calibration says nothing of codecite."""
+    # A task whose questions have kinds (linux-questions) also shows how many
+    # failures gave the real kernel's answer: answered from memory.
+    kinded = any(x.kind for k, r in runs.items() if k[0] == name for x in r)
     out = [
         f"**Task: `{name}`**",
         "",
-        "| model | runs | pass | fails | timeouts | sandbox errors | median turns | median tokens | median time |",
-        "|---|---|---|---|---|---|---|---|---|",
+        "| model | runs | pass | fails | timeouts | sandbox errors | median turns | median tokens | median time |"
+        + (" from memory |" if kinded else ""),
+        "|---|---|---|---|---|---|---|---|---|" + ("---|" if kinded else ""),
     ]
-    short, perfect, pooled = [], [], []
+    short, perfect, pooled, failed = [], [], [], []
     for model in sorted({k[1] for k in planned if k[0] == name}):
         r = runs.get((name, model, "baseline"), [])
         want = planned[(name, model, "baseline")]
@@ -551,6 +560,10 @@ def calibration(name, runs, planned):
             if r
             else "- | - | - | - | - | - | -"
         )
+        if kinded:
+            fails = [x for x in r if not x.passed]
+            failed += fails
+            cells += f" | {sum(x.reason == 'from memory' for x in fails)} of {len(fails)}"
         out.append(f"| {label} | {len(r)} | {cells} |")
     low, high = BAND
     rate = sum(pooled) / len(pooled) if pooled else 0.0
@@ -566,6 +579,10 @@ def calibration(name, runs, planned):
             misses.append(f"passes every run: {', '.join(perfect)}")
         band = "in band" if not misses else "out of band (" + "; ".join(misses) + ")"
     out += ["", f"Pooled baseline pass rate: {rate:.0%} of {len(pooled)} runs. Band: {band}."]
+    if kinded and failed:
+        by_kind = Counter(x.kind for x in failed)
+        memory = Counter(x.kind for x in failed if x.reason == "from memory")
+        out.append("From memory by kind: " + ", ".join(f"{k} {memory[k]} of {n}" for k, n in sorted(by_kind.items())) + ".")
     return out
 
 
