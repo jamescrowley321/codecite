@@ -39,7 +39,10 @@
 # inspect/logs/<tier>-plugin/<task>/), tools (baseline, codecite and codegraph,
 # logged to inspect/logs/<tier>-tools/<task>/), channels (baseline against the
 # four ways of telling the agent about codecite, logged to
-# inspect/logs/<tier>-channels/<task>/), or baseline (a calibration,
+# inspect/logs/<tier>-channels/<task>/), adoption (baseline, codecite, CodeGraph
+# as its installer sets it up with and without its prompt hook, and codecite
+# with a CodeGraph-style directive, logged to
+# inspect/logs/<tier>-adoption/<task>/), or baseline (a calibration,
 # evals/README.md: quick tier only, logged to inspect/logs/calibration/<task>/
 # and reported with no verdict). CORPUS picks a size-dial task's corpus size
 # (task.json kind "corpus": s, m or l, default the task's own; stage the image
@@ -157,6 +160,7 @@ case "$ARMS" in
   plugin) LOG_DIR="inspect/logs/$TIER-plugin/$LOG_TASK" ;;
   tools) LOG_DIR="inspect/logs/$TIER-tools/$LOG_TASK" ;;
   channels) LOG_DIR="inspect/logs/$TIER-channels/$LOG_TASK" ;;
+  adoption) LOG_DIR="inspect/logs/$TIER-adoption/$LOG_TASK" ;;
   baseline)
     [[ "$TIER" == quick ]] || { echo "calibrate (ARMS=baseline) on the quick tier" >&2; exit 2; }
     LOG_DIR="inspect/logs/calibration/$LOG_TASK"
