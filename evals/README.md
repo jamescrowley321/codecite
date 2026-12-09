@@ -109,7 +109,7 @@ committed baseline and fails on a regression:
 - **Refresh** the baseline after `cargo build --release --locked -p codecite
   -p codecite-bench --features codecite/embeddings`, with the identity
   corpus indexed (`codecite index identity-bench --manifest
-  retrieval/identity-bench.toml`):
+  evals/retrieval/identity-bench.toml`):
   `target/release/codecite-bench --json >evals/retrieval/baseline.json` and
   `evals/history/run.sh`, from the repository root. Or take the
   `bench-reports` artifact of the PR's own `bench` run: its `retrieval.json`

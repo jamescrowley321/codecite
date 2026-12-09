@@ -279,6 +279,7 @@ jobs:
           fi
           # Committed trees only: run.sh has rewritten the working copy.
           if ! git diff --quiet FETCH_HEAD HEAD -- "${paths[@]}"; then
+            echo "::warning::This PR changes the bench baseline or queries; the gate compares against the PR's own baseline, so check the change on purpose."
             {
               echo "## This PR changes the bench baseline or queries"
               echo
@@ -301,11 +302,11 @@ jobs:
             tee -a "$GITHUB_STEP_SUMMARY"
       # This run's reports, to commit as the new baseline when a PR means to
       # move the numbers (evals/README.md, The bench gate).
-      - name: Keep this run's reports
+      - name: Keep this run's history reports
         if: ${{ !cancelled() && steps.history.outcome == 'success' }}
         run: cp evals/history/results/*.json evals/history/results/*.txt evals/history/results/scorecard.md "$RUNNER_TEMP/bench/"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() && steps.history.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.retrieval.outcome == 'success' || steps.history.outcome == 'success') }}
         with:
           name: bench-reports
           path: ${{ runner.temp }}/bench
