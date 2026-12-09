@@ -322,7 +322,7 @@ codecite earns its place only if it helps. Every change is judged on determinist
 
 ### Benchmarks
 
-- **Retrieval benchmark.** 100 labelled queries over the identity corpus (`evals/retrieval/`), about half of them spec queries. It reports Recall@1, Recall@10 and MRR per class, with a target, not a CI gate, of 0.8 Recall@10 for BM25 alone.
+- **Retrieval benchmark.** 122 labelled queries over the identity corpus (`evals/retrieval/`), 77 of them spec queries. It reports Recall@1, Recall@10 and MRR per class, with a target, not a CI gate, of 0.8 Recall@10 for BM25 alone.
 - **Describe benchmark.** 200 hand-written queries over the history benchmark's five repositories (`evals/describe/`), each describing a behaviour without naming its identifiers, labelled with the files that implement it. It scores BM25, dense and hybrid arms. CI restores the embedded corpora from a cache the `describe-warm` workflow fills; on a miss it scores BM25 alone.
 - **History benchmark.** Queries mined from merged PRs in five repositories (`evals/history/`). The PR's title and the issue it closes are the question, and the files it changed are the answer, so no label is written by hand. It is scored against a `git grep` ranking and a query-blind popular-files floor. A ranking or indexing change that loses on any repository doesn't merge.
 - **CLI against `rg`** (`experiments/cli-vs-rg/`). It measures latency and output size against `rg`, `git grep` and CodeGraph, cold and warm, on small and large repositories.
