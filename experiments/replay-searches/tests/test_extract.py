@@ -97,3 +97,43 @@ def test_truncated_grep_and_glob_inputs_are_dropped_and_counted():
     intents, counts = extract.intents(calls)
     assert [i['kind'] for i in intents] == ['read']
     assert counts['truncated'] == 2
+
+
+def test_a_bash_call_cut_after_its_command_keeps_every_search():
+    whole = ('{"command": "grep -rn foo py && grep -rn bar go", '
+             '"description": "Search for foo and b')
+    calls = [{'name': 'Bash', 'input': whole}, call('Edit', file_path='/work/project/py/a.py')]
+    intents, counts = extract.intents(calls)
+    assert [i['pattern'] for i in intents] == ['foo', 'bar']
+    assert counts['truncated_bash'] == 0
+
+
+def test_a_bash_call_cut_inside_its_command_keeps_nothing_and_loses_the_cwd():
+    cut = '{"command": "grep -rn foo py && cd go && grep -rn ba'
+    calls = [
+        {'name': 'Bash', 'input': cut},
+        call('Bash', command='grep -rn baz .'),           # cwd unknown: dropped
+        call('Bash', command='grep -rn qux /work/project/py'),
+        call('Edit', file_path='/work/project/py/a.py'),
+    ]
+    intents, counts = extract.intents(calls)
+    assert [i['pattern'] for i in intents] == ['qux']
+    assert counts['truncated_bash'] == 1
+    assert counts['searched outside the project'] == 1
+
+
+def test_a_cut_command_without_a_cd_keeps_the_cwd():
+    calls = [
+        call('Bash', command='cd /work/project/py'),
+        {'name': 'Bash', 'input': '{"command": "grep -rn foo src | hea'},
+        call('Bash', command='grep -rn bar src'),
+        call('Edit', file_path='/work/project/py/src/a.py'),
+    ]
+    intents, counts = extract.intents(calls)
+    assert [(i['pattern'], i['paths']) for i in intents] == [('bar', ['py/src'])]
+    assert counts['truncated_bash'] == 1
+
+
+def test_grep_tool_searches_hidden_files():
+    calls = [call('Grep', pattern='x'), call('Edit', file_path='/work/project/a.py')]
+    assert extract.intents(calls)[0][0]['hidden'] is True

@@ -26,6 +26,8 @@ HERE = Path(__file__).resolve().parents[2]
 TASK_ID = re.compile(r'replay-[A-Za-z0-9_-]+')
 # The workflow whose artifacts hold the eval logs.
 WORKFLOW = '.github/workflows/evals.yml'
+# Seconds one codecite-bench run over a task's queries may take.
+BENCH_TIMEOUT = 1800
 REPO = HERE.parents[1]
 
 
@@ -140,8 +142,13 @@ def codecite_bench(queries, *, task, bin_dir, qfile, corpus, clone, base, env):
     ranks = {}
     for engine, extra in (('codecite', ['--codecite', bin_dir / 'codecite']),
                           ('grep', ['--grep', clone, '--commit', base])):
-        out = subprocess.run([bin_dir / 'codecite-bench', '--queries', qfile, '--json', *extra],
-                             env=env, capture_output=True, text=True)
+        try:
+            out = subprocess.run(
+                [bin_dir / 'codecite-bench', '--queries', qfile, '--json', *extra],
+                env=env, capture_output=True, text=True, timeout=BENCH_TIMEOUT)
+        except subprocess.TimeoutExpired as e:
+            raise click.ClickException(
+                f'{task}: codecite-bench ({engine}) ran past {BENCH_TIMEOUT}s') from e
         if out.returncode:
             raise click.ClickException(
                 f'{task}: codecite-bench ({engine}) failed: {out.stderr.strip()}')

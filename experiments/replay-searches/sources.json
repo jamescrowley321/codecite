@@ -228,6 +228,7 @@
   "log": "13048273913-eval-logs-quick-assist-replay-identity-model-908/claude-code/2026-10-31T15-52-26-00-00_ab_8LaZQTU9UNZvdbfXT5rejC.eval",
   "samples": 10,
   "runs": 10,
+  "truncated_bash": 48,
   "unlabelled": 36,
   "intents": 38
  },
@@ -235,14 +236,16 @@
   "log": "13048273913-eval-logs-quick-assist-replay-identity-model-908/claude-code/2026-10-31T15-52-26-00-00_ab_CYz2BpPwy5q72sfMtcVaWy.eval",
   "samples": 10,
   "runs": 10,
-  "truncated": 5,
-  "intents": 46,
-  "unlabelled": 3
+  "truncated_bash": 21,
+  "intents": 49,
+  "unlabelled": 3,
+  "searched outside the project": 2
  },
  {
   "log": "13048273913-eval-logs-quick-assist-replay-identity-model-908/claude-code/2026-10-31T15-52-26-00-00_ab_e6fGKMYAvTRc8SHJfVj4kK.eval",
   "samples": 10,
   "runs": 10,
+  "truncated_bash": 8,
   "unlabelled": 13,
   "intents": 22
  },
@@ -251,42 +254,50 @@
   "samples": 10,
   "runs": 10,
   "unlabelled": 10,
-  "intents": 85,
-  "truncated": 12
+  "intents": 87,
+  "truncated_bash": 5,
+  "searched outside the project": 11
  },
  {
   "log": "13048374210-eval-logs-quick-assist-replay-terraform-provider-descope-75/claude-code/2026-10-31T15-54-08-00-00_ab_PwvMAFnPr7vU5R9koe5DEr.eval",
   "samples": 10,
   "runs": 10,
   "intents": 10,
+  "truncated_bash": 8,
   "unlabelled": 37
  },
  {
   "log": "13048374210-eval-logs-quick-assist-replay-terraform-provider-descope-75/claude-code/2026-10-31T15-54-08-00-00_ab_YBufp8f7HYUjv5azN8ZgBd.eval",
   "samples": 10,
   "runs": 10,
-  "unlabelled": 54,
+  "truncated_bash": 26,
+  "searched outside the project": 17,
+  "unlabelled": 47,
   "intents": 3
  },
  {
   "log": "13048604447-eval-logs-quick-assist-replay-identity-stack-449/claude-code/2026-10-31T15-52-26-00-00_ab_SsRjdP7izxV85iRpwqG9Yh.eval",
   "samples": 10,
   "runs": 10,
-  "unlabelled": 36,
-  "intents": 20
+  "truncated_bash": 36,
+  "unlabelled": 23,
+  "intents": 20,
+  "searched outside the project": 14
  },
  {
   "log": "13048604447-eval-logs-quick-assist-replay-identity-stack-449/claude-code/2026-10-31T15-52-26-00-00_ab_YVZYiVsgCLA6VDjR7rhkwK.eval",
   "samples": 10,
   "runs": 10,
-  "truncated": 3,
+  "truncated_bash": 13,
   "intents": 103,
-  "unlabelled": 6
+  "unlabelled": 6,
+  "searched outside the project": 3
  },
  {
   "log": "13048604447-eval-logs-quick-assist-replay-identity-stack-449/claude-code/2026-10-31T15-52-26-00-00_ab_bymUJkZbSaNygUBPdCg6eN.eval",
   "samples": 10,
   "runs": 10,
+  "truncated_bash": 38,
   "unlabelled": 39,
   "intents": 9
  },
@@ -294,13 +305,17 @@
   "log": "13049189586-eval-logs-quick-assist-replay-codecite-189/claude-code/2026-10-31T15-54-25-00-00_ab_FaFikri98cNHSXyTGaNkRx.eval",
   "samples": 10,
   "runs": 10,
+  "searched outside the project": 19,
   "unlabelled": 49,
-  "intents": 39
+  "intents": 39,
+  "truncated_bash": 68
  },
  {
   "log": "13049189586-eval-logs-quick-assist-replay-codecite-189/claude-code/2026-10-31T15-54-25-00-00_ab_J5kzH4mBLZ8W8nZ5iyZvrJ.eval",
   "samples": 10,
   "runs": 10,
+  "truncated_bash": 102,
+  "searched outside the project": 9,
   "unlabelled": 83,
   "intents": 0
  },
@@ -308,30 +323,36 @@
   "log": "13049189586-eval-logs-quick-assist-replay-codecite-189/claude-code/2026-10-31T15-54-25-00-00_ab_XtdfwuCFFSh7tGQZEk6sQm.eval",
   "samples": 10,
   "runs": 10,
-  "truncated": 14,
-  "intents": 79,
-  "unlabelled": 32
+  "truncated_bash": 47,
+  "intents": 88,
+  "unlabelled": 37,
+  "searched outside the project": 14
  },
  {
   "log": "14298712904-eval-logs-calibration-replay-terraform-provider-descope-75-v2/claude-code/2026-11-17T04-12-47-00-00_ab_2U9M3xoXT9iMhwNUsCGxAu.eval",
   "samples": 5,
   "runs": 5,
-  "unlabelled": 19,
-  "intents": 0
+  "truncated_bash": 12,
+  "unlabelled": 12,
+  "intents": 0,
+  "searched outside the project": 10
  },
  {
   "log": "14298712904-eval-logs-calibration-replay-terraform-provider-descope-75-v2/claude-code/2026-11-17T04-12-47-00-00_ab_ApcEVA6W8EAHwpN6sLTfvr.eval",
   "samples": 5,
   "runs": 5,
-  "truncated": 8,
-  "unlabelled": 8,
-  "intents": 17
+  "truncated_bash": 22,
+  "searched outside the project": 24,
+  "intents": 9,
+  "unlabelled": 4
  },
  {
   "log": "14298712904-eval-logs-calibration-replay-terraform-provider-descope-75-v2/claude-code/2026-11-17T04-12-47-00-00_ab_j3xR7h3Av3RJnvt3YbvnZ9.eval",
   "samples": 5,
   "runs": 5,
-  "unlabelled": 23,
+  "truncated_bash": 18,
+  "searched outside the project": 14,
+  "unlabelled": 15,
   "intents": 0
  },
  {
@@ -345,38 +366,44 @@
   "log": "14298892170-eval-logs-calibration-replay-identity-model-908-v2/claude-code/2026-11-17T04-11-19-00-00_ab_ZpnSL6re7iTfebDETjSKBm.eval",
   "samples": 5,
   "runs": 5,
-  "truncated": 4,
-  "intents": 13,
+  "truncated_bash": 7,
+  "intents": 17,
   "unlabelled": 2
  },
  {
   "log": "14298892170-eval-logs-calibration-replay-identity-model-908-v2/claude-code/2026-11-17T04-11-20-00-00_ab_aACUvWHe4HUTXZbH6T3DeN.eval",
   "samples": 5,
   "runs": 5,
-  "unlabelled": 24,
-  "intents": 3
+  "truncated_bash": 17,
+  "unlabelled": 20,
+  "intents": 3,
+  "searched outside the project": 4
  },
  {
   "log": "14299727304-eval-logs-calibration-replay-codecite-189-v2/claude-code/2026-11-17T04-14-55-00-00_ab_XgF7Ja8r6rryKjeTemXVDQ.eval",
   "samples": 5,
   "runs": 5,
-  "truncated": 4,
-  "unlabelled": 4,
-  "intents": 47
+  "searched outside the project": 5,
+  "truncated_bash": 15,
+  "intents": 51,
+  "unlabelled": 3
  },
  {
   "log": "14299727304-eval-logs-calibration-replay-codecite-189-v2/claude-code/2026-11-17T04-14-56-00-00_ab_F7zsg3MPqTvBztsa45uVvn.eval",
   "samples": 5,
   "runs": 5,
-  "unlabelled": 28,
-  "intents": 0,
-  "truncated": 1
+  "truncated_bash": 25,
+  "searched outside the project": 4,
+  "unlabelled": 29,
+  "intents": 0
  },
  {
   "log": "14299727304-eval-logs-calibration-replay-codecite-189-v2/claude-code/2026-11-17T04-14-56-00-00_ab_VLpS8nVNDMPoeizBhn9mZR.eval",
   "samples": 5,
   "runs": 5,
-  "unlabelled": 30,
-  "intents": 12
+  "truncated_bash": 39,
+  "searched outside the project": 11,
+  "unlabelled": 25,
+  "intents": 11
  }
 ]

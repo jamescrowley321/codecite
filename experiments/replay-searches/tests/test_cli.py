@@ -99,3 +99,13 @@ def test_score_task_with_nothing_to_score_never_calls_bench(tmp_path, rows):
     def bench(queries):
         raise AssertionError('called')
     assert score.score_task(rows, tmp_path, bench) == ([], {})
+
+
+def test_a_stalled_codecite_bench_is_a_clean_error(tmp_path, monkeypatch):
+    def slow(*args, **kw):
+        raise subprocess.TimeoutExpired(args, kw.get('timeout'))
+    monkeypatch.setattr(cli.subprocess, 'run', slow)
+    with pytest.raises(cli.click.ClickException, match='ran past'):
+        cli.codecite_bench([('00000', 'grep', 'x', ['a.py'])], task='replay-x',
+                           bin_dir=tmp_path, qfile=tmp_path / 'q.toml', corpus='c',
+                           clone=tmp_path, base='abc', env={})

@@ -62,7 +62,9 @@ def tool_intent(name, inp):
                     word=False, fixed=False, flavour='rust',
                     globs=[inp['glob']] if isinstance(inp.get('glob'), str) else [],
                     types=[inp['type']] if isinstance(inp.get('type'), str) else [],
-                    multiline=inp.get('multiline') is True)
+                    types_not=[], multiline=inp.get('multiline') is True,
+                    # Assumed: Claude Code's Grep reads dotfiles, as grep -r does.
+                    hidden=True)
     if name == 'Glob':
         pattern = inp.get('pattern')
         if not isinstance(pattern, str) or not pattern:
@@ -89,19 +91,25 @@ def tool_intent(name, inp):
 
 def intents(calls):
     """A run's labelled intents in call order, and counts of what was left out:
-    `unlabelled` (no edit after it) and `truncated` (a Grep or Glob input cut
-    short, which may have lost the path, glob or type that scoped it)."""
+    `unlabelled` (no edit after it), `truncated` (a Grep or Glob input cut
+    short, which may have lost the path, glob or type that scoped it),
+    `truncated_bash` (a Bash call cut inside its command, all of whose searches
+    are dropped), and the Bash searches that can't be replayed, by reason."""
     found, cwd, counts = [], '', Counter()
     for call in calls:
         name, inp = call.get('name'), tool_input(call.get('input') or '')
         if name == 'Bash':
+            raw = call.get('input') or ''
             command = inp.get('command')
+            if inp.get('_truncated') and not closed(raw, 'command'):
+                # The cut fell inside the command: none of its searches can be
+                # trusted, and a `cd` in it may have moved the cwd anywhere.
+                counts['truncated_bash'] += 1
+                if re.search(r'(?:^|[;&|(\s])cd(?:\s|$)', partial(raw, 'command')):
+                    cwd = None
+                continue
             if isinstance(command, str):
-                searches, cwd = shell.searches(command, cwd)
-                if inp.get('_truncated') and searches:
-                    # A cut command may have lost the end of its last search.
-                    searches = searches[:-1]
-                    counts['truncated'] += 1
+                searches, cwd = shell.searches(command, cwd, counts)
                 found.extend(('intent', s) for s in searches)
             continue
         if (path := edited(name, inp)) is not None:
@@ -126,9 +134,20 @@ def intents(calls):
     return labelled, counts
 
 
+def closed(raw, key):
+    """Whether the string field `key` of a call's raw input survived whole."""
+    return bool(re.search(rf'"{key}":\s*"(?:[^"\\]|\\.)*"', raw))
+
+
+def partial(raw, key):
+    """What is left of a cut string field, raw, or '' when even its key was cut."""
+    m = re.search(rf'"{key}":\s*"', raw)
+    return raw[m.end():] if m else ''
+
+
 def truncated_field(call):
     """Whether a Read's cut fell inside its file_path."""
-    return not re.search(r'"file_path":\s*"(?:[^"\\]|\\.)*"', call.get('input') or '')
+    return not closed(call.get('input') or '', 'file_path')
 
 
 def runs(path):

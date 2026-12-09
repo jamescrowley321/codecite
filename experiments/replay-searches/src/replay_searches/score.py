@@ -30,6 +30,42 @@ class BadPatternError(Exception):
     """rg could not compile the agent's pattern."""
 
 
+class ReplayTimeoutError(Exception):
+    """rg ran past RG_TIMEOUT on the agent's pattern."""
+
+
+# Seconds one rg replay may take: a pathological pattern is dropped, not waited on.
+RG_TIMEOUT = 60
+
+
+def braces(pattern):
+    """A glob's brace alternatives, expanded as Claude Code's Glob does:
+    `*.{ts,tsx}` is `*.ts` and `*.tsx`, nested and repeated braces included.
+    A brace with no comma is literal."""
+    depth, start = 0, None
+    for i, c in enumerate(pattern):
+        if c == '{':
+            if depth == 0:
+                start = i
+            depth += 1
+        elif c == '}' and depth:
+            depth -= 1
+            if depth == 0:
+                inner, alts, level, last = pattern[start + 1:i], [], 0, 0
+                for j, d in enumerate(inner):
+                    level += (d == '{') - (d == '}')
+                    if d == ',' and level == 0:
+                        alts.append(inner[last:j])
+                        last = j + 1
+                if not alts:
+                    rest = braces(pattern[i + 1:])
+                    return [pattern[:i + 1] + r for r in rest]
+                alts.append(inner[last:])
+                head, rest = pattern[:start], braces(pattern[i + 1:])
+                return [head + a + r for alt in alts for a in braces(alt) for r in rest]
+    return [pattern]
+
+
 def inside(path, root):
     """Whether a path found under root still resolves inside it (no symlink out)."""
     return Path(path).resolve().is_relative_to(Path(root).resolve())
@@ -115,6 +151,10 @@ def agent_files(intent, root, rg=None):
         args += ['--glob', glob]
     for type_ in intent['types']:
         args += ['--type', type_]
+    for type_ in intent.get('types_not', []):
+        args += ['--type-not', type_]
+    if intent.get('hidden'):
+        args.append('--hidden')
     args += ['--regexp', pattern, '--']
     paths = expand(intent['paths'], root)
     if not intent.get('recursive', True):
@@ -123,7 +163,11 @@ def agent_files(intent, root, rg=None):
         if not paths:
             return []
     args += [p or '.' for p in paths]
-    out = subprocess.run(args, cwd=root, capture_output=True, text=True)
+    try:
+        out = subprocess.run(args, cwd=root, capture_output=True, text=True,
+                             timeout=RG_TIMEOUT)
+    except subprocess.TimeoutExpired as e:
+        raise ReplayTimeoutError(pattern) from e
     if out.returncode == 2 and not out.stdout:
         # --no-messages hides file errors, so what is left is the pattern's.
         raise BadPatternError(out.stderr.strip()[:200])
@@ -140,7 +184,8 @@ def names(intent, root):
         if not start.is_dir():
             continue
         if intent['kind'] == 'glob':
-            hits = (p for p in start.glob(intent['pattern']) if p.is_file() and inside(p, root))
+            hits = (p for alt in braces(intent['pattern']) for p in start.glob(alt)
+                    if p.is_file() and inside(p, root))
         else:
             pattern = intent['pattern'].lower() if intent['ignore_case'] else intent['pattern']
             hits = (p for p in start.rglob('*') if p.is_file() and inside(p, root) and fnmatchcase(
@@ -228,6 +273,9 @@ def score_task(rows, tree, bench, rg=None):
             files = agent_files(row, tree, rg)
         except BadPatternError:
             dropped['not a valid rg regex'] += 1
+            continue
+        except ReplayTimeoutError:
+            dropped['the replay timed out'] += 1
             continue
         qid = f'{len(kept):05d}'
         kept.append(dict(row, id=qid, labels=labels, text=text,

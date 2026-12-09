@@ -71,7 +71,8 @@ def grouped(rows, key):
     groups = defaultdict(list)
     for r in rows:
         groups[key(r)].append(r)
-    return sorted(groups.items())
+    # A group may be None (a sample with no arm); it sorts last, not into a TypeError.
+    return sorted(groups.items(), key=lambda kv: (kv[0] is None, str(kv[0])))
 
 
 def scorecard(results):

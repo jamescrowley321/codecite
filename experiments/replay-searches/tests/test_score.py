@@ -15,6 +15,8 @@ def tree(tmp_path):
         'py/tests/test_a.py': 'from a import validate_token\n',
         'go/h.go': 'func Handler() {}\n',
         'README.md': 'validate_token docs\n',
+        '.github/workflows/ci.yml': 'run: validate_token\n',
+        'web/app.ts': 'x', 'web/app.tsx': 'x', 'web/app.js': 'x',
     }.items():
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / path).write_text(text)
@@ -177,3 +179,37 @@ def test_score_task_filters_ids_and_maps_outcomes(tree):
                        'a searched path is not in the tree': 1, 'no words to search': 1,
                        'not a valid rg regex': 1, 'reaches outside the tree': 1,
                        'no label codecite-bench can parse': 1}
+
+
+def test_hidden_files_are_searched_when_the_tool_would(tree):
+    assert '.github/workflows/ci.yml' not in score.agent_files(grep('validate_token'), tree)
+    assert '.github/workflows/ci.yml' in score.agent_files(
+        grep('validate_token', hidden=True), tree)
+
+
+def test_excludes_and_type_nots_reach_rg(tree):
+    assert score.agent_files(grep('validate_token', globs=['!py/tests/**'], paths=['py']),
+                             tree) == ['py/src/a.py']
+    assert score.agent_files(grep('validate_token', types_not=['py']), tree) == ['README.md']
+
+
+def test_glob_expands_braces():
+    assert score.braces('**/*.{ts,tsx}') == ['**/*.ts', '**/*.tsx']
+    assert score.braces('{a,b}/{c,d}') == ['a/c', 'a/d', 'b/c', 'b/d']
+    assert score.braces('{a,{b,c}}x') == ['ax', 'bx', 'cx']
+    assert score.braces('plain') == ['plain']
+    assert score.braces('{only}') == ['{only}']
+
+
+def test_glob_replay_unions_brace_alternatives(tree):
+    assert score.agent_files(dict(kind='glob', pattern='web/*.{ts,tsx}', paths=[''],
+                                  ignore_case=False), tree) == ['web/app.ts', 'web/app.tsx']
+
+
+def test_a_stalled_replay_is_its_own_drop(tree, monkeypatch):
+    def slow(*args, **kw):
+        raise score.subprocess.TimeoutExpired(args, kw.get('timeout'))
+    monkeypatch.setattr(score.subprocess, 'run', slow)
+    kept, dropped = score.score_task(
+        [dict(grep('validate_token', paths=['py']), labels=['py/src/a.py'])], tree, Bench())
+    assert kept == [] and dropped == {'the replay timed out': 1}

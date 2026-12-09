@@ -13,38 +13,38 @@ questions instead.
 
 ## Results
 
-108 searches from 63 runs (73 distinct), scored against the files the agent
+111 searches from 63 runs (76 distinct), scored against the files the agent
 edited next. Full tables, by kind, model, task and arm, are in
 `results/scorecard.md`.
 
 | Engine | Recall@1 | Recall@10 | MRR |
 | --- | ---: | ---: | ---: |
-| Agent's own tool, replayed (`rg -l`, globs) | 0.29 | 0.63 | 0.43 |
-| `codecite search`, the same words | **0.40** | **0.84** | **0.54** |
-| History benchmark's grep ranking, the same words | 0.21 | 0.81 | 0.38 |
+| Agent's own tool, replayed (`rg -l`, globs) | 0.28 | 0.61 | 0.41 |
+| `codecite search`, the same words | **0.40** | **0.85** | **0.54** |
+| History benchmark's grep ranking, the same words | 0.22 | 0.80 | 0.38 |
 
-- **codecite ranked the edited file higher than the agent's own tool on 55
+- **codecite ranked the edited file higher than the agent's own tool on 58
   searches and lower on 16** (22 tied with both in the top 10, 15 neither).
-  Against the grep ranking: 59 to 29.
-- **The agent's tool lists the file somewhere 73% of the time** (median 6
-  files), but in path order, so it is first in 29%. codecite puts it in the
-  top 10 in 84% and first in 40%.
-- **Baseline arm alone** (64 searches): codecite 0.84 Recall@10, the agent's
-  tool 0.58, the grep ranking 0.80. Counting each distinct search once (73):
-  0.82, 0.58 and 0.77, with Recall@1 close (0.33, 0.32, 0.25).
+  Against the grep ranking: 61 to 29.
+- **The agent's tool lists the file somewhere 71% of the time** (median 6
+  files), but in path order, so it is first in 28%. codecite puts it in the
+  top 10 in 85% and first in 40%.
+- **Baseline arm alone** (65 searches): codecite 0.85 Recall@10, the agent's
+  tool 0.57, the grep ranking 0.78. Counting each distinct search once (76):
+  0.83, 0.55 and 0.76, with Recall@1 close (0.33, 0.30, 0.25).
 - **Where the agent's tool wins:** Claude Code's Grep tool (29 searches),
   aimed at a directory with a precise regex, puts the file first in 59%
-  against codecite's 38%, at equal Recall@10 (0.86 against 0.90). And on
-  the Terraform task (39 searches) codecite never ranks the file first
-  (Recall@1 0.00, Recall@10 0.67), where the agent's tool does in 28%.
+  against codecite's 38%, at about the same Recall@10 (0.86 against 0.90).
+  And on the Terraform task (40 searches) codecite never ranks the file
+  first (Recall@1 0.00, Recall@10 0.70), where the agent's tool does in 28%.
 - **Reads** (201) aren't searches: 71% of the files the agents read were ones
   they went on to edit.
 
 How far this goes:
 
-- **Small and Haiku-heavy.** 90 of the 108 searches are Haiku's; Sonnet made
-  8 and Opus 10 that survived the filters below. Repeats across epochs weigh the pooled rows; the
-  distinct row removes them.
+- **Small and Haiku-heavy.** 93 of the 111 searches are Haiku's; Sonnet made
+  8 and Opus 10 that survived the filters below. Repeats across epochs weigh
+  the pooled rows; the distinct row removes them.
 - **The label is noisy.** An agent searches for callers, examples and tests
   as well as for the file it will edit, so no engine can reach 1.
 - **Not like for like on scope.** The agent's tool searches where the agent
@@ -54,6 +54,9 @@ How far this goes:
 - **The agent's rank is path order.** Claude Code orders Grep and Glob by
   modification time, which the replay can't reproduce; "listed at all" is
   the measure that ignores order.
+- **Cut commands.** The store keeps 300 characters of each call, and 575
+  Bash calls were cut inside their command. Their searches are dropped, so
+  agents that search with long command lines are under-counted.
 - Four repositories, all the owner's, at six base commits.
 
 ## What was replayed
@@ -78,34 +81,50 @@ commit, and `spec-questions` edits nothing.
 `git grep` and `find -name` in a Bash call (which is how the agents mostly
 searched: 2,090 Bash calls against 101 Grep and 5 Glob). A grep after a pipe
 that names no file filters another command's output and is skipped; a `cd`
-carries to later commands. Its label is every file the agent edited after it
+carries to later commands, and one that leaves the project makes the
+relative paths after it unknown. Its label is every file the agent edited after it
 in the same run. Dropped, and counted per task in `results/<task>-dropped.json`:
 
 - searches after the run's last edit (no label);
 - searches whose every path is a file: the agent already knew the file and
   looked inside it;
-- searches naming a path not in the tree: a shell variable (`$D/descope`,
-  the Go module cache) or a working directory the replay lost;
+- searches naming a path not in the tree: one the replay's cwd tracking got
+  wrong;
+- searches outside the project (161, counted in `sources.json`): an absolute
+  path elsewhere, a shell variable (`$D/descope`, the Go module cache), the
+  home directory, or a relative path after a `cd` that left the project or a
+  cut command that may have moved the cwd;
 - searches whose edited files are all new at the base commit;
 - searches with no word to search with (a regex of punctuation alone);
-- patterns rg can't compile, Globs reaching outside the tree (`..`, an
-  absolute pattern), and labels codecite-bench can't read as a file (a `#`,
-  or a lowercase root name without an extension such as `justfile`): none
-  in these logs;
+- inverted greps (`-v`, grep's `-L`, `--files-without-match`), counted in
+  `sources.json` (none here);
+- patterns rg can't compile, replays past 60 seconds, Globs reaching outside
+  the tree (`..`, an absolute pattern), and labels codecite-bench can't read
+  as a file (a `#`, or a lowercase root name without an extension such as
+  `justfile`): none in these logs;
 - a Grep or Glob whose input was cut at the store's 300 characters, since the
-  cut may have taken its path, glob or type (none here), and the last search
-  of a cut Bash command (51 commands; `sources.json` counts them as
-  `truncated`).
+  cut may have taken its path, glob or type (none here; `truncated`), and
+  every search of a Bash call cut inside its command (575 calls;
+  `truncated_bash`). A Bash call cut after its command keeps all its
+  searches.
 
-A grep without `-r` skips a directory it is given, so the replay passes rg
-only its file arguments, and a redirection's target (`2>&1`, `&>/dev/null`)
-is never read as a path.
+Not searches, so neither kept nor counted: `rg --files`, `rg --type-list`,
+and a grep or rg reading its patterns from a file (`-f`).
+
+The replay follows the call: a grep without `-r` skips a directory it is
+given, so rg gets only its file arguments; `--include` and `-g` become rg
+globs and `--exclude`, `--exclude-dir` negated ones; rg's `-T` and
+`--type-not` pass through; grep, git grep and find read dotfiles, so rg gets
+`--hidden`, as it does for rg's own `--hidden`, `-.` and `-uu`, and for Claude
+Code's Grep, which is assumed to read them too. A Glob's braces
+(`*.{ts,tsx}`) are expanded. A redirection's target (`2>&1`, `&>/dev/null`)
+is never read as a path, and a backslash line continuation joins its lines.
 
 **Engines.** All three see the repository at the task's base commit.
 
 | Engine | What it gets | Ranking |
 | --- | --- | --- |
-| Agent's tool | The call as made: `rg -l` with its pattern, paths, globs, type, case and word options (a grep's basic regex converted); a Glob from its path; a find's `-name`; a Read's file | None: files in path order. Claude Code's Grep and Glob sort by modification time, which a fresh checkout doesn't keep, so the rank is where the agent would meet the file reading the list |
+| Agent's tool | The call as made: `rg -l` with its pattern, paths, globs, excludes, types, case, word and hidden-file options (a grep's basic regex converted); a Glob from its path, braces expanded; a find's `-name`; a Read's file | None: files in path order. Claude Code's Grep and Glob sort by modification time, which a fresh checkout doesn't keep, so the rank is where the agent would meet the file reading the list |
 | `codecite search` | The intent's words: a regex's escapes and punctuation, and a path's or glob's separators, become spaces | BM25 over chunks, one result per file (`codecite-bench`, as the history benchmark) |
 | Grep ranking | The same words | The history benchmark's baseline: files by how many of the words they hold (`codecite-bench --grep`) |
 

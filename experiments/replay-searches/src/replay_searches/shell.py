@@ -32,10 +32,17 @@ SHORT_VALUED = {
 
 
 def relative(path, cwd):
-    """`path` as the agent named it, from `cwd` (relative to the root), made
-    relative to the project root: '' for the root, None outside it."""
+    """`path` as the agent named it, from `cwd` (relative to the root, or None
+    when outside it or unknown), made relative to the project root: '' for the
+    root, None outside it or when it can't be known."""
+    if '$' in path or path.startswith('~'):
+        # A shell variable or the home directory: not the project, or unknown.
+        return None
     if path.startswith('/'):
         full = posixpath.normpath(path)
+    elif cwd is None:
+        # The working directory is outside the project, or was lost.
+        return None
     else:
         full = posixpath.normpath(posixpath.join(ROOT, cwd, path))
     if full == ROOT:
@@ -68,7 +75,9 @@ def split(command):
     when it can't be split (unbalanced quotes, a here-document)."""
     if '<<' in command:
         return None
-    lexer = shlex.shlex(command.replace('\n', ' ; '), posix=True, punctuation_chars=';&|()<>')
+    # A backslash line continuation joins its lines; any other newline ends a command.
+    command = command.replace('\\\n', ' ').replace('\n', ' ; ')
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=';&|()<>')
     lexer.whitespace_split = True
     try:
         tokens = list(lexer)
@@ -103,14 +112,23 @@ def strip_env(words):
     return words
 
 
+# What a grep call can be instead of a search: these are counted when dropped.
+INVERTED = 'inverted or files-without-match'
+OUTSIDE = 'searched outside the project'
+
+
 def grep_intent(program, args, cwd, piped=False):
-    """The search a grep, rg or git grep call makes, or None. One that reads a
-    pipe (`piped`) and names no file filters text, so it makes none."""
+    """The search a grep, rg or git grep call makes; a drop reason (INVERTED,
+    OUTSIDE) for one that can't be replayed; or None when it is no search: it
+    reads a pipe (`piped`) and names no file, lists files (`rg --files`), or
+    takes its patterns from a file (`-f`)."""
     flavour = {'grep': 'bre', 'egrep': 'ere', 'fgrep': 'bre', 'rg': 'rust', 'git': 'bre'}[program]
     family = {'egrep': 'grep', 'fgrep': 'grep'}.get(program, program)
     fixed = program == 'fgrep'
-    ignore_case = word = recursive = False
-    patterns, globs, types, positional = [], [], [], []
+    ignore_case = word = recursive = inverted = no_pattern = False
+    # grep -r, git grep and find all read dotfiles; rg only when told to.
+    hidden, unrestricted = family != 'rg', 0
+    patterns, globs, types, types_not, positional = [], [], [], [], []
     i, ended = 0, False
     while i < len(args):
         arg = args[i]
@@ -132,8 +150,18 @@ def grep_intent(program, args, cwd, piped=False):
                 patterns.append(value)
             elif name in {'--include', '--glob', '--iglob'}:
                 globs.append(value)
+            elif name in {'--exclude', '--exclude-dir'}:
+                globs.append('!' + value)
             elif name == '--type':
                 types.append(value)
+            elif name == '--type-not':
+                types_not.append(value)
+            elif name in {'--file', '--files', '--type-list'}:
+                no_pattern = True
+            elif name in {'--invert-match', '--files-without-match'}:
+                inverted = True
+            elif name == '--hidden':
+                hidden = True
             elif name == '--ignore-case':
                 ignore_case = True
             elif name == '--word-regexp':
@@ -161,10 +189,14 @@ def grep_intent(program, args, cwd, piped=False):
                     i += 1
                 if flag == 'e':
                     patterns.append(value)
+                elif flag == 'f':
+                    no_pattern = True
                 elif flag == 'g' and family == 'rg':
                     globs.append(value)
                 elif flag == 't' and family == 'rg':
                     types.append(value)
+                elif flag == 'T' and family == 'rg':
+                    types_not.append(value)
                 break
             if flag == 'i':
                 ignore_case = True
@@ -178,6 +210,15 @@ def grep_intent(program, args, cwd, piped=False):
                 flavour = 'pcre'
             elif flag in 'rR':
                 recursive = True
+            elif flag == 'v' or (flag == 'L' and family != 'rg'):
+                # rg's -L follows links; grep's lists the files that don't match.
+                inverted = True
+            elif flag == 'u' and family == 'rg':
+                unrestricted += 1
+            elif flag == '.' and family == 'rg':
+                hidden = True
+    if no_pattern:
+        return None
     if not patterns:
         if not positional:
             return None
@@ -188,14 +229,17 @@ def grep_intent(program, args, cwd, piped=False):
         if piped or (family == 'grep' and not recursive):
             return None
         positional = ['.']
+    if inverted:
+        return INVERTED
     paths = [relative(p, cwd) for p in positional]
     paths = [p for p in paths if p is not None]
     if not paths:
-        return None
+        return OUTSIDE
     # rg and git grep always recurse; grep only with -r, else it skips directories.
     return dict(kind='bash-grep', pattern=patterns[0], paths=paths, ignore_case=ignore_case,
                 word=word, fixed=fixed, flavour=flavour, globs=globs, types=types,
-                recursive=recursive or family != 'grep')
+                types_not=types_not, recursive=recursive or family != 'grep',
+                hidden=hidden or unrestricted >= 2)
 
 
 def find_intent(args, cwd):
@@ -218,13 +262,14 @@ def find_intent(args, cwd):
     paths = [relative(p, cwd) for p in roots or ['.']]
     paths = [p for p in paths if p is not None]
     if not paths:
-        return None
+        return OUTSIDE
     return dict(kind='bash-find', pattern=pattern, paths=paths, ignore_case=ignore_case)
 
 
-def searches(command, cwd):
+def searches(command, cwd, lost=None):
     """The searches one Bash command makes, and the working directory (relative to
-    the root) it leaves."""
+    the root; None once it leaves the project or can't be known) it leaves.
+    Searches that can't be replayed are counted by reason in `lost`."""
     commands = split(command)
     if commands is None:
         return [], cwd
@@ -235,9 +280,9 @@ def searches(command, cwd):
             continue
         program = posixpath.basename(words[0])
         if program == 'cd':
-            target = relative(words[1], cwd) if len(words) > 1 else ''
-            if target is not None:
-                cwd = target
+            # `cd` alone goes home, `cd -` back to a directory not tracked here.
+            target = words[1] if len(words) > 1 and words[1] != '-' else '~'
+            cwd = relative(target, cwd)
             continue
         if program == 'git' and len(words) > 1 and words[1] == 'grep':
             intent = grep_intent('git', words[2:], cwd, piped)
@@ -247,6 +292,9 @@ def searches(command, cwd):
             intent = find_intent(words[1:], cwd)
         else:
             continue
-        if intent is not None:
+        if isinstance(intent, str):
+            if lost is not None:
+                lost[intent] += 1
+        elif intent is not None:
             found.append(intent)
     return found, cwd

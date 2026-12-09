@@ -27,3 +27,9 @@ def test_scorecard_pools_searches_apart_from_reads(tmp_path):
     assert '| 1.00 | 3 |' in card
     assert "| agent's tool (rg) | 2 | 1 | 0 | 0 |" in card
     assert '| read | 1 |' in card
+
+
+def test_grouped_sorts_none_after_strings():
+    rows = [dict(arm=None), dict(arm='baseline'), dict(arm='assist')]
+    assert [k for k, _ in report.grouped(rows, lambda r: r['arm'])] == [
+        'assist', 'baseline', None]
