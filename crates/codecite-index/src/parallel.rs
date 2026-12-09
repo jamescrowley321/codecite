@@ -27,8 +27,8 @@ pub(crate) struct Window {
 /// consume through `i` fit in `window` (by count, and by `weight`), or `i`
 /// is the next one to consume, so memory stays bounded however far one slow
 /// item holds the consumer up. The first error `consume` returns stops the
-/// workers and is returned; a panic in a worker stops the others and is
-/// raised again here.
+/// workers and is returned; a panic in a worker or in `consume` stops the
+/// others and is raised again here.
 pub(crate) fn ordered<'a, T, S, R, E>(
     items: &'a [T],
     workers: Vec<S>,
@@ -103,10 +103,12 @@ where
             }
             Ok(())
         };
+        // Wakes the workers waiting for room once the consumer is done,
+        // whether it returned or panicked, so the scope's join never waits
+        // on them; dropping the receiver fails the sends of those working.
+        let stop = Stop(&gate);
         let outcome = run();
-        // Wakes the workers waiting for room, and fails the sends of those
-        // still working, so the scope's join below doesn't wait on them.
-        gate.stop();
+        drop(stop);
         drop(receiver);
         for handle in handles {
             if let Err(panic) = handle.join() {
@@ -161,6 +163,16 @@ impl Gate {
         self.stopped.store(true, Ordering::Relaxed);
         drop(guard);
         self.moved.notify_all();
+    }
+}
+
+/// Stops the run when dropped: the consumer's guard, which a panic in
+/// `consume` drops too.
+struct Stop<'a>(&'a Gate);
+
+impl Drop for Stop<'_> {
+    fn drop(&mut self) {
+        self.0.stop();
     }
 }
 
@@ -311,6 +323,26 @@ mod tests {
         assert_eq!(consumed, [0, 1, 2, 3, 4]);
         // The window kept the workers from running far past the error.
         assert!(worked.load(Ordering::Relaxed) < 100);
+    }
+
+    #[test]
+    #[should_panic(expected = "consumer failed")]
+    fn a_consumer_panic_is_raised_and_does_not_hang() {
+        let items: Vec<u64> = (0..1_000).collect();
+        let _ = ordered(
+            &items,
+            vec![(); 4],
+            Window {
+                items: 4,
+                weight: u64::MAX,
+            },
+            |_| 1,
+            |(), n| *n,
+            |_, n| {
+                assert!(n != 10, "consumer failed");
+                Ok::<_, ()>(())
+            },
+        );
     }
 
     #[test]
