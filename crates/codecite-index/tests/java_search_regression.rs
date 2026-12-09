@@ -98,6 +98,7 @@ fn exact_class_search_returns_declaration_among_short_same_file_matches() {
             only: None,
             limit: 10,
             allow_stale: false,
+            dense: None,
         })
         .unwrap();
     assert!(

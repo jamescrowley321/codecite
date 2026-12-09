@@ -306,7 +306,18 @@ fn post_tool_use(
         None => String::new(),
     };
     let store = Store::open_corpus(data_dir, &name)?;
-    let block = assist::run(&store, &name, tool, &search, &output, MAX_ASSIST_BYTES)?;
+    let model = crate::project_dirs()
+        .ok()
+        .and_then(|dirs| crate::query_model(&dirs, crate::ModelAccess::cache_only()));
+    let block = assist::run(
+        &store,
+        &name,
+        tool,
+        &search,
+        &output,
+        MAX_ASSIST_BYTES,
+        model.as_deref(),
+    )?;
     if block.is_empty() {
         return Ok(None);
     }

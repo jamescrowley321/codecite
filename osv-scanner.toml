@@ -1,0 +1,5 @@
+# OSV-Scanner's exceptions, kept in step with deny.toml's [advisories] ignore.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0436"
+reason = "paste is unmaintained, not vulnerable: a proc macro gemm uses at build time, reached only through candle (codecite-embed, the opt-in embeddings feature); no maintained candle release drops it"

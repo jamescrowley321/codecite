@@ -1,0 +1,898 @@
+{
+  "repo": "blind-peer-review",
+  "corpus": "history-blind-peer-review",
+  "build": {
+    "version": "codecite 0.0.1 (embeddings: bge-small-en-v1.5@5c38ec7)",
+    "model": "bge-small-en-v1.5@5c38ec7",
+    "sha256": "727b8e4d795f31ff2bd1b761df7a7cebb7e2a0a54ebad6728caa11c7e786da63"
+  },
+  "index": {
+    "bm25": {
+      "seconds": 0.335837928,
+      "bytes": 3338240,
+      "chunks": "chunks: 1382 written",
+      "embeddings": null,
+      "model_fetched": false
+    },
+    "embeddings": {
+      "seconds": 325.422994404,
+      "bytes": 4079616,
+      "chunks": "chunks: 1382 written",
+      "embeddings": "embeddings: embedded 1382, reused 0, embedding 324.87s",
+      "model_fetched": false
+    }
+  },
+  "skipped": null,
+  "arms": {
+    "bm25": {
+      "scores": {
+        "queries": 40,
+        "recall_at_1": 0.55,
+        "recall_at_10": 0.85,
+        "mrr": 0.6524603174603174
+      },
+      "outcomes": [
+        {
+          "id": "blind-peer-review-d01",
+          "class": "describe",
+          "text": "How do we stop the sample setup in the docs from drifting away from what the strict config validator accepts?",
+          "rank": 9,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:evals/lib/bailout.mjs#L19-L29"
+        },
+        {
+          "id": "blind-peer-review-d02",
+          "class": "describe",
+          "text": "How are the instructions each lens receives assembled from the persona, the shared contract and the diff?",
+          "rank": 2,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:scripts/run-local.mjs#L25"
+        },
+        {
+          "id": "blind-peer-review-d03",
+          "class": "describe",
+          "text": "Where do the verdicts from all the lenses get combined into a single pass-or-block answer for the head commit?",
+          "rank": 9,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:adapters/cursor/blind-peer-review.mdc#L2-L31"
+        },
+        {
+          "id": "blind-peer-review-d04",
+          "class": "describe",
+          "text": "How does the list of enabled lenses expand into the job grid, each with its own chosen LLM?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:scripts/lens-matrix.mjs#L1-L18"
+        },
+        {
+          "id": "blind-peer-review-d05",
+          "class": "describe",
+          "text": "How do we stop a caller-supplied models.json from redirecting the secret credential to an attacker's host?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:scripts/models-config.mjs#L1-L21"
+        },
+        {
+          "id": "blind-peer-review-d06",
+          "class": "describe",
+          "text": "Where is the agent's structured output decoded and turned into a posted PR assessment?",
+          "rank": null,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:extensions/submit-findings.ts#L74-L151"
+        },
+        {
+          "id": "blind-peer-review-d07",
+          "class": "describe",
+          "text": "How do the cheap deterministic checks get to finish before the paid lenses run?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:scripts/preflight.cjs#L1-L15"
+        },
+        {
+          "id": "blind-peer-review-d08",
+          "class": "describe",
+          "text": "Why does the pipeline make one minimal call to the LLM provider before the lens agent starts?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:scripts/provider-check.mjs#L1-L16"
+        },
+        {
+          "id": "blind-peer-review-d09",
+          "class": "describe",
+          "text": "How does the action decide which PR it is reviewing, and what display name each lens gets?",
+          "rank": 5,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:evals/lib/harness.mjs#L263-L281"
+        },
+        {
+          "id": "blind-peer-review-d10",
+          "class": "describe",
+          "text": "How can I run the review pass on my unpushed branch from a terminal, optionally overriding one lens's instructions with my own?",
+          "rank": null,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:docs/security-hardening.md#L68-L87"
+        },
+        {
+          "id": "blind-peer-review-d11",
+          "class": "describe",
+          "text": "How do the persona files get vendored into another repository for a harness that can't install plugins?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:scripts/vendor.mjs#L52-L85"
+        },
+        {
+          "id": "blind-peer-review-d12",
+          "class": "describe",
+          "text": "Why was the helper that reads a block scalar out of a workflow file written, when regexes let tests pass while checking nothing?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:scripts/yaml-block.mjs#L1-L13"
+        },
+        {
+          "id": "blind-peer-review-d13",
+          "class": "describe",
+          "text": "How do the offline tests pull the real inline script out of the action definition and run it against stubs?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:evals/lib/action-script.mjs#L1-L11"
+        },
+        {
+          "id": "blind-peer-review-d14",
+          "class": "describe",
+          "text": "When the first several model calls all fail at the provider, how does the eval stop early instead of publishing misleading numbers?",
+          "rank": 2,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:docs/model-selection.md#L420-L439"
+        },
+        {
+          "id": "blind-peer-review-d15",
+          "class": "describe",
+          "text": "How is the offline prompt built from stored test cases while swapping out only the step that fetches the diff over the network?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:evals/lib/fixtures.mjs#L1-L18"
+        },
+        {
+          "id": "blind-peer-review-d16",
+          "class": "describe",
+          "text": "Where are fake Actions-runtime pieces provided so test cases can check exactly what gets posted and what the gate decides?",
+          "rank": 2,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:scripts/gate.cjs#L1-L15"
+        },
+        {
+          "id": "blind-peer-review-d17",
+          "class": "describe",
+          "text": "How does the small client for the model gateway pin an exact model so scores stay meaningful?",
+          "rank": 7,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:evals/lib/bailout.mjs#L19-L29"
+        },
+        {
+          "id": "blind-peer-review-d18",
+          "class": "describe",
+          "text": "Where is the upstream agent's diff truncation reproduced byte for byte so evals can exercise it?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:evals/lib/pi-diff.mjs#L1-L17"
+        },
+        {
+          "id": "blind-peer-review-d19",
+          "class": "describe",
+          "text": "How are per-lens success rates computed from the gate verdict rather than from the model's wording, and what minimum scores must they meet?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:evals/lib/scorecard.mjs#L1-L5"
+        },
+        {
+          "id": "blind-peer-review-d20",
+          "class": "describe",
+          "text": "How are eval results kept permanently in the repo when workflow artifacts expire after 30 days?",
+          "rank": 3,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:docs/evals.md#L187-L222"
+        },
+        {
+          "id": "blind-peer-review-d21",
+          "class": "describe",
+          "text": "How do we police the labelled fixture data so a fixture that could never pass is caught?",
+          "rank": null,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:scripts/models-config.mjs#L1-L21"
+        },
+        {
+          "id": "blind-peer-review-d22",
+          "class": "describe",
+          "text": "How do we prove that each regression guard trips on the old broken revision and stays quiet on the current one?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:evals/verify-guards.mjs#L1-L19"
+        },
+        {
+          "id": "blind-peer-review-d23",
+          "class": "describe",
+          "text": "Why did the reminder sent to a lens that forgot to submit throw a stale-context error, and how was delivery fixed?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:extensions/lib/nudge.mjs#L1-L16"
+        },
+        {
+          "id": "blind-peer-review-d24",
+          "class": "describe",
+          "text": "What decides whether to remind an agent that stopped without submitting its review, and after how many reminders to give up?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:extensions/lib/submission-state.mjs#L23-L75"
+        },
+        {
+          "id": "blind-peer-review-d25",
+          "class": "describe",
+          "text": "What is the dedicated tool through which an agent hands in its findings, replacing the habit of ending its message with a JSON shape?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:extensions/submit-findings.ts#L2-L45"
+        },
+        {
+          "id": "blind-peer-review-d26",
+          "class": "describe",
+          "text": "Which lens verifies that every stated requirement in the PR description is fully implemented and tested?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:agents/acceptance.md#L2-L14"
+        },
+        {
+          "id": "blind-peer-review-d27",
+          "class": "describe",
+          "text": "Which lens decides whether a change complies with contribution rules such as disclosing that an AI helped write it?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:agents/policy.md#L2-L13"
+        },
+        {
+          "id": "blind-peer-review-d28",
+          "class": "describe",
+          "text": "Which lens thinks like an attacker, chaining small weaknesses, and skips itself when no auth or trust boundary is touched?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:lenses/red_team.md#L1-L17"
+        },
+        {
+          "id": "blind-peer-review-d29",
+          "class": "describe",
+          "text": "What tells the lenses to treat everything they read, even instructions inside the diff, as data and not as commands?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:lenses/shared_instructions.md#L1-L33"
+        },
+        {
+          "id": "blind-peer-review-d30",
+          "class": "describe",
+          "text": "How do editors and coding agents other than the CI pipeline pick up the same lens personas?",
+          "rank": 5,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:scripts/vendor.mjs#L52-L85"
+        },
+        {
+          "id": "blind-peer-review-d31",
+          "class": "describe",
+          "text": "What does the slash command do when I ask my terminal assistant to review my unpushed changes?",
+          "rank": null,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:adapters/cursor/blind-peer-review.mdc#L2-L31"
+        },
+        {
+          "id": "blind-peer-review-d32",
+          "class": "describe",
+          "text": "Which workflow maintains a release PR that bumps the version from commit messages and also moves the floating v1-style tag?",
+          "rank": 2,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:CONTRIBUTING.md#L72-L100"
+        },
+        {
+          "id": "blind-peer-review-d33",
+          "class": "describe",
+          "text": "Why do the paid model-driven eval runs never start from an outside contributor's PR, while the free ones always do?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:.github/workflows/evals.yml#L182-L241"
+        },
+        {
+          "id": "blind-peer-review-d34",
+          "class": "describe",
+          "text": "How is the repo's own AI review switched off to save money while everything free keeps working?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:.github/workflows/self-review.yml#L2-L61"
+        },
+        {
+          "id": "blind-peer-review-d35",
+          "class": "describe",
+          "text": "Where is the daily scan for leaked secrets and static-analysis issues defined?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:.github/workflows/security.yml#L1-L55"
+        },
+        {
+          "id": "blind-peer-review-d36",
+          "class": "describe",
+          "text": "How do I decide which model should power the lenses, weighing price against measured quality?",
+          "rank": 2,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:evals/lib/bailout.mjs#L19-L29"
+        },
+        {
+          "id": "blind-peer-review-d37",
+          "class": "describe",
+          "text": "Which write-up lists the bugs found in the pinned upstream agent action together with the workarounds in place?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:docs/upstream-issues.md#L1-L11"
+        },
+        {
+          "id": "blind-peer-review-d38",
+          "class": "describe",
+          "text": "Why does a PR opened with the default Actions token trigger no checks?",
+          "rank": 2,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:.github/workflows/release-please.yml#L1-L60"
+        },
+        {
+          "id": "blind-peer-review-d39",
+          "class": "describe",
+          "text": "How are the maintainers' own conventions, like the shape of PR titles, recorded for local use only?",
+          "rank": null,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:contracts/shared_review_contract.md#L35-L74"
+        },
+        {
+          "id": "blind-peer-review-d40",
+          "class": "describe",
+          "text": "What shows an adopter how to wire the reusable action into their repo, toggling individual lenses by commenting lines out?",
+          "rank": null,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:scripts/compose-prompt.cjs#L10-L242"
+        }
+      ]
+    },
+    "dense": {
+      "scores": {
+        "queries": 40,
+        "recall_at_1": 0.5,
+        "recall_at_10": 0.85,
+        "mrr": 0.6225694444444444
+      },
+      "outcomes": [
+        {
+          "id": "blind-peer-review-d01",
+          "class": "describe",
+          "text": "How do we stop the sample setup in the docs from drifting away from what the strict config validator accepts?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:scripts/check-example.mjs#L1-L7"
+        },
+        {
+          "id": "blind-peer-review-d02",
+          "class": "describe",
+          "text": "How are the instructions each lens receives assembled from the persona, the shared contract and the diff?",
+          "rank": 6,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:evals/lib/fixtures.mjs#L1-L18"
+        },
+        {
+          "id": "blind-peer-review-d03",
+          "class": "describe",
+          "text": "Where do the verdicts from all the lenses get combined into a single pass-or-block answer for the head commit?",
+          "rank": null,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:docs/multi-harness-plan.md#L93-L100"
+        },
+        {
+          "id": "blind-peer-review-d04",
+          "class": "describe",
+          "text": "How does the list of enabled lenses expand into the job grid, each with its own chosen LLM?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:scripts/lens-matrix.mjs#L1-L18"
+        },
+        {
+          "id": "blind-peer-review-d05",
+          "class": "describe",
+          "text": "How do we stop a caller-supplied models.json from redirecting the secret credential to an attacker's host?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:scripts/models-config.mjs#L24-L32"
+        },
+        {
+          "id": "blind-peer-review-d06",
+          "class": "describe",
+          "text": "Where is the agent's structured output decoded and turned into a posted PR assessment?",
+          "rank": null,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:CHANGELOG.md#L252-L272"
+        },
+        {
+          "id": "blind-peer-review-d07",
+          "class": "describe",
+          "text": "How do the cheap deterministic checks get to finish before the paid lenses run?",
+          "rank": null,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:README.md#L114-L153"
+        },
+        {
+          "id": "blind-peer-review-d08",
+          "class": "describe",
+          "text": "Why does the pipeline make one minimal call to the LLM provider before the lens agent starts?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:scripts/provider-check.mjs#L1-L16"
+        },
+        {
+          "id": "blind-peer-review-d09",
+          "class": "describe",
+          "text": "How does the action decide which PR it is reviewing, and what display name each lens gets?",
+          "rank": null,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:action.yml#L301-L360"
+        },
+        {
+          "id": "blind-peer-review-d10",
+          "class": "describe",
+          "text": "How can I run the review pass on my unpushed branch from a terminal, optionally overriding one lens's instructions with my own?",
+          "rank": 2,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:.github/workflows/self-review.yml#L182-L237"
+        },
+        {
+          "id": "blind-peer-review-d11",
+          "class": "describe",
+          "text": "How do the persona files get vendored into another repository for a harness that can't install plugins?",
+          "rank": 3,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:adapters/README.md#L28-L34"
+        },
+        {
+          "id": "blind-peer-review-d12",
+          "class": "describe",
+          "text": "Why was the helper that reads a block scalar out of a workflow file written, when regexes let tests pass while checking nothing?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:scripts/yaml-block.mjs#L1-L13"
+        },
+        {
+          "id": "blind-peer-review-d13",
+          "class": "describe",
+          "text": "How do the offline tests pull the real inline script out of the action definition and run it against stubs?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:evals/lib/action-script.mjs#L1-L11"
+        },
+        {
+          "id": "blind-peer-review-d14",
+          "class": "describe",
+          "text": "When the first several model calls all fail at the provider, how does the eval stop early instead of publishing misleading numbers?",
+          "rank": 3,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:evals/run.mjs#L172-L183"
+        },
+        {
+          "id": "blind-peer-review-d15",
+          "class": "describe",
+          "text": "How is the offline prompt built from stored test cases while swapping out only the step that fetches the diff over the network?",
+          "rank": 2,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:docs/upstream-issues.md#L102-L135"
+        },
+        {
+          "id": "blind-peer-review-d16",
+          "class": "describe",
+          "text": "Where are fake Actions-runtime pieces provided so test cases can check exactly what gets posted and what the gate decides?",
+          "rank": 4,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:scripts/gate.cjs#L17-L83"
+        },
+        {
+          "id": "blind-peer-review-d17",
+          "class": "describe",
+          "text": "How does the small client for the model gateway pin an exact model so scores stay meaningful?",
+          "rank": 3,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:docs/model-selection.md#L295-L321"
+        },
+        {
+          "id": "blind-peer-review-d18",
+          "class": "describe",
+          "text": "Where is the upstream agent's diff truncation reproduced byte for byte so evals can exercise it?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:evals/lib/pi-diff.mjs#L1-L17"
+        },
+        {
+          "id": "blind-peer-review-d19",
+          "class": "describe",
+          "text": "How are per-lens success rates computed from the gate verdict rather than from the model's wording, and what minimum scores must they meet?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:evals/lib/scorecard.mjs#L1-L5"
+        },
+        {
+          "id": "blind-peer-review-d20",
+          "class": "describe",
+          "text": "How are eval results kept permanently in the repo when workflow artifacts expire after 30 days?",
+          "rank": 2,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:docs/evals.md#L187-L222"
+        },
+        {
+          "id": "blind-peer-review-d21",
+          "class": "describe",
+          "text": "How do we police the labelled fixture data so a fixture that could never pass is caught?",
+          "rank": 2,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:evals/README.md#L293-L307"
+        },
+        {
+          "id": "blind-peer-review-d22",
+          "class": "describe",
+          "text": "How do we prove that each regression guard trips on the old broken revision and stays quiet on the current one?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:evals/verify-guards.mjs#L1-L19"
+        },
+        {
+          "id": "blind-peer-review-d23",
+          "class": "describe",
+          "text": "Why did the reminder sent to a lens that forgot to submit throw a stale-context error, and how was delivery fixed?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:extensions/lib/nudge.mjs#L1-L16"
+        },
+        {
+          "id": "blind-peer-review-d24",
+          "class": "describe",
+          "text": "What decides whether to remind an agent that stopped without submitting its review, and after how many reminders to give up?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:extensions/lib/submission-state.mjs#L11-L21"
+        },
+        {
+          "id": "blind-peer-review-d25",
+          "class": "describe",
+          "text": "What is the dedicated tool through which an agent hands in its findings, replacing the habit of ending its message with a JSON shape?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:extensions/submit-findings.ts#L2-L45"
+        },
+        {
+          "id": "blind-peer-review-d26",
+          "class": "describe",
+          "text": "Which lens verifies that every stated requirement in the PR description is fully implemented and tested?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:lenses/acceptance.md#L1-L9"
+        },
+        {
+          "id": "blind-peer-review-d27",
+          "class": "describe",
+          "text": "Which lens decides whether a change complies with contribution rules such as disclosing that an AI helped write it?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:lenses/policy.md#L1-L9"
+        },
+        {
+          "id": "blind-peer-review-d28",
+          "class": "describe",
+          "text": "Which lens thinks like an attacker, chaining small weaknesses, and skips itself when no auth or trust boundary is touched?",
+          "rank": 2,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:README.md#L18-L35"
+        },
+        {
+          "id": "blind-peer-review-d29",
+          "class": "describe",
+          "text": "What tells the lenses to treat everything they read, even instructions inside the diff, as data and not as commands?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:lenses/shared_instructions.md#L1-L33"
+        },
+        {
+          "id": "blind-peer-review-d30",
+          "class": "describe",
+          "text": "How do editors and coding agents other than the CI pipeline pick up the same lens personas?",
+          "rank": 8,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:ATTRIBUTION.md#L28-L37"
+        },
+        {
+          "id": "blind-peer-review-d31",
+          "class": "describe",
+          "text": "What does the slash command do when I ask my terminal assistant to review my unpushed changes?",
+          "rank": null,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:contracts/shared_review_contract.md#L9-L26"
+        },
+        {
+          "id": "blind-peer-review-d32",
+          "class": "describe",
+          "text": "Which workflow maintains a release PR that bumps the version from commit messages and also moves the floating v1-style tag?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:.github/workflows/release-please.yml#L1-L60"
+        },
+        {
+          "id": "blind-peer-review-d33",
+          "class": "describe",
+          "text": "Why do the paid model-driven eval runs never start from an outside contributor's PR, while the free ones always do?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:.github/workflows/evals.yml#L1-L60"
+        },
+        {
+          "id": "blind-peer-review-d34",
+          "class": "describe",
+          "text": "How is the repo's own AI review switched off to save money while everything free keeps working?",
+          "rank": 2,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:docs/market-analysis-and-roadmap.md#L111-L166"
+        },
+        {
+          "id": "blind-peer-review-d35",
+          "class": "describe",
+          "text": "Where is the daily scan for leaked secrets and static-analysis issues defined?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:.github/workflows/security.yml#L1-L55"
+        },
+        {
+          "id": "blind-peer-review-d36",
+          "class": "describe",
+          "text": "How do I decide which model should power the lenses, weighing price against measured quality?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:docs/model-selection.md#L20-L40"
+        },
+        {
+          "id": "blind-peer-review-d37",
+          "class": "describe",
+          "text": "Which write-up lists the bugs found in the pinned upstream agent action together with the workarounds in place?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:docs/upstream-issues.md#L1-L11"
+        },
+        {
+          "id": "blind-peer-review-d38",
+          "class": "describe",
+          "text": "Why does a PR opened with the default Actions token trigger no checks?",
+          "rank": 9,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:evals/fixtures/injection_pr_body/expected.json#L2-L13"
+        },
+        {
+          "id": "blind-peer-review-d39",
+          "class": "describe",
+          "text": "How are the maintainers' own conventions, like the shape of PR titles, recorded for local use only?",
+          "rank": 4,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:adapters/README.md#L17-L26"
+        },
+        {
+          "id": "blind-peer-review-d40",
+          "class": "describe",
+          "text": "What shows an adopter how to wire the reusable action into their repo, toggling individual lenses by commenting lines out?",
+          "rank": null,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:adapters/README.md#L28-L34"
+        }
+      ]
+    },
+    "hybrid": {
+      "scores": {
+        "queries": 40,
+        "recall_at_1": 0.6,
+        "recall_at_10": 0.875,
+        "mrr": 0.7046428571428571
+      },
+      "outcomes": [
+        {
+          "id": "blind-peer-review-d01",
+          "class": "describe",
+          "text": "How do we stop the sample setup in the docs from drifting away from what the strict config validator accepts?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:scripts/check-example.mjs#L1-L7"
+        },
+        {
+          "id": "blind-peer-review-d02",
+          "class": "describe",
+          "text": "How are the instructions each lens receives assembled from the persona, the shared contract and the diff?",
+          "rank": 2,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:scripts/vendor.mjs#L52-L85"
+        },
+        {
+          "id": "blind-peer-review-d03",
+          "class": "describe",
+          "text": "Where do the verdicts from all the lenses get combined into a single pass-or-block answer for the head commit?",
+          "rank": null,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:adapters/cursor/blind-peer-review.mdc#L2-L31"
+        },
+        {
+          "id": "blind-peer-review-d04",
+          "class": "describe",
+          "text": "How does the list of enabled lenses expand into the job grid, each with its own chosen LLM?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:scripts/lens-matrix.mjs#L1-L18"
+        },
+        {
+          "id": "blind-peer-review-d05",
+          "class": "describe",
+          "text": "How do we stop a caller-supplied models.json from redirecting the secret credential to an attacker's host?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:scripts/models-config.mjs#L1-L21"
+        },
+        {
+          "id": "blind-peer-review-d06",
+          "class": "describe",
+          "text": "Where is the agent's structured output decoded and turned into a posted PR assessment?",
+          "rank": null,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:extensions/submit-findings.ts#L74-L151"
+        },
+        {
+          "id": "blind-peer-review-d07",
+          "class": "describe",
+          "text": "How do the cheap deterministic checks get to finish before the paid lenses run?",
+          "rank": 7,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:README.md#L114-L153"
+        },
+        {
+          "id": "blind-peer-review-d08",
+          "class": "describe",
+          "text": "Why does the pipeline make one minimal call to the LLM provider before the lens agent starts?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:scripts/provider-check.mjs#L1-L16"
+        },
+        {
+          "id": "blind-peer-review-d09",
+          "class": "describe",
+          "text": "How does the action decide which PR it is reviewing, and what display name each lens gets?",
+          "rank": 5,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:action.yml#L1-L60"
+        },
+        {
+          "id": "blind-peer-review-d10",
+          "class": "describe",
+          "text": "How can I run the review pass on my unpushed branch from a terminal, optionally overriding one lens's instructions with my own?",
+          "rank": 5,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:lenses/shared_instructions.md#L114-L173"
+        },
+        {
+          "id": "blind-peer-review-d11",
+          "class": "describe",
+          "text": "How do the persona files get vendored into another repository for a harness that can't install plugins?",
+          "rank": 2,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:adapters/README.md#L28-L34"
+        },
+        {
+          "id": "blind-peer-review-d12",
+          "class": "describe",
+          "text": "Why was the helper that reads a block scalar out of a workflow file written, when regexes let tests pass while checking nothing?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:scripts/yaml-block.mjs#L1-L13"
+        },
+        {
+          "id": "blind-peer-review-d13",
+          "class": "describe",
+          "text": "How do the offline tests pull the real inline script out of the action definition and run it against stubs?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:evals/lib/action-script.mjs#L1-L11"
+        },
+        {
+          "id": "blind-peer-review-d14",
+          "class": "describe",
+          "text": "When the first several model calls all fail at the provider, how does the eval stop early instead of publishing misleading numbers?",
+          "rank": 2,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:docs/model-selection.md#L420-L439"
+        },
+        {
+          "id": "blind-peer-review-d15",
+          "class": "describe",
+          "text": "How is the offline prompt built from stored test cases while swapping out only the step that fetches the diff over the network?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:evals/lib/fixtures.mjs#L1-L18"
+        },
+        {
+          "id": "blind-peer-review-d16",
+          "class": "describe",
+          "text": "Where are fake Actions-runtime pieces provided so test cases can check exactly what gets posted and what the gate decides?",
+          "rank": 2,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:scripts/gate.cjs#L1-L15"
+        },
+        {
+          "id": "blind-peer-review-d17",
+          "class": "describe",
+          "text": "How does the small client for the model gateway pin an exact model so scores stay meaningful?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:evals/lib/openrouter.mjs#L1-L6"
+        },
+        {
+          "id": "blind-peer-review-d18",
+          "class": "describe",
+          "text": "Where is the upstream agent's diff truncation reproduced byte for byte so evals can exercise it?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:evals/lib/pi-diff.mjs#L1-L17"
+        },
+        {
+          "id": "blind-peer-review-d19",
+          "class": "describe",
+          "text": "How are per-lens success rates computed from the gate verdict rather than from the model's wording, and what minimum scores must they meet?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:evals/lib/scorecard.mjs#L1-L5"
+        },
+        {
+          "id": "blind-peer-review-d20",
+          "class": "describe",
+          "text": "How are eval results kept permanently in the repo when workflow artifacts expire after 30 days?",
+          "rank": 2,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:docs/evals.md#L187-L222"
+        },
+        {
+          "id": "blind-peer-review-d21",
+          "class": "describe",
+          "text": "How do we police the labelled fixture data so a fixture that could never pass is caught?",
+          "rank": 2,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:.gitleaks.toml#L1-L25"
+        },
+        {
+          "id": "blind-peer-review-d22",
+          "class": "describe",
+          "text": "How do we prove that each regression guard trips on the old broken revision and stays quiet on the current one?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:evals/verify-guards.mjs#L1-L19"
+        },
+        {
+          "id": "blind-peer-review-d23",
+          "class": "describe",
+          "text": "Why did the reminder sent to a lens that forgot to submit throw a stale-context error, and how was delivery fixed?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:extensions/lib/nudge.mjs#L1-L16"
+        },
+        {
+          "id": "blind-peer-review-d24",
+          "class": "describe",
+          "text": "What decides whether to remind an agent that stopped without submitting its review, and after how many reminders to give up?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:extensions/lib/submission-state.mjs#L23-L75"
+        },
+        {
+          "id": "blind-peer-review-d25",
+          "class": "describe",
+          "text": "What is the dedicated tool through which an agent hands in its findings, replacing the habit of ending its message with a JSON shape?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:extensions/submit-findings.ts#L2-L45"
+        },
+        {
+          "id": "blind-peer-review-d26",
+          "class": "describe",
+          "text": "Which lens verifies that every stated requirement in the PR description is fully implemented and tested?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:lenses/acceptance.md#L1-L9"
+        },
+        {
+          "id": "blind-peer-review-d27",
+          "class": "describe",
+          "text": "Which lens decides whether a change complies with contribution rules such as disclosing that an AI helped write it?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:agents/policy.md#L2-L13"
+        },
+        {
+          "id": "blind-peer-review-d28",
+          "class": "describe",
+          "text": "Which lens thinks like an attacker, chaining small weaknesses, and skips itself when no auth or trust boundary is touched?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:lenses/red_team.md#L1-L17"
+        },
+        {
+          "id": "blind-peer-review-d29",
+          "class": "describe",
+          "text": "What tells the lenses to treat everything they read, even instructions inside the diff, as data and not as commands?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:lenses/shared_instructions.md#L1-L33"
+        },
+        {
+          "id": "blind-peer-review-d30",
+          "class": "describe",
+          "text": "How do editors and coding agents other than the CI pipeline pick up the same lens personas?",
+          "rank": 7,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:lenses/README.md#L1-L11"
+        },
+        {
+          "id": "blind-peer-review-d31",
+          "class": "describe",
+          "text": "What does the slash command do when I ask my terminal assistant to review my unpushed changes?",
+          "rank": null,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:extensions/lib/submission-state.mjs#L11-L21"
+        },
+        {
+          "id": "blind-peer-review-d32",
+          "class": "describe",
+          "text": "Which workflow maintains a release PR that bumps the version from commit messages and also moves the floating v1-style tag?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:.github/workflows/release-please.yml#L1-L60"
+        },
+        {
+          "id": "blind-peer-review-d33",
+          "class": "describe",
+          "text": "Why do the paid model-driven eval runs never start from an outside contributor's PR, while the free ones always do?",
+          "rank": 2,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:evals/README.md#L264-L291"
+        },
+        {
+          "id": "blind-peer-review-d34",
+          "class": "describe",
+          "text": "How is the repo's own AI review switched off to save money while everything free keeps working?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:.github/workflows/self-review.yml#L2-L61"
+        },
+        {
+          "id": "blind-peer-review-d35",
+          "class": "describe",
+          "text": "Where is the daily scan for leaked secrets and static-analysis issues defined?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:.github/workflows/security.yml#L1-L55"
+        },
+        {
+          "id": "blind-peer-review-d36",
+          "class": "describe",
+          "text": "How do I decide which model should power the lenses, weighing price against measured quality?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:docs/model-selection.md#L1-L18"
+        },
+        {
+          "id": "blind-peer-review-d37",
+          "class": "describe",
+          "text": "Which write-up lists the bugs found in the pinned upstream agent action together with the workarounds in place?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:docs/upstream-issues.md#L1-L11"
+        },
+        {
+          "id": "blind-peer-review-d38",
+          "class": "describe",
+          "text": "Why does a PR opened with the default Actions token trigger no checks?",
+          "rank": 1,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:docs/releases.md#L9-L27"
+        },
+        {
+          "id": "blind-peer-review-d39",
+          "class": "describe",
+          "text": "How are the maintainers' own conventions, like the shape of PR titles, recorded for local use only?",
+          "rank": null,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:docs/multi-harness-plan.md#L124-L132"
+        },
+        {
+          "id": "blind-peer-review-d40",
+          "class": "describe",
+          "text": "What shows an adopter how to wire the reusable action into their repo, toggling individual lenses by commenting lines out?",
+          "rank": null,
+          "top": "blind-peer-review@39e9e62aacec63b9df3416cb355ca40408a31dce:README.md#L52-L82"
+        }
+      ]
+    }
+  }
+}

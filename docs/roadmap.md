@@ -99,8 +99,9 @@ above, in no fixed order.
   Spec features beyond the move into their own crate. Comes forward once
   the general-purpose goals above land.
 - **[Parked](https://github.com/jamescrowley321/codecite/milestone/12).**
-  Work set aside and kept, such as embeddings and hybrid retrieval (#95) and
-  ranking the answer first for descriptive queries (#372). An issue comes
+  Work set aside and kept, such as ranking the answer first for descriptive
+  queries (#372); the opt-in embedding index of #95 is described under M9
+  below. An issue comes
   back into a milestone when a benchmark or daily use shows it is needed.
 
 ## Dropped, and why
@@ -117,7 +118,11 @@ The 2026-11-28 replan closed these milestones:
 - **[M9 Embeddings and hybrid ranking](https://github.com/jamescrowley321/codecite/milestone/9).**
   It had no issues. Search by name already ranks the answer first, and for
   specs, an agent rewriting its query into spec terms found more than any
-  embedding. The exploration is parked in #95.
+  embedding. Hybrid ranking came back as an opt-in, experimental index
+  (#95): it wins on queries that describe a behaviour without naming it
+  (describe benchmark Recall@10 0.77 to 0.80), and whether it becomes the
+  default turns on its cost, about 0.25 s per fresh search process to load
+  the model.
 - **[M10 Remote MCP with OIDC](https://github.com/jamescrowley321/codecite/milestone/10).**
   A hosted, multi-user server is out of scope. codecite stays a local
   binary, and its MCP server runs over stdio.

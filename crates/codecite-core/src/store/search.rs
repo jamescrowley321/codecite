@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::read::byte_prefix;
 use super::{Store, stored_role};
-use crate::{Error, Result, Role, text_terms};
+use crate::{Error, Result, Retrieval, Role, text_terms};
 
 /// The most lines of a chunk a result's snippet holds. Agents read the
 /// rest through its citation.
@@ -58,6 +58,18 @@ const PRECUT_FACTOR: u32 = 20;
 /// would build a lookup cubic in their number. Past this many it scores
 /// every match instead, as it did before the pre-cut.
 const MAX_PRECUT_NAMES: usize = 8;
+
+/// How many of BM25's results, in its final order, go into the fusion.
+const FUSE_BM25: u32 = 50;
+
+/// How many of the dense ranking's best chunks go into the fusion.
+const FUSE_DENSE: usize = 200;
+
+/// The `k` of reciprocal rank fusion: how slowly a rank's share falls.
+const RRF_K: f64 = 60.0;
+
+/// The weight of the dense ranking's share in the fusion; BM25's is 1.
+const RRF_DENSE_WEIGHT: f64 = 0.5;
 
 /// Phase 1's answer: chunk IDs and their scores, best first.
 type Ranked = Vec<(i64, f64)>;
@@ -107,6 +119,16 @@ pub struct SearchQuery<'a> {
     pub limit: u32,
     /// Search an index older than its maximum age instead of refusing it.
     pub allow_stale: bool,
+    /// The query's vector, which fuses a dense ranking with BM25's
+    /// ([`rrf`]) against the vectors of the model the corpus records
+    /// ([`Store::embeddings_model`]). Without it, or when the corpus
+    /// records no model, search is BM25 alone.
+    ///
+    /// The caller must embed the query with that recorded model: search
+    /// checks only each vector's length, so a vector from another model of
+    /// the same width ranks by meaningless dot products. Prefer
+    /// [`Store::search_with_model`], which checks the model and sets it.
+    pub dense: Option<&'a [i8]>,
 }
 
 /// The results of a search, best first: what `codecite search --json`
@@ -145,7 +167,9 @@ pub struct SearchResult {
     pub role: &'static str,
     /// The ranking score, higher first: BM25 times the role's weight, times
     /// a boost when the query names the chunk's symbol. Results of every
-    /// kind come in this one order.
+    /// kind come in this one order. When the search fuses a dense ranking
+    /// (a corpus with embeddings), it is the fused score ([`rrf`]) instead,
+    /// a small number on another scale.
     pub score: f64,
     /// When the chunk's source was last indexed.
     pub indexed_at: String,
@@ -165,6 +189,68 @@ pub struct SearchResult {
     /// pinned citations: `diff` shows how they differ.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub older_versions: Option<Vec<String>>,
+}
+
+/// Reciprocal rank fusion of two rankings of chunk IDs, best first.
+///
+/// Each ID scores `1/(k + r_bm25) + w/(k + r_dense)`, its ranks counted
+/// from 1, with a ranking it is missing from adding nothing, so every ID of
+/// either list is kept. Ties go to the better BM25 rank, then the better
+/// dense rank: both lists already break their own ties by citation.
+pub fn rrf(bm25: &[i64], dense: &[i64], k: f64, w: f64) -> Vec<i64> {
+    rrf_scored(bm25, dense, k, w)
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// [`rrf`] with each ID's fused score. An ID listed twice in one ranking
+/// counts at its first rank.
+fn rrf_scored(bm25: &[i64], dense: &[i64], k: f64, w: f64) -> Vec<(i64, f64)> {
+    // Each ID's rank in BM25's list and in the dense one, counted from 1.
+    let mut ranks: HashMap<i64, (Option<usize>, Option<usize>)> = HashMap::new();
+    for (i, &id) in bm25.iter().enumerate() {
+        ranks.entry(id).or_default().0.get_or_insert(i + 1);
+    }
+    for (i, &id) in dense.iter().enumerate() {
+        ranks.entry(id).or_default().1.get_or_insert(i + 1);
+    }
+    let share = |rank: Option<usize>, weight: f64| rank.map_or(0.0, |r| weight / (k + r as f64));
+    let mut fused: Vec<(i64, f64, usize, usize)> = ranks
+        .into_iter()
+        .map(|(id, (b, d))| {
+            let score = share(b, 1.0) + share(d, w);
+            (id, score, b.unwrap_or(usize::MAX), d.unwrap_or(usize::MAX))
+        })
+        .collect();
+    fused.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.2.cmp(&b.2)).then(a.3.cmp(&b.3)));
+    fused
+        .into_iter()
+        .map(|(id, score, _, _)| (id, score))
+        .collect()
+}
+
+/// The dot product of two int8 vectors of the same length, one stored as
+/// bytes: each byte is an `i8` reinterpreted as a `u8`.
+fn dot_bytes(stored: &[u8], query: &[i8]) -> i32 {
+    stored
+        .iter()
+        .zip(query)
+        .map(|(&x, &y)| i32::from(x as i8) * i32::from(y))
+        .sum()
+}
+
+/// A chunk on the dense ranking's shortlist: better is greater, by the dot
+/// product, then by citation as BM25's ties are (source, path, lines), then
+/// by ID.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct DenseHit {
+    dot: i32,
+    source: std::cmp::Reverse<String>,
+    path: std::cmp::Reverse<String>,
+    start: std::cmp::Reverse<u32>,
+    end: std::cmp::Reverse<u32>,
+    id: std::cmp::Reverse<i64>,
 }
 
 /// When a corpus was indexed, and whether that is too long ago.
@@ -242,6 +328,10 @@ impl Store {
     /// written, without stemming, and with every term. `query.only` narrows
     /// the search to specs or to everything else.
     ///
+    /// With `query.dense` set and a model recorded for the corpus, the
+    /// ranking is fused with a dense one over that model's vectors
+    /// ([`Store::search_with_model`] sets it).
+    ///
     /// A query with no letter or digit is [`Error::EmptyQuery`]. An index
     /// older than its maximum age is [`Error::StaleIndex`] unless
     /// `query.allow_stale` is set.
@@ -249,9 +339,207 @@ impl Store {
         let fts = fts_query(query.text).ok_or(Error::EmptyQuery)?;
         self.check_fresh(query.allow_stale)?;
         let names = self.boosted_names(query.text)?;
-        let mut results = self.ranked(&fts, &names, query)?;
+        let model = match query.dense {
+            Some(_) => self.dense_model()?,
+            None => None,
+        };
+        let mut results = match (query.dense, model) {
+            (Some(vector), Some(model)) => self.fused(&fts, &names, query, vector, &model)?,
+            _ => self.ranked(&fts, &names, query)?,
+        };
         self.add_older_versions(results.iter_mut().filter(|r| r.role == "spec"))?;
         Ok(results)
+    }
+
+    /// Searches the corpus the way it records it is ranked
+    /// ([`Store::retrieval`], set from the manifest's `retrieval`).
+    ///
+    /// A `bm25` corpus is searched as [`Store::search`] does. A `hybrid`
+    /// one fuses the dense ranking with BM25's, and a `dense` one ranks by
+    /// the dense ranking alone, when `model` is the one the corpus records
+    /// it was embedded with and the corpus holds vectors for it: only then
+    /// is the query embedded, which may load the model. Otherwise, as with
+    /// no `model` (a build without the `embeddings` feature), the search
+    /// is BM25's alone, and so is one whose query the model fails to
+    /// embed.
+    pub fn search_with_model(
+        &self,
+        query: &SearchQuery<'_>,
+        model: Option<&dyn crate::EmbedQuery>,
+    ) -> Result<Vec<SearchResult>> {
+        let mode = self.retrieval()?;
+        let Some(model) = model.filter(|_| mode.embeds()) else {
+            return self.search(query);
+        };
+        let id = model.model_id();
+        if self.dense_model()?.as_deref() != Some(id) || !self.has_embeddings(id)? {
+            return self.search(query);
+        }
+        // What `search` refuses, it refuses before the model is loaded.
+        fts_query(query.text).ok_or(Error::EmptyQuery)?;
+        self.check_fresh(query.allow_stale)?;
+        let Ok(vector) = model.embed_query(query.text) else {
+            return self.search(query);
+        };
+        match mode {
+            Retrieval::Dense => self.dense_search(query, &vector, id),
+            _ => self.search(&SearchQuery {
+                dense: Some(&vector),
+                ..*query
+            }),
+        }
+    }
+
+    /// The dense ranking alone, for a `dense` corpus: the best
+    /// `query.limit` current chunks passing `query`'s filters by the dot
+    /// product of their `model` vectors with `vector`, each scored
+    /// `1 / (RRF_K + rank)`, rank from 1. A chunk with no vector is left
+    /// out.
+    fn dense_search(
+        &self,
+        query: &SearchQuery<'_>,
+        vector: &[i8],
+        model: &str,
+    ) -> Result<Vec<SearchResult>> {
+        let snapshot = self.conn.unchecked_transaction()?;
+        let mut results = self
+            .dense_ranked(vector, model, query)?
+            .into_iter()
+            .take(query.limit as usize)
+            .enumerate()
+            .map(|(i, chunk)| self.ranked_result(chunk, 1.0 / (RRF_K + (i + 1) as f64)))
+            .collect::<Result<Vec<_>>>()?;
+        snapshot.finish()?;
+        self.add_older_versions(results.iter_mut().filter(|r| r.role == "spec"))?;
+        Ok(results)
+    }
+
+    /// How search ranks the corpus, as `meta`'s `retrieval` records it: set
+    /// by an index run from its manifest's `retrieval`, beside the model
+    /// ([`Store::embeddings_model`]). A corpus with no record is BM25's,
+    /// unless it records a model: one embedded before the mode was
+    /// recorded, which fused, so it is hybrid. A value this build doesn't
+    /// know reads as BM25.
+    pub fn retrieval(&self) -> Result<Retrieval> {
+        let recorded: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'retrieval'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(match recorded {
+            Some(name) => Retrieval::from_name(&name).unwrap_or_default(),
+            None if self.embeddings_model()?.is_some() => Retrieval::Hybrid,
+            None => Retrieval::Bm25,
+        })
+    }
+
+    /// Records how search ranks the corpus ([`Store::retrieval`]).
+    pub fn set_retrieval(&self, mode: Retrieval) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('retrieval', ?1)",
+            [mode.as_str()],
+        )?;
+        Ok(())
+    }
+
+    /// The model whose vectors the dense ranking reads: the one the corpus
+    /// records, when its schema has the chunk hashes the ranking joins on
+    /// (a file at an older, read-compatible schema has none).
+    fn dense_model(&self) -> Result<Option<String>> {
+        if self.schema_version()? < super::EMBED_HASH_VERSION {
+            return Ok(None);
+        }
+        self.embeddings_model()
+    }
+
+    /// The best `query.limit` chunks by the fusion of BM25's ranking and
+    /// the dense one ([`rrf`]): BM25's first [`FUSE_BM25`] in its final
+    /// order (role weights and name boosts applied), and the
+    /// [`FUSE_DENSE`] chunks whose `model` vectors are nearest `vector`
+    /// among the current chunks `query`'s filters keep, fused with
+    /// [`RRF_K`] and [`RRF_DENSE_WEIGHT`]. Each result's score is its
+    /// fused one. With no chunk on the dense side, the search is BM25's.
+    fn fused(
+        &self,
+        fts: &str,
+        names: &[String],
+        query: &SearchQuery<'_>,
+        vector: &[i8],
+        model: &str,
+    ) -> Result<Vec<SearchResult>> {
+        let snapshot = self.conn.unchecked_transaction()?;
+        let dense = self.dense_ranked(vector, model, query)?;
+        let scored = if dense.is_empty() {
+            self.rank(fts, names, query, precut_size(query))?.0
+        } else {
+            let deep = SearchQuery {
+                limit: query.limit.max(FUSE_BM25),
+                ..*query
+            };
+            let (bm25, _) = self.rank(fts, names, &deep, precut_size(&deep))?;
+            let bm25: Vec<i64> = bm25.into_iter().map(|(id, _)| id).collect();
+            let mut fused = rrf_scored(&bm25, &dense, RRF_K, RRF_DENSE_WEIGHT);
+            fused.truncate(query.limit as usize);
+            fused
+        };
+        let results = scored
+            .into_iter()
+            .map(|(id, score)| self.ranked_result(id, score))
+            .collect();
+        snapshot.finish()?;
+        results
+    }
+
+    /// The dense ranking: the [`FUSE_DENSE`] current chunks passing
+    /// `query`'s filters whose `model` vector has the largest dot product
+    /// with `vector`, best first, in one pass over [`DENSE`]. A chunk with
+    /// no vector, or one of another length, is left out.
+    fn dense_ranked(
+        &self,
+        vector: &[i8],
+        model: &str,
+        query: &SearchQuery<'_>,
+    ) -> Result<Vec<i64>> {
+        use std::cmp::Reverse;
+        let mut stmt = self.conn.prepare_cached(DENSE)?;
+        let only = query.only.map(|scope| scope == Scope::Spec);
+        let mut rows = stmt.query(params![model, query.language, query.path, only])?;
+        // The worst of the shortlist on top, to be dropped first.
+        let mut best: std::collections::BinaryHeap<Reverse<DenseHit>> =
+            std::collections::BinaryHeap::with_capacity(FUSE_DENSE + 1);
+        while let Some(row) = rows.next()? {
+            let rusqlite::types::ValueRef::Blob(stored) = row.get_ref(5)? else {
+                continue;
+            };
+            if stored.len() != vector.len() {
+                continue;
+            }
+            let dot = dot_bytes(stored, vector);
+            if best.len() == FUSE_DENSE && best.peek().is_some_and(|Reverse(worst)| dot < worst.dot)
+            {
+                continue;
+            }
+            best.push(Reverse(DenseHit {
+                dot,
+                source: Reverse(row.get(1)?),
+                path: Reverse(row.get(2)?),
+                start: Reverse(row.get(3)?),
+                end: Reverse(row.get(4)?),
+                id: Reverse(row.get(0)?),
+            }));
+            if best.len() > FUSE_DENSE {
+                best.pop();
+            }
+        }
+        // Ascending `Reverse` is best first.
+        Ok(best
+            .into_sorted_vec()
+            .into_iter()
+            .map(|Reverse(hit)| hit.id.0)
+            .collect())
     }
 
     /// The best `query.limit` chunks that `chunk_fts` matches for `fts`,
@@ -647,6 +935,24 @@ macro_rules! rank_sql {
     };
 }
 
+/// The dense ranking's candidates: every current chunk that `?2`
+/// (language), `?3` (path glob) and `?4` (only specs, or none) keep, as
+/// phase 1's statements filter them, with its source, path and lines for
+/// ties and model `?1`'s vector for the text it was embedded as, which its
+/// stored `embed_sha256` names. A chunk with no stored hash, or no vector
+/// under it, is not a candidate. `CROSS JOIN` keeps the vectors the inner
+/// loop, looked up by primary key: the scan is over the filtered chunks,
+/// never over the vectors, and reads no text.
+const DENSE: &str = "SELECT c.id, s.name, d.path, c.start_line, c.end_line, e.vector
+     FROM chunk c
+     JOIN document d ON d.id = c.document_id
+     JOIN source s ON s.id = d.source_id
+     CROSS JOIN embedding e ON e.chunk_sha256 = c.embed_sha256 AND e.model = ?1
+     WHERE s.is_current
+       AND (?2 IS NULL OR d.language = ?2)
+       AND (?3 IS NULL OR d.path GLOB ?3)
+       AND (?4 IS NULL OR (d.role = 'spec') = ?4)";
+
 /// When no names can be boosted, rank without probing the symbol table.
 /// Multiplying by 1.0 keeps the arithmetic identical to `RANK_BOOSTED`.
 /// Parameters use the same numbering as `RANK_BOOSTED`.
@@ -965,6 +1271,7 @@ mod tests {
             only: None,
             limit: 10,
             allow_stale: false,
+            dense: None,
         }
     }
 
@@ -2771,5 +3078,557 @@ mod tests {
         // Text within the budget is whole.
         let short = "é".repeat(MAX_SNIPPET_BYTES / 2);
         assert_eq!(snippet(&short), (short.clone(), false));
+    }
+
+    /// The model a test corpus is embedded with.
+    const TEST_MODEL: &str = "test-model@0000000";
+
+    /// The query vector the embedded corpus's tests search with.
+    const QUERY_VECTOR: [i8; 4] = [100, 0, 0, 0];
+
+    /// A corpus whose chunks hold 4-dimension vectors under [`TEST_MODEL`],
+    /// ordered by their dot product with [`QUERY_VECTOR`]: the old spec
+    /// version's step is nearest, then `web/delta.ts`, `src/gamma.rs`, the
+    /// current spec step and section, and `src/beta.rs`. `src/alpha.rs`
+    /// has no vector. Only `alpha` and `beta` say `widget`.
+    fn embedded() -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+        let app = store.upsert_source(&code_source("app")).unwrap();
+        let rust = |path, text, name| {
+            file(
+                path,
+                "rust",
+                false,
+                vec![chunk("function", (1, 1), text, Some(name))],
+            )
+        };
+        let docs = [
+            rust("src/alpha.rs", "fn alpha() { widget(); }", "alpha"),
+            rust(
+                "src/beta.rs",
+                "fn beta() { widget(); widget(); widget(); }",
+                "beta",
+            ),
+            rust("src/gamma.rs", "fn gamma() { sprocket(); }", "gamma"),
+            file(
+                "web/delta.ts",
+                "typescript",
+                false,
+                vec![chunk(
+                    "function",
+                    (1, 1),
+                    "function delta() { sprocket(); }",
+                    Some("delta"),
+                )],
+            ),
+        ];
+        for doc in &docs {
+            store.write_document(app, doc).unwrap();
+        }
+        let current = store.upsert_source(&spec_source(SHA256, true)).unwrap();
+        store
+            .write_document(current, &spec("The jti MUST be unique."))
+            .unwrap();
+        let old = "a".repeat(64);
+        let older = store.upsert_source(&spec_source(&old, false)).unwrap();
+        let old_step = "The jti MUST be unique, said the old one.";
+        store.write_document(older, &spec(old_step)).unwrap();
+        store.set_indexed_at(30).unwrap();
+
+        let vector_for = |input: &str| -> Option<Vec<i8>> {
+            let near = |x: i8, y: i8| Some(vec![x, y, 0, 0]);
+            if input.starts_with("web/delta.ts") {
+                near(120, 10)
+            } else if input.starts_with("src/gamma.rs") {
+                near(110, 0)
+            } else if input.starts_with("rfc9449\nThe jti") {
+                near(100, 0)
+            } else if input.starts_with("rfc9449 Checking") {
+                near(90, 0)
+            } else if input.starts_with("src/beta.rs") {
+                near(10, 0)
+            } else {
+                None
+            }
+        };
+        let chunks = store.chunks_to_embed().unwrap();
+        let hashes: Vec<(i64, [u8; 32])> = chunks.iter().map(|(id, h, _)| (*id, *h)).collect();
+        store.set_embed_hashes(&hashes).unwrap();
+        let mut rows: Vec<([u8; 32], Vec<i8>)> = chunks
+            .into_iter()
+            .filter_map(|(_, hash, input)| vector_for(&input).map(|v| (hash, v)))
+            .collect();
+        assert_eq!(rows.len(), 5, "every chunk but alpha's has a vector");
+        let old_input = super::super::embedding::embed_text("rfc9449", None, old_step);
+        rows.push((
+            super::super::embedding::text_hash(&old_input),
+            vec![127, 0, 0, 0],
+        ));
+        store.put_embeddings(TEST_MODEL, &rows).unwrap();
+        store.set_embeddings_model(Some(TEST_MODEL)).unwrap();
+        (dir, store)
+    }
+
+    /// A query model that hands back [`QUERY_VECTOR`], or fails, and counts
+    /// its calls.
+    struct FakeModel {
+        id: &'static str,
+        fail: bool,
+        calls: std::sync::atomic::AtomicUsize,
+    }
+
+    impl FakeModel {
+        fn new(id: &'static str) -> Self {
+            FakeModel {
+                id,
+                fail: false,
+                calls: std::sync::atomic::AtomicUsize::new(0),
+            }
+        }
+
+        fn calls(&self) -> usize {
+            self.calls.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    impl crate::EmbedQuery for FakeModel {
+        fn model_id(&self) -> &str {
+            self.id
+        }
+
+        fn embed_query(&self, _text: &str) -> Result<Vec<i8>> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if self.fail {
+                return Err(Error::Embed("the weights are corrupt".into()));
+            }
+            Ok(QUERY_VECTOR.to_vec())
+        }
+    }
+
+    fn dense_query(text: &str) -> SearchQuery<'_> {
+        SearchQuery {
+            dense: Some(&QUERY_VECTOR),
+            ..query(text)
+        }
+    }
+
+    fn cited(results: &[SearchResult]) -> Vec<&str> {
+        results.iter().map(|r| r.citation.as_str()).collect()
+    }
+
+    #[test]
+    fn the_dense_scan_reads_each_vector_by_its_key() {
+        let (_dir, store) = embedded();
+        let plan: Vec<String> = store
+            .conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {DENSE}"))
+            .unwrap()
+            .query_map(
+                params![TEST_MODEL, None::<&str>, None::<&str>, None::<bool>],
+                |row| row.get(3),
+            )
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        // It reads no text and hashes nothing: each chunk names its vector.
+        assert!(!DENSE.contains("text"), "{DENSE}");
+        assert!(!DENSE.contains("codecite_"), "{DENSE}");
+        // The chunks are the outer loop, and no step scans the vectors.
+        assert!(
+            plan.iter()
+                .any(|step| step.starts_with("SEARCH e USING PRIMARY KEY")),
+            "{plan:?}"
+        );
+        assert!(
+            !plan.iter().any(|step| step.starts_with("SCAN e")),
+            "{plan:?}"
+        );
+    }
+
+    #[test]
+    fn a_chunk_without_its_embed_hash_has_no_dense_rank() {
+        let (_dir, store) = embedded();
+        store
+            .conn
+            .execute(
+                "UPDATE chunk SET embed_sha256 = NULL
+                 WHERE document_id = (SELECT id FROM document WHERE path = 'web/delta.ts')",
+                [],
+            )
+            .unwrap();
+        let citations: Vec<String> = store
+            .search(&dense_query("nomatch"))
+            .unwrap()
+            .into_iter()
+            .map(|r| r.citation)
+            .collect();
+        assert_eq!(citations.len(), 4, "{citations:?}");
+        assert!(
+            !citations.iter().any(|c| c.contains("delta")),
+            "{citations:?}"
+        );
+
+        // A corpus embedded before chunks stored the hash: BM25 alone.
+        let plain = store.search(&query("widget sprocket")).unwrap();
+        store
+            .conn
+            .execute("UPDATE chunk SET embed_sha256 = NULL", [])
+            .unwrap();
+        assert_eq!(
+            store.search(&dense_query("widget sprocket")).unwrap(),
+            plain
+        );
+    }
+
+    #[test]
+    fn a_corpus_from_before_the_embed_hash_searches_by_bm25() {
+        let (dir, store) = embedded();
+        let plain = store.search(&query("widget sprocket")).unwrap();
+        drop(store);
+        // The file as schema 20 left it: vectors and a model record, but
+        // no `chunk.embed_sha256`. It is read-compatible, so queries open it.
+        let path = dir.path().join("demo.db");
+        let raw = rusqlite::Connection::open(&path).unwrap();
+        raw.execute_batch(
+            "ALTER TABLE chunk DROP COLUMN embed_sha256;
+             UPDATE meta SET value = '20' WHERE key = 'schema_version';",
+        )
+        .unwrap();
+        drop(raw);
+        let store = Store::open_read_only(&path).unwrap();
+        assert!(store.schema_warning().is_some());
+        let model = FakeModel::new(TEST_MODEL);
+        assert_eq!(
+            store
+                .search_with_model(&query("widget sprocket"), Some(&model))
+                .unwrap(),
+            plain
+        );
+        assert_eq!(model.calls(), 0, "the model isn't loaded for it");
+        assert_eq!(
+            store.search(&dense_query("widget sprocket")).unwrap(),
+            plain
+        );
+    }
+
+    #[test]
+    fn rrf_orders_by_fused_rank() {
+        // 1: 1/61 + 0.5/63, 3: 1/63 + 0.5/61, 2: 1/62, 4: 0.5/62.
+        assert_eq!(rrf(&[1, 2, 3], &[3, 4, 1], 60.0, 0.5), [1, 3, 2, 4]);
+        // A list alone keeps its order; nothing in either is dropped.
+        assert_eq!(rrf(&[5, 6], &[], 60.0, 0.5), [5, 6]);
+        assert_eq!(rrf(&[], &[7, 8], 60.0, 0.5), [7, 8]);
+        assert!(rrf(&[], &[], 60.0, 0.5).is_empty());
+        // The weight decides between a BM25 first and a dense first.
+        assert_eq!(rrf(&[1], &[2], 60.0, 0.5), [1, 2]);
+        assert_eq!(rrf(&[1], &[2], 60.0, 2.0), [2, 1]);
+        // k flattens the ranks: with a small k, BM25's first beats a chunk
+        // second in both lists; with a large one, it doesn't.
+        assert_eq!(rrf(&[1, 2], &[3, 2], 0.5, 0.5), [1, 2, 3]);
+        assert_eq!(rrf(&[1, 2], &[3, 2], 600.0, 0.5), [2, 1, 3]);
+    }
+
+    #[test]
+    fn without_a_query_vector_search_is_bm25_exactly() {
+        let (_dir, store) = embedded();
+        let fused = store.search(&dense_query("widget sprocket")).unwrap();
+        let plain = store.search(&query("widget sprocket")).unwrap();
+        assert_ne!(fused, plain, "the vector changes the ranking");
+        // The same corpus without its vectors and model record.
+        store.conn.execute("DELETE FROM embedding", []).unwrap();
+        store.set_embeddings_model(None).unwrap();
+        assert_eq!(store.search(&query("widget sprocket")).unwrap(), plain);
+        // A vector with no model recorded is ignored.
+        assert_eq!(
+            store.search(&dense_query("widget sprocket")).unwrap(),
+            plain
+        );
+    }
+
+    #[test]
+    fn chunks_without_vectors_still_rank_by_bm25() {
+        let (_dir, store) = embedded();
+        let results = store.search(&dense_query("widget")).unwrap();
+        let citations = cited(&results);
+        // alpha has no vector, and BM25 alone keeps it in the results.
+        assert!(
+            citations.iter().any(|c| c.contains(":src/alpha.rs#")),
+            "{citations:?}"
+        );
+        // beta, first in both rankings, comes first.
+        assert!(citations[0].contains(":src/beta.rs#"), "{citations:?}");
+        // The chunks the dense ranking adds come after.
+        assert!(
+            citations.iter().any(|c| c.contains(":web/delta.ts#")),
+            "{citations:?}"
+        );
+        assert!(
+            results.windows(2).all(|w| w[0].score >= w[1].score),
+            "{results:?}"
+        );
+    }
+
+    #[test]
+    fn dense_hits_obey_path_language_only_and_current_version() {
+        let (_dir, store) = embedded();
+        // `nomatch` matches no chunk's text, so every result is dense.
+        let all = store.search(&dense_query("nomatch")).unwrap();
+        assert_eq!(
+            cited(&all),
+            [
+                format!("app@{HEAD}:web/delta.ts#L1"),
+                format!("app@{HEAD}:src/gamma.rs#L1"),
+                "rfc9449@sha256:1a2b3c4d5e6f#section-4.3/step-2".to_owned(),
+                "rfc9449@sha256:1a2b3c4d5e6f#section-4.3".to_owned(),
+                format!("app@{HEAD}:src/beta.rs#L1"),
+            ],
+            "the old version's step is nearest, and never a result"
+        );
+        let rust = SearchQuery {
+            language: Some("rust"),
+            ..dense_query("nomatch")
+        };
+        assert_eq!(
+            cited(&store.search(&rust).unwrap()),
+            [
+                format!("app@{HEAD}:src/gamma.rs#L1"),
+                format!("app@{HEAD}:src/beta.rs#L1"),
+            ]
+        );
+        let web = SearchQuery {
+            path: Some("web/*"),
+            ..dense_query("nomatch")
+        };
+        assert_eq!(
+            cited(&store.search(&web).unwrap()),
+            [format!("app@{HEAD}:web/delta.ts#L1")]
+        );
+        let specs = SearchQuery {
+            only: Some(Scope::Spec),
+            ..dense_query("nomatch")
+        };
+        assert_eq!(
+            cited(&store.search(&specs).unwrap()),
+            [
+                "rfc9449@sha256:1a2b3c4d5e6f#section-4.3/step-2",
+                "rfc9449@sha256:1a2b3c4d5e6f#section-4.3",
+            ]
+        );
+        let code = SearchQuery {
+            only: Some(Scope::Code),
+            limit: 2,
+            ..dense_query("nomatch")
+        };
+        assert_eq!(
+            cited(&store.search(&code).unwrap()),
+            [
+                format!("app@{HEAD}:web/delta.ts#L1"),
+                format!("app@{HEAD}:src/gamma.rs#L1"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_vector_of_another_length_or_model_is_skipped() {
+        let (_dir, store) = embedded();
+        // gamma's vector gets a fifth dimension, and another model has a
+        // vector for every hash, nearer than any.
+        store
+            .conn
+            .execute(
+                "UPDATE embedding SET vector = vector || x'7f'
+                 WHERE vector = x'6e000000'",
+                [],
+            )
+            .unwrap();
+        store
+            .conn
+            .execute(
+                "INSERT INTO embedding (chunk_sha256, model, vector)
+                 SELECT chunk_sha256, 'old-model@1111111', x'7f7f7f7f' FROM embedding",
+                [],
+            )
+            .unwrap();
+        let results = store.search(&dense_query("nomatch")).unwrap();
+        let citations = cited(&results);
+        assert_eq!(citations.len(), 4, "{citations:?}");
+        assert!(
+            !citations.iter().any(|c| c.contains("gamma")),
+            "{citations:?}"
+        );
+    }
+
+    #[test]
+    fn search_with_model_fuses_only_for_the_corpus_model() {
+        let (_dir, store) = embedded();
+        let plain = store.search(&query("widget sprocket")).unwrap();
+        let fused = store.search(&dense_query("widget sprocket")).unwrap();
+        // No model: a build without the feature.
+        assert_eq!(
+            store
+                .search_with_model(&query("widget sprocket"), None)
+                .unwrap(),
+            plain
+        );
+        // The corpus's model: the query is embedded once and fused.
+        let model = FakeModel::new(TEST_MODEL);
+        assert_eq!(
+            store
+                .search_with_model(&query("widget sprocket"), Some(&model))
+                .unwrap(),
+            fused
+        );
+        assert_eq!(model.calls(), 1);
+        // Another model: never embedded, BM25 alone.
+        let other = FakeModel::new("other-model@2222222");
+        assert_eq!(
+            store
+                .search_with_model(&query("widget sprocket"), Some(&other))
+                .unwrap(),
+            plain
+        );
+        assert_eq!(other.calls(), 0);
+        // A model that fails to embed the query: BM25 alone.
+        let broken = FakeModel {
+            fail: true,
+            ..FakeModel::new(TEST_MODEL)
+        };
+        assert_eq!(
+            store
+                .search_with_model(&query("widget sprocket"), Some(&broken))
+                .unwrap(),
+            plain
+        );
+        // Embeddings switched off: the record goes, the vectors stay.
+        store.set_embeddings_model(None).unwrap();
+        assert_eq!(
+            store
+                .search_with_model(&query("widget sprocket"), Some(&model))
+                .unwrap(),
+            plain
+        );
+        assert_eq!(model.calls(), 1);
+        // Recorded, but with no vector for the model: BM25 alone.
+        store.set_embeddings_model(Some(TEST_MODEL)).unwrap();
+        store.conn.execute("DELETE FROM embedding", []).unwrap();
+        assert_eq!(
+            store
+                .search_with_model(&query("widget sprocket"), Some(&model))
+                .unwrap(),
+            plain
+        );
+        assert_eq!(model.calls(), 1);
+    }
+
+    #[test]
+    fn the_retrieval_record_is_set_and_read() {
+        // Embedded before the mode was recorded: it fused.
+        let (_dir, store) = embedded();
+        assert_eq!(store.retrieval().unwrap(), Retrieval::Hybrid);
+        store.set_embeddings_model(None).unwrap();
+        assert_eq!(store.retrieval().unwrap(), Retrieval::Bm25);
+        for mode in [Retrieval::Dense, Retrieval::Hybrid, Retrieval::Bm25] {
+            store.set_retrieval(mode).unwrap();
+            assert_eq!(store.retrieval().unwrap(), mode);
+        }
+        store
+            .conn
+            .execute(
+                "UPDATE meta SET value = 'sparse' WHERE key = 'retrieval'",
+                [],
+            )
+            .unwrap();
+        assert_eq!(store.retrieval().unwrap(), Retrieval::Bm25);
+    }
+
+    #[test]
+    fn a_dense_corpus_ranks_by_the_vectors_alone() {
+        let (_dir, store) = embedded();
+        store.set_retrieval(Retrieval::Dense).unwrap();
+        let model = FakeModel::new(TEST_MODEL);
+        // The query's words match chunks BM25 ranks, but the order is the
+        // dense one `nomatch` shows, with no BM25-only chunk in it.
+        let dense = store
+            .search_with_model(&query("widget sprocket"), Some(&model))
+            .unwrap();
+        let fused_by_nothing = store.search(&dense_query("nomatch")).unwrap();
+        assert_eq!(cited(&dense), cited(&fused_by_nothing));
+        assert!(
+            !cited(&dense).iter().any(|c| c.contains("alpha")),
+            "alpha has no vector: {dense:?}"
+        );
+        assert!(
+            dense.windows(2).all(|w| w[0].score > w[1].score),
+            "{dense:?}"
+        );
+        assert_eq!(model.calls(), 1);
+        // Filters and the limit hold as they do for search.
+        let rust = SearchQuery {
+            language: Some("rust"),
+            limit: 1,
+            ..query("widget")
+        };
+        assert_eq!(
+            cited(&store.search_with_model(&rust, Some(&model)).unwrap()),
+            [format!("app@{HEAD}:src/gamma.rs#L1")]
+        );
+        // A hybrid corpus fuses instead, and a bm25 one never embeds.
+        store.set_retrieval(Retrieval::Hybrid).unwrap();
+        let fused = store
+            .search_with_model(&query("widget sprocket"), Some(&model))
+            .unwrap();
+        assert_eq!(
+            fused,
+            store.search(&dense_query("widget sprocket")).unwrap()
+        );
+        assert_ne!(cited(&fused), cited(&dense));
+        store.set_retrieval(Retrieval::Bm25).unwrap();
+        let calls = model.calls();
+        assert_eq!(
+            store
+                .search_with_model(&query("widget sprocket"), Some(&model))
+                .unwrap(),
+            store.search(&query("widget sprocket")).unwrap()
+        );
+        assert_eq!(model.calls(), calls, "a bm25 corpus embedded the query");
+    }
+
+    #[test]
+    fn a_dense_corpus_without_its_vectors_falls_back_to_bm25() {
+        let (_dir, store) = embedded();
+        store.set_retrieval(Retrieval::Dense).unwrap();
+        let plain = store.search(&query("widget")).unwrap();
+        let other = FakeModel::new("other-model@2222222");
+        assert_eq!(
+            store
+                .search_with_model(&query("widget"), Some(&other))
+                .unwrap(),
+            plain
+        );
+        assert_eq!(other.calls(), 0);
+        let broken = FakeModel {
+            fail: true,
+            ..FakeModel::new(TEST_MODEL)
+        };
+        assert_eq!(
+            store
+                .search_with_model(&query("widget"), Some(&broken))
+                .unwrap(),
+            plain
+        );
+        assert_eq!(
+            store.search_with_model(&query("widget"), None).unwrap(),
+            plain
+        );
+        store.conn.execute("DELETE FROM embedding", []).unwrap();
+        let model = FakeModel::new(TEST_MODEL);
+        assert_eq!(
+            store
+                .search_with_model(&query("widget"), Some(&model))
+                .unwrap(),
+            plain
+        );
+        assert_eq!(model.calls(), 0);
     }
 }

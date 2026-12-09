@@ -25,6 +25,11 @@ pub enum Error {
     #[error("SQLite error")]
     Sqlite(#[from] rusqlite::Error),
 
+    /// An embedding model failed to embed a text: the error's source says
+    /// why.
+    #[error("embedding failed")]
+    Embed(#[source] Box<dyn std::error::Error + Send + Sync + 'static>),
+
     /// Rolling back a failed index run's transaction failed, and reopening
     /// the corpus to drop the transaction failed too.
     #[error(
@@ -382,6 +387,7 @@ impl Error {
             Error::LockFileUnusable { .. } => "lock_file_unusable",
             Error::RerunMarker { .. } => "rerun_marker",
             Error::Sqlite(_) => "sqlite",
+            Error::Embed(_) => "embed",
             Error::RollbackFailed { .. } => "rollback_failed",
             Error::SchemaTooNew { .. } => "schema_too_new",
             Error::InvalidCorpusName { .. } => "invalid_corpus_name",

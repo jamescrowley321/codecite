@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use codecite_core::{DEFAULT_MAX_AGE_DAYS, RoleGlobs, escape_controls, is_corpus_name};
+use codecite_core::{DEFAULT_MAX_AGE_DAYS, Retrieval, RoleGlobs, escape_controls, is_corpus_name};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -255,6 +255,7 @@ impl RepoCorpus {
         let manifest = Manifest {
             name: name.clone(),
             max_age_days: DEFAULT_MAX_AGE_DAYS,
+            retrieval: config.retrieval,
             sources: vec![Source::Local(LocalSource {
                 name: Some(name),
                 path: root.clone(),
@@ -335,6 +336,10 @@ pub struct RepoConfig {
     /// walk's default ([`crate::DEFAULT_MAX_FILE_SIZE`]).
     #[serde(default, deserialize_with = "crate::walk::deserialize_file_size")]
     pub max_file_size: Option<u64>,
+    /// How search ranks the corpus, as a manifest's `retrieval`: `bm25`
+    /// (the default), `hybrid` or `dense`.
+    #[serde(default)]
+    pub retrieval: Retrieval,
 }
 
 impl RepoConfig {
@@ -598,6 +603,7 @@ mod tests {
         assert_eq!(config.include, ["src/**"]);
         assert_eq!(config.exclude, ["vendor/**"]);
         assert_eq!(config.roles.test, Some(vec!["checks/**".to_owned()]));
+        assert_eq!(config.retrieval, Retrieval::Bm25);
         assert_eq!(read.as_deref(), Some(text));
     }
 
@@ -712,10 +718,11 @@ mod tests {
     #[test]
     fn discover_takes_the_config() {
         let repo = named("mine");
-        let text = "name = \"other\"\ninclude = [\"src/**\"]\nexclude = [\"vendor/**\"]\n\n[roles]\ndocs = [\"notes/**\"]\n";
+        let text = "name = \"other\"\nretrieval = \"hybrid\"\ninclude = [\"src/**\"]\nexclude = [\"vendor/**\"]\n\n[roles]\ndocs = [\"notes/**\"]\n";
         repo.write(CONFIG_FILE, text);
         let corpus = RepoCorpus::discover(repo.path()).unwrap();
         assert_eq!(corpus.manifest.name, "other");
+        assert_eq!(corpus.manifest.retrieval, Retrieval::Hybrid);
         assert_eq!(
             corpus.config_path,
             Some(canon(repo.path()).join(CONFIG_FILE))

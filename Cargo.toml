@@ -30,6 +30,7 @@ codecite-lsp = { path = "crates/codecite-lsp", version = "0.0.1" }
 codecite-mcp = { path = "crates/codecite-mcp", version = "0.0.1" }
 codecite-spec = { path = "crates/codecite-spec", version = "0.0.1" }
 codecite-policy = { path = "crates/codecite-policy", version = "0.0.1" }
+codecite-embed = { path = "crates/codecite-embed", version = "0.0.1" }
 clap = { version = "4", features = ["derive"] }
 thiserror = "2"
 anyhow = "1"
@@ -64,3 +65,8 @@ tokio = { version = "1", features = ["rt"] }
 jsonschema = { version = "0.64", default-features = false }
 spdx = { version = "0.13", default-features = false, features = ["detection"] }
 prost = { version = "0.14", default-features = false, features = ["derive", "std"] }
+# The embedding model runtime, only behind the `embeddings` feature.
+candle-core = "0.11"
+candle-nn = "0.11"
+candle-transformers = "0.11"
+tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"] }

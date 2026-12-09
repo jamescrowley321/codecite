@@ -648,3 +648,53 @@ fn a_stuck_hook_gives_up_before_its_timeout() {
         assert!(out.stderr.is_empty(), "{event}: {out:?}");
     }
 }
+
+/// With the feature, a corpus with vectors and a model cache that holds
+/// nothing, the post-tool-use hook prints the BM25 context, says nothing on
+/// stderr without `CODECITE_HOOK_DEBUG` and, with it, says the model could
+/// not load but never that it is fetching it.
+#[cfg(feature = "embeddings")]
+#[test]
+fn post_tool_use_with_an_unloadable_model_stays_bm25_and_quiet() {
+    let env = Env::new();
+    let repo = env.index_demo();
+    fs::create_dir_all(env.tmp.path().join("cache/codecite/models")).unwrap();
+    let store =
+        codecite_core::Store::open_read_write(&env.tmp.path().join("data/codecite/demo.db"))
+            .unwrap();
+    let chunks = store.chunks_to_embed().unwrap();
+    let hashes: Vec<(i64, [u8; 32])> = chunks.iter().map(|(id, h, _)| (*id, *h)).collect();
+    store.set_embed_hashes(&hashes).unwrap();
+    let rows: Vec<([u8; 32], Vec<i8>)> = chunks
+        .into_iter()
+        .map(|(_, hash, _)| (hash, vec![1; 384]))
+        .collect();
+    store
+        .put_embeddings("bge-small-en-v1.5@5c38ec7", &rows)
+        .unwrap();
+    store
+        .set_embeddings_model(Some("bge-small-en-v1.5@5c38ec7"))
+        .unwrap();
+    store
+        .set_retrieval(codecite_core::Retrieval::Hybrid)
+        .unwrap();
+    drop(store);
+    let input = serde_json::json!({
+        "cwd": repo,
+        "session_id": "s1",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Grep",
+        "tool_input": {"pattern": "return a hello"},
+        "tool_response": {"mode": "files_with_matches", "filenames": [], "numFiles": 0},
+    });
+    let args = ["hook", "claude", "post-tool-use"];
+    let quiet = env.run(&args, &input.to_string());
+    let text = tool_reply(&quiet, "PostToolUse").expect("the BM25 context");
+    assert!(text.contains("src/lib.py"), "{text}");
+    let debug = env.run_with(&args, &input.to_string(), &[("CODECITE_HOOK_DEBUG", "1")]);
+    let note = String::from_utf8_lossy(&debug.stderr);
+    assert!(note.contains("searching by BM25 alone"), "{note}");
+    assert!(!note.contains("fetching the embedding model's"), "{note}");
+    assert!(note.contains("never download it"), "{note}");
+    assert!(String::from_utf8_lossy(&debug.stdout).contains("src/lib.py"));
+}

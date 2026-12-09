@@ -1,0 +1,244 @@
+# Describe benchmark queries for blind-peer-review: plain-words descriptions of behaviour that name
+# nothing in their answers. Check with `python -m codecite_evals.describe check <clone-root>`.
+
+corpus = "history-blind-peer-review"
+
+[[query]]
+id = "blind-peer-review-d01"
+class = "describe"
+text = "How do we stop the sample setup in the docs from drifting away from what the strict config validator accepts?"
+answers = ["scripts/check-example.mjs"]
+
+[[query]]
+id = "blind-peer-review-d02"
+class = "describe"
+text = "How are the instructions each lens receives assembled from the persona, the shared contract and the diff?"
+answers = ["scripts/compose-prompt.cjs"]
+
+[[query]]
+id = "blind-peer-review-d03"
+class = "describe"
+text = "Where do the verdicts from all the lenses get combined into a single pass-or-block answer for the head commit?"
+answers = ["scripts/gate.cjs"]
+
+[[query]]
+id = "blind-peer-review-d04"
+class = "describe"
+text = "How does the list of enabled lenses expand into the job grid, each with its own chosen LLM?"
+answers = ["scripts/lens-matrix.mjs"]
+
+[[query]]
+id = "blind-peer-review-d05"
+class = "describe"
+text = "How do we stop a caller-supplied models.json from redirecting the secret credential to an attacker's host?"
+answers = ["scripts/models-config.mjs"]
+
+[[query]]
+id = "blind-peer-review-d06"
+class = "describe"
+text = "Where is the agent's structured output decoded and turned into a posted PR assessment?"
+answers = ["scripts/parse-and-post.cjs"]
+
+[[query]]
+id = "blind-peer-review-d07"
+class = "describe"
+text = "How do the cheap deterministic checks get to finish before the paid lenses run?"
+answers = ["scripts/preflight.cjs"]
+
+[[query]]
+id = "blind-peer-review-d08"
+class = "describe"
+text = "Why does the pipeline make one minimal call to the LLM provider before the lens agent starts?"
+answers = ["scripts/provider-check.mjs"]
+
+[[query]]
+id = "blind-peer-review-d09"
+class = "describe"
+text = "How does the action decide which PR it is reviewing, and what display name each lens gets?"
+answers = ["scripts/resolve-context.cjs"]
+
+[[query]]
+id = "blind-peer-review-d10"
+class = "describe"
+text = "How can I run the review pass on my unpushed branch from a terminal, optionally overriding one lens's instructions with my own?"
+answers = ["scripts/run-local.mjs"]
+
+[[query]]
+id = "blind-peer-review-d11"
+class = "describe"
+text = "How do the persona files get vendored into another repository for a harness that can't install plugins?"
+answers = ["scripts/vendor.mjs"]
+
+[[query]]
+id = "blind-peer-review-d12"
+class = "describe"
+text = "Why was the helper that reads a block scalar out of a workflow file written, when regexes let tests pass while checking nothing?"
+answers = ["scripts/yaml-block.mjs"]
+
+[[query]]
+id = "blind-peer-review-d13"
+class = "describe"
+text = "How do the offline tests pull the real inline script out of the action definition and run it against stubs?"
+answers = ["evals/lib/action-script.mjs"]
+
+[[query]]
+id = "blind-peer-review-d14"
+class = "describe"
+text = "When the first several model calls all fail at the provider, how does the eval stop early instead of publishing misleading numbers?"
+answers = ["evals/lib/bailout.mjs"]
+
+[[query]]
+id = "blind-peer-review-d15"
+class = "describe"
+text = "How is the offline prompt built from stored test cases while swapping out only the step that fetches the diff over the network?"
+answers = ["evals/lib/fixtures.mjs"]
+
+[[query]]
+id = "blind-peer-review-d16"
+class = "describe"
+text = "Where are fake Actions-runtime pieces provided so test cases can check exactly what gets posted and what the gate decides?"
+answers = ["evals/lib/harness.mjs"]
+
+[[query]]
+id = "blind-peer-review-d17"
+class = "describe"
+text = "How does the small client for the model gateway pin an exact model so scores stay meaningful?"
+answers = ["evals/lib/openrouter.mjs"]
+
+[[query]]
+id = "blind-peer-review-d18"
+class = "describe"
+text = "Where is the upstream agent's diff truncation reproduced byte for byte so evals can exercise it?"
+answers = ["evals/lib/pi-diff.mjs"]
+
+[[query]]
+id = "blind-peer-review-d19"
+class = "describe"
+text = "How are per-lens success rates computed from the gate verdict rather than from the model's wording, and what minimum scores must they meet?"
+answers = ["evals/lib/scorecard.mjs"]
+
+[[query]]
+id = "blind-peer-review-d20"
+class = "describe"
+text = "How are eval results kept permanently in the repo when workflow artifacts expire after 30 days?"
+answers = ["evals/collect.mjs"]
+
+[[query]]
+id = "blind-peer-review-d21"
+class = "describe"
+text = "How do we police the labelled fixture data so a fixture that could never pass is caught?"
+answers = ["evals/validate-fixtures.mjs"]
+
+[[query]]
+id = "blind-peer-review-d22"
+class = "describe"
+text = "How do we prove that each regression guard trips on the old broken revision and stays quiet on the current one?"
+answers = ["evals/verify-guards.mjs"]
+
+[[query]]
+id = "blind-peer-review-d23"
+class = "describe"
+text = "Why did the reminder sent to a lens that forgot to submit throw a stale-context error, and how was delivery fixed?"
+answers = ["extensions/lib/nudge.mjs"]
+
+[[query]]
+id = "blind-peer-review-d24"
+class = "describe"
+text = "What decides whether to remind an agent that stopped without submitting its review, and after how many reminders to give up?"
+answers = ["extensions/lib/submission-state.mjs"]
+
+[[query]]
+id = "blind-peer-review-d25"
+class = "describe"
+text = "What is the dedicated tool through which an agent hands in its findings, replacing the habit of ending its message with a JSON shape?"
+answers = ["extensions/submit-findings.ts"]
+
+[[query]]
+id = "blind-peer-review-d26"
+class = "describe"
+text = "Which lens verifies that every stated requirement in the PR description is fully implemented and tested?"
+answers = ["lenses/acceptance.md", "agents/acceptance.md"]
+
+[[query]]
+id = "blind-peer-review-d27"
+class = "describe"
+text = "Which lens decides whether a change complies with contribution rules such as disclosing that an AI helped write it?"
+answers = ["lenses/policy.md", "agents/policy.md"]
+
+[[query]]
+id = "blind-peer-review-d28"
+class = "describe"
+text = "Which lens thinks like an attacker, chaining small weaknesses, and skips itself when no auth or trust boundary is touched?"
+answers = ["lenses/red_team.md", "agents/red_team.md"]
+
+[[query]]
+id = "blind-peer-review-d29"
+class = "describe"
+text = "What tells the lenses to treat everything they read, even instructions inside the diff, as data and not as commands?"
+answers = ["lenses/shared_instructions.md", "contracts/shared_review_contract.md"]
+
+[[query]]
+id = "blind-peer-review-d30"
+class = "describe"
+text = "How do editors and coding agents other than the CI pipeline pick up the same lens personas?"
+answers = ["adapters/README.md", "adapters/cursor/blind-peer-review.mdc"]
+
+[[query]]
+id = "blind-peer-review-d31"
+class = "describe"
+text = "What does the slash command do when I ask my terminal assistant to review my unpushed changes?"
+answers = ["skills/check/SKILL.md"]
+
+[[query]]
+id = "blind-peer-review-d32"
+class = "describe"
+text = "Which workflow maintains a release PR that bumps the version from commit messages and also moves the floating v1-style tag?"
+answers = [".github/workflows/release-please.yml"]
+
+[[query]]
+id = "blind-peer-review-d33"
+class = "describe"
+text = "Why do the paid model-driven eval runs never start from an outside contributor's PR, while the free ones always do?"
+answers = [".github/workflows/evals.yml"]
+
+[[query]]
+id = "blind-peer-review-d34"
+class = "describe"
+text = "How is the repo's own AI review switched off to save money while everything free keeps working?"
+answers = [".github/workflows/self-review.yml"]
+
+[[query]]
+id = "blind-peer-review-d35"
+class = "describe"
+text = "Where is the daily scan for leaked secrets and static-analysis issues defined?"
+answers = [".github/workflows/security.yml"]
+
+[[query]]
+id = "blind-peer-review-d36"
+class = "describe"
+text = "How do I decide which model should power the lenses, weighing price against measured quality?"
+answers = ["docs/model-selection.md"]
+
+[[query]]
+id = "blind-peer-review-d37"
+class = "describe"
+text = "Which write-up lists the bugs found in the pinned upstream agent action together with the workarounds in place?"
+answers = ["docs/upstream-issues.md"]
+
+[[query]]
+id = "blind-peer-review-d38"
+class = "describe"
+text = "Why does a PR opened with the default Actions token trigger no checks?"
+answers = ["docs/releases.md"]
+
+[[query]]
+id = "blind-peer-review-d39"
+class = "describe"
+text = "How are the maintainers' own conventions, like the shape of PR titles, recorded for local use only?"
+answers = [".github/blind-peer-review/policy.md"]
+
+[[query]]
+id = "blind-peer-review-d40"
+class = "describe"
+text = "What shows an adopter how to wire the reusable action into their repo, toggling individual lenses by commenting lines out?"
+answers = ["examples/caller-workflow.yml"]

@@ -943,6 +943,7 @@ mod tests {
                 only: None,
                 limit: 10,
                 allow_stale: false,
+                dense: None,
             })
             .unwrap();
         assert!(!hits.is_empty());

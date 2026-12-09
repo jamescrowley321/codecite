@@ -1,0 +1,898 @@
+{
+  "repo": "terraform-provider-descope",
+  "corpus": "history-terraform-provider-descope",
+  "build": {
+    "version": "codecite 0.0.1 (embeddings: bge-small-en-v1.5@5c38ec7)",
+    "model": "bge-small-en-v1.5@5c38ec7",
+    "sha256": "727b8e4d795f31ff2bd1b761df7a7cebb7e2a0a54ebad6728caa11c7e786da63"
+  },
+  "index": {
+    "bm25": {
+      "seconds": 0.559794339,
+      "bytes": 5025792,
+      "chunks": "chunks: 3830 written",
+      "embeddings": null,
+      "model_fetched": false
+    },
+    "embeddings": {
+      "seconds": 321.643226291,
+      "bytes": 7237632,
+      "chunks": "chunks: 3830 written",
+      "embeddings": "embeddings: embedded 3829, reused 1, embedding 320.73s",
+      "model_fetched": false
+    }
+  },
+  "skipped": null,
+  "arms": {
+    "bm25": {
+      "scores": {
+        "queries": 40,
+        "recall_at_1": 0.225,
+        "recall_at_10": 0.55,
+        "mrr": 0.31079365079365073
+      },
+      "outcomes": [
+        {
+          "id": "terraform-provider-descope-d01",
+          "class": "describe",
+          "text": "How are throttled and 5xx responses from the Descope API retried, waiting as long as the header in the reply says?",
+          "rank": 2,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L277-L284"
+        },
+        {
+          "id": "terraform-provider-descope-d02",
+          "class": "describe",
+          "text": "Where does a Descope validation error code get unwrapped into a message a user can read?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/infra/errors.go#L9-L14"
+        },
+        {
+          "id": "terraform-provider-descope-d03",
+          "class": "describe",
+          "text": "How is the amount of detail logged from API responses controlled by the log level?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/helpers/handler.go#L28-L30"
+        },
+        {
+          "id": "terraform-provider-descope-d04",
+          "class": "describe",
+          "text": "How does the wrapper over the internal management HTTP API reuse one connection per project?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L270-L275"
+        },
+        {
+          "id": "terraform-provider-descope-d05",
+          "class": "describe",
+          "text": "When a computed attribute is not yet known during planning, how do we reuse its earlier saved value only when that is safe?",
+          "rank": 2,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/helpers/import.go#L46-L62"
+        },
+        {
+          "id": "terraform-provider-descope-d06",
+          "class": "describe",
+          "text": "How do connectors, roles, templates and lists refer to one another by name in the config while the API uses IDs?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/resources/role.go#L216-L225"
+        },
+        {
+          "id": "terraform-provider-descope-d07",
+          "class": "describe",
+          "text": "How does a refresh right after bringing in an existing resource differ from an ordinary one in deciding whether null values may be filled in?",
+          "rank": 9,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L374-L396"
+        },
+        {
+          "id": "terraform-provider-descope-d08",
+          "class": "describe",
+          "text": "How is the user warned that their plugin release is out of date when the server's schema is newer?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L238-L247"
+        },
+        {
+          "id": "terraform-provider-descope-d09",
+          "class": "describe",
+          "text": "Where do we pair up items of a list between plan and state by their keys, falling back to names for older configurations?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/attrs/listattr/match.go#L9-L23"
+        },
+        {
+          "id": "terraform-provider-descope-d10",
+          "class": "describe",
+          "text": "How do we avoid a spurious diff when one side says 120 seconds and the other says 2 minutes?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/attrs/durationattr/duration.go#L76-L92"
+        },
+        {
+          "id": "terraform-provider-descope-d11",
+          "class": "describe",
+          "text": "How are the custom attribute types built so nested objects and lists of objects can be modelled generically?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L116-L136"
+        },
+        {
+          "id": "terraform-provider-descope-d12",
+          "class": "describe",
+          "text": "What handles switching an API key on and off once it exists?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/testing.md#L39-L50"
+        },
+        {
+          "id": "terraform-provider-descope-d13",
+          "class": "describe",
+          "text": "Why does destroying the FGA blueprint resource only forget it locally instead of deleting it remotely?",
+          "rank": 2,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/resources/fga_schema.md#L8-L12"
+        },
+        {
+          "id": "terraform-provider-descope-d14",
+          "class": "describe",
+          "text": "How is single sign-on configured by creating the configuration slot first, then the type, then reading it back?",
+          "rank": 2,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L254-L268"
+        },
+        {
+          "id": "terraform-provider-descope-d15",
+          "class": "describe",
+          "text": "How do we avoid a spurious change when a customer account's baseline roles are listed in a different order?",
+          "rank": 8,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/helpers/import.go#L46-L62"
+        },
+        {
+          "id": "terraform-provider-descope-d16",
+          "class": "describe",
+          "text": "What rule requires that an admin account be a company admin or have at least one role assignment?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/descoper/rbac.go#L11"
+        },
+        {
+          "id": "terraform-provider-descope-d17",
+          "class": "describe",
+          "text": "How is a full export of a project exposed so its contents can be used elsewhere in the configuration?",
+          "rank": 6,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L761-L773"
+        },
+        {
+          "id": "terraform-provider-descope-d18",
+          "class": "describe",
+          "text": "Which lookup-only source answers whether a given subject has a given relation over a resource?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/datasources/fgacheck.go#L40-L53"
+        },
+        {
+          "id": "terraform-provider-descope-d19",
+          "class": "describe",
+          "text": "Where do we require that the setup for carrying sessions over from another provider has a coherent set of fields?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/helpers/helpers.go#L13-L19"
+        },
+        {
+          "id": "terraform-provider-descope-d20",
+          "class": "describe",
+          "text": "Where is the policy for how strong a user's login secret must be (minimum length, expiry and lockout after failed attempts) defined?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L374-L396"
+        },
+        {
+          "id": "terraform-provider-descope-d21",
+          "class": "describe",
+          "text": "How is social login configured, including the per-provider credentials and scopes requested?",
+          "rank": 4,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L42-L68"
+        },
+        {
+          "id": "terraform-provider-descope-d22",
+          "class": "describe",
+          "text": "Where are the project-wide enterprise single sign-on options defined, such as merging users, requiring domain verification and required profile fields?",
+          "rank": 7,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L254-L268"
+        },
+        {
+          "id": "terraform-provider-descope-d23",
+          "class": "describe",
+          "text": "Where must the names of the email message layouts be unique and each carry a valid configuration?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/project/templates/emailservice.go#L11"
+        },
+        {
+          "id": "terraform-provider-descope-d24",
+          "class": "describe",
+          "text": "How are visual themes and journey graphs described in the config, keyed by ID?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:tools/testacc/resource.go#L59-L63"
+        },
+        {
+          "id": "terraform-provider-descope-d25",
+          "class": "describe",
+          "text": "How do the collections of IPs, texts or JSON data keep a sensible value when the API omits one?",
+          "rank": 5,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L1354-L1365"
+        },
+        {
+          "id": "terraform-provider-descope-d26",
+          "class": "describe",
+          "text": "How are the settings that shape the contents of issued tokens, such as adding a jti or the rule for blank claims, modelled?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L1390-L1432"
+        },
+        {
+          "id": "terraform-provider-descope-d27",
+          "class": "describe",
+          "text": "How does the top-level definition of a workspace pull together authentication, authorization, connectors and flows into one tree?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L367-L372"
+        },
+        {
+          "id": "terraform-provider-descope-d28",
+          "class": "describe",
+          "text": "Which code scans Go source for top-level variables with an Attributes suffix to discover what to generate from?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:tools/testacc/resource.go#L55-L57"
+        },
+        {
+          "id": "terraform-provider-descope-d29",
+          "class": "describe",
+          "text": "How does the code generator work out the type name, output file and members of each third-party integration from its definition?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:tools/terragen/schema/file.go#L3-L7"
+        },
+        {
+          "id": "terraform-provider-descope-d30",
+          "class": "describe",
+          "text": "What generates the user-facing documentation pages from the schema definitions?",
+          "rank": 9,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:tools/terragen/README.md#L2-L13"
+        },
+        {
+          "id": "terraform-provider-descope-d31",
+          "class": "describe",
+          "text": "How are leftover resources from test runs, recognised by a name prefix, deleted from the Descope account?",
+          "rank": 8,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L958-L970"
+        },
+        {
+          "id": "terraform-provider-descope-d32",
+          "class": "describe",
+          "text": "How is the GPG key used to sign releases created and uploaded to the code host and the Terraform Registry?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:tools/gpg-setup/main.go#L209-L243"
+        },
+        {
+          "id": "terraform-provider-descope-d33",
+          "class": "describe",
+          "text": "How do acceptance test helpers assert that a field should be present or absent in the saved state?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/helpers/unknown.go#L35-L52"
+        },
+        {
+          "id": "terraform-provider-descope-d34",
+          "class": "describe",
+          "text": "Where does an end-to-end test build the plugin once, point the infrastructure tool at it, and clean up whatever remains after a run?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:tools/testacc/testing.go#L11-L16"
+        },
+        {
+          "id": "terraform-provider-descope-d35",
+          "class": "describe",
+          "text": "How do end-to-end tests double-check results by asking the Descope SDK directly instead of trusting Terraform state?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:README.md#L297-L301"
+        },
+        {
+          "id": "terraform-provider-descope-d36",
+          "class": "describe",
+          "text": "What guide explains the pieces that must stay in sync when adding a new attribute to an existing model?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/README.md#L1-L3"
+        },
+        {
+          "id": "terraform-provider-descope-d37",
+          "class": "describe",
+          "text": "How are the platform archives, checksums and signatures of a published version assembled?",
+          "rank": 5,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:main.go#L13"
+        },
+        {
+          "id": "terraform-provider-descope-d38",
+          "class": "describe",
+          "text": "Which workflow builds the plugin and runs the unit and integration tests whenever a PR is opened?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:.github/workflows/ci.yml#L1-L60"
+        },
+        {
+          "id": "terraform-provider-descope-d39",
+          "class": "describe",
+          "text": "Where does the build file define commands to install the local build and set up the config file that points Terraform at it?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:tools/terragen/schema/file.go#L3-L7"
+        },
+        {
+          "id": "terraform-provider-descope-d40",
+          "class": "describe",
+          "text": "How does the plugin read its credentials from its configuration block or from environment variables?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:tools/testacc/resource.go#L55-L57"
+        }
+      ]
+    },
+    "dense": {
+      "scores": {
+        "queries": 40,
+        "recall_at_1": 0.2,
+        "recall_at_10": 0.65,
+        "mrr": 0.34640873015873014
+      },
+      "outcomes": [
+        {
+          "id": "terraform-provider-descope-d01",
+          "class": "describe",
+          "text": "How are throttled and 5xx responses from the Descope API retried, waiting as long as the header in the reply says?",
+          "rank": 2,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/raw/project/settings/settings.md#L62-L119"
+        },
+        {
+          "id": "terraform-provider-descope-d02",
+          "class": "describe",
+          "text": "Where does a Descope validation error code get unwrapped into a message a user can read?",
+          "rank": 2,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/infra/errors_test.go#L10-L61"
+        },
+        {
+          "id": "terraform-provider-descope-d03",
+          "class": "describe",
+          "text": "How is the amount of detail logged from API responses controlled by the log level?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/resources/project.md#L169-L187"
+        },
+        {
+          "id": "terraform-provider-descope-d04",
+          "class": "describe",
+          "text": "How does the wrapper over the internal management HTTP API reuse one connection per project?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/project/connectors/shared.go#L138"
+        },
+        {
+          "id": "terraform-provider-descope-d05",
+          "class": "describe",
+          "text": "When a computed attribute is not yet known during planning, how do we reuse its earlier saved value only when that is safe?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/helpers/unknown.go#L10-L23"
+        },
+        {
+          "id": "terraform-provider-descope-d06",
+          "class": "describe",
+          "text": "How do connectors, roles, templates and lists refer to one another by name in the config while the API uses IDs?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L97-L100"
+        },
+        {
+          "id": "terraform-provider-descope-d07",
+          "class": "describe",
+          "text": "How does a refresh right after bringing in an existing resource differ from an ordinary one in deciding whether null values may be filled in?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/helpers/import.go#L46-L62"
+        },
+        {
+          "id": "terraform-provider-descope-d08",
+          "class": "describe",
+          "text": "How is the user warned that their plugin release is out of date when the server's schema is newer?",
+          "rank": 2,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/helpers/version_test.go#L9-L40"
+        },
+        {
+          "id": "terraform-provider-descope-d09",
+          "class": "describe",
+          "text": "Where do we pair up items of a list between plan and state by their keys, falling back to names for older configurations?",
+          "rank": 2,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/project/lists/list.go#L15"
+        },
+        {
+          "id": "terraform-provider-descope-d10",
+          "class": "describe",
+          "text": "How do we avoid a spurious diff when one side says 120 seconds and the other says 2 minutes?",
+          "rank": 3,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/infra/retry.go#L15"
+        },
+        {
+          "id": "terraform-provider-descope-d11",
+          "class": "describe",
+          "text": "How are the custom attribute types built so nested objects and lists of objects can be modelled generically?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/resources/project.md#L421-L429"
+        },
+        {
+          "id": "terraform-provider-descope-d12",
+          "class": "describe",
+          "text": "What handles switching an API key on and off once it exists?",
+          "rank": 7,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L79-L95"
+        },
+        {
+          "id": "terraform-provider-descope-d13",
+          "class": "describe",
+          "text": "Why does destroying the FGA blueprint resource only forget it locally instead of deleting it remotely?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/resources/fgaschema.go#L124-L130"
+        },
+        {
+          "id": "terraform-provider-descope-d14",
+          "class": "describe",
+          "text": "How is single sign-on configured by creating the configuration slot first, then the type, then reading it back?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:templates/resources/project.md.tmpl#L245-L290"
+        },
+        {
+          "id": "terraform-provider-descope-d15",
+          "class": "describe",
+          "text": "How do we avoid a spurious change when a customer account's baseline roles are listed in a different order?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/managementkey/rebac.go#L11"
+        },
+        {
+          "id": "terraform-provider-descope-d16",
+          "class": "describe",
+          "text": "What rule requires that an admin account be a company admin or have at least one role assignment?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/descoper/rbac.go#L11"
+        },
+        {
+          "id": "terraform-provider-descope-d17",
+          "class": "describe",
+          "text": "How is a full export of a project exposed so its contents can be used elsewhere in the configuration?",
+          "rank": 2,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/data-sources/project_export.md#L14-L28"
+        },
+        {
+          "id": "terraform-provider-descope-d18",
+          "class": "describe",
+          "text": "Which lookup-only source answers whether a given subject has a given relation over a resource?",
+          "rank": 2,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/data-sources/fga_check.md#L38-L41"
+        },
+        {
+          "id": "terraform-provider-descope-d19",
+          "class": "describe",
+          "text": "Where do we require that the setup for carrying sessions over from another provider has a coherent set of fields?",
+          "rank": 7,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/resources/project.md#L3458-L3471"
+        },
+        {
+          "id": "terraform-provider-descope-d20",
+          "class": "describe",
+          "text": "Where is the policy for how strong a user's login secret must be (minimum length, expiry and lockout after failed attempts) defined?",
+          "rank": 6,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/raw/project/authentication/password.md#L63-L121"
+        },
+        {
+          "id": "terraform-provider-descope-d21",
+          "class": "describe",
+          "text": "How is social login configured, including the per-provider credentials and scopes requested?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:templates/resources/project.md.tmpl#L245-L290"
+        },
+        {
+          "id": "terraform-provider-descope-d22",
+          "class": "describe",
+          "text": "Where are the project-wide enterprise single sign-on options defined, such as merging users, requiring domain verification and required profile fields?",
+          "rank": 7,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:templates/resources/project.md.tmpl#L245-L290"
+        },
+        {
+          "id": "terraform-provider-descope-d23",
+          "class": "describe",
+          "text": "Where must the names of the email message layouts be unique and each carry a valid configuration?",
+          "rank": 2,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/resources/project.md#L3329-L3350"
+        },
+        {
+          "id": "terraform-provider-descope-d24",
+          "class": "describe",
+          "text": "How are visual themes and journey graphs described in the config, keyed by ID?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/resources/project.md#L3472-L3479"
+        },
+        {
+          "id": "terraform-provider-descope-d25",
+          "class": "describe",
+          "text": "How do the collections of IPs, texts or JSON data keep a sensible value when the API omits one?",
+          "rank": 5,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/list/list.go#L11-L19"
+        },
+        {
+          "id": "terraform-provider-descope-d26",
+          "class": "describe",
+          "text": "How are the settings that shape the contents of issued tokens, such as adding a jti or the rule for blank claims, modelled?",
+          "rank": 4,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/resources/project.md#L3359-L3383"
+        },
+        {
+          "id": "terraform-provider-descope-d27",
+          "class": "describe",
+          "text": "How does the top-level definition of a workspace pull together authentication, authorization, connectors and flows into one tree?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/architecture/auth-flows.md#L150-L195"
+        },
+        {
+          "id": "terraform-provider-descope-d28",
+          "class": "describe",
+          "text": "Which code scans Go source for top-level variables with an Attributes suffix to discover what to generate from?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/testing.md#L103-L116"
+        },
+        {
+          "id": "terraform-provider-descope-d29",
+          "class": "describe",
+          "text": "How does the code generator work out the type name, output file and members of each third-party integration from its definition?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:tools/terragen/docgen/generate.go#L17-L40"
+        },
+        {
+          "id": "terraform-provider-descope-d30",
+          "class": "describe",
+          "text": "What generates the user-facing documentation pages from the schema definitions?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/data-sources/project_export.md#L30"
+        },
+        {
+          "id": "terraform-provider-descope-d31",
+          "class": "describe",
+          "text": "How are leftover resources from test runs, recognised by a name prefix, deleted from the Descope account?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:tools/testcleanup/main.go#L1-L16"
+        },
+        {
+          "id": "terraform-provider-descope-d32",
+          "class": "describe",
+          "text": "How is the GPG key used to sign releases created and uploaded to the code host and the Terraform Registry?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:tools/gpg-setup/main.go#L1-L35"
+        },
+        {
+          "id": "terraform-provider-descope-d33",
+          "class": "describe",
+          "text": "How do acceptance test helpers assert that a field should be present or absent in the saved state?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/fga/convert_test.go#L39-L45"
+        },
+        {
+          "id": "terraform-provider-descope-d34",
+          "class": "describe",
+          "text": "Where does an end-to-end test build the plugin once, point the infrastructure tool at it, and clean up whatever remains after a run?",
+          "rank": 2,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/testing.md#L139-L157"
+        },
+        {
+          "id": "terraform-provider-descope-d35",
+          "class": "describe",
+          "text": "How do end-to-end tests double-check results by asking the Descope SDK directly instead of trusting Terraform state?",
+          "rank": 9,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/testing.md#L159-L191"
+        },
+        {
+          "id": "terraform-provider-descope-d36",
+          "class": "describe",
+          "text": "What guide explains the pieces that must stay in sync when adding a new attribute to an existing model?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/README.md#L1-L3"
+        },
+        {
+          "id": "terraform-provider-descope-d37",
+          "class": "describe",
+          "text": "How are the platform archives, checksums and signatures of a published version assembled?",
+          "rank": 5,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/testing.md#L277-L287"
+        },
+        {
+          "id": "terraform-provider-descope-d38",
+          "class": "describe",
+          "text": "Which workflow builds the plugin and runs the unit and integration tests whenever a PR is opened?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:.github/workflows/ci.yml#L1-L60"
+        },
+        {
+          "id": "terraform-provider-descope-d39",
+          "class": "describe",
+          "text": "Where does the build file define commands to install the local build and set up the config file that points Terraform at it?",
+          "rank": 6,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:CONTRIBUTING.md#L13-L21"
+        },
+        {
+          "id": "terraform-provider-descope-d40",
+          "class": "describe",
+          "text": "How does the plugin read its credentials from its configuration block or from environment variables?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:tests/integration/harness.go#L412-L417"
+        }
+      ]
+    },
+    "hybrid": {
+      "scores": {
+        "queries": 40,
+        "recall_at_1": 0.25,
+        "recall_at_10": 0.55,
+        "mrr": 0.34877976190476184
+      },
+      "outcomes": [
+        {
+          "id": "terraform-provider-descope-d01",
+          "class": "describe",
+          "text": "How are throttled and 5xx responses from the Descope API retried, waiting as long as the header in the reply says?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/infra/retry.go#L62-L79"
+        },
+        {
+          "id": "terraform-provider-descope-d02",
+          "class": "describe",
+          "text": "Where does a Descope validation error code get unwrapped into a message a user can read?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/infra/errors.go#L9-L14"
+        },
+        {
+          "id": "terraform-provider-descope-d03",
+          "class": "describe",
+          "text": "How is the amount of detail logged from API responses controlled by the log level?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L374-L396"
+        },
+        {
+          "id": "terraform-provider-descope-d04",
+          "class": "describe",
+          "text": "How does the wrapper over the internal management HTTP API reuse one connection per project?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:templates/resources/management_key.md.tmpl#L2-L56"
+        },
+        {
+          "id": "terraform-provider-descope-d05",
+          "class": "describe",
+          "text": "When a computed attribute is not yet known during planning, how do we reuse its earlier saved value only when that is safe?",
+          "rank": 2,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/helpers/import.go#L46-L62"
+        },
+        {
+          "id": "terraform-provider-descope-d06",
+          "class": "describe",
+          "text": "How do connectors, roles, templates and lists refer to one another by name in the config while the API uses IDs?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L97-L100"
+        },
+        {
+          "id": "terraform-provider-descope-d07",
+          "class": "describe",
+          "text": "How does a refresh right after bringing in an existing resource differ from an ordinary one in deciding whether null values may be filled in?",
+          "rank": 2,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L1390-L1432"
+        },
+        {
+          "id": "terraform-provider-descope-d08",
+          "class": "describe",
+          "text": "How is the user warned that their plugin release is out of date when the server's schema is newer?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/raw/project/settings/settings.md#L2-L61"
+        },
+        {
+          "id": "terraform-provider-descope-d09",
+          "class": "describe",
+          "text": "Where do we pair up items of a list between plan and state by their keys, falling back to names for older configurations?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/attrs/listattr/match.go#L9-L23"
+        },
+        {
+          "id": "terraform-provider-descope-d10",
+          "class": "describe",
+          "text": "How do we avoid a spurious diff when one side says 120 seconds and the other says 2 minutes?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/attrs/durationattr/duration.go#L76-L92"
+        },
+        {
+          "id": "terraform-provider-descope-d11",
+          "class": "describe",
+          "text": "How are the custom attribute types built so nested objects and lists of objects can be modelled generically?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/attrs/types/README.md#L2-L19"
+        },
+        {
+          "id": "terraform-provider-descope-d12",
+          "class": "describe",
+          "text": "What handles switching an API key on and off once it exists?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L451-L461"
+        },
+        {
+          "id": "terraform-provider-descope-d13",
+          "class": "describe",
+          "text": "Why does destroying the FGA blueprint resource only forget it locally instead of deleting it remotely?",
+          "rank": 2,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/resources/fga_schema.md#L8-L12"
+        },
+        {
+          "id": "terraform-provider-descope-d14",
+          "class": "describe",
+          "text": "How is single sign-on configured by creating the configuration slot first, then the type, then reading it back?",
+          "rank": 4,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/raw/project/authentication/authentication.md#L64-L88"
+        },
+        {
+          "id": "terraform-provider-descope-d15",
+          "class": "describe",
+          "text": "How do we avoid a spurious change when a customer account's baseline roles are listed in a different order?",
+          "rank": 5,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L19-L26"
+        },
+        {
+          "id": "terraform-provider-descope-d16",
+          "class": "describe",
+          "text": "What rule requires that an admin account be a company admin or have at least one role assignment?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/descoper/rbac.go#L11"
+        },
+        {
+          "id": "terraform-provider-descope-d17",
+          "class": "describe",
+          "text": "How is a full export of a project exposed so its contents can be used elsewhere in the configuration?",
+          "rank": 2,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L116-L136"
+        },
+        {
+          "id": "terraform-provider-descope-d18",
+          "class": "describe",
+          "text": "Which lookup-only source answers whether a given subject has a given relation over a resource?",
+          "rank": 2,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/data-sources/fga_check.md#L38-L41"
+        },
+        {
+          "id": "terraform-provider-descope-d19",
+          "class": "describe",
+          "text": "Where do we require that the setup for carrying sessions over from another provider has a coherent set of fields?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L1380-L1388"
+        },
+        {
+          "id": "terraform-provider-descope-d20",
+          "class": "describe",
+          "text": "Where is the policy for how strong a user's login secret must be (minimum length, expiry and lockout after failed attempts) defined?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L374-L396"
+        },
+        {
+          "id": "terraform-provider-descope-d21",
+          "class": "describe",
+          "text": "How is social login configured, including the per-provider credentials and scopes requested?",
+          "rank": 8,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L42-L68"
+        },
+        {
+          "id": "terraform-provider-descope-d22",
+          "class": "describe",
+          "text": "Where are the project-wide enterprise single sign-on options defined, such as merging users, requiring domain verification and required profile fields?",
+          "rank": 5,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:templates/resources/project.md.tmpl#L245-L290"
+        },
+        {
+          "id": "terraform-provider-descope-d23",
+          "class": "describe",
+          "text": "Where must the names of the email message layouts be unique and each carry a valid configuration?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/project/templates/emailservice.go#L11"
+        },
+        {
+          "id": "terraform-provider-descope-d24",
+          "class": "describe",
+          "text": "How are visual themes and journey graphs described in the config, keyed by ID?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L1326-L1329"
+        },
+        {
+          "id": "terraform-provider-descope-d25",
+          "class": "describe",
+          "text": "How do the collections of IPs, texts or JSON data keep a sensible value when the API omits one?",
+          "rank": 3,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/list/list.go#L11-L19"
+        },
+        {
+          "id": "terraform-provider-descope-d26",
+          "class": "describe",
+          "text": "How are the settings that shape the contents of issued tokens, such as adding a jti or the rule for blank claims, modelled?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L1331-L1347"
+        },
+        {
+          "id": "terraform-provider-descope-d27",
+          "class": "describe",
+          "text": "How does the top-level definition of a workspace pull together authentication, authorization, connectors and flows into one tree?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/resources/project.md#L1331-L1339"
+        },
+        {
+          "id": "terraform-provider-descope-d28",
+          "class": "describe",
+          "text": "Which code scans Go source for top-level variables with an Attributes suffix to discover what to generate from?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:tools/testacc/resource.go#L55-L57"
+        },
+        {
+          "id": "terraform-provider-descope-d29",
+          "class": "describe",
+          "text": "How does the code generator work out the type name, output file and members of each third-party integration from its definition?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/resources/thirdpartyapp.go#L37-L39"
+        },
+        {
+          "id": "terraform-provider-descope-d30",
+          "class": "describe",
+          "text": "What generates the user-facing documentation pages from the schema definitions?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:tools/terragen/README.md#L2-L13"
+        },
+        {
+          "id": "terraform-provider-descope-d31",
+          "class": "describe",
+          "text": "How are leftover resources from test runs, recognised by a name prefix, deleted from the Descope account?",
+          "rank": 7,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/docs/docs.go#L958-L970"
+        },
+        {
+          "id": "terraform-provider-descope-d32",
+          "class": "describe",
+          "text": "How is the GPG key used to sign releases created and uploaded to the code host and the Terraform Registry?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:tools/gpg-setup/main.go#L209-L243"
+        },
+        {
+          "id": "terraform-provider-descope-d33",
+          "class": "describe",
+          "text": "How do acceptance test helpers assert that a field should be present or absent in the saved state?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/helpers/unknown.go#L35-L52"
+        },
+        {
+          "id": "terraform-provider-descope-d34",
+          "class": "describe",
+          "text": "Where does an end-to-end test build the plugin once, point the infrastructure tool at it, and clean up whatever remains after a run?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/testing.md#L139-L157"
+        },
+        {
+          "id": "terraform-provider-descope-d35",
+          "class": "describe",
+          "text": "How do end-to-end tests double-check results by asking the Descope SDK directly instead of trusting Terraform state?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:README.md#L297-L301"
+        },
+        {
+          "id": "terraform-provider-descope-d36",
+          "class": "describe",
+          "text": "What guide explains the pieces that must stay in sync when adding a new attribute to an existing model?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:internal/models/README.md#L1-L3"
+        },
+        {
+          "id": "terraform-provider-descope-d37",
+          "class": "describe",
+          "text": "How are the platform archives, checksums and signatures of a published version assembled?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:.goreleaser.yml#L1-L60"
+        },
+        {
+          "id": "terraform-provider-descope-d38",
+          "class": "describe",
+          "text": "Which workflow builds the plugin and runs the unit and integration tests whenever a PR is opened?",
+          "rank": 1,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:.github/workflows/ci.yml#L1-L60"
+        },
+        {
+          "id": "terraform-provider-descope-d39",
+          "class": "describe",
+          "text": "Where does the build file define commands to install the local build and set up the config file that points Terraform at it?",
+          "rank": 5,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:README.md#L270-L278"
+        },
+        {
+          "id": "terraform-provider-descope-d40",
+          "class": "describe",
+          "text": "How does the plugin read its credentials from its configuration block or from environment variables?",
+          "rank": null,
+          "top": "terraform-provider-descope@ccebf75b4eb513db9681453ebbcdbcfe68a52fed:docs/index.md#L39-L53"
+        }
+      ]
+    }
+  }
+}
