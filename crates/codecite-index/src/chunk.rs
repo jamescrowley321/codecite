@@ -247,6 +247,38 @@ mod tests {
     }
 
     #[test]
+    fn a_fork_splits_every_language_as_its_parent_does() {
+        let files = [
+            (
+                "lib.rs",
+                "pub struct Client;\nimpl Client {\n    pub fn get(&self) {}\n}\n",
+            ),
+            (
+                "app.py",
+                "class Handler:\n    def handle(self):\n        return 1\n",
+            ),
+            ("main.go", "package main\n\nfunc Run() {}\n"),
+            ("io.c", "int read_all(void) { return 0; }\n"),
+            ("app.ts", "export class Box { open(): void {} }\n"),
+            ("README.md", "# Title\n\nText.\n"),
+            ("notes.txt", "plain\n"),
+        ];
+        let mut parent = Chunker::new().unwrap();
+        let mut fork = parent.fork();
+        for (path, text) in files {
+            let ours = fork.chunk_file(path, text);
+            assert_eq!(ours, parent.chunk_file(path, text), "{path}");
+            assert!(!ours.chunks.is_empty(), "{path}");
+        }
+        // Forks run on other threads.
+        let mut sent = parent.fork();
+        let chunks = std::thread::spawn(move || sent.chunk("lib.rs", "fn f() {}\n").len())
+            .join()
+            .unwrap();
+        assert_eq!(chunks, 1);
+    }
+
+    #[test]
     fn markdown_splits_at_headings_and_windows_the_intro() {
         let text = "Intro.\n\n# Title\nText.\n\n## Use\nRun it.\n";
         assert_eq!(
