@@ -18,10 +18,17 @@ pub(crate) struct Window {
     pub weight: u64,
 }
 
+/// What [`ordered`] fails with when it's given no worker state to run
+/// `work` with, rather than skipping every item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("no worker to split the files on")]
+pub(crate) struct NoWorkers;
+
 /// Calls `work` on each of `items`, on one thread per state in `workers`
 /// with that state, and `consume` on each item with its result in the
-/// items' order, on the calling thread. With one state or none, it all
-/// runs on the calling thread.
+/// items' order, on the calling thread. With one state, it all runs on the
+/// calling thread; with none, it fails with [`NoWorkers`] before touching
+/// an item.
 ///
 /// A worker starts the item at `i` only when the items from the next one to
 /// consume through `i` fit in `window` (by count, and by `weight`), or `i`
@@ -41,10 +48,11 @@ where
     T: Sync,
     S: Send,
     R: Send,
+    E: From<NoWorkers>,
 {
     if workers.len() <= 1 {
         let Some(mut state) = workers.into_iter().next() else {
-            return Ok(());
+            return Err(NoWorkers.into());
         };
         for item in items {
             let result = work(&mut state, item);
@@ -195,6 +203,18 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
     use std::time::Duration;
 
+    #[derive(Debug, PartialEq)]
+    enum Stopped {
+        At(u64),
+        NoWorkers,
+    }
+
+    impl From<NoWorkers> for Stopped {
+        fn from(_: NoWorkers) -> Self {
+            Self::NoWorkers
+        }
+    }
+
     const WIDE: Window = Window {
         items: usize::MAX,
         weight: u64::MAX,
@@ -216,7 +236,7 @@ mod tests {
             },
             |n, square| {
                 seen.push((*n, square));
-                Ok::<_, ()>(())
+                Ok::<_, NoWorkers>(())
             },
         )
         .unwrap();
@@ -226,19 +246,33 @@ mod tests {
     #[test]
     fn results_come_in_the_items_order_on_any_number_of_threads() {
         let expected: Vec<(u64, u64)> = (0..200).map(|n| (n, n * n)).collect();
-        for threads in [0, 1, 2, 7, 32] {
-            let seen = squares(threads, WIDE);
-            if threads == 0 {
-                assert!(seen.is_empty());
-            } else {
-                assert_eq!(seen, expected, "{threads} threads");
-            }
+        for threads in [1, 2, 7, 32] {
+            assert_eq!(squares(threads, WIDE), expected, "{threads} threads");
         }
         let narrow = Window {
             items: 3,
             weight: 2,
         };
         assert_eq!(squares(8, narrow), expected);
+    }
+
+    #[test]
+    fn no_workers_is_an_error_not_an_empty_run() {
+        let items: Vec<u64> = (0..10).collect();
+        let mut consumed = 0;
+        let result = ordered(
+            &items,
+            Vec::<()>::new(),
+            WIDE,
+            |_| 1,
+            |(), n| *n,
+            |_, _| {
+                consumed += 1;
+                Ok(())
+            },
+        );
+        assert_eq!(result, Err(NoWorkers));
+        assert_eq!(consumed, 0);
     }
 
     #[test]
@@ -265,7 +299,7 @@ mod tests {
                     "{started} started, {consumed} consumed"
                 );
                 std::thread::sleep(Duration::from_micros(50));
-                Ok::<_, ()>(())
+                Ok::<_, NoWorkers>(())
             },
         )
         .unwrap();
@@ -287,7 +321,7 @@ mod tests {
             |(), w| *w,
             |_, w| {
                 seen.push(w);
-                Ok::<_, ()>(())
+                Ok::<_, NoWorkers>(())
             },
         )
         .unwrap();
@@ -313,13 +347,13 @@ mod tests {
             },
             |_, n| {
                 if n == 5 {
-                    return Err(n);
+                    return Err(Stopped::At(n));
                 }
                 consumed.push(n);
                 Ok(())
             },
         );
-        assert_eq!(result, Err(5));
+        assert_eq!(result, Err(Stopped::At(5)));
         assert_eq!(consumed, [0, 1, 2, 3, 4]);
         // The window kept the workers from running far past the error.
         assert!(worked.load(Ordering::Relaxed) < 100);
@@ -340,7 +374,7 @@ mod tests {
             |(), n| *n,
             |_, n| {
                 assert!(n != 10, "consumer failed");
-                Ok::<_, ()>(())
+                Ok::<_, NoWorkers>(())
             },
         );
     }
@@ -361,7 +395,7 @@ mod tests {
                 assert!(*n != 10, "worker failed");
                 *n
             },
-            |_, _| Ok::<_, ()>(()),
+            |_, _| Ok::<_, NoWorkers>(()),
         );
     }
 }
