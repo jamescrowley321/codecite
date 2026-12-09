@@ -155,6 +155,15 @@ impl Chunker {
         })
     }
 
+    /// A chunker that splits as this one does, with its own parser and
+    /// this one's compiled queries, so another thread can chunk with it
+    /// without compiling them again.
+    pub fn fork(&self) -> Self {
+        Self {
+            code: self.code.fork(),
+        }
+    }
+
     /// Splits `text`, the contents of `path`, into chunks ordered by start
     /// line, then longest first. Lines outside every definition and every
     /// section, which is every line in a file of another language, become

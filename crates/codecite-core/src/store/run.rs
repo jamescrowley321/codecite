@@ -44,6 +44,15 @@ pub struct RunCounts {
     pub chunks: usize,
 }
 
+/// The page cache, in KiB, of an index run's connection: SQLite's default
+/// is 2 MiB, which a large corpus's indexes overflow on every batch.
+pub(crate) const INDEX_CACHE_KIB: i64 = 256 << 10;
+
+/// The bytes of pending terms `chunk_fts` holds in memory during an index
+/// run before it writes them out as a segment: 64 MiB, against FTS5's
+/// default of 1 MiB.
+pub(crate) const INDEX_FTS_HASH_BYTES: i64 = 64 << 20;
+
 impl Store {
     /// Takes the corpus's index lock, then opens it as
     /// [`Store::open_read_write`] does, so a second run fails on the lock
@@ -135,8 +144,21 @@ impl Store {
 
     /// Begins the run's one transaction, taking SQLite's write lock now.
     /// Every write until [`Store::publish_run`] goes into it.
+    ///
+    /// The run writes with a larger page cache (256 MiB) and
+    /// lets `chunk_fts` hold more pending terms in memory before it writes
+    /// them out as a segment (64 MiB, not 1), so a large corpus
+    /// writes fewer, larger segments and merges them less. Neither changes
+    /// what is stored: `publish_run` takes the setting back out of the file
+    /// before it commits, and a failed run rolls it back.
     pub fn begin_publish(&mut self) -> Result<()> {
+        self.conn
+            .pragma_update(None, "cache_size", -INDEX_CACHE_KIB)?;
         self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        self.conn.execute(
+            "INSERT INTO chunk_fts (chunk_fts, rank) VALUES ('hashsize', ?1)",
+            [INDEX_FTS_HASH_BYTES],
+        )?;
         Ok(())
     }
 
@@ -157,6 +179,9 @@ impl Store {
         manifest_path: Option<&Path>,
     ) -> Result<()> {
         let count = |n: usize| i64::try_from(n).unwrap_or(i64::MAX);
+        // The connection keeps the larger hash; the file keeps its default.
+        self.conn
+            .execute("DELETE FROM chunk_fts_config WHERE k = 'hashsize'", [])?;
         self.conn
             .execute("UPDATE source SET index_run_id = ?1", [run_id])?;
         self.conn.execute(
@@ -487,6 +512,45 @@ mod tests {
             )
             .unwrap();
         assert_eq!(hash, "ab12");
+    }
+
+    /// The `chunk_fts_config` rows: what a run's tuning must not leave.
+    fn fts_config(store: &Store) -> Vec<(String, String)> {
+        let mut stmt = store
+            .conn
+            .prepare("SELECT k, quote(v) FROM chunk_fts_config ORDER BY k")
+            .unwrap();
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_run_tunes_its_writes_and_leaves_the_file_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_for_index(&dir.path().join("corpus.db")).unwrap();
+        let before = fts_config(&store);
+        let run = store.start_run(&RUN).unwrap();
+        store.begin_publish().unwrap();
+        let cache: i64 = store
+            .conn
+            .query_row("PRAGMA cache_size", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(cache, -INDEX_CACHE_KIB);
+        assert!(
+            fts_config(&store).iter().any(|(k, _)| k == "hashsize"),
+            "{:?}",
+            fts_config(&store)
+        );
+        store.publish_run(run, &counts(), None).unwrap();
+        assert_eq!(fts_config(&store), before);
+
+        // A failed run rolls the setting back with everything else.
+        let run = store.start_run(&RUN).unwrap();
+        store.begin_publish().unwrap();
+        store.fail_run(run, "stopped").unwrap();
+        assert_eq!(fts_config(&store), before);
     }
 
     fn counts() -> RunCounts {

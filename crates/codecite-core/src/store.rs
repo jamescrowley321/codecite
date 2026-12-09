@@ -65,7 +65,9 @@ pub use run::{FTS_TOKENIZER, IndexRun, RunCounts};
 mod embedding;
 
 mod write;
-pub use write::{ChunkRecord, DocumentRecord, SourceRecord, StoredDocument, SymbolRecord};
+pub use write::{
+    ChunkRecord, ChunkTerms, DocumentRecord, SourceRecord, StoredDocument, SymbolRecord,
+};
 
 /// One numbered migration.
 struct Migration {
