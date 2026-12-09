@@ -14,6 +14,10 @@ it, so it is measured, not assumed. Three benchmarks keep it honest (see
   on every PR. See below.
 - **Retrieval benchmark** (`retrieval/`): labelled queries run through
   `codecite-bench`; CI runs it on every PR.
+- **Describe benchmark** (`describe/`): 200 queries over the history
+  repositories that describe a behaviour without naming it, scored for BM25,
+  dense and hybrid search; CI runs it on every PR, with dense and hybrid only
+  when the embedding cache is warm. See `describe/README.md`.
 
 ## History benchmark
 
@@ -97,6 +101,7 @@ p95 guardrail of 150 ms.
 | `fixtures/node-oidc/` | The IdP the fastapi-middleware hidden tests take tokens from |
 | `retrieval/` | The retrieval benchmark's queries and corpus manifest |
 | `history/` | The history benchmark: queries mined from merged PRs, one directory per repository, `run.sh`, and `results/` |
+| `describe/` | The describe benchmark: hand-written queries, one directory per history repository, the spot check, and `results/`; run with `codecite-bench --describe evals/describe` |
 | `tasks/_replay/` | `check.sh`, which proves a replay task sound |
 
 ## Tasks
@@ -357,11 +362,17 @@ inspect/compose.yaml build`). `panel.sh` runs the task `TASK_ID` names
 Every task takes `-T arms=baseline` to run the baseline arm alone, a
 calibration (see below). `-T arms=tools` runs baseline, codecite and codegraph
 in one run on the same host (`docs/superpowers/specs/2026-11-21-codegraph-arm-design.md`).
-The codegraph arm gets a mirrored prompt note on coding tasks, CodeGraph 1.6.4
+The codegraph arm gets a mirrored prompt note on coding tasks, CodeGraph 1.6.7
 baked into the image and indexes built at image build time over the sources
-codecite's `eval` corpus indexes, no more; every other arm strips CodeGraph
-and its indexes, and every arm without codecite strips codecite's index with
-its binary. `used` counts each arm's own tool. CodeGraph comparisons are
+codecite's `eval` corpus indexes, no more. `-T arms=adoption` runs baseline,
+codecite, `codegraph` (CodeGraph as `codegraph install --yes` sets it up, prompt
+hook included, no note), `codegraph-nohook` (the same with CodeGraph's
+`CODEGRAPH_NO_PROMPT_HOOK=1`) and `codecite-directive` (codecite with a
+CodeGraph-style block in `/root/.claude/CLAUDE.md`, only `search` and `read`
+listed, `alwaysLoad`); `ARMS=adoption inspect/panel.sh` logs to
+`inspect/logs/<tier>-adoption/<task>/` (`experiments/codegraph-adoption/`).
+Every arm without CodeGraph strips it and its indexes, and every arm without
+codecite strips codecite's index with its binary. `used` counts each arm's own tool. CodeGraph comparisons are
 reported, never gated, and the direct CodeGraph-vs-codecite comparison is
 `not measured` if either tool was used in fewer than half its usable runs.
 The codecite-vs-baseline gate is unchanged.
@@ -519,6 +530,8 @@ on CI, dispatch with `arms: assist`.
 ## The plugin arm
 
 `-T arms=plugin` runs baseline against a `plugin` arm: Claude Code with the codecite plugin (`plugins/codecite`: the skill, the MCP server and the session-start hook) loaded with `--plugin-dir /opt/codecite-plugin`. `src/codecite_evals/plugin.py` copies the plugin's files into the sandbox. `codecite` stays on `PATH`, since the plugin's MCP server and hook run it, and `CODECITE_CORPUS=eval` names the corpus. The prompt is baseline's: the skill and the session note are the plugin's own. On CI, dispatch with `arms: plugin`.
+
+`-T arms=channels` runs baseline against four ways of telling the agent about codecite: `codecite` (the prompt note), `agents-md`, `assist` and `plugin`. The `agents-md` arm runs like `codecite` (binary on `PATH`, MCP config) with no note in the prompt; instead a solver appends `agents-md/codecite.md` to the project's `AGENTS.md` and makes `CLAUDE.md` import it with `@AGENTS.md`. pi reads `AGENTS.md` itself.
 
 ## The tools arms
 

@@ -30,15 +30,15 @@ mod error;
 pub use error::{Error, Result};
 
 mod fetch;
-pub use fetch::{FetchError, Fetched, Fetcher, MAX_DOCUMENT_SIZE};
+pub use fetch::{FetchError, Fetched, Fetcher, MAX_DOCUMENT_SIZE, download};
 
 mod guidance;
 pub use guidance::{GuidanceError, GuidanceRule, split_guidance};
 
 mod index;
 pub use index::{
-    IndexSummary, MAX_MANIFEST_SIZE, SkipSet, index_corpus, manifest_pins, manifest_pins_skipping,
-    pins,
+    EMBED_SLICE, Embeddings, IndexSummary, MAX_MANIFEST_SIZE, SkipSet, Switch, embed_chunks,
+    index_corpus, manifest_pins, manifest_pins_skipping, pins,
 };
 
 mod manifest;

@@ -1,0 +1,898 @@
+{
+  "repo": "identity-stack",
+  "corpus": "history-identity-stack",
+  "build": {
+    "version": "codecite 0.0.1 (embeddings: bge-small-en-v1.5@5c38ec7)",
+    "model": "bge-small-en-v1.5@5c38ec7",
+    "sha256": "727b8e4d795f31ff2bd1b761df7a7cebb7e2a0a54ebad6728caa11c7e786da63"
+  },
+  "index": {
+    "bm25": {
+      "seconds": 0.611948906,
+      "bytes": 5894144,
+      "chunks": "chunks: 3723 written",
+      "embeddings": null,
+      "model_fetched": false
+    },
+    "embeddings": {
+      "seconds": 415.097172709,
+      "bytes": 8024064,
+      "chunks": "chunks: 3723 written",
+      "embeddings": "embeddings: embedded 3713, reused 10, embedding 414.23s",
+      "model_fetched": false
+    }
+  },
+  "skipped": null,
+  "arms": {
+    "bm25": {
+      "scores": {
+        "queries": 40,
+        "recall_at_1": 0.35,
+        "recall_at_10": 0.7,
+        "mrr": 0.495
+      },
+      "outcomes": [
+        {
+          "id": "identity-stack-d01",
+          "class": "describe",
+          "text": "How does standalone mode decide whether a caller may enter, by validating the bearer token on the incoming request?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/middleware/factory.py#L61-L104"
+        },
+        {
+          "id": "identity-stack-d02",
+          "class": "describe",
+          "text": "When an API gateway has already validated the token, how do we still reject expired or wrong-issuer tokens without re-verifying the signature?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/middleware/claims.py#L17-L139"
+        },
+        {
+          "id": "identity-stack-d03",
+          "class": "describe",
+          "text": "Where is it decided, once at startup, which middleware wraps every request depending on whether the app runs standalone or behind a gateway?",
+          "rank": 2,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/services/descope.py#L48-L61"
+        },
+        {
+          "id": "identity-stack-d04",
+          "class": "describe",
+          "text": "How do we cap how many requests a user can make per minute, falling back to the client IP when nobody is signed in, and tell them how long to wait?",
+          "rank": 2,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:README.md#L256-L275"
+        },
+        {
+          "id": "identity-stack-d05",
+          "class": "describe",
+          "text": "Where do responses get clickjacking and content-sniffing protection headers, with HSTS only in production?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/middleware/security.py#L7-L40"
+        },
+        {
+          "id": "identity-stack-d06",
+          "class": "describe",
+          "text": "How does an endpoint require that the user holds one of several named roles in their current tenant?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/dependencies/rbac.py#L4-L24"
+        },
+        {
+          "id": "identity-stack-d07",
+          "class": "describe",
+          "text": "How do we find out which workspace a user is currently acting in, and what happens when they have none?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/middleware/factory.py#L1-L60"
+        },
+        {
+          "id": "identity-stack-d08",
+          "class": "describe",
+          "text": "How is a fine-grained authorization check run before a handler, such as whether this user may view a given document?",
+          "rank": 10,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/services/reconciliation.py#L86-L164"
+        },
+        {
+          "id": "identity-stack-d09",
+          "class": "describe",
+          "text": "What happens when saving a new document fails after its owner relation was already created in the authorization service?",
+          "rank": 2,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/models/document.py#L7-L17"
+        },
+        {
+          "id": "identity-stack-d10",
+          "class": "describe",
+          "text": "How are error messages from the upstream authorization API sanitized before being shown to the caller?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/errors/problem_detail.py#L62"
+        },
+        {
+          "id": "identity-stack-d11",
+          "class": "describe",
+          "text": "Which endpoints let an integration create and revoke long-lived API keys that can be limited to certain tenants?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:infra/access_key.tf#L1-L16"
+        },
+        {
+          "id": "identity-stack-d12",
+          "class": "describe",
+          "text": "How does the app restrict which custom profile fields a person is allowed to edit about themselves?",
+          "rank": 2,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:frontend/src/App.tsx#L93-L115"
+        },
+        {
+          "id": "identity-stack-d13",
+          "class": "describe",
+          "text": "Where does a tenant admin invite a new member by email and give them a role?",
+          "rank": 2,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:frontend/src/pages/MemberManagement.tsx#L14-L20"
+        },
+        {
+          "id": "identity-stack-d14",
+          "class": "describe",
+          "text": "How do we create a role, attach permissions to it and assign it to a user?",
+          "rank": 3,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/repositories/base.py#L31-L42"
+        },
+        {
+          "id": "identity-stack-d15",
+          "class": "describe",
+          "text": "Where do we refuse an oversized metadata map when linking a user to an external identity provider account?",
+          "rank": 2,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/models/identity/user.py#L48-L88"
+        },
+        {
+          "id": "identity-stack-d16",
+          "class": "describe",
+          "text": "How does the webhook endpoint confirm a notification really came from Descope using a shared-secret signature?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/routers/internal.py#L96-L113"
+        },
+        {
+          "id": "identity-stack-d17",
+          "class": "describe",
+          "text": "How do we stop two drift-repair runs against the external login service from running at the same time?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:frontend/src/App.tsx#L64-L91"
+        },
+        {
+          "id": "identity-stack-d18",
+          "class": "describe",
+          "text": "Which endpoint lists and filters users from our own table, as opposed to the provider-managed tenant members?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/routers/canonical_users.py#L1-L13"
+        },
+        {
+          "id": "identity-stack-d19",
+          "class": "describe",
+          "text": "How are domain errors turned into one consistent HTTP error body format in a single place?",
+          "rank": 2,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/errors/identity.py#L12-L23"
+        },
+        {
+          "id": "identity-stack-d20",
+          "class": "describe",
+          "text": "What stands in for the outbound sync to the identity provider when running standalone, doing nothing and always succeeding?",
+          "rank": 6,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:docs/README.md#L1-L13"
+        },
+        {
+          "id": "identity-stack-d21",
+          "class": "describe",
+          "text": "How are other services told that something changed so they can drop stale cache entries, without ever failing the caller if publishing breaks?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/services/cache_invalidation.py#L1-L35"
+        },
+        {
+          "id": "identity-stack-d22",
+          "class": "describe",
+          "text": "How do we map an external provider's subject to our internal user quickly, caching recent answers for a configurable time?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/models/identity/provider.py#L19-L45"
+        },
+        {
+          "id": "identity-stack-d23",
+          "class": "describe",
+          "text": "Where do we hash an email address so it never appears in plain text in trace attributes?",
+          "rank": 2,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:infra/ory/.gitignore#L1-L20"
+        },
+        {
+          "id": "identity-stack-d24",
+          "class": "describe",
+          "text": "What validates the parameters of fine-grained authorization calls before they are sent to the identity provider's management API?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/middleware/factory.py#L1-L60"
+        },
+        {
+          "id": "identity-stack-d25",
+          "class": "describe",
+          "text": "When pushing a change to the identity provider fails, why does the caller still get a success response with just a logged warning?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/services/descope.py#L63-L79"
+        },
+        {
+          "id": "identity-stack-d26",
+          "class": "describe",
+          "text": "How is the SQLAlchemy engine built lazily instead of at import time so tests can point it elsewhere?",
+          "rank": 2,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/telemetry.py#L99-L109"
+        },
+        {
+          "id": "identity-stack-d27",
+          "class": "describe",
+          "text": "Where do the shared add, fetch, modify, remove and persist helpers live so each repository class doesn't repeat them?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/repositories/base.py#L20-L73"
+        },
+        {
+          "id": "identity-stack-d28",
+          "class": "describe",
+          "text": "How does distributed tracing get switched on at startup and quietly skipped when no collector endpoint is set?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/telemetry.py#L1-L8"
+        },
+        {
+          "id": "identity-stack-d29",
+          "class": "describe",
+          "text": "Where are log lines formatted as JSON records that carry the active trace ID?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/logging_config.py#L8-L22"
+        },
+        {
+          "id": "identity-stack-d30",
+          "class": "describe",
+          "text": "How does the frontend work out the base URL for API calls and attach the signed-in user's JWT?",
+          "rank": 2,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:frontend/src/vite-env.d.ts#L3-L20"
+        },
+        {
+          "id": "identity-stack-d31",
+          "class": "describe",
+          "text": "How does the frontend read the claims out of a token without verifying its signature, and why must that never drive authorization decisions?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:frontend/src/utils/jwt.ts#L1-L11"
+        },
+        {
+          "id": "identity-stack-d32",
+          "class": "describe",
+          "text": "How does the UI decide whether the screen is phone, tablet or desktop sized?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:frontend/src/hooks/use-mobile.ts#L8-L43"
+        },
+        {
+          "id": "identity-stack-d33",
+          "class": "describe",
+          "text": "How do parts of the UI get hidden unless the user holds a particular permission in the tenant they are acting in?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/models/identity/tenant.py#L16-L42"
+        },
+        {
+          "id": "identity-stack-d34",
+          "class": "describe",
+          "text": "How does a user who belongs to several workspaces pick which one they are acting in?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/models/identity/user.py#L17-L45"
+        },
+        {
+          "id": "identity-stack-d35",
+          "class": "describe",
+          "text": "Where is the sharing model defined, with owners able to do everything and editors and viewers inheriting narrower abilities?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/scripts/seed_demo.py#L31-L44"
+        },
+        {
+          "id": "identity-stack-d36",
+          "class": "describe",
+          "text": "How is an Ory OIDC project configured for a single-page app, with PKCE mandatory and refresh tokens allowed?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:infra/ory/modules/ory-oidc-app/main.tf#L1-L60"
+        },
+        {
+          "id": "identity-stack-d37",
+          "class": "describe",
+          "text": "Why does the web server in front of the single-page app return 403 for the backend's internal webhook paths?",
+          "rank": 5,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:.claude/review-redteam.md#L55-L64"
+        },
+        {
+          "id": "identity-stack-d38",
+          "class": "describe",
+          "text": "How does the dependency audit step let CI pass despite one known unreachable advisory, while still failing on anything else severe?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:frontend/scripts/audit-allowlist.mjs#L1-L14"
+        },
+        {
+          "id": "identity-stack-d39",
+          "class": "describe",
+          "text": "How are old throwaway access keys with no tenant attached deleted in one go from the Descope project?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/scripts/cleanup_orphaned_keys.py#L1-L22"
+        },
+        {
+          "id": "identity-stack-d40",
+          "class": "describe",
+          "text": "Where is the schema created, and why does it refuse to run on anything other than Postgres?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/services/reconciliation.py#L86-L164"
+        }
+      ]
+    },
+    "dense": {
+      "scores": {
+        "queries": 40,
+        "recall_at_1": 0.35,
+        "recall_at_10": 0.8,
+        "mrr": 0.5150595238095238
+      },
+      "outcomes": [
+        {
+          "id": "identity-stack-d01",
+          "class": "describe",
+          "text": "How does standalone mode decide whether a caller may enter, by validating the bearer token on the incoming request?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:docs/deployment.md#L5-L19"
+        },
+        {
+          "id": "identity-stack-d02",
+          "class": "describe",
+          "text": "When an API gateway has already validated the token, how do we still reject expired or wrong-issuer tokens without re-verifying the signature?",
+          "rank": 5,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/tests/integration/test_api.py#L42-L49"
+        },
+        {
+          "id": "identity-stack-d03",
+          "class": "describe",
+          "text": "Where is it decided, once at startup, which middleware wraps every request depending on whether the app runs standalone or behind a gateway?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/middleware/factory.py#L115-L182"
+        },
+        {
+          "id": "identity-stack-d04",
+          "class": "describe",
+          "text": "How do we cap how many requests a user can make per minute, falling back to the client IP when nobody is signed in, and tell them how long to wait?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/middleware/rate_limit.py#L28-L38"
+        },
+        {
+          "id": "identity-stack-d05",
+          "class": "describe",
+          "text": "Where do responses get clickjacking and content-sniffing protection headers, with HSTS only in production?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/middleware/security.py#L7-L40"
+        },
+        {
+          "id": "identity-stack-d06",
+          "class": "describe",
+          "text": "How does an endpoint require that the user holds one of several named roles in their current tenant?",
+          "rank": 7,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/routers/roles.py#L68-L107"
+        },
+        {
+          "id": "identity-stack-d07",
+          "class": "describe",
+          "text": "How do we find out which workspace a user is currently acting in, and what happens when they have none?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/repositories/user.py#L98-L107"
+        },
+        {
+          "id": "identity-stack-d08",
+          "class": "describe",
+          "text": "How is a fine-grained authorization check run before a handler, such as whether this user may view a given document?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/tests/unit/test_documents_router.py#L1195-L1210"
+        },
+        {
+          "id": "identity-stack-d09",
+          "class": "describe",
+          "text": "What happens when saving a new document fails after its owner relation was already created in the authorization service?",
+          "rank": 2,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/tests/e2e/test_documents_e2e.py#L60-L78"
+        },
+        {
+          "id": "identity-stack-d10",
+          "class": "describe",
+          "text": "How are error messages from the upstream authorization API sanitized before being shown to the caller?",
+          "rank": 4,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/errors/problem_detail.py#L62"
+        },
+        {
+          "id": "identity-stack-d11",
+          "class": "describe",
+          "text": "Which endpoints let an integration create and revoke long-lived API keys that can be limited to certain tenants?",
+          "rank": 5,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:infra/access_key.tf#L1-L16"
+        },
+        {
+          "id": "identity-stack-d12",
+          "class": "describe",
+          "text": "How does the app restrict which custom profile fields a person is allowed to edit about themselves?",
+          "rank": 3,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:frontend/src/pages/UserProfile.tsx#L13-L18"
+        },
+        {
+          "id": "identity-stack-d13",
+          "class": "describe",
+          "text": "Where does a tenant admin invite a new member by email and give them a role?",
+          "rank": 2,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/services/descope.py#L367-L376"
+        },
+        {
+          "id": "identity-stack-d14",
+          "class": "describe",
+          "text": "How do we create a role, attach permissions to it and assign it to a user?",
+          "rank": 3,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/services/role.py#L186-L247"
+        },
+        {
+          "id": "identity-stack-d15",
+          "class": "describe",
+          "text": "Where do we refuse an oversized metadata map when linking a user to an external identity provider account?",
+          "rank": 3,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/tests/unit/test_identity_models.py#L151-L154"
+        },
+        {
+          "id": "identity-stack-d16",
+          "class": "describe",
+          "text": "How does the webhook endpoint confirm a notification really came from Descope using a shared-secret signature?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/routers/internal.py#L143-L159"
+        },
+        {
+          "id": "identity-stack-d17",
+          "class": "describe",
+          "text": "How do we stop two drift-repair runs against the external login service from running at the same time?",
+          "rank": 2,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/routers/reconciliation.py#L1-L15"
+        },
+        {
+          "id": "identity-stack-d18",
+          "class": "describe",
+          "text": "Which endpoint lists and filters users from our own table, as opposed to the provider-managed tenant members?",
+          "rank": 3,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:README.md#L201-L210"
+        },
+        {
+          "id": "identity-stack-d19",
+          "class": "describe",
+          "text": "How are domain errors turned into one consistent HTTP error body format in a single place?",
+          "rank": 3,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/tests/e2e/test_async_db_migration.py#L388"
+        },
+        {
+          "id": "identity-stack-d20",
+          "class": "describe",
+          "text": "What stands in for the outbound sync to the identity provider when running standalone, doing nothing and always succeeding?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/services/adapters/base.py#L1-L12"
+        },
+        {
+          "id": "identity-stack-d21",
+          "class": "describe",
+          "text": "How are other services told that something changed so they can drop stale cache entries, without ever failing the caller if publishing breaks?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/services/cache_invalidation.py#L1-L35"
+        },
+        {
+          "id": "identity-stack-d22",
+          "class": "describe",
+          "text": "How do we map an external provider's subject to our internal user quickly, caching recent answers for a configurable time?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/services/inbound_sync.py#L266-L316"
+        },
+        {
+          "id": "identity-stack-d23",
+          "class": "describe",
+          "text": "Where do we hash an email address so it never appears in plain text in trace attributes?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/services/inbound_sync.py#L32-L34"
+        },
+        {
+          "id": "identity-stack-d24",
+          "class": "describe",
+          "text": "What validates the parameters of fine-grained authorization calls before they are sent to the identity provider's management API?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:docs/security.md#L5-L12"
+        },
+        {
+          "id": "identity-stack-d25",
+          "class": "describe",
+          "text": "When pushing a change to the identity provider fails, why does the caller still get a success response with just a logged warning?",
+          "rank": 2,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/services/tenant.py#L137-L150"
+        },
+        {
+          "id": "identity-stack-d26",
+          "class": "describe",
+          "text": "How is the SQLAlchemy engine built lazily instead of at import time so tests can point it elsewhere?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/models/database.py#L1-L9"
+        },
+        {
+          "id": "identity-stack-d27",
+          "class": "describe",
+          "text": "Where do the shared add, fetch, modify, remove and persist helpers live so each repository class doesn't repeat them?",
+          "rank": 2,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/tests/unit/repositories/test_base_repository.py#L1-L19"
+        },
+        {
+          "id": "identity-stack-d28",
+          "class": "describe",
+          "text": "How does distributed tracing get switched on at startup and quietly skipped when no collector endpoint is set?",
+          "rank": 2,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/tests/unit/test_reconciliation_service.py#L840-L852"
+        },
+        {
+          "id": "identity-stack-d29",
+          "class": "describe",
+          "text": "Where are log lines formatted as JSON records that carry the active trace ID?",
+          "rank": 2,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/tests/unit/test_logging.py#L60-L69"
+        },
+        {
+          "id": "identity-stack-d30",
+          "class": "describe",
+          "text": "How does the frontend work out the base URL for API calls and attach the signed-in user's JWT?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:frontend/src/hooks/useApiClient.ts#L30-L91"
+        },
+        {
+          "id": "identity-stack-d31",
+          "class": "describe",
+          "text": "How does the frontend read the claims out of a token without verifying its signature, and why must that never drive authorization decisions?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/middleware/claims.py#L17-L139"
+        },
+        {
+          "id": "identity-stack-d32",
+          "class": "describe",
+          "text": "How does the UI decide whether the screen is phone, tablet or desktop sized?",
+          "rank": 2,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:frontend/src/hooks/__tests__/use-mobile.test.ts#L66-L125"
+        },
+        {
+          "id": "identity-stack-d33",
+          "class": "describe",
+          "text": "How do parts of the UI get hidden unless the user holds a particular permission in the tenant they are acting in?",
+          "rank": 7,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:frontend/src/hooks/useTenants.ts#L5-L10"
+        },
+        {
+          "id": "identity-stack-d34",
+          "class": "describe",
+          "text": "How does a user who belongs to several workspaces pick which one they are acting in?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/tests/unit/test_tenant_service.py#L148-L233"
+        },
+        {
+          "id": "identity-stack-d35",
+          "class": "describe",
+          "text": "Where is the sharing model defined, with owners able to do everything and editors and viewers inheriting narrower abilities?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:infra/fga.tf#L1-L19"
+        },
+        {
+          "id": "identity-stack-d36",
+          "class": "describe",
+          "text": "How is an Ory OIDC project configured for a single-page app, with PKCE mandatory and refresh tokens allowed?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:infra/ory/modules/ory-oidc-app/main.tf#L1-L60"
+        },
+        {
+          "id": "identity-stack-d37",
+          "class": "describe",
+          "text": "Why does the web server in front of the single-page app return 403 for the backend's internal webhook paths?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:.claude/review-security.md#L7-L27"
+        },
+        {
+          "id": "identity-stack-d38",
+          "class": "describe",
+          "text": "How does the dependency audit step let CI pass despite one known unreachable advisory, while still failing on anything else severe?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:frontend/scripts/audit-allowlist.mjs#L1-L14"
+        },
+        {
+          "id": "identity-stack-d39",
+          "class": "describe",
+          "text": "How are old throwaway access keys with no tenant attached deleted in one go from the Descope project?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/scripts/cleanup_orphaned_keys.py#L1-L22"
+        },
+        {
+          "id": "identity-stack-d40",
+          "class": "describe",
+          "text": "Where is the schema created, and why does it refuse to run on anything other than Postgres?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/migrations/versions/002_canonical_identity_schema.py#L17-L29"
+        }
+      ]
+    },
+    "hybrid": {
+      "scores": {
+        "queries": 40,
+        "recall_at_1": 0.5,
+        "recall_at_10": 0.8,
+        "mrr": 0.6002380952380952
+      },
+      "outcomes": [
+        {
+          "id": "identity-stack-d01",
+          "class": "describe",
+          "text": "How does standalone mode decide whether a caller may enter, by validating the bearer token on the incoming request?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:docs/deployment.md#L5-L19"
+        },
+        {
+          "id": "identity-stack-d02",
+          "class": "describe",
+          "text": "When an API gateway has already validated the token, how do we still reject expired or wrong-issuer tokens without re-verifying the signature?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/middleware/claims.py#L17-L139"
+        },
+        {
+          "id": "identity-stack-d03",
+          "class": "describe",
+          "text": "Where is it decided, once at startup, which middleware wraps every request depending on whether the app runs standalone or behind a gateway?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/middleware/factory.py#L1-L60"
+        },
+        {
+          "id": "identity-stack-d04",
+          "class": "describe",
+          "text": "How do we cap how many requests a user can make per minute, falling back to the client IP when nobody is signed in, and tell them how long to wait?",
+          "rank": 2,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:README.md#L256-L275"
+        },
+        {
+          "id": "identity-stack-d05",
+          "class": "describe",
+          "text": "Where do responses get clickjacking and content-sniffing protection headers, with HSTS only in production?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/middleware/security.py#L7-L40"
+        },
+        {
+          "id": "identity-stack-d06",
+          "class": "describe",
+          "text": "How does an endpoint require that the user holds one of several named roles in their current tenant?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/dependencies/rbac.py#L4-L24"
+        },
+        {
+          "id": "identity-stack-d07",
+          "class": "describe",
+          "text": "How do we find out which workspace a user is currently acting in, and what happens when they have none?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:infra/ory/README.md#L41-L54"
+        },
+        {
+          "id": "identity-stack-d08",
+          "class": "describe",
+          "text": "How is a fine-grained authorization check run before a handler, such as whether this user may view a given document?",
+          "rank": 4,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/routers/documents.py#L158-L169"
+        },
+        {
+          "id": "identity-stack-d09",
+          "class": "describe",
+          "text": "What happens when saving a new document fails after its owner relation was already created in the authorization service?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/routers/documents.py#L57-L107"
+        },
+        {
+          "id": "identity-stack-d10",
+          "class": "describe",
+          "text": "How are error messages from the upstream authorization API sanitized before being shown to the caller?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/errors/problem_detail.py#L62"
+        },
+        {
+          "id": "identity-stack-d11",
+          "class": "describe",
+          "text": "Which endpoints let an integration create and revoke long-lived API keys that can be limited to certain tenants?",
+          "rank": 6,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:infra/access_key.tf#L1-L16"
+        },
+        {
+          "id": "identity-stack-d12",
+          "class": "describe",
+          "text": "How does the app restrict which custom profile fields a person is allowed to edit about themselves?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/routers/attributes.py#L60-L82"
+        },
+        {
+          "id": "identity-stack-d13",
+          "class": "describe",
+          "text": "Where does a tenant admin invite a new member by email and give them a role?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/routers/users.py#L60-L85"
+        },
+        {
+          "id": "identity-stack-d14",
+          "class": "describe",
+          "text": "How do we create a role, attach permissions to it and assign it to a user?",
+          "rank": 2,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/services/role.py#L186-L247"
+        },
+        {
+          "id": "identity-stack-d15",
+          "class": "describe",
+          "text": "Where do we refuse an oversized metadata map when linking a user to an external identity provider account?",
+          "rank": 3,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/models/identity/user.py#L48-L88"
+        },
+        {
+          "id": "identity-stack-d16",
+          "class": "describe",
+          "text": "How does the webhook endpoint confirm a notification really came from Descope using a shared-secret signature?",
+          "rank": 2,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:.claude/review-redteam.md#L3-L13"
+        },
+        {
+          "id": "identity-stack-d17",
+          "class": "describe",
+          "text": "How do we stop two drift-repair runs against the external login service from running at the same time?",
+          "rank": 2,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/routers/reconciliation.py#L1-L15"
+        },
+        {
+          "id": "identity-stack-d18",
+          "class": "describe",
+          "text": "Which endpoint lists and filters users from our own table, as opposed to the provider-managed tenant members?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/routers/canonical_users.py#L1-L13"
+        },
+        {
+          "id": "identity-stack-d19",
+          "class": "describe",
+          "text": "How are domain errors turned into one consistent HTTP error body format in a single place?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/errors/problem_detail.py#L1-L26"
+        },
+        {
+          "id": "identity-stack-d20",
+          "class": "describe",
+          "text": "What stands in for the outbound sync to the identity provider when running standalone, doing nothing and always succeeding?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/services/adapters/base.py#L1-L12"
+        },
+        {
+          "id": "identity-stack-d21",
+          "class": "describe",
+          "text": "How are other services told that something changed so they can drop stale cache entries, without ever failing the caller if publishing breaks?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/services/cache_invalidation.py#L1-L35"
+        },
+        {
+          "id": "identity-stack-d22",
+          "class": "describe",
+          "text": "How do we map an external provider's subject to our internal user quickly, caching recent answers for a configurable time?",
+          "rank": 7,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/repositories/idp_link.py#L35-L42"
+        },
+        {
+          "id": "identity-stack-d23",
+          "class": "describe",
+          "text": "Where do we hash an email address so it never appears in plain text in trace attributes?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/services/inbound_sync.py#L32-L34"
+        },
+        {
+          "id": "identity-stack-d24",
+          "class": "describe",
+          "text": "What validates the parameters of fine-grained authorization calls before they are sent to the identity provider's management API?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:docs/architecture.md#L24-L36"
+        },
+        {
+          "id": "identity-stack-d25",
+          "class": "describe",
+          "text": "When pushing a change to the identity provider fails, why does the caller still get a success response with just a logged warning?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:.claude/review-diff.patch#L181-L240"
+        },
+        {
+          "id": "identity-stack-d26",
+          "class": "describe",
+          "text": "How is the SQLAlchemy engine built lazily instead of at import time so tests can point it elsewhere?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/models/database.py#L1-L9"
+        },
+        {
+          "id": "identity-stack-d27",
+          "class": "describe",
+          "text": "Where do the shared add, fetch, modify, remove and persist helpers live so each repository class doesn't repeat them?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/repositories/base.py#L20-L73"
+        },
+        {
+          "id": "identity-stack-d28",
+          "class": "describe",
+          "text": "How does distributed tracing get switched on at startup and quietly skipped when no collector endpoint is set?",
+          "rank": 5,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:.claude/review-acceptance.md#L3-L11"
+        },
+        {
+          "id": "identity-stack-d29",
+          "class": "describe",
+          "text": "Where are log lines formatted as JSON records that carry the active trace ID?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/logging_config.py#L8-L22"
+        },
+        {
+          "id": "identity-stack-d30",
+          "class": "describe",
+          "text": "How does the frontend work out the base URL for API calls and attach the signed-in user's JWT?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:frontend/src/hooks/useApiClient.ts#L5-L19"
+        },
+        {
+          "id": "identity-stack-d31",
+          "class": "describe",
+          "text": "How does the frontend read the claims out of a token without verifying its signature, and why must that never drive authorization decisions?",
+          "rank": 3,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/middleware/claims.py#L17-L139"
+        },
+        {
+          "id": "identity-stack-d32",
+          "class": "describe",
+          "text": "How does the UI decide whether the screen is phone, tablet or desktop sized?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:frontend/src/hooks/use-mobile.ts#L8-L43"
+        },
+        {
+          "id": "identity-stack-d33",
+          "class": "describe",
+          "text": "How do parts of the UI get hidden unless the user holds a particular permission in the tenant they are acting in?",
+          "rank": 4,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/dependencies/rbac.py#L27-L47"
+        },
+        {
+          "id": "identity-stack-d34",
+          "class": "describe",
+          "text": "How does a user who belongs to several workspaces pick which one they are acting in?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/services/user.py#L177-L181"
+        },
+        {
+          "id": "identity-stack-d35",
+          "class": "describe",
+          "text": "Where is the sharing model defined, with owners able to do everything and editors and viewers inheriting narrower abilities?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/scripts/seed_demo.py#L31-L44"
+        },
+        {
+          "id": "identity-stack-d36",
+          "class": "describe",
+          "text": "How is an Ory OIDC project configured for a single-page app, with PKCE mandatory and refresh tokens allowed?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:infra/ory/modules/ory-oidc-app/main.tf#L1-L60"
+        },
+        {
+          "id": "identity-stack-d37",
+          "class": "describe",
+          "text": "Why does the web server in front of the single-page app return 403 for the backend's internal webhook paths?",
+          "rank": 3,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/app/routers/internal.py#L31"
+        },
+        {
+          "id": "identity-stack-d38",
+          "class": "describe",
+          "text": "How does the dependency audit step let CI pass despite one known unreachable advisory, while still failing on anything else severe?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:frontend/scripts/audit-allowlist.mjs#L1-L14"
+        },
+        {
+          "id": "identity-stack-d39",
+          "class": "describe",
+          "text": "How are old throwaway access keys with no tenant attached deleted in one go from the Descope project?",
+          "rank": 1,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:backend/scripts/cleanup_orphaned_keys.py#L1-L22"
+        },
+        {
+          "id": "identity-stack-d40",
+          "class": "describe",
+          "text": "Where is the schema created, and why does it refuse to run on anything other than Postgres?",
+          "rank": null,
+          "top": "identity-stack@bacc362abbf527134278c1fc1f793ed59ea4712e:infra/ory/README.md#L113-L121"
+        }
+      ]
+    }
+  }
+}

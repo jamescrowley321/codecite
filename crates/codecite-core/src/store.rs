@@ -53,7 +53,7 @@ pub use scip::{
 mod search;
 pub use search::{
     DEFAULT_MAX_AGE_DAYS, DEFAULT_SEARCH_LIMIT, Freshness, MAX_SEARCH_LIMIT, MAX_SNIPPET_BYTES,
-    MAX_SNIPPET_LINES, Scope, SearchQuery, SearchResult, SearchResults,
+    MAX_SNIPPET_LINES, Scope, SearchQuery, SearchResult, SearchResults, rrf,
 };
 
 mod staleness;
@@ -61,6 +61,8 @@ pub use staleness::{Answer, Staleness};
 
 mod run;
 pub use run::{FTS_TOKENIZER, IndexRun, RunCounts};
+
+mod embedding;
 
 mod write;
 pub use write::{ChunkRecord, DocumentRecord, SourceRecord, StoredDocument, SymbolRecord};
@@ -196,7 +198,25 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0019_drop_license.sql"),
         read_compatible: true,
     },
+    // Adds `embedding`, the opt-in embedding index. No query reads it unless
+    // embeddings are on, so an older file reads the same.
+    Migration {
+        sql: include_str!("../migrations/0020_embedding.sql"),
+        read_compatible: true,
+    },
+    // Adds `chunk.embed_sha256`, the hash of the vector each chunk has, so
+    // search joins chunks to vectors without hashing their text. Only a run
+    // that embeds fills it, so an older file reads the same.
+    Migration {
+        sql: include_str!("../migrations/0021_chunk_embed_hash.sql"),
+        read_compatible: true,
+    },
 ];
+
+/// The version whose migration adds `chunk.embed_sha256`, which the dense
+/// ranking joins on. An older file, still read-compatible, is searched by
+/// BM25 alone.
+const EMBED_HASH_VERSION: u32 = 21;
 
 /// The version whose migration clears the chunk text a document's text
 /// holds. A file brought up past it is vacuumed, so the space comes back.
@@ -2259,6 +2279,59 @@ mod tests {
             .unwrap();
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].citation, "app@abc:src/lib.rs#L1");
+        drop(store);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_migration_adds_the_embedding_table_to_an_old_corpus() {
+        let dir = scratch("v19-embedding");
+        let path = dir.join("corpus.db");
+        raw(&path)
+            .execute_batch(&format!(
+                "{}
+                 INSERT INTO meta (key, value) VALUES ('schema_version', '19'),
+                   ('indexed_at', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), ('max_age_days', '30');
+                 INSERT INTO source (id, name, kind, url, revision, indexed_at)
+                   VALUES (1, 'app', 'local', '/src/app', 'abc', 'then');",
+                up_to(19)
+            ))
+            .unwrap();
+        assert!(!table_names(&raw(&path)).contains(&"embedding".to_string()));
+
+        let store = Store::open_read_write(&path).unwrap();
+        assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
+        assert_eq!(
+            table_columns(&store.conn, "embedding"),
+            ["chunk_sha256", "model", "vector"]
+        );
+        assert!(!store.has_embeddings("m").unwrap());
+        let sources: i64 = store
+            .conn
+            .query_row("SELECT count(*) FROM source", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(sources, 1);
+        drop(store);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_migration_adds_an_empty_embed_hash_to_each_chunk() {
+        let dir = scratch("v20-embed-hash");
+        let path = dir.join("corpus.db");
+        raw(&path)
+            .execute_batch(&format!(
+                "{}
+                 INSERT INTO meta (key, value) VALUES ('schema_version', '20'),
+                   ('indexed_at', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), ('max_age_days', '30');",
+                up_to(20)
+            ))
+            .unwrap();
+        assert!(!table_columns(&raw(&path), "chunk").contains(&"embed_sha256".to_string()));
+
+        let store = Store::open_read_write(&path).unwrap();
+        assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
+        assert!(table_columns(&store.conn, "chunk").contains(&"embed_sha256".to_string()));
         drop(store);
         fs::remove_dir_all(&dir).unwrap();
     }

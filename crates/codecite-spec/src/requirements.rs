@@ -245,6 +245,7 @@ pub fn requirements_on(
         only: Some(Scope::Spec),
         limit: TOPIC_HITS,
         allow_stale: options.allow_stale,
+        dense: None,
     })?;
     // An appendix is indexed and found, but has no citation form.
     let citable = |citation: &str| matches!(citation.parse(), Ok(Citation::Spec(_)));

@@ -381,7 +381,12 @@ Measured 2026-12-03 on Intel(R) Core(TM) Ultra 9 185H, 22 threads, 62 GB of memo
   [#236](https://github.com/jamescrowley321/codecite/issues/236)).
 - Search on a corpus of Linux's size takes seconds with a cold page cache
   ([Search speed](https://github.com/jamescrowley321/codecite/milestone/15)).
-- Vectors are not built; embeddings are parked
-  ([#95](https://github.com/jamescrowley321/codecite/issues/95)).
+- Embeddings are opt-in and experimental: a binary built with the
+  `embeddings` feature and a manifest with `retrieval = "hybrid"` fuse a
+  dense ranking with BM25 (`"dense"` ranks by it alone). On the describe benchmark they lift Recall@10 from 0.77
+  to 0.80, but each fresh search process spends about 0.25 s loading the
+  model, so whether they become the default is an open decision
+  ([#95](https://github.com/jamescrowley321/codecite/issues/95),
+  `evals/describe/README.md`).
 - There is no live language-server provider; it is parked
   ([LSP live provider](https://github.com/jamescrowley321/codecite/milestone/7)).

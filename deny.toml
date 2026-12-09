@@ -10,7 +10,9 @@ all-features = true
 yanked = "deny"
 # Every entry needs an advisory id and a reason, e.g.
 # { id = "RUSTSEC-0000-0000", reason = "not reachable: we never call X" }
-ignore = []
+ignore = [
+    { id = "RUSTSEC-2024-0436", reason = "paste is unmaintained, not vulnerable: a proc macro gemm uses at build time, reached only through candle (codecite-embed, the opt-in embeddings feature); no maintained candle release drops it" },
+]
 
 [licenses]
 allow = [
@@ -51,6 +53,19 @@ skip = [
     { crate = "getrandom@0.2.17", reason = "ring 0.17 (TLS for ureq, via rustls) still depends on getrandom 0.2; tempfile uses 0.4" },
     { crate = "windows-sys@0.52.0", reason = "ring 0.17 (TLS for ureq, via rustls) still depends on windows-sys 0.52; Windows only" },
     { crate = "hashbrown@0.16.1", reason = "rsqlite-vfs, via sqlite-wasm-rs (a wasm32-only dependency of rusqlite), still depends on hashbrown 0.16" },
+    # The embedding model runtime (codecite-embed, the opt-in `embeddings`
+    # feature): candle and tokenizers pin older majors of these.
+    { crate = "getrandom@0.3.4", reason = "tokenizers (via ahash) and candle (via rand 0.9) still depend on getrandom 0.3; tempfile uses 0.4" },
+    { crate = "r-efi@5.3.0", reason = "getrandom 0.3 (tokenizers, candle) still depends on r-efi 5; UEFI only" },
+    { crate = "rand_core@0.9.5", reason = "candle's rand 0.9 still depends on rand_core 0.9; proptest uses 0.10" },
+    { crate = "thiserror@1.0.69", reason = "sysctl, via gemm-common (candle's matrix multiply), still depends on thiserror 1" },
+    { crate = "thiserror-impl@1.0.69", reason = "thiserror 1, via sysctl and gemm-common (candle)" },
+    { crate = "fancy-regex@0.17.0", reason = "tokenizers 0.23 still depends on fancy-regex 0.17; candle-transformers uses 0.19" },
+    { crate = "itertools@0.14.0", reason = "rayon-cond, via tokenizers, still depends on itertools 0.14; prost-derive uses 0.15" },
+    { crate = "base64@0.13.1", reason = "spm_precompiled, via tokenizers, still depends on base64 0.13; ureq uses 0.23" },
+    { crate = "darling@0.20.11", reason = "derive_builder (a proc macro tokenizers uses) still depends on darling 0.20; rmcp-macros uses 0.24" },
+    { crate = "darling_core@0.20.11", reason = "darling 0.20, via derive_builder (tokenizers)" },
+    { crate = "darling_macro@0.20.11", reason = "darling 0.20, via derive_builder (tokenizers)" },
     { crate = "syn@2.0.119", reason = "derive_more-impl and phf_macros (proc macros for scraper's selectors and cssparser) still depend on syn 2" },
 ]
 

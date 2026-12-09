@@ -69,6 +69,12 @@ for repo in "$@"; do
     fail "cannot stage $dir/manifest.toml"
     continue
   fi
+  # HISTORY_EMBEDDINGS=1 sets `retrieval = "hybrid"`, so every chunk is
+  # embedded and search fuses the dense ranking with BM25's (needs a binary
+  # built with `--features codecite/embeddings`).
+  if [ "${HISTORY_EMBEDDINGS:-}" = 1 ]; then
+    sed -i '0,/^name = /s//retrieval = "hybrid"\nname = /' "$staged"
+  fi
   if ! out="$("$bin/codecite" index "history-$repo" --manifest "$staged" 2>&1)"; then
     fail "$(printf '%s\n' "$out" | grep -m1 -i error || printf '%s\n' "$out" | tail -n 1)"
     continue

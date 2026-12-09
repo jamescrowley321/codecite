@@ -41,6 +41,7 @@ jobs:
           fetch-depth: 2
       - run: scripts/tests/ci-docs-only.test.sh
       - run: scripts/tests/release-upload.test.sh
+      - run: scripts/tests/describe-cache-key.test.sh
       - id: docs
         if: github.event_name == 'pull_request'
         # The base branch's copy decides, so a PR can't edit the classifier
@@ -83,6 +84,9 @@ jobs:
           rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # Again with the opt-in embeddings feature, which release binaries
+      # build with; it adds the model code (candle) and its cfg'd paths.
+      - run: cargo clippy --workspace --all-targets --locked --features codecite/embeddings -- -D warnings
 
   test:
     name: test
@@ -99,6 +103,12 @@ jobs:
           rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --workspace --locked
+      # Again with the embeddings feature: its tests (the model never
+      # downloaded by assist or the hooks, quiet and BM25 on a model that
+      # can't load) use an empty or broken model cache, so they need neither
+      # the network nor the model. The model's own tests are #[ignore]d and
+      # run in bench on a warm cache.
+      - run: cargo test --workspace --locked --features codecite/embeddings
 
   evals-test:
     name: evals-test
@@ -145,15 +155,18 @@ jobs:
         run: |
           rustup toolchain install
           rustc --version
-      - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-deny@0.20.2
       - run: cargo deny check
 
   # Not a required check: it reports retrieval quality so a ranking change
-  # shows its effect, on the identity benchmark and on the history benchmark
-  # across the owner's repositories, and fails only if a benchmark can't run
-  # or the spec questions don't check out against the index it builds.
+  # shows its effect, on the identity benchmark, on the history benchmark
+  # across the owner's repositories and on the describe benchmark, and fails
+  # only if a benchmark can't run or the spec questions don't check out
+  # against the index it builds. It builds with the `embeddings` feature;
+  # the retrieval and history manifests leave `retrieval` at bm25, so they score
+  # BM25 as before.
   bench:
     name: bench
     needs: changes
@@ -174,7 +187,7 @@ jobs:
         with:
           path: ~/.cache/codecite
           key: bench-sources-${{ hashFiles('evals/retrieval/identity-bench.toml', 'evals/history/*/manifest.toml') }}
-      - run: cargo build --release --locked -p codecite -p codecite-bench
+      - run: cargo build --release --locked -p codecite -p codecite-bench --features codecite/embeddings
       - run: target/release/codecite index identity-bench --manifest evals/retrieval/identity-bench.toml
       - name: Run the retrieval benchmark
         run: target/release/codecite-bench | tee -a "$GITHUB_STEP_SUMMARY"
@@ -195,6 +208,44 @@ jobs:
           evals/history/run.sh || status=$?
           cat evals/history/results/scorecard.md >>"$GITHUB_STEP_SUMMARY" ||
             echo "The history scorecard failed to build; see the log." >>"$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      # The describe benchmark (evals/describe): BM25, dense and hybrid.
+      # Embedding its five corpora from scratch takes hours, so this job only
+      # restores them, with the pinned model, from the cache that the
+      # describe-warm workflow saves (dispatch it on main after a change to
+      # anything scripts/describe-cache-key.sh hashes: the embedding code,
+      # the model libraries or a history manifest). On a miss it scores
+      # BM25 alone and reports dense and hybrid as skipped. On a hit, a
+      # change to chunking re-embeds the changed chunks here, capped by the
+      # step's timeout.
+      - name: Compute the describe cache key
+        id: describe-key
+        run: echo "key=$(scripts/describe-cache-key.sh)" >>"$GITHUB_OUTPUT"
+      - name: Restore the embedding model and the describe corpora
+        id: describe-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/codecite/models
+            ~/.cache/codecite-describe
+          key: ${{ steps.describe-key.outputs.key }}
+      - name: Test the embedding model
+        if: steps.describe-cache.outputs.cache-hit == 'true'
+        run: CODECITE_EMBED_MODEL_DIR="$HOME/.cache/codecite/models" cargo test --release --locked -p codecite-embed -- --ignored
+      - name: Run the describe benchmark
+        timeout-minutes: 60
+        env:
+          CACHE_HIT: ${{ steps.describe-cache.outputs.cache-hit }}
+        run: |
+          if [[ "$CACHE_HIT" != true ]]; then
+            echo "The describe cache missed, so dense and hybrid are skipped; dispatch the describe-warm workflow to fill it." >>"$GITHUB_STEP_SUMMARY"
+          fi
+          status=0
+          target/release/codecite-bench --describe evals/describe \
+            --results "$RUNNER_TEMP/describe" \
+            --embedded "$HOME/.cache/codecite-describe" --cached-only || status=$?
+          cat "$RUNNER_TEMP/describe/scorecard.md" >>"$GITHUB_STEP_SUMMARY" ||
+            echo "The describe scorecard failed to build; see the log." >>"$GITHUB_STEP_SUMMARY"
           exit "$status"
 
   # Not a required check: it proves an eval task's hidden tests and checks

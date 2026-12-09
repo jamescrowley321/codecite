@@ -10,7 +10,7 @@ import pytest
 from codecite_evals import config
 
 
-@pytest.mark.parametrize("arms, run_name", [("ab", "quick"), ("aa", "quick-aa"), ("assist", "quick-assist"), ("tools", "quick-tools"), ("baseline", "calibration")])
+@pytest.mark.parametrize("arms, run_name", [("ab", "quick"), ("aa", "quick-aa"), ("assist", "quick-assist"), ("tools", "quick-tools"), ("adoption", "quick-adoption"), ("baseline", "calibration")])
 def test_panel_logs_and_retries_only_its_arm_set(tmp_path, arms, run_name):
     inspect = tmp_path / "inspect"
     inspect.mkdir()

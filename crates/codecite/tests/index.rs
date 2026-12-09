@@ -684,3 +684,194 @@ fn index_without_a_corpus_needs_a_work_tree() {
     let err = stderr(&codecite(&plain, home, &["index"]));
     assert!(err.contains("not inside a git work tree"), "{err}");
 }
+
+/// The text `codecite-bench --describe` reads as "built without the
+/// feature", taken from its source: its `NO_FEATURE`.
+#[cfg(not(feature = "embeddings"))]
+fn bench_no_feature() -> &'static str {
+    let source = include_str!("../../codecite-bench/src/describe.rs");
+    let line = source
+        .lines()
+        .find(|l| l.starts_with("const NO_FEATURE: &str = "))
+        .expect("codecite-bench's describe.rs defines NO_FEATURE");
+    line.split_once("= \"")
+        .and_then(|(_, rest)| rest.strip_suffix("\";"))
+        .expect("NO_FEATURE is one string literal")
+}
+
+/// The describe benchmark skips its dense and hybrid arms when the
+/// embedded index fails with its `NO_FEATURE` text, so a change to this
+/// error's wording must change that too, or the skip becomes a failure.
+#[cfg(not(feature = "embeddings"))]
+#[test]
+fn the_describe_benchmark_recognises_the_no_feature_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("app");
+    repo_with(&repo, &[("src/lib.rs", "pub fn validate_token() {}\n")]);
+    let manifest = tmp.path().join("demo.toml");
+    fs::write(
+        &manifest,
+        format!(
+            "name = \"demo\"\nretrieval = \"hybrid\"\n\n[[source]]\nkind = \"local\"\npath = {:?}\n",
+            repo.to_str().unwrap()
+        ),
+    )
+    .unwrap();
+    let output = codecite(
+        tmp.path(),
+        tmp.path(),
+        &["index", "demo", "--manifest", manifest.to_str().unwrap()],
+    );
+    assert!(!output.status.success());
+    let err = stderr(&output);
+    assert!(err.contains(bench_no_feature()), "{err}");
+}
+
+#[cfg(not(feature = "embeddings"))]
+#[test]
+fn without_the_feature_the_field_is_an_error_naming_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let repo = tmp.path().join("app");
+    repo_with(&repo, &[("src/lib.rs", "pub fn validate_token() {}\n")]);
+    let work = tmp.path().join("work");
+    fs::create_dir_all(work.join("corpora")).unwrap();
+    fs::write(
+        work.join("corpora/demo.toml"),
+        format!(
+            "name = \"demo\"\nretrieval = \"hybrid\"\n\n[[source]]\nkind = \"local\"\npath = {:?}\n",
+            repo.to_str().unwrap()
+        ),
+    )
+    .unwrap();
+
+    let refused = stderr(&codecite(&work, home, &["index", "demo"]));
+    assert!(
+        refused.contains("corpus `demo` sets `retrieval = \"hybrid\"`"),
+        "{refused}"
+    );
+    assert!(refused.contains("the `embeddings` feature"), "{refused}");
+    assert!(!home.join("data/codecite/demo.db").exists());
+
+    // A work tree's `.codecite.toml` says the same for `dense`.
+    fs::write(repo.join(".codecite.toml"), "retrieval = \"dense\"\n").unwrap();
+    let refused = stderr(&codecite(&repo, home, &["index"]));
+    assert!(
+        refused.contains("corpus `app` sets `retrieval = \"dense\"`"),
+        "{refused}"
+    );
+    assert!(!home.join("data/codecite/app.db").exists());
+
+    // With `bm25`, the default, the corpus indexes as it always has.
+    fs::write(repo.join(".codecite.toml"), "retrieval = \"bm25\"\n").unwrap();
+    let plain = stdout(&codecite(&repo, home, &["index"]));
+    assert!(!plain.contains("embed"), "{plain}");
+}
+
+/// The field `retrieval` replaced fails the manifest, naming its successor,
+/// in any build.
+#[test]
+fn the_old_embeddings_field_is_an_error_naming_retrieval() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let work = tmp.path().join("work");
+    fs::create_dir_all(work.join("corpora")).unwrap();
+    fs::write(
+        work.join("corpora/demo.toml"),
+        "name = \"demo\"\nembeddings = true\n",
+    )
+    .unwrap();
+    let refused = stderr(&codecite(&work, home, &["index", "demo"]));
+    assert!(
+        refused.contains("`embeddings` is no longer a manifest field"),
+        "{refused}"
+    );
+    assert!(refused.contains("retrieval = \"hybrid\""), "{refused}");
+    assert!(!home.join("data/codecite/demo.db").exists());
+}
+
+/// How search ranks is the manifest's alone: `index` has no override.
+#[test]
+fn index_has_no_embeddings_flag() {
+    let tmp = tempfile::tempdir().unwrap();
+    let refused = stderr(&codecite(
+        tmp.path(),
+        tmp.path(),
+        &["index", "--embeddings"],
+    ));
+    assert!(refused.contains("unexpected argument"), "{refused}");
+}
+
+/// With the feature and a filled model cache in `CODECITE_EMBED_MODEL_DIR`,
+/// a work tree whose `.codecite.toml` sets `retrieval = "hybrid"` embeds
+/// its chunks once.
+#[cfg(feature = "embeddings")]
+#[test]
+#[ignore = "needs CODECITE_EMBED_MODEL_DIR: a model cache filled by codecite-embed's probe"]
+fn with_the_feature_hybrid_embeds_each_chunk_once() {
+    let models = std::env::var_os("CODECITE_EMBED_MODEL_DIR")
+        .expect("CODECITE_EMBED_MODEL_DIR names a filled model cache");
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    fs::create_dir_all(home.join("cache/codecite")).unwrap();
+    std::os::unix::fs::symlink(
+        Path::new(&models).canonicalize().unwrap(),
+        home.join("cache/codecite/models"),
+    )
+    .unwrap();
+    let repo = tmp.path().join("app");
+    repo_with(
+        &repo,
+        &[
+            (
+                "src/lib.rs",
+                "pub fn validate_token() {}\n\npub struct Client;\n",
+            ),
+            ("README.md", "# App\n\nValidates the token.\n"),
+        ],
+    );
+
+    let plain = stdout(&codecite(&repo, home, &["index"]));
+    assert!(!plain.contains("embed"), "{plain}");
+    // Switched to `hybrid`, the corpus is stale and every chunk embedded,
+    // `.codecite.toml`'s own among them.
+    fs::write(repo.join(".codecite.toml"), "retrieval = \"hybrid\"\n").unwrap();
+    let first = stdout(&codecite(&repo, home, &["index", "--if-stale"]));
+    assert!(
+        first.contains("embeddings: embedded 4, reused 0, embedding "),
+        "{first}"
+    );
+    let fresh = codecite(&repo, home, &["index", "--if-stale"]);
+    assert!(
+        String::from_utf8_lossy(&fresh.stderr).contains("is up to date"),
+        "{fresh:?}"
+    );
+    let second = stdout(&codecite(&repo, home, &["index"]));
+    assert!(
+        second.contains("embeddings: embedded 0, reused 4, "),
+        "{second}"
+    );
+    // Back to `bm25`, nothing is embedded and the vectors stay.
+    fs::write(repo.join(".codecite.toml"), "retrieval = \"bm25\"\n").unwrap();
+    let off = stdout(&codecite(&repo, home, &["index"]));
+    assert!(!off.contains("embedded"), "{off}");
+}
+
+/// A model that can't be loaded stops the run before the corpus file is
+/// made: here the model cache is a file, so no request is ever made.
+#[cfg(feature = "embeddings")]
+#[test]
+fn a_model_that_cannot_load_leaves_no_corpus_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    fs::create_dir_all(home.join("cache/codecite")).unwrap();
+    fs::write(home.join("cache/codecite/models"), "not a directory").unwrap();
+    let repo = tmp.path().join("app");
+    repo_with(&repo, &[("src/lib.rs", "pub fn validate_token() {}\n")]);
+    fs::write(repo.join(".codecite.toml"), "retrieval = \"hybrid\"\n").unwrap();
+
+    let refused = stderr(&codecite(&repo, home, &["index"]));
+    assert!(refused.contains("loading the embedding model"), "{refused}");
+    assert!(!home.join("data/codecite/app.db").exists());
+    assert!(!home.join("data/codecite/app.db.lock").exists());
+}

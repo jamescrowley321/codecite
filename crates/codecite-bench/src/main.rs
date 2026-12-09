@@ -1,9 +1,12 @@
 //! `codecite-bench`: runs labelled queries through `codecite search` and
 //! reports Recall@1, Recall@10 and MRR for each query class, with every miss.
+//! With `--describe` it scores the describe benchmark's BM25, dense and
+//! hybrid arms ([`describe`]).
 
 mod answer;
 mod assist;
 mod cost;
+mod describe;
 mod grep;
 
 use std::collections::{BTreeMap, HashSet};
@@ -24,6 +27,7 @@ const DEPTH: u32 = 10;
 #[derive(Parser)]
 #[command(about)]
 #[command(group(ArgGroup::new("baseline").args(["grep", "popular"])))]
+#[command(group(ArgGroup::new("mode").args(["grep", "popular", "cost", "assist", "describe"])))]
 struct Cli {
     /// The labelled queries.
     #[arg(long, default_value = "evals/retrieval/queries.toml")]
@@ -61,6 +65,31 @@ struct Cli {
     /// of each query's text, and of the query's first word as a symbol.
     #[arg(long, conflicts_with_all = ["grep", "popular", "cost"])]
     assist: bool,
+    /// Score the describe benchmark in this directory (`evals/describe`):
+    /// for each repository, index its corpus with and without embeddings
+    /// and score the BM25, dense and hybrid arms, writing JSON per
+    /// repository and `scorecard.md` to `--results`. A `codecite` built
+    /// without the `embeddings` feature scores BM25 alone.
+    #[arg(long, conflicts_with_all = ["queries", "class", "json"])]
+    describe: Option<PathBuf>,
+    /// Where `--describe` finds each repository's `<repo>/manifest.toml`.
+    #[arg(long, default_value = "evals/history", requires = "describe")]
+    manifests: PathBuf,
+    /// Where `--describe` writes its results [default: `<describe>/results`].
+    #[arg(long, requires = "describe")]
+    results: Option<PathBuf>,
+    /// Only this repository of `--describe`; repeat for more [default: all].
+    #[arg(long = "repo", requires = "describe")]
+    repos: Vec<String>,
+    /// Keep each repository's corpus indexed with embeddings in
+    /// `<DIR>/<repo>` instead of a scratch directory, so a later run
+    /// re-indexes it and reuses its vectors rather than embed from scratch.
+    #[arg(long, value_name = "DIR", requires = "describe")]
+    embedded: Option<PathBuf>,
+    /// With `--embedded`: skip dense and hybrid for a repository whose
+    /// embedded corpus isn't in that directory yet, rather than embed it.
+    #[arg(long, requires = "embedded")]
+    cached_only: bool,
 }
 
 /// The queries file.
@@ -87,7 +116,7 @@ struct Query {
 }
 
 /// One query's outcome.
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, Deserialize)]
 struct Outcome {
     id: String,
     class: String,
@@ -99,7 +128,7 @@ struct Outcome {
 }
 
 /// The scores of a set of queries.
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, Deserialize)]
 struct Scores {
     queries: usize,
     recall_at_1: f64,
@@ -128,17 +157,28 @@ impl Scores {
 
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
-    let file: QueryFile = toml::from_str(
-        &std::fs::read_to_string(&cli.queries)
-            .with_context(|| format!("reading {}", cli.queries.display()))?,
-    )
-    .with_context(|| format!("parsing {}", cli.queries.display()))?;
-    check(&file)?;
     let codecite = match cli.codecite.clone() {
         Some(path) => path,
         None => std::env::current_exe()?
             .with_file_name(format!("codecite{}", std::env::consts::EXE_SUFFIX)),
     };
+    if let Some(dir) = &cli.describe {
+        let results = cli.results.clone().unwrap_or_else(|| dir.join("results"));
+        let ok = describe::run(&describe::Options {
+            codecite: &codecite,
+            describe: dir,
+            manifests: &cli.manifests,
+            results: &results,
+            repos: &cli.repos,
+            embedded: cli.embedded.as_deref(),
+            cached_only: cli.cached_only,
+        })?;
+        if !ok {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    let file = read_queries(&cli.queries)?;
 
     let queries: Vec<&Query> = file
         .query
@@ -160,47 +200,13 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
-    let mut outcomes = Vec::new();
-    for query in &file.query {
-        if cli
-            .class
-            .as_ref()
-            .is_some_and(|c| !query.class.starts_with(c.as_str()))
-        {
-            continue;
-        }
-        let answers = query
-            .answers
-            .iter()
-            .map(|a| Answer::parse(a))
-            .collect::<anyhow::Result<Vec<_>>>()?;
-        // Several chunks of one file would fill a file-level top 10 with
-        // fewer files than grep's, so a file-labelled query ranks distinct
-        // files: each file's first result, from a deeper search.
-        let by_file = answers.iter().all(|a| matches!(a, Answer::File { .. }));
-        let citations = match (&cli.grep, &cli.popular, &cli.commit) {
+    let outcomes = score(&queries, |query, by_file| {
+        match (&cli.grep, &cli.popular, &cli.commit) {
             (_, Some(repo), Some(commit)) => grep::popular_rank(repo, commit, DEPTH),
             (Some(repo), _, Some(commit)) => grep::grep_rank(repo, commit, &query.text, DEPTH),
-            _ if by_file => search(&codecite, &file.corpus, &query.text, FILE_SEARCH_DEPTH)
-                .map(|c| first_per_file(c, DEPTH)),
-            _ => search(&codecite, &file.corpus, &query.text, DEPTH),
+            _ => ranked(Command::new(&codecite), &file.corpus, &query.text, by_file),
         }
-        .with_context(|| format!("query `{}`", query.id))?;
-        let rank = citations
-            .iter()
-            .position(|c| {
-                let c = Citation::parse(c);
-                answers.iter().any(|a| a.matches(&c))
-            })
-            .map(|i| i + 1);
-        outcomes.push(Outcome {
-            id: query.id.clone(),
-            class: query.class.clone(),
-            text: query.text.clone(),
-            rank,
-            top: citations.into_iter().next(),
-        });
-    }
+    })?;
 
     let mut by_class: BTreeMap<&str, Vec<&Outcome>> = BTreeMap::new();
     for outcome in &outcomes {
@@ -261,6 +267,68 @@ fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Reads and checks a queries file.
+fn read_queries(path: &Path) -> anyhow::Result<QueryFile> {
+    let file: QueryFile = toml::from_str(
+        &std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?,
+    )
+    .with_context(|| format!("parsing {}", path.display()))?;
+    check(&file)?;
+    Ok(file)
+}
+
+/// Each query's outcome, in order, from the citations `rank` returns for
+/// it, best first. `rank` is told whether every answer of the query is a
+/// whole file, so it can rank distinct files ([`ranked`]).
+fn score(
+    queries: &[&Query],
+    mut rank: impl FnMut(&Query, bool) -> anyhow::Result<Vec<String>>,
+) -> anyhow::Result<Vec<Outcome>> {
+    let mut outcomes = Vec::new();
+    for query in queries {
+        let answers = query
+            .answers
+            .iter()
+            .map(|a| Answer::parse(a))
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        let by_file = answers.iter().all(|a| matches!(a, Answer::File { .. }));
+        let citations = rank(query, by_file).with_context(|| format!("query `{}`", query.id))?;
+        let rank = citations
+            .iter()
+            .position(|c| {
+                let c = Citation::parse(c);
+                answers.iter().any(|a| a.matches(&c))
+            })
+            .map(|i| i + 1);
+        outcomes.push(Outcome {
+            id: query.id.clone(),
+            class: query.class.clone(),
+            text: query.text.clone(),
+            rank,
+            top: citations.into_iter().next(),
+        });
+    }
+    Ok(outcomes)
+}
+
+/// The top [`DEPTH`] citations `codecite search` (run as `codecite`, so
+/// the caller sets its environment) returns for `text`. Several chunks of
+/// one file would fill a file-level top 10 with fewer files than grep's, so
+/// with `by_file` it ranks distinct files: each file's first result, from a
+/// deeper search.
+fn ranked(
+    codecite: Command,
+    corpus: &str,
+    text: &str,
+    by_file: bool,
+) -> anyhow::Result<Vec<String>> {
+    if by_file {
+        search(codecite, corpus, text, FILE_SEARCH_DEPTH).map(|c| first_per_file(c, DEPTH))
+    } else {
+        search(codecite, corpus, text, DEPTH)
+    }
+}
+
 /// The engine that ranked a run: `codecite`, the `git grep` baseline or the
 /// query-blind popular-files floor.
 fn engine(cli: &Cli) -> &'static str {
@@ -268,6 +336,8 @@ fn engine(cli: &Cli) -> &'static str {
         "cost"
     } else if cli.assist {
         "assist"
+    } else if cli.describe.is_some() {
+        "describe"
     } else if cli.popular.is_some() {
         "popular"
     } else if cli.grep.is_some() {
@@ -290,12 +360,15 @@ fn check(file: &QueryFile) -> anyhow::Result<()> {
         }
         for answer in &query.answers {
             let parsed = Answer::parse(answer).with_context(|| format!("query `{}`", query.id))?;
-            // Only mined history queries label whole files, so elsewhere a
-            // bare path is a spec or code label that lost its fragment.
-            if matches!(parsed, Answer::File { .. }) && !query.class.starts_with("history") {
+            // Only history and describe queries label whole files, so
+            // elsewhere a bare path is a spec or code label that lost its
+            // fragment.
+            if matches!(parsed, Answer::File { .. })
+                && !(query.class.starts_with("history") || query.class == "describe")
+            {
                 bail!(
                     "query `{}`: answer `{answer}` is a bare file path, which only \
-                     history queries take; add `#L<line>` or `#section-<number>`",
+                     history and describe queries take; add `#L<line>` or `#section-<number>`",
                     query.id
                 );
             }
@@ -325,11 +398,16 @@ fn first_per_file(citations: Vec<String>, depth: u32) -> Vec<String> {
 /// The citations `codecite search` returns for `text`, best first, at most
 /// `limit`. A query with no words to search for has no results, as grep's
 /// would, rather than failing the run.
-fn search(codecite: &Path, corpus: &str, text: &str, limit: u32) -> anyhow::Result<Vec<String>> {
-    let output = Command::new(codecite)
+fn search(
+    mut codecite: Command,
+    corpus: &str,
+    text: &str,
+    limit: u32,
+) -> anyhow::Result<Vec<String>> {
+    let output = codecite
         .args(search_args(corpus, text, limit))
         .output()
-        .with_context(|| format!("running {}", codecite.display()))?;
+        .with_context(|| format!("running {}", Path::new(codecite.get_program()).display()))?;
     if !output.status.success() && has_no_words(&output.stderr) {
         return Ok(Vec::new());
     }
@@ -451,6 +529,22 @@ mod tests {
         );
         assert_eq!(engine_of(&["--cost", "/c"]), "cost");
         assert_eq!(engine_of(&["--assist"]), "assist");
+        assert_eq!(engine_of(&["--describe", "evals/describe"]), "describe");
+    }
+
+    #[test]
+    fn describe_options_come_with_describe_alone() {
+        let parse = |args: &[&str]| {
+            Cli::try_parse_from(std::iter::once("codecite-bench").chain(args.iter().copied()))
+        };
+        assert!(parse(&["--repo", "codecite"]).is_err());
+        assert!(parse(&["--results", "r"]).is_err());
+        assert!(parse(&["--describe", "d", "--assist"]).is_err());
+        assert!(parse(&["--describe", "d", "--cost", "/c"]).is_err());
+        assert!(parse(&["--describe", "d", "--json"]).is_err());
+        let cli = parse(&["--describe", "d", "--repo", "a", "--repo", "b"]).unwrap();
+        assert_eq!(cli.repos, ["a", "b"]);
+        assert_eq!(cli.manifests, Path::new("evals/history"));
     }
 
     #[test]
@@ -485,6 +579,7 @@ mod tests {
             }],
         };
         assert!(check(&file("history-title", "src/a.py")).is_ok());
+        assert!(check(&file("describe", "src/a.py")).is_ok());
         // A spec label that lost its `#section-<n>` is still an error.
         let err = check(&file("spec-keyword", "rfc9449.txt")).unwrap_err();
         assert!(format!("{err:#}").contains("history"), "{err:#}");

@@ -1,0 +1,898 @@
+{
+  "repo": "codecite",
+  "corpus": "history-codecite",
+  "build": {
+    "version": "codecite 0.0.1 (embeddings: bge-small-en-v1.5@5c38ec7)",
+    "model": "bge-small-en-v1.5@5c38ec7",
+    "sha256": "727b8e4d795f31ff2bd1b761df7a7cebb7e2a0a54ebad6728caa11c7e786da63"
+  },
+  "index": {
+    "bm25": {
+      "seconds": 0.4967951,
+      "bytes": 4952064,
+      "chunks": "chunks: 2233 written",
+      "embeddings": null,
+      "model_fetched": false
+    },
+    "embeddings": {
+      "seconds": 399.874366082,
+      "bytes": 6221824,
+      "chunks": "chunks: 2233 written",
+      "embeddings": "embeddings: embedded 2229, reused 4, embedding 399.05s",
+      "model_fetched": false
+    }
+  },
+  "skipped": null,
+  "arms": {
+    "bm25": {
+      "scores": {
+        "queries": 40,
+        "recall_at_1": 0.35,
+        "recall_at_10": 0.875,
+        "mrr": 0.5209325396825396
+      },
+      "outcomes": [
+        {
+          "id": "codecite-d01",
+          "class": "describe",
+          "text": "Why does a private key file that git tracks never get indexed?",
+          "rank": 5,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:.gitleaksignore#L1-L9"
+        },
+        {
+          "id": "codecite-d02",
+          "class": "describe",
+          "text": "How does it tell a binary file from a text file so binaries get ignored?",
+          "rank": 2,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/walk/git.rs#L101-L119"
+        },
+        {
+          "id": "codecite-d03",
+          "class": "describe",
+          "text": "Where do we make sure the local copy of a git repository is at exactly the pinned revision, pulling extra history only when that revision isn't there?",
+          "rank": 3,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite/src/main.rs#L87-L94"
+        },
+        {
+          "id": "codecite-d04",
+          "class": "describe",
+          "text": "Which code checks that a downloaded RFC still matches its recorded checksum and avoids downloading it again?",
+          "rank": null,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-bench/src/answer.rs#L62-L86"
+        },
+        {
+          "id": "codecite-d05",
+          "class": "describe",
+          "text": "What validates the corpus config file and rejects an entry whose pinned revision or hash is malformed?",
+          "rank": null,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store/read.rs#L599-L603"
+        },
+        {
+          "id": "codecite-d06",
+          "class": "describe",
+          "text": "How are files in languages we have no grammar for split into pieces, and Markdown split at its headings?",
+          "rank": 7,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/chunk/code.rs#L57-L95"
+        },
+        {
+          "id": "codecite-d07",
+          "class": "describe",
+          "text": "I need to change how a method inside a class gets its own searchable unit instead of being merged with the class.",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/chunk/code.rs#L126-L231"
+        },
+        {
+          "id": "codecite-d08",
+          "class": "describe",
+          "text": "How do we work out which grammar to use for a script when its file name has no extension?",
+          "rank": 2,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/chunk/code.rs#L54-L55"
+        },
+        {
+          "id": "codecite-d09",
+          "class": "describe",
+          "text": "Where is an RFC cut into its parts and the list entries inside each part?",
+          "rank": 2,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite/src/main.rs#L376-L382"
+        },
+        {
+          "id": "codecite-d10",
+          "class": "describe",
+          "text": "How do we find out which older specs a newer RFC obsoletes or updates?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/spec/relations.rs#L35-L80"
+        },
+        {
+          "id": "codecite-d11",
+          "class": "describe",
+          "text": "Where are the running footers of a paginated RFC removed when it is flattened?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/spec/render.rs#L600-L618"
+        },
+        {
+          "id": "codecite-d12",
+          "class": "describe",
+          "text": "Why is re-indexing a repository nobody touched nearly instant?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/index.rs#L1-L17"
+        },
+        {
+          "id": "codecite-d13",
+          "class": "describe",
+          "text": "How do we make sure a half-written file never shows up in search results?",
+          "rank": 6,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store/search.rs#L595-L610"
+        },
+        {
+          "id": "codecite-d14",
+          "class": "describe",
+          "text": "When a repository is removed from the config file, how does the saved database forget it?",
+          "rank": 2,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/walk.rs#L665-L697"
+        },
+        {
+          "id": "codecite-d15",
+          "class": "describe",
+          "text": "How is ranking arranged so a hit in a unit test doesn't outrank the real implementation?",
+          "rank": 4,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-bench/src/answer.rs#L146-L150"
+        },
+        {
+          "id": "codecite-d16",
+          "class": "describe",
+          "text": "When my question mentions a function name in a sentence, how does that function get pushed up the ranking?",
+          "rank": 2,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:evals/retrieval/queries.toml#L241-L298"
+        },
+        {
+          "id": "codecite-d17",
+          "class": "describe",
+          "text": "How does a search for \"user session\" also find something written as UserSession or user_session?",
+          "rank": null,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-mcp/src/server.rs#L423-L429"
+        },
+        {
+          "id": "codecite-d18",
+          "class": "describe",
+          "text": "What format is used to point at part of a file at one revision?",
+          "rank": null,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:evals/lib/judge.mjs#L131-L150"
+        },
+        {
+          "id": "codecite-d19",
+          "class": "describe",
+          "text": "Which code recognises the informal ways people write a citation for an RFC, such as a paragraph sign with dotted numbers or a URL with a fragment?",
+          "rank": 2,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-bench/src/answer.rs#L89-L108"
+        },
+        {
+          "id": "codecite-d20",
+          "class": "describe",
+          "text": "Where are the uppercase keywords in an RFC (MUST, SHOULD and so on) detected in a paragraph?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/keyword.rs#L99-L130"
+        },
+        {
+          "id": "codecite-d21",
+          "class": "describe",
+          "text": "Where do we return the exact passage that a reference string points at, trimmed to a ceiling and flagged when trimmed?",
+          "rank": 2,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/error.rs#L7-L198"
+        },
+        {
+          "id": "codecite-d22",
+          "class": "describe",
+          "text": "If the part I asked for doesn't exist, how does the tool suggest nearby ones?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/error.rs#L7-L198"
+        },
+        {
+          "id": "codecite-d23",
+          "class": "describe",
+          "text": "Where are control characters in suggestions neutralised in error messages so they can't mess with a terminal?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/error.rs#L245-L254"
+        },
+        {
+          "id": "codecite-d24",
+          "class": "describe",
+          "text": "How is the database file upgraded to the latest schema when opened, and refused when a newer version wrote it?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store.rs#L335-L346"
+        },
+        {
+          "id": "codecite-d25",
+          "class": "describe",
+          "text": "Which code lists the indexes in the data directory with their size and age?",
+          "rank": 2,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store/read.rs#L704-L714"
+        },
+        {
+          "id": "codecite-d26",
+          "class": "describe",
+          "text": "How does a lookup refuse to answer when the index was built too long ago?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store/search.rs#L118-L127"
+        },
+        {
+          "id": "codecite-d27",
+          "class": "describe",
+          "text": "Where does the CLI shorten long commit hashes for people while JSON keeps them whole?",
+          "rank": 2,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-bench/src/main.rs#L20-L36"
+        },
+        {
+          "id": "codecite-d28",
+          "class": "describe",
+          "text": "How does the MCP endpoint cap how many matches one request may ask for?",
+          "rank": null,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store/read.rs#L623-L628"
+        },
+        {
+          "id": "codecite-d29",
+          "class": "describe",
+          "text": "How are failures turned into JSON replies that tell a model what to try next?",
+          "rank": 9,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:evals/lib/call.mjs#L454-L457"
+        },
+        {
+          "id": "codecite-d30",
+          "class": "describe",
+          "text": "How is a ranked list of hits scored against the files or lines a question should lead to?",
+          "rank": 10,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:evals/lib/score.mjs#L14-L15"
+        },
+        {
+          "id": "codecite-d31",
+          "class": "describe",
+          "text": "How does an expected file-level label get satisfied by a cited range of lines inside that file?",
+          "rank": 5,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/citation/code.rs#L125-L128"
+        },
+        {
+          "id": "codecite-d32",
+          "class": "describe",
+          "text": "Where is a note added to output telling the reader how restrictive a project's license is for reuse?",
+          "rank": 3,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-mcp/src/server.rs#L102-L115"
+        },
+        {
+          "id": "codecite-d33",
+          "class": "describe",
+          "text": "How does the loop wait for CI on a just-pushed commit without being fooled by an older run?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:ralph/wait-ci.sh#L1-L40"
+        },
+        {
+          "id": "codecite-d34",
+          "class": "describe",
+          "text": "Where does the loop get the verdict from the automated review comment on a PR?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:ralph/wait-review.sh#L1-L60"
+        },
+        {
+          "id": "codecite-d35",
+          "class": "describe",
+          "text": "When the PR underneath a stack of dependent PRs merges, how are the others rebased onto the new base?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:ralph/phases/restack.md#L1-L21"
+        },
+        {
+          "id": "codecite-d36",
+          "class": "describe",
+          "text": "How is an agent run flagged as tainted for fetching from the internet or reading the secret answer files?",
+          "rank": 8,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-bench/src/answer.rs#L5-L24"
+        },
+        {
+          "id": "codecite-d37",
+          "class": "describe",
+          "text": "Where is the isolation built so an agent can't see the user's own folder or the genuine repositories?",
+          "rank": 8,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:evals/agents/pi.mjs#L42-L53"
+        },
+        {
+          "id": "codecite-d38",
+          "class": "describe",
+          "text": "How are unsuccessful coding-assistant calls retried with growing delays before being recorded as infrastructure errors?",
+          "rank": 4,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:docs/superpowers/specs/2026-10-20-ab-eval-harness-design.md#L242-L276"
+        },
+        {
+          "id": "codecite-d39",
+          "class": "describe",
+          "text": "How do we decide whether one arm of an experiment beat the other, with a margin and a bootstrap interval?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:evals/lib/scorecard.mjs#L1-L18"
+        },
+        {
+          "id": "codecite-d40",
+          "class": "describe",
+          "text": "Where is a language model asked to grade a solution's patch against a rubric?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:evals/lib/judge.mjs#L131-L150"
+        }
+      ]
+    },
+    "dense": {
+      "scores": {
+        "queries": 40,
+        "recall_at_1": 0.475,
+        "recall_at_10": 0.9,
+        "mrr": 0.5907242063492063
+      },
+      "outcomes": [
+        {
+          "id": "codecite-d01",
+          "class": "describe",
+          "text": "Why does a private key file that git tracks never get indexed?",
+          "rank": 4,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/walk/git.rs#L10-L47"
+        },
+        {
+          "id": "codecite-d02",
+          "class": "describe",
+          "text": "How does it tell a binary file from a text file so binaries get ignored?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/walk.rs#L112-L115"
+        },
+        {
+          "id": "codecite-d03",
+          "class": "describe",
+          "text": "Where do we make sure the local copy of a git repository is at exactly the pinned revision, pulling extra history only when that revision isn't there?",
+          "rank": 3,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:docs/superpowers/plans/2026-10-20-index-git-sources.md#L17-L28"
+        },
+        {
+          "id": "codecite-d04",
+          "class": "describe",
+          "text": "Which code checks that a downloaded RFC still matches its recorded checksum and avoids downloading it again?",
+          "rank": 2,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/spec.rs#L773-L802"
+        },
+        {
+          "id": "codecite-d05",
+          "class": "describe",
+          "text": "What validates the corpus config file and rejects an entry whose pinned revision or hash is malformed?",
+          "rank": null,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store.rs#L779-L787"
+        },
+        {
+          "id": "codecite-d06",
+          "class": "describe",
+          "text": "How are files in languages we have no grammar for split into pieces, and Markdown split at its headings?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/chunk/text.rs#L214-L226"
+        },
+        {
+          "id": "codecite-d07",
+          "class": "describe",
+          "text": "I need to change how a method inside a class gets its own searchable unit instead of being merged with the class.",
+          "rank": 7,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-mcp/src/server.rs#L531-L560"
+        },
+        {
+          "id": "codecite-d08",
+          "class": "describe",
+          "text": "How do we work out which grammar to use for a script when its file name has no extension?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/chunk/language.rs#L124-L147"
+        },
+        {
+          "id": "codecite-d09",
+          "class": "describe",
+          "text": "Where is an RFC cut into its parts and the list entries inside each part?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/spec.rs#L666-L706"
+        },
+        {
+          "id": "codecite-d10",
+          "class": "describe",
+          "text": "How do we find out which older specs a newer RFC obsoletes or updates?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/spec/relations.rs#L120-L142"
+        },
+        {
+          "id": "codecite-d11",
+          "class": "describe",
+          "text": "Where are the running footers of a paginated RFC removed when it is flattened?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/spec/render.rs#L416-L434"
+        },
+        {
+          "id": "codecite-d12",
+          "class": "describe",
+          "text": "Why is re-indexing a repository nobody touched nearly instant?",
+          "rank": 5,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:docs/superpowers/plans/2026-10-20-index-local-sources.md#L32-L43"
+        },
+        {
+          "id": "codecite-d13",
+          "class": "describe",
+          "text": "How do we make sure a half-written file never shows up in search results?",
+          "rank": null,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store.rs#L526-L534"
+        },
+        {
+          "id": "codecite-d14",
+          "class": "describe",
+          "text": "When a repository is removed from the config file, how does the saved database forget it?",
+          "rank": 3,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/walk.rs#L608-L632"
+        },
+        {
+          "id": "codecite-d15",
+          "class": "describe",
+          "text": "How is ranking arranged so a hit in a unit test doesn't outrank the real implementation?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store/search.rs#L730-L742"
+        },
+        {
+          "id": "codecite-d16",
+          "class": "describe",
+          "text": "When my question mentions a function name in a sentence, how does that function get pushed up the ranking?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store/search.rs#L33-L36"
+        },
+        {
+          "id": "codecite-d17",
+          "class": "describe",
+          "text": "How does a search for \"user session\" also find something written as UserSession or user_session?",
+          "rank": null,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-mcp/src/server.rs#L562-L592"
+        },
+        {
+          "id": "codecite-d18",
+          "class": "describe",
+          "text": "What format is used to point at part of a file at one revision?",
+          "rank": 2,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store/search.rs#L467-L480"
+        },
+        {
+          "id": "codecite-d19",
+          "class": "describe",
+          "text": "Which code recognises the informal ways people write a citation for an RFC, such as a paragraph sign with dotted numbers or a URL with a fragment?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/citation/written.rs#L81-L192"
+        },
+        {
+          "id": "codecite-d20",
+          "class": "describe",
+          "text": "Where are the uppercase keywords in an RFC (MUST, SHOULD and so on) detected in a paragraph?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/keyword.rs#L99-L130"
+        },
+        {
+          "id": "codecite-d21",
+          "class": "describe",
+          "text": "Where do we return the exact passage that a reference string points at, trimmed to a ceiling and flagged when trimmed?",
+          "rank": 8,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/citation.rs#L1-L19"
+        },
+        {
+          "id": "codecite-d22",
+          "class": "describe",
+          "text": "If the part I asked for doesn't exist, how does the tool suggest nearby ones?",
+          "rank": 6,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:evals/agents/pi.test.mjs#L25"
+        },
+        {
+          "id": "codecite-d23",
+          "class": "describe",
+          "text": "Where are control characters in suggestions neutralised in error messages so they can't mess with a terminal?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/error.rs#L256-L267"
+        },
+        {
+          "id": "codecite-d24",
+          "class": "describe",
+          "text": "How is the database file upgraded to the latest schema when opened, and refused when a newer version wrote it?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store.rs#L335-L346"
+        },
+        {
+          "id": "codecite-d25",
+          "class": "describe",
+          "text": "Which code lists the indexes in the data directory with their size and age?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store/corpora.rs#L146-L186"
+        },
+        {
+          "id": "codecite-d26",
+          "class": "describe",
+          "text": "How does a lookup refuse to answer when the index was built too long ago?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store/search.rs#L309-L321"
+        },
+        {
+          "id": "codecite-d27",
+          "class": "describe",
+          "text": "Where does the CLI shorten long commit hashes for people while JSON keeps them whole?",
+          "rank": 9,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store/corpora.rs#L223-L253"
+        },
+        {
+          "id": "codecite-d28",
+          "class": "describe",
+          "text": "How does the MCP endpoint cap how many matches one request may ask for?",
+          "rank": 4,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store/search.rs#L17-L19"
+        },
+        {
+          "id": "codecite-d29",
+          "class": "describe",
+          "text": "How are failures turned into JSON replies that tell a model what to try next?",
+          "rank": null,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:evals/lib/testdata/fake-agent.mjs#L8"
+        },
+        {
+          "id": "codecite-d30",
+          "class": "describe",
+          "text": "How is a ranked list of hits scored against the files or lines a question should lead to?",
+          "rank": 5,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:docs/superpowers/plans/2026-10-20-ab-eval-harness.md#L280-L312"
+        },
+        {
+          "id": "codecite-d31",
+          "class": "describe",
+          "text": "How does an expected file-level label get satisfied by a cited range of lines inside that file?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-bench/src/answer.rs#L26-L87"
+        },
+        {
+          "id": "codecite-d32",
+          "class": "describe",
+          "text": "Where is a note added to output telling the reader how restrictive a project's license is for reuse?",
+          "rank": 3,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:LICENSE#L184-L202"
+        },
+        {
+          "id": "codecite-d33",
+          "class": "describe",
+          "text": "How does the loop wait for CI on a just-pushed commit without being fooled by an older run?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:ralph/wait-ci.sh#L1-L40"
+        },
+        {
+          "id": "codecite-d34",
+          "class": "describe",
+          "text": "Where does the loop get the verdict from the automated review comment on a PR?",
+          "rank": 2,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:ralph/README.md#L1-L9"
+        },
+        {
+          "id": "codecite-d35",
+          "class": "describe",
+          "text": "When the PR underneath a stack of dependent PRs merges, how are the others rebased onto the new base?",
+          "rank": 3,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:ralph/PROMPT.md#L25-L27"
+        },
+        {
+          "id": "codecite-d36",
+          "class": "describe",
+          "text": "How is an agent run flagged as tainted for fetching from the internet or reading the secret answer files?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:evals/lib/taint.mjs#L274-L299"
+        },
+        {
+          "id": "codecite-d37",
+          "class": "describe",
+          "text": "Where is the isolation built so an agent can't see the user's own folder or the genuine repositories?",
+          "rank": 10,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:docs/superpowers/specs/2026-10-20-ab-eval-harness-design.md#L153-L184"
+        },
+        {
+          "id": "codecite-d38",
+          "class": "describe",
+          "text": "How are unsuccessful coding-assistant calls retried with growing delays before being recorded as infrastructure errors?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:evals/lib/call.mjs#L23-L28"
+        },
+        {
+          "id": "codecite-d39",
+          "class": "describe",
+          "text": "How do we decide whether one arm of an experiment beat the other, with a margin and a bootstrap interval?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:evals/lib/scorecard.mjs#L72-L92"
+        },
+        {
+          "id": "codecite-d40",
+          "class": "describe",
+          "text": "Where is a language model asked to grade a solution's patch against a rubric?",
+          "rank": 4,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:docs/superpowers/specs/2026-10-21-fast-eval-design.md#L143-L169"
+        }
+      ]
+    },
+    "hybrid": {
+      "scores": {
+        "queries": 40,
+        "recall_at_1": 0.55,
+        "recall_at_10": 0.875,
+        "mrr": 0.6556845238095238
+      },
+      "outcomes": [
+        {
+          "id": "codecite-d01",
+          "class": "describe",
+          "text": "Why does a private key file that git tracks never get indexed?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/walk.rs#L213-L238"
+        },
+        {
+          "id": "codecite-d02",
+          "class": "describe",
+          "text": "How does it tell a binary file from a text file so binaries get ignored?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/walk.rs#L213-L238"
+        },
+        {
+          "id": "codecite-d03",
+          "class": "describe",
+          "text": "Where do we make sure the local copy of a git repository is at exactly the pinned revision, pulling extra history only when that revision isn't there?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/clone.rs#L15-L31"
+        },
+        {
+          "id": "codecite-d04",
+          "class": "describe",
+          "text": "Which code checks that a downloaded RFC still matches its recorded checksum and avoids downloading it again?",
+          "rank": null,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:.github/workflows/claude.yml#L182-L240"
+        },
+        {
+          "id": "codecite-d05",
+          "class": "describe",
+          "text": "What validates the corpus config file and rejects an entry whose pinned revision or hash is malformed?",
+          "rank": null,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store/read.rs#L599-L603"
+        },
+        {
+          "id": "codecite-d06",
+          "class": "describe",
+          "text": "How are files in languages we have no grammar for split into pieces, and Markdown split at its headings?",
+          "rank": 2,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/spec.rs#L168-L237"
+        },
+        {
+          "id": "codecite-d07",
+          "class": "describe",
+          "text": "I need to change how a method inside a class gets its own searchable unit instead of being merged with the class.",
+          "rank": 3,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store/search.rs#L84-L116"
+        },
+        {
+          "id": "codecite-d08",
+          "class": "describe",
+          "text": "How do we work out which grammar to use for a script when its file name has no extension?",
+          "rank": 2,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/chunk/code.rs#L54-L55"
+        },
+        {
+          "id": "codecite-d09",
+          "class": "describe",
+          "text": "Where is an RFC cut into its parts and the list entries inside each part?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/spec.rs#L64-L84"
+        },
+        {
+          "id": "codecite-d10",
+          "class": "describe",
+          "text": "How do we find out which older specs a newer RFC obsoletes or updates?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/spec/relations.rs#L98-L118"
+        },
+        {
+          "id": "codecite-d11",
+          "class": "describe",
+          "text": "Where are the running footers of a paginated RFC removed when it is flattened?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/spec/render.rs#L416-L434"
+        },
+        {
+          "id": "codecite-d12",
+          "class": "describe",
+          "text": "Why is re-indexing a repository nobody touched nearly instant?",
+          "rank": 3,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/clone.rs#L15-L31"
+        },
+        {
+          "id": "codecite-d13",
+          "class": "describe",
+          "text": "How do we make sure a half-written file never shows up in search results?",
+          "rank": null,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store/search.rs#L84-L116"
+        },
+        {
+          "id": "codecite-d14",
+          "class": "describe",
+          "text": "When a repository is removed from the config file, how does the saved database forget it?",
+          "rank": 4,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:.github/workflows/claude.yml#L182-L240"
+        },
+        {
+          "id": "codecite-d15",
+          "class": "describe",
+          "text": "How is ranking arranged so a hit in a unit test doesn't outrank the real implementation?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store/search.rs#L84-L116"
+        },
+        {
+          "id": "codecite-d16",
+          "class": "describe",
+          "text": "When my question mentions a function name in a sentence, how does that function get pushed up the ranking?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store/search.rs#L84-L116"
+        },
+        {
+          "id": "codecite-d17",
+          "class": "describe",
+          "text": "How does a search for \"user session\" also find something written as UserSession or user_session?",
+          "rank": null,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-mcp/src/server.rs#L562-L592"
+        },
+        {
+          "id": "codecite-d18",
+          "class": "describe",
+          "text": "What format is used to point at part of a file at one revision?",
+          "rank": null,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/index.rs#L888-L925"
+        },
+        {
+          "id": "codecite-d19",
+          "class": "describe",
+          "text": "Which code recognises the informal ways people write a citation for an RFC, such as a paragraph sign with dotted numbers or a URL with a fragment?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/citation/written.rs#L124-L163"
+        },
+        {
+          "id": "codecite-d20",
+          "class": "describe",
+          "text": "Where are the uppercase keywords in an RFC (MUST, SHOULD and so on) detected in a paragraph?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/keyword.rs#L99-L130"
+        },
+        {
+          "id": "codecite-d21",
+          "class": "describe",
+          "text": "Where do we return the exact passage that a reference string points at, trimmed to a ceiling and flagged when trimmed?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store/read.rs#L1-L14"
+        },
+        {
+          "id": "codecite-d22",
+          "class": "describe",
+          "text": "If the part I asked for doesn't exist, how does the tool suggest nearby ones?",
+          "rank": 5,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:evals/lib/sandbox.mjs#L109-L145"
+        },
+        {
+          "id": "codecite-d23",
+          "class": "describe",
+          "text": "Where are control characters in suggestions neutralised in error messages so they can't mess with a terminal?",
+          "rank": 2,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite/src/main.rs#L384-L397"
+        },
+        {
+          "id": "codecite-d24",
+          "class": "describe",
+          "text": "How is the database file upgraded to the latest schema when opened, and refused when a newer version wrote it?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store.rs#L335-L346"
+        },
+        {
+          "id": "codecite-d25",
+          "class": "describe",
+          "text": "Which code lists the indexes in the data directory with their size and age?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store/corpora.rs#L50-L82"
+        },
+        {
+          "id": "codecite-d26",
+          "class": "describe",
+          "text": "How does a lookup refuse to answer when the index was built too long ago?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store/search.rs#L118-L127"
+        },
+        {
+          "id": "codecite-d27",
+          "class": "describe",
+          "text": "Where does the CLI shorten long commit hashes for people while JSON keeps them whole?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite/src/main.rs#L105-L148"
+        },
+        {
+          "id": "codecite-d28",
+          "class": "describe",
+          "text": "How does the MCP endpoint cap how many matches one request may ask for?",
+          "rank": 7,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store/search.rs#L17-L19"
+        },
+        {
+          "id": "codecite-d29",
+          "class": "describe",
+          "text": "How are failures turned into JSON replies that tell a model what to try next?",
+          "rank": 5,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:evals/lib/judge.mjs#L107-L157"
+        },
+        {
+          "id": "codecite-d30",
+          "class": "describe",
+          "text": "How is a ranked list of hits scored against the files or lines a question should lead to?",
+          "rank": 7,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:evals/lib/score.mjs#L14-L15"
+        },
+        {
+          "id": "codecite-d31",
+          "class": "describe",
+          "text": "How does an expected file-level label get satisfied by a cited range of lines inside that file?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-bench/src/answer.rs#L26-L87"
+        },
+        {
+          "id": "codecite-d32",
+          "class": "describe",
+          "text": "Where is a note added to output telling the reader how restrictive a project's license is for reuse?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store/read.rs#L50-L84"
+        },
+        {
+          "id": "codecite-d33",
+          "class": "describe",
+          "text": "How does the loop wait for CI on a just-pushed commit without being fooled by an older run?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:ralph/wait-ci.sh#L1-L40"
+        },
+        {
+          "id": "codecite-d34",
+          "class": "describe",
+          "text": "Where does the loop get the verdict from the automated review comment on a PR?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:ralph/wait-review.sh#L1-L60"
+        },
+        {
+          "id": "codecite-d35",
+          "class": "describe",
+          "text": "When the PR underneath a stack of dependent PRs merges, how are the others rebased onto the new base?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:ralph/phases/restack.md#L1-L21"
+        },
+        {
+          "id": "codecite-d36",
+          "class": "describe",
+          "text": "How is an agent run flagged as tainted for fetching from the internet or reading the secret answer files?",
+          "rank": 2,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:evals/lib/agent.mjs#L61-L70"
+        },
+        {
+          "id": "codecite-d37",
+          "class": "describe",
+          "text": "Where is the isolation built so an agent can't see the user's own folder or the genuine repositories?",
+          "rank": 8,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:evals/agents/pi.mjs#L42-L53"
+        },
+        {
+          "id": "codecite-d38",
+          "class": "describe",
+          "text": "How are unsuccessful coding-assistant calls retried with growing delays before being recorded as infrastructure errors?",
+          "rank": 2,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:evals/README.md#L174-L262"
+        },
+        {
+          "id": "codecite-d39",
+          "class": "describe",
+          "text": "How do we decide whether one arm of an experiment beat the other, with a margin and a bootstrap interval?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:evals/lib/scorecard.mjs#L72-L92"
+        },
+        {
+          "id": "codecite-d40",
+          "class": "describe",
+          "text": "Where is a language model asked to grade a solution's patch against a rubric?",
+          "rank": 1,
+          "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:evals/lib/judge.mjs#L16"
+        }
+      ]
+    }
+  }
+}

@@ -229,6 +229,7 @@ pub fn run(
     input: &ToolInput,
     output: &str,
     max_bytes: usize,
+    model: Option<&dyn codecite_core::EmbedQuery>,
 ) -> anyhow::Result<String> {
     let mut hits = Vec::new();
     let mut more = None;
@@ -242,11 +243,11 @@ pub fn run(
                 more = Some(format!("codecite def {corpus} {symbol}"));
             }
             Err(Error::NoSuchSymbol { .. }) => {
-                more = search(store, corpus, &symbol, &mut hits)?;
+                more = search(store, corpus, &symbol, model, &mut hits)?;
             }
             Err(e) => return Err(e.into()),
         },
-        Lookup::Search(words) => more = search(store, corpus, &words, &mut hits)?,
+        Lookup::Search(words) => more = search(store, corpus, &words, model, &mut hits)?,
         Lookup::Nothing => {}
     }
     hits.retain(|hit| {
@@ -267,17 +268,22 @@ fn search(
     store: &Store,
     corpus: &str,
     words: &str,
+    model: Option<&dyn codecite_core::EmbedQuery>,
     hits: &mut Vec<Hit>,
 ) -> anyhow::Result<Option<String>> {
-    let results = store.search(&SearchQuery {
-        text: words,
-        language: None,
-        path: None,
-        only: None,
-        // More than are shown, so dropping what grep found leaves some.
-        limit: 4 * MAX_HITS as u32,
-        allow_stale: false,
-    });
+    let results = store.search_with_model(
+        &SearchQuery {
+            text: words,
+            language: None,
+            path: None,
+            only: None,
+            // More than are shown, so dropping what grep found leaves some.
+            limit: 4 * MAX_HITS as u32,
+            allow_stale: false,
+            dense: None,
+        },
+        model,
+    );
     let results = match results {
         Ok(results) => results,
         Err(Error::EmptyQuery) => return Ok(None),
@@ -550,5 +556,170 @@ mod tests {
         assert!(ToolInput::parse(r#"{"pattern": 3}"#).is_err());
         assert!(ToolInput::parse("[]").is_err());
         assert!(ToolInput::parse("not json").is_err());
+    }
+
+    /// A query model that always answers `[100, 0, 0, 0]` and counts its
+    /// calls.
+    struct FakeModel {
+        calls: std::sync::atomic::AtomicUsize,
+    }
+
+    impl FakeModel {
+        fn new() -> Self {
+            FakeModel {
+                calls: std::sync::atomic::AtomicUsize::new(0),
+            }
+        }
+
+        fn calls(&self) -> usize {
+            self.calls.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    const FAKE_MODEL: &str = "fake@1";
+
+    impl codecite_core::EmbedQuery for FakeModel {
+        fn model_id(&self) -> &str {
+            FAKE_MODEL
+        }
+
+        fn embed_query(&self, _text: &str) -> codecite_core::Result<Vec<i8>> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(vec![100, 0, 0, 0])
+        }
+    }
+
+    /// A corpus where BM25 ranks `src/alpha.rs` (three `widget`s) above
+    /// `src/beta.rs` (one), and the vectors, which alpha lacks, put beta nearest
+    /// the query, so fusing the two ranks beta first. With `vectors`
+    /// off, the corpus has none.
+    fn corpus(vectors: bool) -> (tempfile::TempDir, Store) {
+        use codecite_core::{ChunkRecord, DocumentRecord, SourceRecord, SymbolRecord};
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+        let app = store
+            .upsert_source(&SourceRecord {
+                name: "app",
+                kind: "local",
+                url: "/src/app",
+                revision: "0123456789abcdef0123456789abcdef01234567",
+                is_current: true,
+                obsoleted_by: None,
+                updated_by: None,
+                role_globs: None,
+            })
+            .unwrap();
+        for (path, name, text) in [
+            (
+                "src/alpha.rs",
+                "alpha",
+                "fn alpha() { widget(); widget(); widget(); }",
+            ),
+            ("src/beta.rs", "beta", "fn beta() { widget(); }"),
+            ("src/gamma.rs", "gamma", "fn gamma() { sprocket(); }"),
+        ] {
+            let chunk = ChunkRecord {
+                kind: "function",
+                start_line: 1,
+                end_line: 1,
+                text,
+                number: None,
+                anchor: None,
+                title: None,
+                parent: None,
+                strength: &[],
+                symbol: Some(SymbolRecord {
+                    id: format!("codecite . app . {name}()."),
+                    display_name: name,
+                    kind: "function",
+                }),
+            };
+            store
+                .write_document(
+                    app,
+                    &DocumentRecord {
+                        path,
+                        language: Some("rust"),
+                        content_hash: path.as_bytes(),
+                        size_bytes: 1,
+                        dirty: false,
+                        text: None,
+                        chunks: vec![chunk],
+                    },
+                )
+                .unwrap();
+        }
+        store.set_indexed_at(30).unwrap();
+        if vectors {
+            let chunks = store.chunks_to_embed().unwrap();
+            let hashes: Vec<(i64, [u8; 32])> = chunks.iter().map(|(id, h, _)| (*id, *h)).collect();
+            store.set_embed_hashes(&hashes).unwrap();
+            let rows: Vec<([u8; 32], Vec<i8>)> = chunks
+                .into_iter()
+                .filter_map(|(_, hash, input)| {
+                    let v = if input.starts_with("src/beta.rs") {
+                        [100, 0, 0, 0]
+                    } else if input.starts_with("src/gamma.rs") {
+                        [90, 40, 0, 0]
+                    } else {
+                        return None;
+                    };
+                    Some((hash, v.to_vec()))
+                })
+                .collect();
+            store.put_embeddings(FAKE_MODEL, &rows).unwrap();
+            store.set_embeddings_model(Some(FAKE_MODEL)).unwrap();
+        }
+        (dir, store)
+    }
+
+    /// The paths a block cites, in its order.
+    fn order(block: &str) -> Vec<&str> {
+        ["src/alpha.rs", "src/beta.rs", "src/gamma.rs"]
+            .into_iter()
+            .filter(|p| block.contains(p))
+            .map(|p| (block.find(p).unwrap(), p))
+            .collect::<std::collections::BTreeMap<_, _>>()
+            .into_values()
+            .collect()
+    }
+
+    fn block(store: &Store, model: Option<&FakeModel>) -> String {
+        let input = ToolInput::parse(r#"{"pattern": "widget\\(\\)"}"#).unwrap();
+        run(
+            store,
+            "demo",
+            Tool::Grep,
+            &input,
+            "",
+            4096,
+            model.map(|m| m as &dyn codecite_core::EmbedQuery),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_corpus_with_vectors_fuses_the_dense_ranking_with_one_embedding() {
+        let (_dir, store) = corpus(true);
+        let plain = block(&store, None);
+        assert_eq!(
+            order(&plain)[..2],
+            ["src/alpha.rs", "src/beta.rs"],
+            "{plain}"
+        );
+        let model = FakeModel::new();
+        let fused = block(&store, Some(&model));
+        assert_eq!(order(&fused)[0], "src/beta.rs", "{fused}");
+        assert_ne!(fused, plain);
+        assert_eq!(model.calls(), 1);
+    }
+
+    #[test]
+    fn a_corpus_without_vectors_never_calls_the_model() {
+        let (_dir, store) = corpus(false);
+        let plain = block(&store, None);
+        let model = FakeModel::new();
+        assert_eq!(block(&store, Some(&model)), plain);
+        assert_eq!(model.calls(), 0);
     }
 }

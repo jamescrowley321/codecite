@@ -109,11 +109,17 @@ impl Demo {
 
     /// Runs the binary with its data directory in the scratch directory.
     fn run(&self, args: &[&str]) -> Output {
+        self.run_with(&[], args)
+    }
+
+    /// [`Demo::run`] with these environment variables set too.
+    fn run_with(&self, vars: &[(&str, &str)], args: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_codecite"))
             .current_dir(self.tmp.path().join("work"))
             .env("HOME", self.tmp.path())
             .env("XDG_DATA_HOME", self.tmp.path().join("data"))
             .env("XDG_CACHE_HOME", self.tmp.path().join("cache"))
+            .envs(vars.iter().copied())
             .args(args)
             .output()
             .unwrap()
@@ -431,4 +437,195 @@ fn grep_errors_name_the_problem() {
             stderr(&output)
         );
     }
+}
+
+/// The model id the `embeddings` feature embeds with.
+const MODEL_ID: &str = "bge-small-en-v1.5@5c38ec7";
+
+/// Gives every chunk of the demo corpus a 384-dimension vector under
+/// [`MODEL_ID`] and records the corpus as embedded with it, as an index run
+/// with `retrieval = "hybrid"` does.
+fn embed_demo(demo: &Demo) {
+    embed_demo_as(demo, codecite_core::Retrieval::Hybrid);
+}
+
+/// [`embed_demo`], recording `mode` as the corpus's `retrieval`.
+fn embed_demo_as(demo: &Demo, mode: codecite_core::Retrieval) {
+    let store = codecite_core::Store::open_read_write(&demo.db()).unwrap();
+    let chunks = store.chunks_to_embed().unwrap();
+    let hashes: Vec<(i64, [u8; 32])> = chunks.iter().map(|(id, h, _)| (*id, *h)).collect();
+    store.set_embed_hashes(&hashes).unwrap();
+    let rows: Vec<([u8; 32], Vec<i8>)> = chunks
+        .into_iter()
+        .map(|(_, hash, _)| (hash, vec![1; 384]))
+        .collect();
+    assert!(!rows.is_empty());
+    store.put_embeddings(MODEL_ID, &rows).unwrap();
+    store.set_embeddings_model(Some(MODEL_ID)).unwrap();
+    store.set_retrieval(mode).unwrap();
+}
+
+/// A binary without the `embeddings` feature searches a corpus that has
+/// vectors by BM25 alone, and says nothing about them.
+#[cfg(not(feature = "embeddings"))]
+#[test]
+fn a_corpus_with_embeddings_searched_without_the_feature_falls_back() {
+    let demo = Demo::new();
+    let before = demo.json(&["validate token"]);
+    embed_demo(&demo);
+    assert_eq!(demo.json(&["validate token"]), before);
+    let output = demo.run(&["search", "demo", "validate token"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(!stderr(&output).contains("embed"), "{}", stderr(&output));
+}
+
+/// Without the `embeddings` feature, a corpus recorded as `dense` is
+/// searched by BM25 alone, byte for byte.
+#[cfg(not(feature = "embeddings"))]
+#[test]
+fn without_the_feature_a_dense_corpus_is_searched_by_bm25() {
+    let demo = Demo::new();
+    let args = ["search", "demo", "validate token", "--json"];
+    let plain = demo.run(&args);
+    embed_demo_as(&demo, codecite_core::Retrieval::Dense);
+    let dense = demo.run(&args);
+    assert!(dense.status.success(), "{}", stderr(&dense));
+    assert_eq!(dense.stdout, plain.stdout);
+}
+
+/// With the feature, a `dense` corpus whose model can't be loaded falls
+/// back to BM25 as a `hybrid` one does, with the same note.
+#[cfg(feature = "embeddings")]
+#[test]
+fn a_dense_corpus_whose_model_cannot_load_falls_back_to_bm25() {
+    let demo = Demo::new();
+    fs::create_dir_all(demo.tmp.path().join("cache/codecite")).unwrap();
+    fs::write(
+        demo.tmp.path().join("cache/codecite/models"),
+        "not a directory",
+    )
+    .unwrap();
+    let args = ["search", "demo", "validate token", "--json"];
+    let plain = demo.run(&args);
+    assert!(plain.status.success(), "{}", stderr(&plain));
+    embed_demo_as(&demo, codecite_core::Retrieval::Dense);
+    let output = demo.run(&args);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let note = stderr(&output);
+    assert!(note.contains("loading the embedding model"), "{note}");
+    assert!(note.contains("searching by BM25 alone"), "{note}");
+    assert_eq!(output.stdout, plain.stdout);
+}
+
+/// With the feature, a model that can't be loaded (here the model cache is
+/// a file, so no request is made) leaves search to BM25, with a note on
+/// stderr; a corpus without vectors never tries to load it.
+#[cfg(feature = "embeddings")]
+#[test]
+fn a_model_that_cannot_load_leaves_search_to_bm25() {
+    let demo = Demo::new();
+    fs::create_dir_all(demo.tmp.path().join("cache/codecite")).unwrap();
+    fs::write(
+        demo.tmp.path().join("cache/codecite/models"),
+        "not a directory",
+    )
+    .unwrap();
+    let plain = demo.run(&["search", "demo", "validate token"]);
+    assert!(plain.status.success(), "{}", stderr(&plain));
+    assert!(
+        !stderr(&plain).contains("embedding model"),
+        "{}",
+        stderr(&plain)
+    );
+    let before = demo.json(&["validate token"]);
+
+    embed_demo(&demo);
+    let output = demo.run(&["search", "demo", "validate token", "--json"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let note = stderr(&output);
+    assert!(note.contains("loading the embedding model"), "{note}");
+    assert!(note.contains("searching by BM25 alone"), "{note}");
+    let mut printed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let after: Vec<serde_json::Value> = serde_json::from_value(printed["results"].take()).unwrap();
+    assert_eq!(after, before);
+}
+
+/// With the feature and a filled model cache in `CODECITE_EMBED_MODEL_DIR`,
+/// a search of a work tree whose `.codecite.toml` sets `retrieval =
+/// "hybrid"` finds by meaning a chunk that shares no word with the query,
+/// with fused scores; set to `"dense"`, it ranks by meaning alone.
+#[cfg(feature = "embeddings")]
+#[test]
+#[ignore = "needs CODECITE_EMBED_MODEL_DIR: a model cache filled by codecite-embed's probe"]
+fn with_the_feature_search_fuses_a_dense_ranking() {
+    let models = std::env::var_os("CODECITE_EMBED_MODEL_DIR")
+        .expect("CODECITE_EMBED_MODEL_DIR names a filled model cache");
+    let tmp = tempfile::tempdir().unwrap();
+    fs::create_dir_all(tmp.path().join("cache/codecite")).unwrap();
+    std::os::unix::fs::symlink(
+        Path::new(&models).canonicalize().unwrap(),
+        tmp.path().join("cache/codecite/models"),
+    )
+    .unwrap();
+    let repo = tmp.path().join("work");
+    fs::create_dir_all(repo.join("src")).unwrap();
+    git(&repo, &["init", "-q"]);
+    for (path, text) in [
+        (
+            "src/retry.rs",
+            "/// Sleeps twice as long before each new attempt.\npub fn backoff(delay: u64) -> u64 {\n    delay * 2\n}\n",
+        ),
+        (
+            "src/render.rs",
+            "/// Draws the page header.\npub fn header(title: &str) -> String {\n    format!(\"<h1>{title}</h1>\")\n}\n",
+        ),
+        (
+            "src/parse.rs",
+            "/// Reads a number from its decimal digits.\npub fn number(digits: &str) -> u64 {\n    digits.parse().unwrap_or(0)\n}\n",
+        ),
+    ] {
+        fs::write(repo.join(path), text).unwrap();
+    }
+    fs::write(repo.join(".codecite.toml"), "retrieval = \"hybrid\"\n").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "init"]);
+    let demo = Demo { tmp };
+    let indexed = demo.run(&["index"]);
+    assert!(indexed.status.success(), "{}", stderr(&indexed));
+
+    // No word of the query is in retry.rs; `wait` is in none of them.
+    let output = demo.run(&["search", "work", "wait longer when it fails", "--json"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let printed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let results = printed["results"].as_array().unwrap();
+    assert!(
+        results[0]["citation"]
+            .as_str()
+            .unwrap()
+            .contains(":src/retry.rs#"),
+        "{results:#?}"
+    );
+    assert!(
+        results.iter().all(|r| r["score"].as_f64().unwrap() < 0.1),
+        "fused scores: {results:#?}"
+    );
+
+    // `dense` ranks it first by meaning alone, reusing every code vector.
+    fs::write(repo.join(".codecite.toml"), "retrieval = \"dense\"\n").unwrap();
+    let indexed = demo.run(&["index"]);
+    assert!(indexed.status.success(), "{}", stderr(&indexed));
+    assert!(
+        // Only `.codecite.toml`'s own chunk changed.
+        String::from_utf8_lossy(&indexed.stdout).contains("embedded 1, reused 3, "),
+        "{}",
+        String::from_utf8_lossy(&indexed.stdout)
+    );
+    let dense = demo.run(&["search", "work", "wait longer when it fails", "--json"]);
+    assert!(dense.status.success(), "{}", stderr(&dense));
+    let printed: serde_json::Value = serde_json::from_slice(&dense.stdout).unwrap();
+    let first = printed["results"][0]["citation"].as_str().unwrap();
+    assert!(first.contains(":src/retry.rs#"), "{printed:#?}");
+    // Dense scores are 1 / (60 + rank), BM25 plays no part.
+    let score = printed["results"][0]["score"].as_f64().unwrap();
+    assert!((score - 1.0 / 61.0).abs() < 1e-4, "{printed:#?}");
 }

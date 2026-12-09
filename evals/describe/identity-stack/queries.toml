@@ -1,0 +1,244 @@
+# Describe benchmark queries for identity-stack: plain-words descriptions of behaviour that name
+# nothing in their answers. Check with `python -m codecite_evals.describe check <clone-root>`.
+
+corpus = "history-identity-stack"
+
+[[query]]
+id = "identity-stack-d01"
+class = "describe"
+text = "How does standalone mode decide whether a caller may enter, by validating the bearer token on the incoming request?"
+answers = ["backend/app/middleware/auth.py"]
+
+[[query]]
+id = "identity-stack-d02"
+class = "describe"
+text = "When an API gateway has already validated the token, how do we still reject expired or wrong-issuer tokens without re-verifying the signature?"
+answers = ["backend/app/middleware/claims.py"]
+
+[[query]]
+id = "identity-stack-d03"
+class = "describe"
+text = "Where is it decided, once at startup, which middleware wraps every request depending on whether the app runs standalone or behind a gateway?"
+answers = ["backend/app/middleware/factory.py"]
+
+[[query]]
+id = "identity-stack-d04"
+class = "describe"
+text = "How do we cap how many requests a user can make per minute, falling back to the client IP when nobody is signed in, and tell them how long to wait?"
+answers = ["backend/app/middleware/rate_limit.py"]
+
+[[query]]
+id = "identity-stack-d05"
+class = "describe"
+text = "Where do responses get clickjacking and content-sniffing protection headers, with HSTS only in production?"
+answers = ["backend/app/middleware/security.py"]
+
+[[query]]
+id = "identity-stack-d06"
+class = "describe"
+text = "How does an endpoint require that the user holds one of several named roles in their current tenant?"
+answers = ["backend/app/dependencies/rbac.py"]
+
+[[query]]
+id = "identity-stack-d07"
+class = "describe"
+text = "How do we find out which workspace a user is currently acting in, and what happens when they have none?"
+answers = ["backend/app/dependencies/tenant.py"]
+
+[[query]]
+id = "identity-stack-d08"
+class = "describe"
+text = "How is a fine-grained authorization check run before a handler, such as whether this user may view a given document?"
+answers = ["backend/app/dependencies/fga.py"]
+
+[[query]]
+id = "identity-stack-d09"
+class = "describe"
+text = "What happens when saving a new document fails after its owner relation was already created in the authorization service?"
+answers = ["backend/app/routers/documents.py"]
+
+[[query]]
+id = "identity-stack-d10"
+class = "describe"
+text = "How are error messages from the upstream authorization API sanitized before being shown to the caller?"
+answers = ["backend/app/routers/fga.py"]
+
+[[query]]
+id = "identity-stack-d11"
+class = "describe"
+text = "Which endpoints let an integration create and revoke long-lived API keys that can be limited to certain tenants?"
+answers = ["backend/app/routers/accesskeys.py"]
+
+[[query]]
+id = "identity-stack-d12"
+class = "describe"
+text = "How does the app restrict which custom profile fields a person is allowed to edit about themselves?"
+answers = ["backend/app/routers/attributes.py"]
+
+[[query]]
+id = "identity-stack-d13"
+class = "describe"
+text = "Where does a tenant admin invite a new member by email and give them a role?"
+answers = ["backend/app/routers/users.py"]
+
+[[query]]
+id = "identity-stack-d14"
+class = "describe"
+text = "How do we create a role, attach permissions to it and assign it to a user?"
+answers = ["backend/app/routers/roles.py"]
+
+[[query]]
+id = "identity-stack-d15"
+class = "describe"
+text = "Where do we refuse an oversized metadata map when linking a user to an external identity provider account?"
+answers = ["backend/app/routers/idp_links.py"]
+
+[[query]]
+id = "identity-stack-d16"
+class = "describe"
+text = "How does the webhook endpoint confirm a notification really came from Descope using a shared-secret signature?"
+answers = ["backend/app/routers/internal.py"]
+
+[[query]]
+id = "identity-stack-d17"
+class = "describe"
+text = "How do we stop two drift-repair runs against the external login service from running at the same time?"
+answers = ["backend/app/services/reconciliation.py", "backend/app/dependencies/identity.py"]
+
+[[query]]
+id = "identity-stack-d18"
+class = "describe"
+text = "Which endpoint lists and filters users from our own table, as opposed to the provider-managed tenant members?"
+answers = ["backend/app/routers/canonical_users.py"]
+
+[[query]]
+id = "identity-stack-d19"
+class = "describe"
+text = "How are domain errors turned into one consistent HTTP error body format in a single place?"
+answers = ["backend/app/errors/problem_detail.py"]
+
+[[query]]
+id = "identity-stack-d20"
+class = "describe"
+text = "What stands in for the outbound sync to the identity provider when running standalone, doing nothing and always succeeding?"
+answers = ["backend/app/services/adapters/noop.py", "backend/app/services/adapters/base.py"]
+
+[[query]]
+id = "identity-stack-d21"
+class = "describe"
+text = "How are other services told that something changed so they can drop stale cache entries, without ever failing the caller if publishing breaks?"
+answers = ["backend/app/services/cache_invalidation.py"]
+
+[[query]]
+id = "identity-stack-d22"
+class = "describe"
+text = "How do we map an external provider's subject to our internal user quickly, caching recent answers for a configurable time?"
+answers = ["backend/app/services/identity_resolution.py"]
+
+[[query]]
+id = "identity-stack-d23"
+class = "describe"
+text = "Where do we hash an email address so it never appears in plain text in trace attributes?"
+answers = ["backend/app/services/inbound_sync.py"]
+
+[[query]]
+id = "identity-stack-d24"
+class = "describe"
+text = "What validates the parameters of fine-grained authorization calls before they are sent to the identity provider's management API?"
+answers = ["backend/app/services/descope.py"]
+
+[[query]]
+id = "identity-stack-d25"
+class = "describe"
+text = "When pushing a change to the identity provider fails, why does the caller still get a success response with just a logged warning?"
+answers = ["backend/app/services/role.py"]
+
+[[query]]
+id = "identity-stack-d26"
+class = "describe"
+text = "How is the SQLAlchemy engine built lazily instead of at import time so tests can point it elsewhere?"
+answers = ["backend/app/models/database.py"]
+
+[[query]]
+id = "identity-stack-d27"
+class = "describe"
+text = "Where do the shared add, fetch, modify, remove and persist helpers live so each repository class doesn't repeat them?"
+answers = ["backend/app/repositories/base.py"]
+
+[[query]]
+id = "identity-stack-d28"
+class = "describe"
+text = "How does distributed tracing get switched on at startup and quietly skipped when no collector endpoint is set?"
+answers = ["backend/app/telemetry.py"]
+
+[[query]]
+id = "identity-stack-d29"
+class = "describe"
+text = "Where are log lines formatted as JSON records that carry the active trace ID?"
+answers = ["backend/app/logging_config.py"]
+
+[[query]]
+id = "identity-stack-d30"
+class = "describe"
+text = "How does the frontend work out the base URL for API calls and attach the signed-in user's JWT?"
+answers = ["frontend/src/hooks/useApiClient.ts"]
+
+[[query]]
+id = "identity-stack-d31"
+class = "describe"
+text = "How does the frontend read the claims out of a token without verifying its signature, and why must that never drive authorization decisions?"
+answers = ["frontend/src/utils/jwt.ts"]
+
+[[query]]
+id = "identity-stack-d32"
+class = "describe"
+text = "How does the UI decide whether the screen is phone, tablet or desktop sized?"
+answers = ["frontend/src/hooks/use-mobile.ts"]
+
+[[query]]
+id = "identity-stack-d33"
+class = "describe"
+text = "How do parts of the UI get hidden unless the user holds a particular permission in the tenant they are acting in?"
+answers = ["frontend/src/components/auth/RequirePermission.tsx", "frontend/src/hooks/useRBAC.ts"]
+
+[[query]]
+id = "identity-stack-d34"
+class = "describe"
+text = "How does a user who belongs to several workspaces pick which one they are acting in?"
+answers = ["frontend/src/components/layout/TenantSwitcher.tsx", "frontend/src/hooks/useTenants.ts"]
+
+[[query]]
+id = "identity-stack-d35"
+class = "describe"
+text = "Where is the sharing model defined, with owners able to do everything and editors and viewers inheriting narrower abilities?"
+answers = ["infra/fga.tf"]
+
+[[query]]
+id = "identity-stack-d36"
+class = "describe"
+text = "How is an Ory OIDC project configured for a single-page app, with PKCE mandatory and refresh tokens allowed?"
+answers = ["infra/ory/modules/ory-oidc-app/main.tf"]
+
+[[query]]
+id = "identity-stack-d37"
+class = "describe"
+text = "Why does the web server in front of the single-page app return 403 for the backend's internal webhook paths?"
+answers = ["frontend/nginx.conf"]
+
+[[query]]
+id = "identity-stack-d38"
+class = "describe"
+text = "How does the dependency audit step let CI pass despite one known unreachable advisory, while still failing on anything else severe?"
+answers = ["frontend/scripts/audit-allowlist.mjs"]
+
+[[query]]
+id = "identity-stack-d39"
+class = "describe"
+text = "How are old throwaway access keys with no tenant attached deleted in one go from the Descope project?"
+answers = ["backend/scripts/cleanup_orphaned_keys.py"]
+
+[[query]]
+id = "identity-stack-d40"
+class = "describe"
+text = "Where is the schema created, and why does it refuse to run on anything other than Postgres?"
+answers = ["backend/migrations/versions/002_canonical_identity_schema.py"]

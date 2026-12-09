@@ -13,8 +13,15 @@ categories = ["command-line-utilities", "development-tools"]
 [lints]
 workspace = true
 
+[features]
+# The opt-in embedding index: the pinned model and the code that runs it.
+# Without it the binary carries no model code, and indexing a corpus that
+# sets `retrieval = "hybrid"` or `"dense"` is an error.
+embeddings = ["dep:codecite-embed"]
+
 [dependencies]
 anyhow.workspace = true
+codecite-embed = { workspace = true, optional = true }
 clap.workspace = true
 directories.workspace = true
 codecite-core.workspace = true

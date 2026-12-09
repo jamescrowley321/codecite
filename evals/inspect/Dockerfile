@@ -120,11 +120,12 @@ RUN if [ -s /tmp/corpus.toml ]; then \
 # route out but the proxy. It indexes the sources codecite's `eval` corpus
 # does, no more: identity-model when it is staged (prepare.sh leaves it empty
 # for a replay or size-dial task), else the project and /opt/corpus. Every
-# arm but the codegraph one removes CodeGraph, its settings and every
-# `.codegraph/` at sample time (task.py).
+# arm but the CodeGraph ones (codegraph, codegraph-install, codegraph-nohook)
+# removes CodeGraph, its settings and every `.codegraph/` at sample time
+# (task.py).
 # CODEGRAPH_INDEX=0 (a repo-questions task staged without CODEGRAPH_INDEX=1)
 # installs CodeGraph but builds no index.
-ARG CODEGRAPH_VERSION=1.6.4
+ARG CODEGRAPH_VERSION=1.6.7
 ARG CODEGRAPH_INDEX=1
 RUN npm install -g --prefix /opt/codegraph @colbymchenry/codegraph@${CODEGRAPH_VERSION} \
  && /opt/codegraph/bin/codegraph telemetry off \

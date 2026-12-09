@@ -15,6 +15,9 @@ pub use citation::{
     find_citations, is_doc_name, parse_number,
 };
 
+mod embed;
+pub use embed::{Embed, EmbedQuery, LazyQueryModel, LoadQueryModel, Retrieval};
+
 mod error;
 pub use error::{Error, Result};
 
@@ -51,7 +54,7 @@ pub use store::{
     SCHEMA_VERSION, SCIP_CONFIDENCE, ScipDefinition, ScipDocument, ScipOccurrence, ScipSummary,
     Scope, SearchQuery, SearchResult, SearchResults, SkippedCorpus, SourceRecord, StalePin,
     Staleness, Store, StoredDocument, SymbolRecord, VersionChunk, byte_prefix, corpora,
-    corpora_for, corpora_for_skipping, corpus_info, defuse_instruction, is_corpus_name,
+    corpora_for, corpora_for_skipping, corpus_info, defuse_instruction, is_corpus_name, rrf,
     symbol_name,
 };
 pub use store::{CheckOptions, CitationChecker, CitationProblem, CiteFn, Problem, TextCheck};

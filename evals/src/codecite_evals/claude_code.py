@@ -27,7 +27,7 @@ import os
 
 from inspect_ai.model import GenerateConfig, ModelAPI, ModelOutput, modelapi
 
-from codecite_evals import assist, plugin
+from codecite_evals import assist, codegraph_install, plugin
 from codecite_evals.report import NATIVE
 from codecite_evals.tool_use import cli
 
@@ -40,6 +40,16 @@ MCP = "/root/.claude/codecite-mcp.json"
 MCP_CONFIG = {"mcpServers": {"codecite": {"command": "/opt/codecite/bin/codecite", "args": ["mcp"]}}}
 GRAPH_MCP = "/root/.claude/codegraph-mcp.json"
 GRAPH_MCP_CONFIG = {"mcpServers": {"codegraph": {"command": "/opt/codegraph/bin/codegraph", "args": ["serve", "--mcp"]}}}
+# codecite-directive: the same server marked alwaysLoad, as CodeGraph's
+# installer marks its own, and only `search` and `read` of its eleven tools
+# listed, the other nine passed to --disallowedTools.
+DIRECTIVE_MCP_CONFIG = {
+    "mcpServers": {"codecite": {**MCP_CONFIG["mcpServers"]["codecite"], "alwaysLoad": True}}
+}
+HIDDEN_CODECITE_TOOLS = [
+    f"mcp__codecite__{name}"
+    for name in ("corpora", "grep", "definition", "references", "callers", "callees", "context", "diff", "requirements")
+]
 PROXY = "http://proxy:8888"
 # Claude Code's stream-json goes to a file, not the exec's stdout, so a run
 # that outgrows Inspect's output limit or loses its exec still leaves it.
@@ -76,16 +86,23 @@ def runs(model) -> bool:
 
 def command(condition: str, prompt: str, model: str, timeout: int) -> list[str]:
     """Claude Code's command line for an arm, its stream-json written to
-    OUTPUT. Only the codecite and codegraph arms get an MCP config, each its
-    own tool's; --strict-mcp-config keeps any other out of every arm but the
-    plugin's, whose MCP server strict mode would skip. Only the plugin arm gets
+    OUTPUT. Only the codecite, agents-md and codegraph arms get an MCP config, each its
+    own tool's (codecite-directive's also hides nine of codecite's tools);
+    --strict-mcp-config keeps any other out of every arm but the plugin's and
+    the CodeGraph installer's, whose MCP servers strict mode would skip. Only the plugin arm gets
     --plugin-dir, and the Skill tool that loads its skill. Only the assist arm
     gets the settings holding its grep and glob hook. `timeout` stops it a
     little before Inspect would."""
-    mcp = {"codecite": ["--mcp-config", MCP], "codegraph": ["--mcp-config", GRAPH_MCP]}.get(condition, [])
+    mcp = {
+        "codecite": ["--mcp-config", MCP],
+        "agents-md": ["--mcp-config", MCP],
+        "codecite-directive": ["--mcp-config", MCP, "--disallowedTools", ",".join(HIDDEN_CODECITE_TOOLS)],
+        "codegraph": ["--mcp-config", GRAPH_MCP],
+    }.get(condition, [])
     settings = ["--settings", assist.SETTINGS_PATH] if condition == "assist" else []
-    # Strict mode skips a plugin's MCP servers, and the sandbox holds no other MCP config.
-    strict = [] if condition == "plugin" else ["--strict-mcp-config"]
+    # Strict mode skips a plugin's MCP servers and the config CodeGraph's
+    # installer wrote, and the sandbox holds no other MCP config.
+    strict = [] if condition == "plugin" or condition in codegraph_install.CONDITIONS else ["--strict-mcp-config"]
     tools = [*TOOLS, "Skill"] if condition == "plugin" else TOOLS
     loaded = ["--plugin-dir", plugin.PLUGIN_DIR] if condition == "plugin" else []
     return [
@@ -105,6 +122,16 @@ def events(stdout: str):
             continue
         if isinstance(event, dict):
             yield event
+
+
+def init(stdout: str) -> dict:
+    """The tools and MCP servers Claude Code listed at start, from the first
+    system/init event; None for both when the run has none. This shows what a
+    run could call, as opposed to what it called."""
+    for event in events(stdout):
+        if event.get("type") == "system" and event.get("subtype") == "init":
+            return {"init_tools": event.get("tools"), "init_mcp_servers": event.get("mcp_servers")}
+    return {"init_tools": None, "init_mcp_servers": None}
 
 
 # The most characters of one tool call's input kept in the store.

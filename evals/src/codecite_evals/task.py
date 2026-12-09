@@ -47,7 +47,7 @@ from inspect_ai.scorer import Score, Target, accuracy, scorer, stderr
 from inspect_ai.solver import Generate, TaskState, solver
 from inspect_ai.util import OutputLimitExceededError, sandbox, store
 
-from codecite_evals import assist, claude_code, config, plugin, scrub
+from codecite_evals import agents_md, assist, claude_code, codegraph_install, config, plugin, scrub
 
 ARMS = {"both": ("baseline", "codecite"), "baseline": ("baseline",)}
 PROJECT = "/work/project"
@@ -129,6 +129,8 @@ GRAPH_MCP_CONFIG = {
     },
     "autoEnableCodemode": False,
 }
+# The adoption arms, which run Claude Code only.
+ADOPTION_CONDITIONS = (*codegraph_install.CONDITIONS, codegraph_install.DIRECTIVE_CONDITION)
 AGENT_TIMEOUT = 600
 # What keeps a replay task's tests off the network, per language: the
 # sandbox's dependencies were fetched when its image was built.
@@ -299,7 +301,7 @@ def ab_task(task_id: str, arms: str = "ab", corpus: str = "") -> Task:
             )
             for label, condition in config.ARMS[arms]
         ],
-        solver=[condition_to_store(), *([corpus_staged(size)] if size else []), coding_agent()],
+        solver=[condition_to_store(), *([corpus_staged(size)] if size else []), agents_md_staged(), coding_agent()],
         scorer=hidden_tests_and_checks(task_id),
         sandbox=("docker", str(config.COMPOSE)),
     )
@@ -312,7 +314,9 @@ def pi_command(condition: str, prompt: str) -> list[str]:
     its hook's."""
     if condition == "plugin":
         raise ValueError("the plugin arm has no pi version until the pi package lands (spec step 3)")
-    if condition == "codecite":
+    if condition in ADOPTION_CONDITIONS:
+        raise ValueError(f"the {condition} arm runs Claude Code only: CodeGraph's installer has no pi target")
+    if condition in ("codecite", "agents-md"):
         flags, tools = [*PI_FLAGS, "-e", "builtin:mcp"], [*PI_TOOLS, *CODECITE_TOOLS]
     elif condition == "codegraph":
         flags, tools = [*PI_FLAGS, "-e", "builtin:mcp"], [*PI_TOOLS, *CODEGRAPH_TOOLS]
@@ -367,6 +371,21 @@ def corpus_staged(size: str):
 
 
 @solver
+def agents_md_staged():
+    """The agents-md arm's section and import in the project's AGENTS.md and
+    CLAUDE.md, before the agent starts; every other arm is left as it is."""
+
+    async def solve(state: TaskState, generate: Generate) -> TaskState:
+        if state.metadata["condition"] == "agents-md":
+            res = await sandbox().exec(["sh", "-c", " && ".join(agents_md.stage_agents_md(PROJECT))])
+            if not res.success:
+                raise RuntimeError(f"failed to stage AGENTS.md: {res.stderr}")
+        return state
+
+    return solve
+
+
+@solver
 def condition_to_store():
     """Hand the sample's condition to the agent, which sees only its messages."""
 
@@ -394,13 +413,17 @@ def coding_agent() -> Agent:
 async def prepare_arm(sb, condition: str, mcp_path: str, mcp_config: dict) -> dict[str, str]:
     """Strip the other tools and indexes from the sandbox, give the assist arm
     its hook (codecite kept, but off PATH), give the plugin arm the plugin
-    (codecite on PATH, with its corpus), or give the codecite/codegraph arm
-    the agent's MCP config, and return the arm's base env."""
-    if condition in ("codecite", "codegraph"):
+    (codecite on PATH, with its corpus), or give the codecite/agents-md/codegraph
+    arm the agent's MCP config, and return the arm's base env."""
+    installed = condition in codegraph_install.CONDITIONS
+    if condition in ("codecite", "codegraph", "agents-md"):
         await sb.write_file(mcp_path, json.dumps(mcp_config, indent=2))
+    elif condition == codegraph_install.DIRECTIVE_CONDITION:
+        await sb.write_file(mcp_path, json.dumps(claude_code.DIRECTIVE_MCP_CONFIG, indent=2))
+        await sb.write_file(codegraph_install.DIRECTIVE_CLAUDE_MD, codegraph_install.DIRECTIVE.read_text())
     # Every other arm loses CodeGraph, its config, and every `.codegraph/`
     # index, so the arms differ only by the tool under test.
-    if condition != "codegraph":
+    if condition != "codegraph" and not installed:
         res = await sb.exec([
             "sh",
             "-c",
@@ -410,7 +433,7 @@ async def prepare_arm(sb, condition: str, mcp_path: str, mcp_config: dict) -> di
             raise RuntimeError(f"failed to remove codegraph: {res.stderr}")
     # Preserve assist's off-PATH codecite binary and the plugin arm's codecite
     # on PATH; every other non-codecite arm loses it.
-    if condition not in ("codecite", "assist", "plugin"):
+    if condition not in ("codecite", "agents-md", "assist", "plugin", codegraph_install.DIRECTIVE_CONDITION):
         res = await sb.exec(STRIP_CODECITE)
         if res is not None and not res.success:
             raise RuntimeError(f"failed to remove codecite: {res.stderr}")
@@ -420,12 +443,49 @@ async def prepare_arm(sb, condition: str, mcp_path: str, mcp_config: dict) -> di
     elif condition == "plugin":
         for path, text in plugin.files().items():
             await sb.write_file(path, text)
-    first = {"codecite": "/opt/codecite/bin:", "codegraph": "/opt/codegraph/bin:", "plugin": "/opt/codecite/bin:"}.get(condition, "")
+    if installed:
+        # CodeGraph as its installer sets it up: it writes the MCP entry, the
+        # auto-allow rule, the prompt hook and its CLAUDE.md block, and the
+        # harness adds nothing.
+        res = await sb.exec(["sh", "-c", " && ".join(codegraph_install.install_commands())])
+        if res is not None and not res.success:
+            raise RuntimeError(f"codegraph install failed: {res.stderr}")
+    if installed:
+        await sb.write_file(codegraph_install.SHIM_PATH, codegraph_install.shim())
+        res = await sb.exec(["chmod", "755", codegraph_install.SHIM_PATH])
+        if res is not None and not res.success:
+            raise RuntimeError(f"failed to stage the codegraph shim: {res.stderr}")
+    first = {
+        "codecite": "/opt/codecite/bin:",
+        "agents-md": "/opt/codecite/bin:",
+        "codecite-directive": "/opt/codecite/bin:",
+        "codegraph": "/opt/codegraph/bin:",
+        "codegraph-install": "/opt/codegraph-shim:/opt/codegraph/bin:",
+        "codegraph-nohook": "/opt/codegraph-shim:/opt/codegraph/bin:",
+        "plugin": "/opt/codecite/bin:",
+    }.get(condition, "")
     path = first + "/usr/local/bin:/usr/bin:/bin"
-    # The plugin arm drops --strict-mcp-config, so the account's claude.ai
-    # connectors are switched off here instead.
+    # The plugin and CodeGraph-install arms drop --strict-mcp-config, so the
+    # account's claude.ai connectors are switched off here instead.
     extra = {plugin.CORPUS_ENV: plugin.CORPUS, "ENABLE_CLAUDEAI_MCP_SERVERS": "false"} if condition == "plugin" else {}
+    if installed:
+        extra = {"ENABLE_CLAUDEAI_MCP_SERVERS": "false", **codegraph_install.ENV}
+        if condition == "codegraph-nohook":
+            extra.update(codegraph_install.NO_HOOK_ENV)
     return {"PATH": path, "HOME": "/root", **extra}
+
+
+async def keep_hook_measures(sb, condition: str) -> None:
+    """The codegraph arms' prompt-hook measures, from the shim's log, into the
+    store; none for any other arm. A missing log is zero runs."""
+    if condition not in codegraph_install.CONDITIONS:
+        return
+    try:
+        log = await sb.read_file(codegraph_install.HOOK_LOG)
+    except Exception:
+        log = ""
+    for key, value in codegraph_install.measures(log).items():
+        store().set(key, value)
 
 
 async def keep_assist_measures(sb, condition: str) -> None:
@@ -509,11 +569,14 @@ def claude(model: str) -> Agent:
             stdout = await sb.read_file(claude_code.OUTPUT)
         except Exception:
             stdout = ""
-        tool = "codegraph" if condition == "codegraph" else "codecite"
+        tool = "codegraph" if condition == "codegraph" or condition in codegraph_install.CONDITIONS else "codecite"
         for key, value in claude_code.measures(stdout, tool).items():
             store().set(key, value)
         store().set("tool_calls", claude_code.tool_calls(stdout))
+        for key, value in claude_code.init(stdout).items():
+            store().set(key, value)
         await keep_assist_measures(sb, condition)
+        await keep_hook_measures(sb, condition)
         if result is None:
             return state
         if result.returncode == 124 or (result.returncode == 137 and ran >= AGENT_TIMEOUT):
@@ -764,7 +827,7 @@ def hidden_tests_and_checks(task_id: str):
         why = why_stopped(stopped, sandbox_error)
         # The build-time index is not an agent change; remove it only after the
         # agent exits, before any hidden tests or frozen scope checks run.
-        if store().get("condition") == "codegraph":
+        if store().get("condition") in ("codegraph", *codegraph_install.CONDITIONS):
             result = await sb.exec(["rm", "-rf", f"{PROJECT}/.codegraph"])
             if result is None or not result.success:
                 raise RuntimeError(f"failed to remove codegraph index: {getattr(result, 'stderr', '')}")

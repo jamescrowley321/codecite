@@ -840,3 +840,140 @@ def test_calibration_without_kinds_is_unchanged():
     out = scorecard([calibration("openrouter/m1", 2), calibration("openrouter/m2", 3)], "quick")
     header, _ = calibration_table(out)
     assert "from memory" not in header and "From memory" not in out
+
+
+def test_a_five_arm_scorecard_compares_each_arm_with_baseline():
+    base = [sample("baseline", e, passed=True) for e in (1, 2)]
+    runs = {
+        "codecite": [sample("codecite", e, passed=True, calls=[NATIVE]) for e in (1, 2)],
+        "agents-md": [sample("agents-md", e, passed=True, calls=[bash("codecite search eval x")]) for e in (1, 2)],
+        "assist": [sample("assist", e, passed=True, calls=[]) for e in (1, 2)],
+        "plugin": [sample("plugin", e, passed=True, calls=[NATIVE]) for e in (1, 2)],
+    }
+    for s in runs["assist"]:
+        # The hook added a block; the agent itself called nothing.
+        s.store = {"assist_calls": 3, "assist_blocks": 2, "assist_bytes": 400}
+    l = log("claude-code/m", base + [s for r in runs.values() for s in r], arms="channels", epochs=2)
+    out = scorecard([l])
+    _, rows = table(out)
+    assert rows[("claude-code/m", "baseline")]["used tool"] == "0/2"
+    for arm in runs:
+        assert rows[("claude-code/m", arm)]["used tool"] == "2/2", arm
+        assert "vs baseline: " in rows[("claude-code/m", arm)]["verdict"], arm
+
+
+GRAPH = ToolCall(id="g", function="mcp__codegraph__codegraph_explore", arguments={})
+
+
+def stored(*names):
+    return [{"name": n, "input": "{}"} for n in names]
+
+
+def adoption_log(model="claude-code/m", epochs=2):
+    """An adoption-set log: each arm's runs call that arm's tool, with the
+    hook's and the displacement's measures in the store."""
+    calls = {
+        "baseline": [],
+        "codecite": [NATIVE],
+        "codegraph": [GRAPH],
+        "codegraph-nohook": [GRAPH],
+        "codecite-directive": [NATIVE],
+    }
+    reads = {"baseline": 6, "codecite": 4, "codegraph": 2, "codegraph-nohook": 3, "codecite-directive": 5}
+    samples = []
+    for arm, c in calls.items():
+        for e in range(1, epochs + 1):
+            s = sample(arm, e, passed=True, calls=c)
+            s.store = {"tool_calls": stored(*(["Read"] * reads[arm] + ["Grep"] * e + ["Glob", "Bash", "mcp__x__y"]))}
+            if arm.startswith("codegraph"):
+                s.store.update(codegraph_hook_runs=3, codegraph_hook_tier="high" if e == 1 else "none", codegraph_hook_bytes=400 * e)
+            samples.append(s)
+    return log(model, samples, arms="adoption", epochs=epochs)
+
+
+def test_the_adoption_scorecard_reports_each_arm_against_baseline_without_a_verdict():
+    _, rows = table(scorecard([adoption_log()]))
+    for arm in ("codegraph", "codegraph-nohook", "codecite-directive"):
+        verdict = rows[("claude-code/m", arm)]["verdict"]
+        assert verdict.startswith("vs baseline: reported, not gated (pass"), (arm, verdict)
+        assert rows[("claude-code/m", arm)]["used tool"] == "2/2"
+    # The codecite arm keeps the gate against baseline; the new arms add none.
+    assert rows[("claude-code/m", "codecite")]["verdict"].startswith("vs baseline: no loss")
+    assert "loses on" not in scorecard([adoption_log()])
+
+
+def test_codegraph_install_counts_codegraph_calls_not_hook_runs():
+    l = adoption_log()
+    for s in l.samples:
+        if s.metadata["arm"] in ("codegraph", "codegraph-nohook"):
+            s.events = []  # The agent called nothing; its hook ran three times.
+    _, rows = table(scorecard([l]))
+    for arm in ("codegraph", "codegraph-nohook"):
+        assert rows[("claude-code/m", arm)]["used tool"] == "0/2"
+        assert "codegraph used in 0 of 2 runs" in rows[("claude-code/m", arm)]["verdict"]
+    # CodeGraph's calls, not codecite's, are what count.
+    for s in l.samples:
+        if s.metadata["arm"] == "codegraph":
+            s.events = [model_call([NATIVE, bash("codecite search eval x")])]
+    _, rows = table(scorecard([l]))
+    assert rows[("claude-code/m", "codegraph")]["used tool"] == "0/2"
+    for s in l.samples:
+        if s.metadata["arm"] == "codegraph":
+            s.events = [model_call([bash("codegraph explore token")])]
+    _, rows = table(scorecard([l]))
+    assert rows[("claude-code/m", "codegraph")]["used tool"] == "2/2"
+
+
+def test_codecite_directive_counts_codecite_calls():
+    l = adoption_log()
+    for s in l.samples:
+        if s.metadata["arm"] == "codecite-directive":
+            s.events = [model_call([GRAPH, bash("codegraph explore x")])]
+    _, rows = table(scorecard([l]))
+    assert rows[("claude-code/m", "codecite-directive")]["used tool"] == "0/2"
+    assert "codecite used in 0 of 2 runs" in rows[("claude-code/m", "codecite-directive")]["verdict"]
+    for s in l.samples:
+        if s.metadata["arm"] == "codecite-directive":
+            s.events = [model_call([bash("codecite search eval x")])]
+    _, rows = table(scorecard([l]))
+    assert rows[("claude-code/m", "codecite-directive")]["used tool"] == "2/2"
+
+
+def test_the_hook_column_shows_runs_tier_and_bytes():
+    out = scorecard([adoption_log()])
+    header, rows = next((h, {(r["model"], r["arm"]): r for r in rs}) for h, rs in tables(out) if "hook runs" in h)
+    assert header == ["model", "arm", "hook runs", "tier", "bytes", "tokens added (est.)"]
+    assert set(rows) == {("claude-code/m", "codegraph"), ("claude-code/m", "codegraph-nohook")}
+    row = rows[("claude-code/m", "codegraph")]
+    assert (row["hook runs"], row["tier"], row["bytes"], row["tokens added (est.)"]) == ("3", "high 1, none 1", "600", "150")
+
+
+def test_the_displacement_table_shows_median_read_and_grep_calls():
+    out = scorecard([adoption_log()])
+    header, rows = next((h, {(r["model"], r["arm"]): r for r in rs}) for h, rs in tables(out) if "Read" in h)
+    assert header == ["model", "arm", "Read", "Grep", "Glob", "Bash"]
+    assert [r["arm"] for r in rows.values()] == ["baseline", "codecite", "codegraph", "codegraph-nohook", "codecite-directive"]
+    assert (rows[("claude-code/m", "baseline")]["Read"], rows[("claude-code/m", "codegraph")]["Read"]) == ("6", "2")
+    assert rows[("claude-code/m", "baseline")]["Grep"] == "1.5"  # Medians of 1 and 2.
+    assert (rows[("claude-code/m", "baseline")]["Glob"], rows[("claude-code/m", "baseline")]["Bash"]) == ("1", "1")
+
+
+def test_logs_without_stored_calls_get_no_hook_or_displacement_tables():
+    out = scorecard([tools_log()])
+    assert not any("hook runs" in h or "Read" in h for h, _ in tables(out))
+
+
+@pytest.mark.parametrize("unused", ["codegraph", "codegraph-nohook"])
+def test_the_directive_head_to_head_requires_codegraph_adoption_too(unused):
+    # codecite-directive comes after the CodeGraph arms, so it is the second
+    # arm of these pairs; the CodeGraph arm's floor must hold as well.
+    l = adoption_log()
+    for s in l.samples:
+        if s.metadata["arm"] == unused:
+            s.events = []
+    _, rows = table(scorecard([l]))
+    verdicts = dict(v.split(": ", 1) for v in rows[("claude-code/m", "codecite-directive")]["verdict"].split("; "))
+    assert verdicts[f"vs {unused}"].startswith("not measured (codegraph used in 0 of 2 runs)"), verdicts
+    other = ({"codegraph", "codegraph-nohook"} - {unused}).pop()
+    assert verdicts[f"vs {other}"].startswith("reported, not gated (pass"), verdicts
+    assert verdicts["vs baseline"].startswith("reported, not gated (pass"), verdicts

@@ -10,26 +10,48 @@ use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{Context as _, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use codecite_core::{
     Answer, CheckOptions, CiteOptions, CiteResult, Context, ContextQuery, ContextTarget,
     DEFAULT_MAX_LINES, DEFAULT_SEARCH_LIMIT, Definitions, GrepMatch, GrepQuery, GrepResults,
-    MAX_READ_LINES, MAX_SEARCH_LIMIT, ReadOptions, ReadResult, Scope, SearchQuery, SearchResult,
-    SearchResults, Store, escape_controls, is_corpus_name,
+    MAX_READ_LINES, MAX_SEARCH_LIMIT, ReadOptions, ReadResult, Retrieval, Scope, SearchQuery,
+    SearchResult, SearchResults, Store, escape_controls, is_corpus_name,
 };
 use codecite_index::{
-    CONFIG_FILE, Clones, Fetcher, Manifest, NamedBy, RepoCorpus, Source, WalkOptions, add_sources,
-    index_corpus,
+    CONFIG_FILE, Clones, Fetcher, Manifest, NamedBy, RepoCorpus, Source, Switch, WalkOptions,
+    add_sources, embed_chunks, index_corpus,
 };
 use codecite_policy::Policy;
 use codecite_spec::{DiffOptions, DiffResult, Requirements, RequirementsOptions};
 
+/// What `--version` prints after `codecite `: the crate's version, and in
+/// a build with the `embeddings` feature the model it embeds with, so a
+/// benchmark can tell builds apart.
+fn version() -> &'static str {
+    #[cfg(not(feature = "embeddings"))]
+    {
+        env!("CARGO_PKG_VERSION")
+    }
+    #[cfg(feature = "embeddings")]
+    {
+        static VERSION: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+            format!(
+                "{} (embeddings: {})",
+                env!("CARGO_PKG_VERSION"),
+                codecite_embed::MODEL_ID
+            )
+        });
+        &VERSION
+    }
+}
+
 /// Command-line arguments.
 #[derive(Parser)]
 #[command(
-    version,
+    version = version(),
     about,
     long_about = "codecite indexes code and docs into one SQLite file per corpus and \
 prints cited results. A corpus is a named set of sources; a citation is a \
@@ -559,6 +581,7 @@ fn main() -> anyhow::Result<()> {
                 only: only.map(Scope::from),
                 limit,
                 allow_stale,
+                dense: None,
             };
             search(&corpus, &query, json)
         }
@@ -839,14 +862,31 @@ enum IndexFrom<'a> {
 /// With `if_stale`, a corpus [`needs_index`] finds fresh is left as it is,
 /// and a lock another run holds ends this run with a note and success,
 /// after leaving the rerun marker that asks the holder to check again.
+///
+/// Each pass then runs the embedding step ([`embed_chunks`]), with the
+/// model when the manifest's `retrieval` is `hybrid` or `dense`, and
+/// without it for `bm25`; the step records the mode in the corpus, so
+/// every command that searches it ranks the same way. A binary built
+/// without the `embeddings` feature refuses `hybrid` and `dense` before
+/// anything runs.
 fn run_index(manifest: &Manifest, from: IndexFrom<'_>, if_stale: bool) -> anyhow::Result<()> {
     let corpus = manifest.name.as_str();
+    if !cfg!(feature = "embeddings") && manifest.retrieval.embeds() {
+        bail!(no_embeddings(corpus, manifest.retrieval));
+    }
     let dirs = project_dirs()?;
     let path = dirs.data_dir().join(format!("{corpus}.db"));
     if if_stale && !needs_index(&path, manifest) {
         eprintln!("codecite: {corpus} is up to date");
         return Ok(());
     }
+    // Loaded before the corpus file is opened, so a first fetch that fails
+    // leaves no empty corpus behind, and the index lock isn't held while
+    // the model downloads. A pass whose reloaded manifest turns embeddings
+    // on loads it then.
+    let models = dirs.cache_dir().join("models");
+    let mut model = Model::default();
+    model.get(corpus, manifest.retrieval, &models)?;
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
@@ -889,7 +929,9 @@ fn run_index(manifest: &Manifest, from: IndexFrom<'_>, if_stale: bool) -> anyhow
         if_stale,
         manifest.clone(),
         || reload(corpus, from),
-        |store, manifest| Ok(is_stale(store, manifest)),
+        |store, manifest| {
+            Ok(is_stale(store, manifest) || lacks_embeddings(store, manifest.retrieval.embeds()))
+        },
         |store, manifest| {
             // Where the run came from is recorded in the run's own
             // transaction, so a corpus never holds a manifest's sources
@@ -907,7 +949,10 @@ fn run_index(manifest: &Manifest, from: IndexFrom<'_>, if_stale: bool) -> anyhow
                 Some(manifest_path) => policy_of(manifest_path, manifest)?.skipped(),
                 None => BTreeSet::new(),
             };
-            let summary = index_corpus(
+            // Loaded before the run, so a model that can't be fetched or
+            // loaded stops it before anything is written.
+            let embedder = model.get(corpus, manifest.retrieval, &models)?;
+            let mut summary = index_corpus(
                 store,
                 manifest,
                 manifest_path,
@@ -917,11 +962,177 @@ fn run_index(manifest: &Manifest, from: IndexFrom<'_>, if_stale: bool) -> anyhow
                 &skip,
             )
             .with_context(|| format!("indexing corpus `{corpus}`"))?;
+            let switch = match embedder {
+                Some(model) => Switch::On(model, manifest.retrieval),
+                None => Switch::Off,
+            };
+            summary.embeddings = embed_chunks(store, switch).with_context(|| {
+                format!(
+                    "embedding corpus `{corpus}`: its index is published, and the chunks \
+                     embedded so far are kept for the next run"
+                )
+            })?;
             println!("indexed corpus `{corpus}` into {}", path.display());
             println!("{summary}");
             Ok(())
         },
     )
+}
+
+/// Why a binary without the `embeddings` feature can't index `corpus`,
+/// whose manifest sets `retrieval` to `mode`, `hybrid` or `dense`.
+fn no_embeddings(corpus: &str, mode: Retrieval) -> String {
+    format!(
+        "corpus `{corpus}` sets `retrieval = \"{mode}\"`, but this codecite was built without \
+         the `embeddings` feature; install one built with `--features embeddings`, or set \
+         `retrieval = \"bm25\"`"
+    )
+}
+
+/// The embedding model an index run hands [`embed_chunks`]: loaded the
+/// first time a pass asks for it, then kept for the passes after.
+#[derive(Default)]
+struct Model {
+    #[cfg(feature = "embeddings")]
+    loaded: Option<codecite_embed::Embedder>,
+}
+
+impl Model {
+    /// The model when the manifest's `retrieval` (`mode`) embeds, loaded
+    /// from the cache `models`; `None` for `bm25`.
+    fn get(
+        &mut self,
+        corpus: &str,
+        mode: Retrieval,
+        models: &Path,
+    ) -> anyhow::Result<Option<&dyn codecite_core::Embed>> {
+        if !mode.embeds() {
+            return Ok(None);
+        }
+        #[cfg(not(feature = "embeddings"))]
+        {
+            let _ = models;
+            bail!(no_embeddings(corpus, mode))
+        }
+        #[cfg(feature = "embeddings")]
+        {
+            let _ = corpus;
+            if self.loaded.is_none() {
+                self.loaded = Some(load_model(models, ModelAccess::Fetch)?);
+            }
+            Ok(self
+                .loaded
+                .as_ref()
+                .map(|model| model as &dyn codecite_core::Embed))
+        }
+    }
+}
+
+/// How a command may get the embedding model's files.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(feature = "embeddings"), allow(dead_code))]
+enum ModelAccess {
+    /// `search`, the MCP server: fetch any file the cache lacks over HTTPS,
+    /// saying so on stderr.
+    Fetch,
+    /// `assist` and the hooks: use only files already cached and verified,
+    /// so a cold cache costs nothing and a call never waits on a download
+    /// (a missing model leaves the call BM25). The notes about the model
+    /// go to stderr only with `notes`.
+    CacheOnly { notes: bool },
+}
+
+impl ModelAccess {
+    /// The access for `assist` and the hooks: notes only with
+    /// `CODECITE_HOOK_DEBUG` (or `CODECITE_ASSIST_DEBUG`) set.
+    fn cache_only() -> Self {
+        ModelAccess::CacheOnly {
+            notes: std::env::var_os("CODECITE_HOOK_DEBUG").is_some()
+                || std::env::var_os("CODECITE_ASSIST_DEBUG").is_some(),
+        }
+    }
+
+    #[cfg(feature = "embeddings")]
+    fn notes(self) -> bool {
+        match self {
+            ModelAccess::Fetch => true,
+            ModelAccess::CacheOnly { notes } => notes,
+        }
+    }
+}
+
+/// Loads the pinned embedding model from `models`. With
+/// [`ModelAccess::Fetch`] it fetches any file the cache lacks over HTTPS,
+/// saying so on stderr, as it does when a cached file no longer matches its
+/// pin and is fetched again; with [`ModelAccess::CacheOnly`] it makes no
+/// request, and a file that is missing or no longer matches is an error.
+#[cfg(feature = "embeddings")]
+fn load_model(models: &Path, access: ModelAccess) -> anyhow::Result<codecite_embed::Embedder> {
+    let fetch = |url: &str| {
+        if matches!(access, ModelAccess::CacheOnly { .. }) {
+            return Err(codecite_embed::Error::download(format!(
+                "{url} is not in the model cache, and assist and the hooks never download it"
+            )));
+        }
+        eprintln!("codecite: fetching the embedding model's {url}");
+        codecite_index::download(
+            url,
+            codecite_embed::MAX_FILE_SIZE,
+            std::time::Duration::from_secs(600),
+        )
+        .map_err(codecite_embed::Error::download)
+    };
+    let stale = |path: &Path, sha256: &str| {
+        if access.notes() {
+            let then = match access {
+                ModelAccess::Fetch => "fetching it again",
+                ModelAccess::CacheOnly { .. } => "not fetching it",
+            };
+            eprintln!(
+                "codecite: cached {} no longer matches {sha256}; {then}",
+                escape_controls(&path.display().to_string())
+            );
+        }
+    };
+    codecite_embed::load_noting(models, &fetch, &stale)
+        .with_context(|| format!("loading the embedding model from {}", models.display()))
+}
+
+/// The model a command embeds its query with, to fuse a dense ranking for a
+/// corpus embedded with it: loaded from the model cache the first time a
+/// search needs it, then kept for the process. A model that can't be
+/// loaded leaves search to BM25, which stderr says (when `access` allows
+/// notes). `None` built without the `embeddings` feature.
+fn query_model(
+    dirs: &directories::ProjectDirs,
+    access: ModelAccess,
+) -> Option<Arc<dyn codecite_core::EmbedQuery>> {
+    #[cfg(not(feature = "embeddings"))]
+    {
+        let _ = (dirs, access);
+        None
+    }
+    #[cfg(feature = "embeddings")]
+    {
+        let models = dirs.cache_dir().join("models");
+        let load: codecite_core::LoadQueryModel =
+            Box::new(move || match load_model(&models, access) {
+                Ok(model) => Ok(Box::new(model) as Box<dyn codecite_core::EmbedQuery>),
+                Err(err) => {
+                    if access.notes() {
+                        eprintln!(
+                            "codecite: {}; searching by BM25 alone",
+                            escape_controls(&format!("{err:#}"))
+                        );
+                    }
+                    Err(codecite_core::Error::Embed(err.into()))
+                }
+            });
+        Some(Arc::new(codecite_core::LazyQueryModel::new(
+            codecite_embed::MODEL_ID,
+            load,
+        )))
+    }
 }
 
 /// Indexes the corpus `store` holds the lock on from `manifest`, then
@@ -988,11 +1199,32 @@ fn reload(corpus: &str, from: IndexFrom<'_>) -> anyhow::Result<Manifest> {
 /// missing or can't be read, holds no published run, was last built from
 /// another manifest (a work tree's is its `.codecite.toml`), or a source
 /// is stale by [`Store::staleness`]. Any error reading it counts as stale,
-/// so the index run that follows reports it.
+/// so the index run that follows reports it. When the manifest's
+/// `retrieval` embeds, a corpus where any current chunk lacks a vector for
+/// the model is stale too.
 fn needs_index(path: &Path, manifest: &Manifest) -> bool {
     match Store::open_read_only(path) {
-        Ok(store) => is_stale(&store, manifest),
+        Ok(store) => {
+            is_stale(&store, manifest) || lacks_embeddings(&store, manifest.retrieval.embeds())
+        }
         Err(_) => true,
+    }
+}
+
+/// The model id this binary embeds with, or `None` built without the
+/// `embeddings` feature.
+#[cfg(feature = "embeddings")]
+const EMBED_MODEL_ID: Option<&str> = Some(codecite_embed::MODEL_ID);
+#[cfg(not(feature = "embeddings"))]
+const EMBED_MODEL_ID: Option<&str> = None;
+
+/// Whether a run that embeds (`embed`) has chunks to embed in `store`: any
+/// current chunk without a vector for this binary's model. An error
+/// reading it counts as yes.
+fn lacks_embeddings(store: &Store, embed: bool) -> bool {
+    match EMBED_MODEL_ID {
+        Some(model) if embed => store.embeddings_missing(model).unwrap_or(true),
+        _ => false,
     }
 }
 
@@ -1126,7 +1358,10 @@ fn check_corpus_name(corpus: &str) -> anyhow::Result<()> {
 fn search(corpus: &str, query: &SearchQuery<'_>, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let (results, stale) = stale_beside(&store, corpus, || Ok(store.search(query)?))?;
+    let model = query_model(&dirs, ModelAccess::Fetch);
+    let (results, stale) = stale_beside(&store, corpus, || {
+        Ok(store.search_with_model(query, model.as_deref())?)
+    })?;
     to_stdout(|out| write_results(out, results, json, stale.as_deref()))
 }
 
@@ -1246,7 +1481,16 @@ fn assist(corpus: &str, tool: assist::Tool, input: &str, max_bytes: usize) {
         }
         let dirs = project_dirs()?;
         let store = open_corpus(dirs.data_dir(), corpus)?;
-        assist::run(&store, corpus, tool, &input, &output, max_bytes)
+        let model = query_model(&dirs, ModelAccess::cache_only());
+        assist::run(
+            &store,
+            corpus,
+            tool,
+            &input,
+            &output,
+            max_bytes,
+            model.as_deref(),
+        )
     })();
     match block {
         Ok(block) => {
@@ -1387,7 +1631,11 @@ fn mcp() -> anyhow::Result<()> {
         env!("CARGO_PKG_VERSION"),
         data_dir.display()
     );
-    codecite_mcp::serve_stdio(data_dir, Some(policy_pins))?;
+    codecite_mcp::serve_stdio(
+        data_dir,
+        Some(policy_pins),
+        query_model(&dirs, ModelAccess::Fetch),
+    )?;
     Ok(())
 }
 
@@ -2286,6 +2534,7 @@ mod tests {
                 only: None,
                 limit: 10,
                 allow_stale: false,
+                dense: None,
             })
             .unwrap();
         assert!(
