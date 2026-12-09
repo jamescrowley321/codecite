@@ -194,6 +194,7 @@ jobs:
       - run: target/release/codecite index identity-bench --manifest evals/retrieval/identity-bench.toml
       - name: Run the retrieval benchmark
         run: |
+          set -o pipefail
           target/release/codecite-bench | tee -a "$GITHUB_STEP_SUMMARY"
           mkdir -p "$RUNNER_TEMP/bench"
           target/release/codecite-bench --json >"$RUNNER_TEMP/bench/retrieval.json"
@@ -262,8 +263,23 @@ jobs:
       # describe step failed, so its verdict is always in the summary.
       - name: Gate the retrieval and history benchmarks on the baseline
         if: ${{ !cancelled() && steps.history.outcome == 'success' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
           set -o pipefail
+          # The baseline comes from the PR's own tree, so say when the PR
+          # moved it: a reviewer must then check the new numbers on purpose.
+          if [[ -n "$BASE_REF" ]] &&
+            git fetch --quiet --depth=1 origin "refs/heads/$BASE_REF" &&
+            ! git diff --quiet FETCH_HEAD -- evals/retrieval/baseline.json evals/history/results; then
+            {
+              echo "## This PR changes the bench baseline"
+              echo
+              echo '```'
+              git diff --stat FETCH_HEAD -- evals/retrieval/baseline.json evals/history/results
+              echo '```'
+            } >>"$GITHUB_STEP_SUMMARY"
+          fi
           status=0
           target/release/codecite-bench --compare evals/retrieval/baseline.json "$RUNNER_TEMP/bench/retrieval.json" |
             tee -a "$GITHUB_STEP_SUMMARY" || status=1

@@ -100,6 +100,22 @@ fn history_fails_on_a_repository_that_newly_loses_to_grep() {
         stdout(&lost)
     );
 
+    // Codecite unchanged, only grep improved: no flips against the baseline,
+    // so the floor comparison alone must fail the run.
+    let floor_only = compare(&dir("b", 14, 14), &dir("h", 14, 20));
+    assert_eq!(floor_only.status.code(), Some(1), "{}", stdout(&floor_only));
+    assert!(
+        stdout(&floor_only).contains("| r: codecite vs baseline | 40 | 0 | 0 | 1.000 | ok |"),
+        "{}",
+        stdout(&floor_only)
+    );
+    assert!(
+        stdout(&floor_only)
+            .contains("| r: codecite vs grep | 40 | 0 | 6 | 0.016 | **regression** |"),
+        "{}",
+        stdout(&floor_only)
+    );
+
     // A loss to grep the baseline already had is reported, not failed.
     let standing = compare(&dir("was-losing", 14, 20), &dir("still", 14, 20));
     assert!(standing.status.success(), "{}", stdout(&standing));
@@ -135,5 +151,64 @@ fn a_file_and_a_directory_are_refused() {
     fs::write(&file, report(1, 1)).unwrap();
     let out = compare(&file, root.path());
     assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("not"));
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains("compare two report files or two results directories"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn compare_twice_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a.json");
+    fs::write(&a, report(4, 2)).unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_codecite-bench"))
+        .arg("--compare")
+        .args([&a, &a])
+        .arg("--compare")
+        .args([&a, &a])
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "{}", stdout(&out));
+}
+
+#[test]
+fn a_duplicate_query_id_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let ok = dir.path().join("ok.json");
+    fs::write(&ok, report(4, 2)).unwrap();
+    let dup = dir.path().join("dup.json");
+    let outcome =
+        serde_json::json!({"id": "q0", "class": "c", "text": "t", "rank": 1, "top": null});
+    fs::write(
+        &dup,
+        serde_json::json!({"engine": "codecite", "outcomes": [outcome, outcome]}).to_string(),
+    )
+    .unwrap();
+    let out = compare(&ok, &dup);
+    assert!(!out.status.success(), "{}", stdout(&out));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("duplicate query id `q0`"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn nothing_paired_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().join("base.json");
+    fs::write(&base, report(4, 2)).unwrap();
+    let head = dir.path().join("head.json");
+    let outcome = serde_json::json!({"id": "other", "class": "code-symbol", "text": "t", "rank": 1, "top": null});
+    fs::write(
+        &head,
+        serde_json::json!({"engine": "codecite", "outcomes": [outcome]}).to_string(),
+    )
+    .unwrap();
+    let out = compare(&base, &head);
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    assert!(stdout(&out).contains("no query pairs"), "{}", stdout(&out));
 }

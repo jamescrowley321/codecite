@@ -99,6 +99,7 @@ struct Cli {
     #[arg(
         long,
         num_args = 2,
+        action = clap::ArgAction::Set,
         value_names = ["BASELINE", "HEAD"],
         conflicts_with_all = ["queries", "class", "json", "codecite"]
     )]

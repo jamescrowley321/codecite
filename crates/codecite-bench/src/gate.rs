@@ -106,16 +106,19 @@ impl Comparison {
 /// `lost + won` flips if each were a fair coin. Ties (queries both sides hit
 /// or both miss) carry no information and are left out. 1 with no flips.
 pub fn sign_test(lost: usize, won: usize) -> f64 {
+    if lost == 0 {
+        return 1.0;
+    }
     let n = lost + won;
-    // C(n, k) / 2^n, summed from k = lost, built up term by term so no
-    // factorial overflows.
-    let mut term = 0.5f64.powi(n as i32); // C(n, 0) / 2^n
+    // ln(C(n, k) / 2^n), built up term by term in log space so neither a
+    // factorial overflows nor 0.5^n underflows on a large run.
+    let mut ln_term = -(n as f64) * std::f64::consts::LN_2; // C(n, 0) / 2^n
     let mut sum = 0.0;
     for k in 0..=n {
         if k >= lost {
-            sum += term;
+            sum += ln_term.exp();
         }
-        term *= (n - k) as f64 / (k + 1) as f64;
+        ln_term += ((n - k) as f64).ln() - ((k + 1) as f64).ln();
     }
     sum.min(1.0)
 }
@@ -278,7 +281,28 @@ fn read(path: &Path) -> anyhow::Result<Vec<Outcome>> {
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
     let report: Report =
         serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+    let mut ids = BTreeSet::new();
+    for o in &report.outcomes {
+        if !ids.insert(o.id.as_str()) {
+            bail!("{}: duplicate query id `{}`", path.display(), o.id);
+        }
+    }
     Ok(report.outcomes)
+}
+
+/// Fails every comparison where nothing paired though there was something
+/// to pair: a gate over no queries would pass whatever the head did.
+fn require_pairs(mut gate: Gate) -> Gate {
+    for c in &gate.comparisons {
+        if c.paired == 0 && c.unpaired > 0 {
+            gate.errors.push(format!(
+                "{}: no query pairs between the runs ({} on one side only); \
+                 regenerate the baseline if the query set was replaced",
+                c.name, c.unpaired
+            ));
+        }
+    }
+    gate
 }
 
 /// Compares `head` with `baseline`: two report files, or two history
@@ -289,13 +313,13 @@ pub fn run(baseline: &Path, head: &Path) -> anyhow::Result<Gate> {
             let label = head
                 .file_stem()
                 .map_or("retrieval".into(), |s| s.to_string_lossy());
-            Ok(Gate {
+            Ok(require_pairs(Gate {
                 comparisons: compare_reports(&label, &read(baseline)?, &read(head)?),
                 errors: Vec::new(),
                 notes: Vec::new(),
-            })
+            }))
         }
-        (true, true) => history(baseline, head),
+        (true, true) => history(baseline, head).map(require_pairs),
         _ => bail!(
             "compare two report files or two results directories, not {} and {}",
             baseline.display(),
@@ -402,6 +426,9 @@ mod tests {
         // Large n stays finite and in range.
         let p = sign_test(80, 40);
         assert!(p > 0.0 && p < 0.001, "{p}");
+        // Past ~1074 flips 0.5^n underflows; the tail must not collapse to 0.
+        let p = sign_test(1050, 1050);
+        assert!(p > 0.4 && p < 0.6, "{p}");
     }
 
     #[test]

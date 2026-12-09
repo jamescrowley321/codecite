@@ -109,7 +109,9 @@ committed baseline and fails on a regression:
   retrieval/identity-bench.toml`):
   `target/release/codecite-bench --json >evals/retrieval/baseline.json` and
   `evals/history/run.sh`, from the repository root. Or take the
-  `bench-reports` artifact of the PR's own `bench` run, which holds both.
+  `bench-reports` artifact of the PR's own `bench` run: its `retrieval.json`
+  becomes `evals/retrieval/baseline.json`, and its history reports replace
+  `evals/history/results`. The job summary flags a PR that changes either.
   Latency, cost and the describe benchmark stay out of the gate.
 
 `codecite-bench --assist` times `codecite assist` instead: a grep call per
