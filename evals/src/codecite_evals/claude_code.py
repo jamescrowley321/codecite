@@ -76,13 +76,13 @@ def runs(model) -> bool:
 
 def command(condition: str, prompt: str, model: str, timeout: int) -> list[str]:
     """Claude Code's command line for an arm, its stream-json written to
-    OUTPUT. Only the codecite and codegraph arms get an MCP config, each its
+    OUTPUT. Only the codecite, agents-md and codegraph arms get an MCP config, each its
     own tool's; --strict-mcp-config keeps any other out of every arm but the
     plugin's, whose MCP server strict mode would skip. Only the plugin arm gets
     --plugin-dir, and the Skill tool that loads its skill. Only the assist arm
     gets the settings holding its grep and glob hook. `timeout` stops it a
     little before Inspect would."""
-    mcp = {"codecite": ["--mcp-config", MCP], "codegraph": ["--mcp-config", GRAPH_MCP]}.get(condition, [])
+    mcp = {"codecite": ["--mcp-config", MCP], "agents-md": ["--mcp-config", MCP], "codegraph": ["--mcp-config", GRAPH_MCP]}.get(condition, [])
     settings = ["--settings", assist.SETTINGS_PATH] if condition == "assist" else []
     # Strict mode skips a plugin's MCP servers, and the sandbox holds no other MCP config.
     strict = [] if condition == "plugin" else ["--strict-mcp-config"]
