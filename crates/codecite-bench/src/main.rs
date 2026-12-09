@@ -365,8 +365,6 @@ fn engine(cli: &Cli) -> &'static str {
         "assist"
     } else if cli.describe.is_some() {
         "describe"
-    } else if !cli.compare.is_empty() {
-        "compare"
     } else if cli.popular.is_some() {
         "popular"
     } else if cli.grep.is_some() {

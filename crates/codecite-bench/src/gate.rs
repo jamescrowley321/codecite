@@ -171,20 +171,37 @@ fn compare(
     comparison
 }
 
-/// The retrieval benchmark's comparisons: every query, then each class.
-fn compare_reports(label: &str, baseline: &[Outcome], head: &[Outcome]) -> Vec<Comparison> {
-    let mut out = vec![compare(format!("{label}: all"), baseline, head, |_| true)];
-    let classes: BTreeSet<&str> = baseline
-        .iter()
-        .chain(head)
-        .map(|o| o.class.as_str())
-        .collect();
-    for class in classes {
-        out.push(compare(format!("{label}: {class}"), baseline, head, |o| {
-            o.class == class
-        }));
+/// The retrieval benchmark's comparisons: every query, then each class
+/// both runs have. A class only one run has (added, removed or renamed) has
+/// nothing to pair, so it gets a note; its queries still count in `all`.
+fn compare_reports(label: &str, baseline: &[Outcome], head: &[Outcome]) -> Gate {
+    let mut gate = Gate {
+        comparisons: vec![compare(format!("{label}: all"), baseline, head, |_| true)],
+        errors: Vec::new(),
+        notes: Vec::new(),
+    };
+    let classes =
+        |run: &[Outcome]| -> BTreeSet<String> { run.iter().map(|o| o.class.clone()).collect() };
+    let (before, after) = (classes(baseline), classes(head));
+    for class in before.union(&after) {
+        if !(before.contains(class) && after.contains(class)) {
+            let side = if before.contains(class) {
+                "baseline"
+            } else {
+                "head"
+            };
+            gate.notes.push(format!(
+                "{label}: {class}: only the {side} run has this class (one side only), \
+                 so it is left out of the per-class comparisons."
+            ));
+            continue;
+        }
+        gate.comparisons
+            .push(compare(format!("{label}: {class}"), baseline, head, |o| {
+                &o.class == class
+            }));
     }
-    out
+    gate
 }
 
 /// The outcome of a whole gate run.
@@ -313,11 +330,11 @@ pub fn run(baseline: &Path, head: &Path) -> anyhow::Result<Gate> {
             let label = head
                 .file_stem()
                 .map_or("retrieval".into(), |s| s.to_string_lossy());
-            Ok(require_pairs(Gate {
-                comparisons: compare_reports(&label, &read(baseline)?, &read(head)?),
-                errors: Vec::new(),
-                notes: Vec::new(),
-            }))
+            Ok(require_pairs(compare_reports(
+                &label,
+                &read(baseline)?,
+                &read(head)?,
+            )))
         }
         (true, true) => history(baseline, head).map(require_pairs),
         _ => bail!(
@@ -486,6 +503,32 @@ mod tests {
     }
 
     #[test]
+    fn a_class_only_one_side_has_is_noted_not_failed() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, outcomes: &[Outcome]| {
+            let path = dir.path().join(name);
+            let rows: Vec<serde_json::Value> = outcomes
+                .iter()
+                .map(|o| serde_json::json!({"id": o.id, "class": o.class, "rank": o.rank}))
+                .collect();
+            std::fs::write(&path, serde_json::json!({ "outcomes": rows }).to_string()).unwrap();
+            path
+        };
+        let before = vec![outcome("a", "old", Some(1))];
+        let after = vec![outcome("a", "old", Some(1)), outcome("b", "new", Some(1))];
+        let gate = run(&write("b.json", &before), &write("h.json", &after)).unwrap();
+        assert!(!gate.fails(), "{:?}", gate.errors);
+        assert!(gate.comparisons.iter().all(|c| !c.name.ends_with(": new")));
+        assert!(
+            gate.notes
+                .iter()
+                .any(|n| n.contains("new") && n.contains("one side")),
+            "{:?}",
+            gate.notes
+        );
+    }
+
+    #[test]
     fn a_loss_in_one_class_fails_though_the_whole_set_hides_it() {
         // Class `a` loses five; class `b` wins three: overall 5 vs 3 is no
         // regression, but `a` alone is.
@@ -500,7 +543,7 @@ mod tests {
         for o in &mut after[10..13] {
             o.rank = Some(2);
         }
-        let all = compare_reports("bench", &before, &after);
+        let all = compare_reports("bench", &before, &after).comparisons;
         let names: Vec<&str> = all.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["bench: all", "bench: a", "bench: b"]);
         assert!(!all[0].fails());

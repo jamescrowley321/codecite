@@ -193,6 +193,7 @@ jobs:
       - run: cargo build --release --locked -p codecite -p codecite-bench --features codecite/embeddings
       - run: target/release/codecite index identity-bench --manifest evals/retrieval/identity-bench.toml
       - name: Run the retrieval benchmark
+        id: retrieval
         run: |
           set -o pipefail
           target/release/codecite-bench | tee -a "$GITHUB_STEP_SUMMARY"
@@ -259,33 +260,45 @@ jobs:
           exit "$status"
       # The gate: each comparison lists the queries whose Recall@10 hit
       # flipped and fails only on a loss a one-sided sign test calls
-      # significant, so one query can't fail a PR. Runs even when the
-      # describe step failed, so its verdict is always in the summary.
-      - name: Gate the retrieval and history benchmarks on the baseline
-        if: ${{ !cancelled() && steps.history.outcome == 'success' }}
+      # significant, so one query can't fail a PR. Each benchmark is gated
+      # on its own, and runs even when the describe step failed, so its
+      # verdict is always in the summary.
+      #
+      # The baseline and the query sets come from the PR's own tree, so say
+      # when the PR changed them: a reviewer must then check that on purpose.
+      - name: Flag a change to the bench baseline or queries
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
-          set -o pipefail
-          # The baseline comes from the PR's own tree, so say when the PR
-          # moved it: a reviewer must then check the new numbers on purpose.
-          if [[ -n "$BASE_REF" ]] &&
-            git fetch --quiet --depth=1 origin "refs/heads/$BASE_REF" &&
-            ! git diff --quiet FETCH_HEAD -- evals/retrieval/baseline.json evals/history/results; then
+          paths=(evals/retrieval evals/history)
+          if ! git fetch --quiet --depth=1 origin "refs/heads/$BASE_REF"; then
+            echo "::warning::Could not fetch $BASE_REF, so a change to the bench baseline is not checked."
+            echo "**Warning:** could not fetch \`$BASE_REF\`; a change to the bench baseline or queries is not checked." >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Committed trees only: run.sh has rewritten the working copy.
+          if ! git diff --quiet FETCH_HEAD HEAD -- "${paths[@]}"; then
             {
-              echo "## This PR changes the bench baseline"
+              echo "## This PR changes the bench baseline or queries"
               echo
               echo '```'
-              git diff --stat FETCH_HEAD -- evals/retrieval/baseline.json evals/history/results
+              git diff --stat FETCH_HEAD HEAD -- "${paths[@]}"
               echo '```'
             } >>"$GITHUB_STEP_SUMMARY"
           fi
-          status=0
+      - name: Gate the retrieval benchmark on the baseline
+        if: ${{ !cancelled() && steps.retrieval.outcome == 'success' }}
+        run: |
+          set -o pipefail
           target/release/codecite-bench --compare evals/retrieval/baseline.json "$RUNNER_TEMP/bench/retrieval.json" |
-            tee -a "$GITHUB_STEP_SUMMARY" || status=1
+            tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Gate the history benchmark on the baseline
+        if: ${{ !cancelled() && steps.history.outcome == 'success' }}
+        run: |
+          set -o pipefail
           target/release/codecite-bench --compare "$RUNNER_TEMP/history-baseline" evals/history/results |
-            tee -a "$GITHUB_STEP_SUMMARY" || status=1
-          exit "$status"
+            tee -a "$GITHUB_STEP_SUMMARY"
       # This run's reports, to commit as the new baseline when a PR means to
       # move the numbers (evals/README.md, The bench gate).
       - name: Keep this run's reports

@@ -98,11 +98,14 @@ committed baseline and fails on a regression:
   the flipped queries gives p < 0.05. With no wins, five lost queries are the
   fewest that fail. A smaller loss is listed and still counts as a drop for
   review (`AGENTS.md`).
-- **The comparisons.** Retrieval: every query, then each class. History, per
+- **The comparisons.** Retrieval: every query, then each class both runs
+  have (a class only one has is noted). History, per
   repository: codecite against its baseline, and codecite against `git
   grep` and the popular-files floor in this run. A floor comparison fails
   only when codecite now loses to that engine and didn't at baseline. A
-  repository the baseline has and the run lost fails; a new one is noted.
+  repository the baseline has and the run lost fails (a full `run.sh`
+  drops the results of a repository whose directory is gone); a new one is
+  noted.
 - **Refresh** the baseline after `cargo build --release --locked -p codecite
   -p codecite-bench --features codecite/embeddings`, with the identity
   corpus indexed (`codecite index identity-bench --manifest
