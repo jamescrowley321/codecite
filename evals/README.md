@@ -11,9 +11,11 @@ it, so it is measured, not assumed. Three benchmarks keep it honest (see
   score both. Runs on [Inspect AI](https://inspect.aisi.org.uk/).
 - **History benchmark** (`history/`): queries mined from merged PRs in the
   owner's repositories, scored against a plain `git grep` ranking; CI runs it
-  on every PR. See below.
+  on every PR and fails on a regression against the committed results. See
+  below.
 - **Retrieval benchmark** (`retrieval/`): labelled queries run through
-  `codecite-bench`; CI runs it on every PR.
+  `codecite-bench`; CI runs it on every PR and fails on a regression against
+  `retrieval/baseline.json` (The bench gate, below).
 - **Describe benchmark** (`describe/`): 200 queries over the history
   repositories that describe a behaviour without naming it, scored for BM25,
   dense and hybrid search; CI runs it on every PR, with dense and hybrid only
@@ -75,6 +77,45 @@ labels, so nobody can tune them toward one corpus.
 
 The rule from the general-purpose design: a ranking or indexing change that
 loses on any repository doesn't merge.
+
+## The bench gate
+
+CI's `bench` job compares the retrieval and history benchmarks with a
+committed baseline and fails on a regression:
+`codecite-bench --compare BASELINE HEAD`.
+
+- **The baseline** is in the repository: `retrieval/baseline.json` (the
+  retrieval benchmark's `codecite-bench --json` report) and the history
+  benchmark's `history/results/<repo>-<engine>.json`. The job compares with
+  the copy in the PR's own tree, so a PR that means to move a number commits
+  the new baseline in the same diff, where review sees it.
+- **Paired by query.** Each comparison pairs the two runs' outcomes by query
+  id and lists the queries whose Recall@10 hit flipped, lost and won, with
+  their ranks. Queries only one side ran are counted and left out.
+- **Significance.** One query moves a repository's Recall@10 by 0.02 to 0.03,
+  so a raw drop would fail on any one of them. A comparison fails only when
+  it loses more queries than it wins and the exact one-sided sign test over
+  the flipped queries gives p < 0.05. With no wins, five lost queries are the
+  fewest that fail. A smaller loss is listed and still counts as a drop for
+  review (`AGENTS.md`).
+- **The comparisons.** Retrieval: every query, then each class both runs
+  have (a class only one has is noted). History, per
+  repository: codecite against its baseline, and codecite against `git
+  grep` and the popular-files floor in this run. A floor comparison fails
+  only when codecite now loses to that engine and didn't at baseline. A
+  repository the baseline has and the run lost fails (a full `run.sh`
+  drops the results of a repository whose directory is gone); a new one is
+  noted.
+- **Refresh** the baseline after `cargo build --release --locked -p codecite
+  -p codecite-bench --features codecite/embeddings`, with the identity
+  corpus indexed (`codecite index identity-bench --manifest
+  evals/retrieval/identity-bench.toml`):
+  `target/release/codecite-bench --json >evals/retrieval/baseline.json` and
+  `evals/history/run.sh`, from the repository root. Or take the
+  `bench-reports` artifact of the PR's own `bench` run: its `retrieval.json`
+  becomes `evals/retrieval/baseline.json`, and its history reports replace
+  `evals/history/results`. The job summary flags a PR that changes either.
+  Latency, cost and the describe benchmark stay out of the gate.
 
 `codecite-bench --assist` times `codecite assist` instead: a grep call per
 labelled query with its text as the pattern and one with its first word as
@@ -432,8 +473,8 @@ tier's epochs (the table's, or the task's own) before it blocks. The quick OpenR
 
 ### In CI
 
-`.github/workflows/evals.yml` runs both tiers. It is advisory, like `bench`,
-and never a required check.
+`.github/workflows/evals.yml` runs both tiers. It is advisory and never a
+required check.
 
 - **Quick, the gate run:** add the `eval` label to a PR. The tier runs once, one job per
   task (`fastapi-middleware` and `spec-questions`, the eval job's matrix),
