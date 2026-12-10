@@ -320,55 +320,95 @@ impl Store {
         document: &DocumentRecord<'_>,
         chunker_version: u32,
     ) -> Result<usize> {
+        let terms = ChunkTerms::new(document);
+        self.write_split_document_with(source_id, document, &terms, chunker_version)
+    }
+
+    /// [`Store::write_split_document`], with the full-text rows worked out
+    /// beforehand by [`ChunkTerms::new`], as an index run does on the
+    /// threads that split its files.
+    ///
+    /// # Panics
+    ///
+    /// When `terms` holds a different number of chunks from `document`: it
+    /// was made from another document.
+    pub fn write_split_document_with(
+        &mut self,
+        source_id: i64,
+        document: &DocumentRecord<'_>,
+        terms: &ChunkTerms,
+        chunker_version: u32,
+    ) -> Result<usize> {
         let tx = self.conn.savepoint()?;
-        // What the document is for, stored so that search reads its weight
-        // instead of working it out for every candidate it ranks.
-        let (source_kind, rules) = source_rules(&tx, source_id)?;
-        let role = Role::classify(document.path, &source_kind, document.text.is_some(), &rules);
-        let document_id: i64 = tx.query_row(
-            "INSERT INTO document (source_id, path, language, content_hash, size_bytes, dirty,
-                                   role, role_weight, chunker_version, terms_version)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
-             ON CONFLICT (source_id, path) DO UPDATE SET
-               language = excluded.language, content_hash = excluded.content_hash,
-               size_bytes = excluded.size_bytes, dirty = excluded.dirty,
-               role = excluded.role, role_weight = excluded.role_weight,
-               chunker_version = excluded.chunker_version,
-               terms_version = excluded.terms_version
-             RETURNING id",
-            params![
-                source_id,
-                document.path,
-                document.language,
-                document.content_hash,
-                // SQLite integers are i64; no file comes near i64::MAX bytes.
-                i64::try_from(document.size_bytes).unwrap_or(i64::MAX),
-                document.dirty,
-                role.as_str(),
-                role.weight(),
-                chunker_version,
-                TERMS_VERSION,
-            ],
-            |row| row.get(0),
-        )?;
-        // The text sits in its own table so that search, which reads the
-        // role above for every candidate, never walks past it (#308).
-        // `None` means the document has no text row at all, not a NULL one.
-        match document.text {
-            Some(text) => tx.execute(
-                "INSERT INTO document_text (document_id, text) VALUES (?1, ?2)
-                 ON CONFLICT (document_id) DO UPDATE SET text = excluded.text",
-                params![document_id, text],
-            )?,
-            None => tx.execute(
-                "DELETE FROM document_text WHERE document_id = ?1",
-                [document_id],
-            )?,
-        };
-        clear_document(&tx, document_id)?;
-        insert_chunks(&tx, document_id, document)?;
+        let rules = source_rules(&tx, source_id)?;
+        let ids = write_rows(&tx, source_id, &rules, document, terms, chunker_version)?;
+        insert_terms(&tx, &ids, terms)?;
         tx.commit()?;
-        Ok(document.chunks.len())
+        Ok(ids.len())
+    }
+
+    /// Writes each of `documents` as [`Store::write_split_document_with`]
+    /// does, all in one savepoint, with every full-text row after every
+    /// other row. `chunk_fts` moves its pending terms to disk at every
+    /// savepoint, a statement's own included, so a savepoint per document,
+    /// or another document's upsert after its full-text rows, would write
+    /// a segment per document and merge them over and over.
+    ///
+    /// Returns each document's chunk count, or `None` for one with a row
+    /// too big for SQLite, which isn't written. A batch that meets such a
+    /// row is rolled back and written again a document at a time, so the
+    /// others are stored as they would be alone.
+    ///
+    /// # Panics
+    ///
+    /// As [`Store::write_split_document_with`] does.
+    pub fn write_split_documents(
+        &mut self,
+        source_id: i64,
+        documents: &[(DocumentRecord<'_>, &ChunkTerms)],
+        chunker_version: u32,
+    ) -> Result<Vec<Option<usize>>> {
+        match self.write_batch(source_id, documents, chunker_version) {
+            Err(err) if err.is_too_big() => documents
+                .iter()
+                .map(|(document, terms)| {
+                    match self.write_split_document_with(
+                        source_id,
+                        document,
+                        terms,
+                        chunker_version,
+                    ) {
+                        Ok(chunks) => Ok(Some(chunks)),
+                        Err(err) if err.is_too_big() => Ok(None),
+                        Err(err) => Err(err),
+                    }
+                })
+                .collect(),
+            written => written.map(|counts| counts.into_iter().map(Some).collect()),
+        }
+    }
+
+    /// [`Store::write_split_documents`] in one savepoint, failing whole on
+    /// any error.
+    fn write_batch(
+        &mut self,
+        source_id: i64,
+        documents: &[(DocumentRecord<'_>, &ChunkTerms)],
+        chunker_version: u32,
+    ) -> Result<Vec<usize>> {
+        let tx = self.conn.savepoint()?;
+        let rules = source_rules(&tx, source_id)?;
+        let ids = documents
+            .iter()
+            .map(|(document, terms)| {
+                write_rows(&tx, source_id, &rules, document, terms, chunker_version)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        for (ids, (_, terms)) in ids.iter().zip(documents) {
+            insert_terms(&tx, ids, terms)?;
+        }
+        tx.commit()?;
+        Ok(ids.iter().map(Vec::len).collect())
     }
 
     /// Sets `dirty` on a stored document whose content is unchanged.
@@ -481,6 +521,86 @@ fn adapter_refused_key(adapter: &str, hash: &str) -> String {
     format!("adapter_refused:{adapter}:{hash}")
 }
 
+/// Replaces one document, as [`Store::write_split_document_with`]
+/// describes, inside the caller's savepoint, all but its full-text rows,
+/// which [`insert_terms`] writes from the chunk IDs this returns. `rules`
+/// are its source's kind and role rules, from [`source_rules`].
+fn write_rows(
+    tx: &Connection,
+    source_id: i64,
+    (source_kind, rules): &(String, RoleRules),
+    document: &DocumentRecord<'_>,
+    terms: &ChunkTerms,
+    chunker_version: u32,
+) -> Result<Vec<i64>> {
+    assert_eq!(
+        terms.chunks.len(),
+        document.chunks.len(),
+        "the terms of another document"
+    );
+    // What the document is for, stored so that search reads its weight
+    // instead of working it out for every candidate it ranks.
+    let role = Role::classify(document.path, source_kind, document.text.is_some(), rules);
+    let document_id: i64 = tx
+        .prepare_cached(
+            "INSERT INTO document (source_id, path, language, content_hash, size_bytes, dirty,
+                                   role, role_weight, chunker_version, terms_version)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT (source_id, path) DO UPDATE SET
+               language = excluded.language, content_hash = excluded.content_hash,
+               size_bytes = excluded.size_bytes, dirty = excluded.dirty,
+               role = excluded.role, role_weight = excluded.role_weight,
+               chunker_version = excluded.chunker_version,
+               terms_version = excluded.terms_version
+             RETURNING id",
+        )?
+        .query_row(
+            params![
+                source_id,
+                document.path,
+                document.language,
+                document.content_hash,
+                // SQLite integers are i64; no file comes near i64::MAX bytes.
+                i64::try_from(document.size_bytes).unwrap_or(i64::MAX),
+                document.dirty,
+                role.as_str(),
+                role.weight(),
+                chunker_version,
+                TERMS_VERSION,
+            ],
+            |row| row.get(0),
+        )?;
+    // The text sits in its own table so that search, which reads the
+    // role above for every candidate, never walks past it (#308).
+    // `None` means the document has no text row at all, not a NULL one.
+    match document.text {
+        Some(text) => tx
+            .prepare_cached(
+                "INSERT INTO document_text (document_id, text) VALUES (?1, ?2)
+                 ON CONFLICT (document_id) DO UPDATE SET text = excluded.text",
+            )?
+            .execute(params![document_id, text])?,
+        None => tx
+            .prepare_cached("DELETE FROM document_text WHERE document_id = ?1")?
+            .execute([document_id])?,
+    };
+    clear_document(tx, document_id)?;
+    insert_chunks(tx, document_id, document)
+}
+
+/// Inserts the full-text rows `terms` holds for the chunks `ids`, in
+/// `chunk_fts`, the one full-text table search ranks every kind of chunk
+/// in.
+fn insert_terms(tx: &Connection, ids: &[i64], terms: &ChunkTerms) -> Result<()> {
+    let mut fts = tx.prepare_cached(
+        "INSERT INTO chunk_fts (rowid, symbol, path, terms) VALUES (?1, ?2, ?3, ?4)",
+    )?;
+    for (id, [symbol, text]) in ids.iter().zip(&terms.chunks) {
+        fts.execute(params![id, symbol, terms.path, text])?;
+    }
+    Ok(())
+}
+
 /// Deletes a document's chunks, their full-text rows, its symbols, its
 /// occurrences and the edges it is evidence for, keeping the document row.
 fn clear_document(tx: &Connection, document_id: i64) -> Result<()> {
@@ -497,21 +617,55 @@ fn clear_document(tx: &Connection, document_id: i64) -> Result<()> {
     Ok(())
 }
 
-/// Inserts a document's symbols, chunks and their rows in `chunk_fts`,
-/// the one full-text table search ranks every kind of chunk in.
 /// The full-text row of one chunk: the terms of its symbol's name, of its
 /// document's path and of its text, for `chunk_fts`'s `symbol`, `path` and
-/// `terms` columns. The one rule [`insert_chunks`] writes by, and the
+/// `terms` columns. The one rule [`ChunkTerms`] writes by, and the
 /// migration that refills `chunk_fts` too.
 pub(super) fn fts_row(symbol: Option<&str>, path: &str, text: &str) -> [String; 3] {
+    let [symbol, text] = chunk_terms(symbol, text);
+    [symbol, text_terms(path), text]
+}
+
+/// The `symbol` and `terms` columns of [`fts_row`], which don't depend on
+/// the path.
+fn chunk_terms(symbol: Option<&str>, text: &str) -> [String; 2] {
     [
         symbol.map_or_else(String::new, identifier_terms),
-        text_terms(path),
         text_terms(text),
     ]
 }
 
-fn insert_chunks(tx: &Connection, document_id: i64, document: &DocumentRecord<'_>) -> Result<()> {
+/// A document's full-text rows, one per chunk, as [`fts_row`] makes them,
+/// worked out apart from the write so another thread can do it: on a large
+/// corpus they cost about as much as the inserts.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChunkTerms {
+    /// The terms of the document's path, the same in every row.
+    path: String,
+    /// Each chunk's symbol terms and text terms, in order.
+    chunks: Vec<[String; 2]>,
+}
+
+impl ChunkTerms {
+    /// The full-text rows of `document`'s chunks.
+    pub fn new(document: &DocumentRecord<'_>) -> Self {
+        let path = text_terms(document.path);
+        let chunks = document
+            .chunks
+            .iter()
+            .map(|c| chunk_terms(c.symbol.as_ref().map(|s| s.display_name), c.text))
+            .collect();
+        ChunkTerms { path, chunks }
+    }
+}
+
+/// Inserts a document's symbols and chunks, and returns the chunks' IDs in
+/// order.
+fn insert_chunks(
+    tx: &Connection,
+    document_id: i64,
+    document: &DocumentRecord<'_>,
+) -> Result<Vec<i64>> {
     let mut symbol = tx.prepare_cached(
         "INSERT INTO symbol (id, display_name, kind, document_id, start_line, end_line, name_key)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -520,9 +674,6 @@ fn insert_chunks(tx: &Connection, document_id: i64, document: &DocumentRecord<'_
         "INSERT INTO chunk (document_id, start_line, end_line, kind, symbol_id, number, anchor,
            title, parent_id, strength, text)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-    )?;
-    let mut fts = tx.prepare_cached(
-        "INSERT INTO chunk_fts (rowid, symbol, path, terms) VALUES (?1, ?2, ?3, ?4)",
     )?;
     // A chunk whose text is its lines of the stored document text stores
     // none of its own; readers cut it from the document's.
@@ -541,11 +692,6 @@ fn insert_chunks(tx: &Connection, document_id: i64, document: &DocumentRecord<'_
                 name_key(s.display_name),
             ])?;
         }
-        let [symbol_terms, path_terms, terms] = fts_row(
-            c.symbol.as_ref().map(|s| s.display_name),
-            document.path,
-            c.text,
-        );
         debug_assert!(c.parent.is_none_or(|p| p < ids.len()), "parent after child");
         let parent_id = c.parent.and_then(|p| ids.get(p).copied());
         let strength = (!c.strength.is_empty()).then(|| {
@@ -566,9 +712,8 @@ fn insert_chunks(tx: &Connection, document_id: i64, document: &DocumentRecord<'_
             own_text(lines.as_ref(), c),
         ])?;
         ids.push(chunk_id);
-        fts.execute(params![chunk_id, symbol_terms, path_terms, terms])?;
     }
-    Ok(())
+    Ok(ids)
 }
 
 /// The source's kind and its compiled role rules: its stored globs, or the
@@ -1111,6 +1256,106 @@ mod tests {
         assert_eq!(matches(&store, "refresh"), 1);
         drop(store);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Every row a write leaves, without row IDs: documents, chunks,
+    /// symbols, and the full-text index's terms by chunk.
+    fn written(store: &Store) -> Vec<String> {
+        store
+            .conn
+            .execute_batch(
+                "CREATE VIRTUAL TABLE IF NOT EXISTS temp.terms
+                 USING fts5vocab(main, chunk_fts, 'instance')",
+            )
+            .unwrap();
+        let mut rows = Vec::new();
+        for sql in [
+            "SELECT path || ' ' || role || ' ' || size_bytes FROM document ORDER BY path",
+            "SELECT d.path || ' ' || c.start_line || ' ' || ifnull(c.symbol_id, '')
+             FROM chunk c JOIN document d ON d.id = c.document_id ORDER BY d.path, c.start_line",
+            "SELECT id || ' ' || display_name FROM symbol ORDER BY id",
+            "SELECT d.path || ' ' || t.col || ' ' || t.offset || ' ' || t.term
+             FROM temp.terms t JOIN chunk c ON c.id = t.doc JOIN document d ON d.id = c.document_id
+             ORDER BY d.path, t.col, t.offset",
+        ] {
+            let mut stmt = store.conn.prepare(sql).unwrap();
+            let found = stmt.query_map([], |row| row.get::<_, String>(0)).unwrap();
+            rows.extend(found.map(Result::unwrap));
+        }
+        rows
+    }
+
+    #[test]
+    fn a_batch_writes_what_one_document_at_a_time_writes() {
+        let texts = [
+            ("src/a.rs", "fn validateToken() {}"),
+            ("src/b.rs", "fn refreshSession() {}"),
+            ("docs/c.md", "fn backChannel() {}"),
+        ];
+        let docs: Vec<DocumentRecord<'_>> = texts
+            .iter()
+            .map(|(path, text)| document(path, text))
+            .collect();
+        let terms: Vec<ChunkTerms> = docs.iter().map(ChunkTerms::new).collect();
+
+        let (mut alone, alone_dir) = store("batch-alone");
+        let id = alone.upsert_source(&source("app")).unwrap();
+        for doc in &docs {
+            alone.write_document(id, doc).unwrap();
+        }
+        let (mut batched, batched_dir) = store("batch-batched");
+        let id = batched.upsert_source(&source("app")).unwrap();
+        let batch: Vec<_> = docs.iter().cloned().zip(&terms).collect();
+        let counts = batched.write_split_documents(id, &batch, 0).unwrap();
+
+        assert_eq!(counts, [Some(1), Some(1), Some(1)]);
+        assert_eq!(written(&batched), written(&alone));
+        assert_eq!(matches(&batched, "refresh"), 1);
+        drop((alone, batched));
+        fs::remove_dir_all(&alone_dir).unwrap();
+        fs::remove_dir_all(&batched_dir).unwrap();
+    }
+
+    #[test]
+    fn a_row_too_big_skips_only_its_document_in_a_batch() {
+        let big = format!("fn huge() {{ {} }}", "x".repeat(4000));
+        let (mut store, dir) = store("batch-too-big");
+        let id = store.upsert_source(&source("app")).unwrap();
+        store.set_length_limit(2000).unwrap();
+        let docs = [
+            document("src/a.rs", "fn validateToken() {}"),
+            document("src/big.rs", &big),
+            document("src/b.rs", "fn refreshSession() {}"),
+        ];
+        let terms: Vec<ChunkTerms> = docs.iter().map(ChunkTerms::new).collect();
+        let batch: Vec<_> = docs.iter().cloned().zip(&terms).collect();
+
+        let counts = store.write_split_documents(id, &batch, 0).unwrap();
+
+        assert_eq!(counts, [Some(1), None, Some(1)]);
+        assert_eq!(
+            count(
+                &store,
+                "SELECT count(*) FROM document WHERE path = 'src/big.rs'"
+            ),
+            0
+        );
+        assert_eq!(count(&store, "SELECT count(*) FROM chunk"), 2);
+        assert_eq!(matches(&store, "huge"), 0);
+        assert_eq!(matches(&store, "validate OR refresh"), 2);
+        drop(store);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    #[should_panic(expected = "the terms of another document")]
+    fn terms_from_another_document_are_refused() {
+        let (mut store, _dir) = store("batch-mismatch");
+        let id = store.upsert_source(&source("app")).unwrap();
+        let mut two = document("src/a.rs", "fn validateToken() {}");
+        two.chunks.push(two.chunks[0].clone());
+        let terms = ChunkTerms::new(&document("src/b.rs", "fn other() {}"));
+        let _ = store.write_split_document_with(id, &two, &terms, 0);
     }
 
     #[test]

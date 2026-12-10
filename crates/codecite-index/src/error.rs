@@ -1,5 +1,11 @@
 //! Errors returned by the index pipeline.
 
+impl From<crate::parallel::NoWorkers> for Error {
+    fn from(_: crate::parallel::NoWorkers) -> Self {
+        Self::NoWorkers
+    }
+}
+
 /// An error from `codecite-index`.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -47,6 +53,11 @@ pub enum Error {
     /// repository has no commit with the pinned id.
     #[error(transparent)]
     Clone(#[from] crate::CloneError),
+
+    /// Indexing was left no thread to split the files on. A bug in
+    /// codecite, never in the corpus.
+    #[error("no worker to split the files on")]
+    NoWorkers,
 
     /// A walked file could not be read.
     #[error("reading {}", path.display())]
