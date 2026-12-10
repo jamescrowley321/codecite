@@ -160,13 +160,16 @@ jobs:
           tool: cargo-deny@0.20.2
       - run: cargo deny check
 
-  # Not a required check: it reports retrieval quality so a ranking change
-  # shows its effect, on the identity benchmark, on the history benchmark
-  # across the owner's repositories and on the describe benchmark, and fails
-  # only if a benchmark can't run or the spec questions don't check out
-  # against the index it builds. It builds with the `embeddings` feature;
-  # the retrieval and history manifests leave `retrieval` at bm25, so they score
-  # BM25 as before.
+  # It reports retrieval quality so a ranking change shows its effect, on the
+  # identity benchmark, on the history benchmark across the owner's
+  # repositories and on the describe benchmark. It fails if a benchmark
+  # can't run, if the spec questions don't check out against the index it
+  # builds, or if the retrieval or history benchmark loses to its committed
+  # baseline (evals/retrieval/baseline.json, evals/history/results) beyond a
+  # paired sign test (codecite-bench --compare). A PR that means to move a
+  # number commits the new baseline in the same diff. It builds with the
+  # `embeddings` feature; the retrieval and history manifests leave
+  # `retrieval` at bm25, so they score BM25 as before.
   bench:
     name: bench
     needs: changes
@@ -190,7 +193,12 @@ jobs:
       - run: cargo build --release --locked -p codecite -p codecite-bench --features codecite/embeddings
       - run: target/release/codecite index identity-bench --manifest evals/retrieval/identity-bench.toml
       - name: Run the retrieval benchmark
-        run: target/release/codecite-bench | tee -a "$GITHUB_STEP_SUMMARY"
+        id: retrieval
+        run: |
+          set -o pipefail
+          target/release/codecite-bench | tee -a "$GITHUB_STEP_SUMMARY"
+          mkdir -p "$RUNNER_TEMP/bench"
+          target/release/codecite-bench --json >"$RUNNER_TEMP/bench/retrieval.json"
       - name: Install uv
         run: pipx install uv==0.12.5
       # Its unit tests run in evals-test; this checks the set against the index.
@@ -203,7 +211,10 @@ jobs:
       - name: Install ripgrep
         run: sudo apt-get update && sudo apt-get install -y ripgrep
       - name: Run the history benchmark
+        id: history
         run: |
+          # run.sh rewrites the committed results, which are the baseline.
+          cp -R evals/history/results "$RUNNER_TEMP/history-baseline"
           status=0
           evals/history/run.sh || status=$?
           cat evals/history/results/scorecard.md >>"$GITHUB_STEP_SUMMARY" ||
@@ -247,6 +258,58 @@ jobs:
           cat "$RUNNER_TEMP/describe/scorecard.md" >>"$GITHUB_STEP_SUMMARY" ||
             echo "The describe scorecard failed to build; see the log." >>"$GITHUB_STEP_SUMMARY"
           exit "$status"
+      # The gate: each comparison lists the queries whose Recall@10 hit
+      # flipped and fails only on a loss a one-sided sign test calls
+      # significant, so one query can't fail a PR. Each benchmark is gated
+      # on its own, and runs even when the describe step failed, so its
+      # verdict is always in the summary.
+      #
+      # The baseline and the query sets come from the PR's own tree, so say
+      # when the PR changed them: a reviewer must then check that on purpose.
+      - name: Flag a change to the bench baseline or queries
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          paths=(evals/retrieval evals/history)
+          if ! git fetch --quiet --depth=1 origin "refs/heads/$BASE_REF"; then
+            echo "::warning::Could not fetch $BASE_REF, so a change to the bench baseline is not checked."
+            echo "**Warning:** could not fetch \`$BASE_REF\`; a change to the bench baseline or queries is not checked." >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Committed trees only: run.sh has rewritten the working copy.
+          if ! git diff --quiet FETCH_HEAD HEAD -- "${paths[@]}"; then
+            echo "::warning::This PR changes the bench baseline or queries; the gate compares against the PR's own baseline, so check the change on purpose."
+            {
+              echo "## This PR changes the bench baseline or queries"
+              echo
+              echo '```'
+              git diff --stat FETCH_HEAD HEAD -- "${paths[@]}"
+              echo '```'
+            } >>"$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Gate the retrieval benchmark on the baseline
+        if: ${{ !cancelled() && steps.retrieval.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          target/release/codecite-bench --compare evals/retrieval/baseline.json "$RUNNER_TEMP/bench/retrieval.json" |
+            tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Gate the history benchmark on the baseline
+        if: ${{ !cancelled() && steps.history.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          target/release/codecite-bench --compare "$RUNNER_TEMP/history-baseline" evals/history/results |
+            tee -a "$GITHUB_STEP_SUMMARY"
+      # This run's reports, to commit as the new baseline when a PR means to
+      # move the numbers (evals/README.md, The bench gate).
+      - name: Keep this run's history reports
+        if: ${{ !cancelled() && steps.history.outcome == 'success' }}
+        run: cp evals/history/results/*.json evals/history/results/*.txt evals/history/results/scorecard.md "$RUNNER_TEMP/bench/"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && (steps.retrieval.outcome == 'success' || steps.history.outcome == 'success') }}
+        with:
+          name: bench-reports
+          path: ${{ runner.temp }}/bench
 
   # Not a required check: it proves an eval task's hidden tests and checks
   # pass its references and fail its planted bad solutions. No model key.

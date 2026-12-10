@@ -31,6 +31,17 @@ trap 'rm -rf "$XDG_DATA_HOME" "$checkout"' EXIT
 
 if [ "$#" -eq 0 ]; then
   set -- $(cd "$here" && ls -d */ | tr -d / | grep -v '^results$')
+  # A full run drops the results of a repository whose directory is gone,
+  # so the bench gate sees it missing instead of comparing a stale copy.
+  for report in "$results"/*-codecite.json; do
+    [ -e "$report" ] || continue
+    repo="$(basename "$report" -codecite.json)"
+    [ -d "$here/$repo" ] && continue
+    for kind in codecite.json grep.json popular.json cost.json index.txt failed.txt; do
+      rm -f "$results/$repo-$kind"
+    done
+    rm -f "$results/$repo.cost-failed.txt"
+  done
 fi
 
 failed=0
