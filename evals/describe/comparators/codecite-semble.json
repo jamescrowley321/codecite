@@ -1,0 +1,307 @@
+{
+  "engine": "semble",
+  "version": "0.9.0",
+  "date": "2026-12-12",
+  "benchmark": "describe",
+  "repo": "codecite",
+  "commit": "f7209b41a00bdb8e93ff280c10609278631c8624",
+  "queries_sha256": "86f01e4035538cd24293987e96401873c33ff31f201aa20a1425aa36fd58fea1",
+  "failures": 0,
+  "classes": {
+    "describe": {
+      "queries": 40,
+      "recall_at_1": 0.2,
+      "recall_at_10": 0.75,
+      "mrr": 0.3699206349206349
+    }
+  },
+  "groups": {},
+  "all": {
+    "queries": 40,
+    "recall_at_1": 0.2,
+    "recall_at_10": 0.75,
+    "mrr": 0.3699206349206349
+  },
+  "outcomes": [
+    {
+      "id": "codecite-d01",
+      "class": "describe",
+      "text": "Why does a private key file that git tracks never get indexed?",
+      "rank": 2,
+      "top": "docs/superpowers/plans/2026-10-20-index-git-sources.md"
+    },
+    {
+      "id": "codecite-d02",
+      "class": "describe",
+      "text": "How does it tell a binary file from a text file so binaries get ignored?",
+      "rank": 2,
+      "top": "docs/superpowers/plans/2026-10-19-local-source-walk.md"
+    },
+    {
+      "id": "codecite-d03",
+      "class": "describe",
+      "text": "Where do we make sure the local copy of a git repository is at exactly the pinned revision, pulling extra history only when that revision isn't there?",
+      "rank": 2,
+      "top": "docs/superpowers/plans/2026-10-20-index-git-sources.md"
+    },
+    {
+      "id": "codecite-d04",
+      "class": "describe",
+      "text": "Which code checks that a downloaded RFC still matches its recorded checksum and avoids downloading it again?",
+      "rank": 2,
+      "top": "docs/superpowers/plans/2026-10-20-fetch-pinned-documents.md"
+    },
+    {
+      "id": "codecite-d05",
+      "class": "describe",
+      "text": "What validates the corpus config file and rejects an entry whose pinned revision or hash is malformed?",
+      "rank": null,
+      "top": "docs/superpowers/plans/2026-10-20-fetch-pinned-documents.md"
+    },
+    {
+      "id": "codecite-d06",
+      "class": "describe",
+      "text": "How are files in languages we have no grammar for split into pieces, and Markdown split at its headings?",
+      "rank": 5,
+      "top": "docs/superpowers/plans/2026-10-20-tree-sitter-chunking.md"
+    },
+    {
+      "id": "codecite-d07",
+      "class": "describe",
+      "text": "I need to change how a method inside a class gets its own searchable unit instead of being merged with the class.",
+      "rank": 4,
+      "top": "docs/superpowers/plans/2026-10-20-tree-sitter-chunking.md"
+    },
+    {
+      "id": "codecite-d08",
+      "class": "describe",
+      "text": "How do we work out which grammar to use for a script when its file name has no extension?",
+      "rank": 8,
+      "top": "docs/superpowers/plans/2026-10-20-tree-sitter-chunking.md"
+    },
+    {
+      "id": "codecite-d09",
+      "class": "describe",
+      "text": "Where is an RFC cut into its parts and the list entries inside each part?",
+      "rank": 5,
+      "top": "docs/superpowers/plans/2026-10-20-spec-steps-keywords-relations.md"
+    },
+    {
+      "id": "codecite-d10",
+      "class": "describe",
+      "text": "How do we find out which older specs a newer RFC obsoletes or updates?",
+      "rank": null,
+      "top": "docs/superpowers/plans/2026-10-20-spec-steps-keywords-relations.md"
+    },
+    {
+      "id": "codecite-d11",
+      "class": "describe",
+      "text": "Where are the running footers of a paginated RFC removed when it is flattened?",
+      "rank": null,
+      "top": "docs/superpowers/plans/2026-10-20-spec-html-sections.md"
+    },
+    {
+      "id": "codecite-d12",
+      "class": "describe",
+      "text": "Why is re-indexing a repository nobody touched nearly instant?",
+      "rank": 3,
+      "top": "docs/superpowers/plans/2026-10-20-index-git-sources.md"
+    },
+    {
+      "id": "codecite-d13",
+      "class": "describe",
+      "text": "How do we make sure a half-written file never shows up in search results?",
+      "rank": null,
+      "top": "docs/superpowers/plans/2026-10-20-search-corpus.md"
+    },
+    {
+      "id": "codecite-d14",
+      "class": "describe",
+      "text": "When a repository is removed from the config file, how does the saved database forget it?",
+      "rank": 7,
+      "top": "docs/superpowers/plans/2026-10-20-index-local-sources.md"
+    },
+    {
+      "id": "codecite-d15",
+      "class": "describe",
+      "text": "How is ranking arranged so a hit in a unit test doesn't outrank the real implementation?",
+      "rank": 1,
+      "top": "crates/codecite-core/src/store/search.rs"
+    },
+    {
+      "id": "codecite-d16",
+      "class": "describe",
+      "text": "When my question mentions a function name in a sentence, how does that function get pushed up the ranking?",
+      "rank": 1,
+      "top": "crates/codecite-core/src/store/search.rs"
+    },
+    {
+      "id": "codecite-d17",
+      "class": "describe",
+      "text": "How does a search for \"user session\" also find something written as UserSession or user_session?",
+      "rank": null,
+      "top": "crates/codecite-mcp/src/server.rs"
+    },
+    {
+      "id": "codecite-d18",
+      "class": "describe",
+      "text": "What format is used to point at part of a file at one revision?",
+      "rank": null,
+      "top": "docs/superpowers/plans/2026-10-20-read-citations.md"
+    },
+    {
+      "id": "codecite-d19",
+      "class": "describe",
+      "text": "Which code recognises the informal ways people write a citation for an RFC, such as a paragraph sign with dotted numbers or a URL with a fragment?",
+      "rank": 5,
+      "top": "docs/superpowers/plans/2026-10-19-spec-citation-forms.md"
+    },
+    {
+      "id": "codecite-d20",
+      "class": "describe",
+      "text": "Where are the uppercase keywords in an RFC (MUST, SHOULD and so on) detected in a paragraph?",
+      "rank": 2,
+      "top": "docs/superpowers/plans/2026-10-20-spec-steps-keywords-relations.md"
+    },
+    {
+      "id": "codecite-d21",
+      "class": "describe",
+      "text": "Where do we return the exact passage that a reference string points at, trimmed to a ceiling and flagged when trimmed?",
+      "rank": null,
+      "top": "docs/superpowers/plans/2026-10-20-search-corpus.md"
+    },
+    {
+      "id": "codecite-d22",
+      "class": "describe",
+      "text": "If the part I asked for doesn't exist, how does the tool suggest nearby ones?",
+      "rank": 7,
+      "top": "docs/superpowers/plans/2026-10-20-mcp-search-read.md"
+    },
+    {
+      "id": "codecite-d23",
+      "class": "describe",
+      "text": "Where are control characters in suggestions neutralised in error messages so they can't mess with a terminal?",
+      "rank": 1,
+      "top": "crates/codecite-core/src/error.rs"
+    },
+    {
+      "id": "codecite-d24",
+      "class": "describe",
+      "text": "How is the database file upgraded to the latest schema when opened, and refused when a newer version wrote it?",
+      "rank": 2,
+      "top": "docs/superpowers/plans/2026-10-19-corpus-sqlite-schema.md"
+    },
+    {
+      "id": "codecite-d25",
+      "class": "describe",
+      "text": "Which code lists the indexes in the data directory with their size and age?",
+      "rank": 10,
+      "top": "docs/superpowers/plans/2026-10-20-mcp-stdio-corpora.md"
+    },
+    {
+      "id": "codecite-d26",
+      "class": "describe",
+      "text": "How does a lookup refuse to answer when the index was built too long ago?",
+      "rank": 1,
+      "top": "crates/codecite-core/src/store/search.rs"
+    },
+    {
+      "id": "codecite-d27",
+      "class": "describe",
+      "text": "Where does the CLI shorten long commit hashes for people while JSON keeps them whole?",
+      "rank": 1,
+      "top": "crates/codecite/src/main.rs"
+    },
+    {
+      "id": "codecite-d28",
+      "class": "describe",
+      "text": "How does the MCP endpoint cap how many matches one request may ask for?",
+      "rank": null,
+      "top": "docs/superpowers/plans/2026-10-20-mcp-stdio-corpora.md"
+    },
+    {
+      "id": "codecite-d29",
+      "class": "describe",
+      "text": "How are failures turned into JSON replies that tell a model what to try next?",
+      "rank": null,
+      "top": "docs/superpowers/plans/2026-10-20-mcp-search-read.md"
+    },
+    {
+      "id": "codecite-d30",
+      "class": "describe",
+      "text": "How is a ranked list of hits scored against the files or lines a question should lead to?",
+      "rank": 9,
+      "top": "docs/superpowers/plans/2026-10-20-search-corpus.md"
+    },
+    {
+      "id": "codecite-d31",
+      "class": "describe",
+      "text": "How does an expected file-level label get satisfied by a cited range of lines inside that file?",
+      "rank": 6,
+      "top": "docs/superpowers/plans/2026-10-20-read-citations.md"
+    },
+    {
+      "id": "codecite-d32",
+      "class": "describe",
+      "text": "Where is a note added to output telling the reader how restrictive a project's license is for reuse?",
+      "rank": 8,
+      "top": "docs/superpowers/plans/2026-10-17-license-notice.md"
+    },
+    {
+      "id": "codecite-d33",
+      "class": "describe",
+      "text": "How does the loop wait for CI on a just-pushed commit without being fooled by an older run?",
+      "rank": 1,
+      "top": "ralph/wait-ci.sh"
+    },
+    {
+      "id": "codecite-d34",
+      "class": "describe",
+      "text": "Where does the loop get the verdict from the automated review comment on a PR?",
+      "rank": 1,
+      "top": "ralph/wait-review.sh"
+    },
+    {
+      "id": "codecite-d35",
+      "class": "describe",
+      "text": "When the PR underneath a stack of dependent PRs merges, how are the others rebased onto the new base?",
+      "rank": 2,
+      "top": "ralph/README.md"
+    },
+    {
+      "id": "codecite-d36",
+      "class": "describe",
+      "text": "How is an agent run flagged as tainted for fetching from the internet or reading the secret answer files?",
+      "rank": 2,
+      "top": "evals/README.md"
+    },
+    {
+      "id": "codecite-d37",
+      "class": "describe",
+      "text": "Where is the isolation built so an agent can't see the user's own folder or the genuine repositories?",
+      "rank": null,
+      "top": "docs/design.md"
+    },
+    {
+      "id": "codecite-d38",
+      "class": "describe",
+      "text": "How are unsuccessful coding-assistant calls retried with growing delays before being recorded as infrastructure errors?",
+      "rank": 5,
+      "top": "evals/README.md"
+    },
+    {
+      "id": "codecite-d39",
+      "class": "describe",
+      "text": "How do we decide whether one arm of an experiment beat the other, with a margin and a bootstrap interval?",
+      "rank": 1,
+      "top": "evals/lib/scorecard.mjs"
+    },
+    {
+      "id": "codecite-d40",
+      "class": "describe",
+      "text": "Where is a language model asked to grade a solution's patch against a rubric?",
+      "rank": 2,
+      "top": "docs/superpowers/specs/2026-10-21-fast-eval-design.md"
+    }
+  ]
+}

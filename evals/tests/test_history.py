@@ -403,3 +403,37 @@ def test_run_sh_files_a_cost_failure_apart_from_the_recall_reports(tmp_path):
     assert (results / "demo.cost-failed.txt").read_text() == "codecite-bench failed for cost\n"
     cost = (results / "scorecard.md").read_text().split("## Cost per query")[1]
     assert "| demo | failed: codecite-bench failed for cost |" in cost
+
+
+def test_comparators_are_labelled_pooled_and_flagged_stale(tmp_path):
+    import hashlib
+    import json
+    from codecite_evals.history import scorecard_main
+
+    def report(engine, ranks, **extra):
+        outcomes = [{"id": f"q{i}", "class": "history-title", "rank": r} for i, r in enumerate(ranks)]
+        return {**bench(engine, (0.5, 2), (0.5, 2)), "outcomes": outcomes, **extra}
+
+    results = tmp_path / "results"
+    results.mkdir()
+    for repo in ("a", "b"):
+        (tmp_path / repo).mkdir()
+        (tmp_path / repo / "queries.toml").write_text(f"queries of {repo}")
+        (results / f"{repo}-codecite.json").write_text(json.dumps(report("codecite", [1, None])))
+        (results / f"{repo}-bm25files.json").write_text(json.dumps(report("bm25files", [3, 12])))
+    sha = hashlib.sha256(b"queries of a").hexdigest()
+    for repo in ("a", "b"):
+        semble = report("semble", [1, 2], version="0.9.0", date="2026-12-12", queries_sha256=sha)
+        (results / f"{repo}-semble.json").write_text(json.dumps(semble))
+    scorecard_main([str(results)])
+    text = (results / "scorecard.md").read_text()
+    assert "| a | history-title | plain BM25 (files) | 2 |" in text
+    assert "| a | history-title | semble (committed) | 2 |" in text
+    # b's queries file is not the one semble ran on.
+    assert "| b | history-title | semble (committed, stale) | 2 |" in text
+    assert "## Pooled over 2 repositories" in text
+    assert "| codecite | 4 | 0.50 | 0.50 | 0.50 |" in text
+    assert "| plain BM25 (files) | 4 | 0.00 | 0.50 | 0.21 |" in text
+    assert "| semble (committed) | 4 | 0.50 | 1.00 | 0.75 |" in text
+    assert "- semble: 0.9.0 on 2026-12-12; stale for b: their queries changed since." in text
+    assert "never gated" in text

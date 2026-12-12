@@ -22,6 +22,13 @@
 //! rather than embed from scratch (CI on a cold cache). Each repository's report
 //! goes to `<results>/<repo>.json`, every query's outcome in it, and
 //! `scorecard.md` is rebuilt from every report there, with the ship rule.
+//!
+//! Beside the arms, comparators are reported and never decide anything:
+//! plain BM25 over whole files ([`crate::bm25`]) of the repository's history
+//! clone, run every time, and the tools run by hand whose reports are
+//! committed in `<describe>/comparators` (`evals/comparators`), each
+//! labelled with its version and date, and flagged when its repository's
+//! queries changed since.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -32,6 +39,7 @@ use std::time::Instant;
 use anyhow::{Context as _, bail};
 use serde::{Deserialize, Serialize};
 
+use crate::bm25::FileIndex;
 use crate::{DEPTH, Outcome, Query, Scores, ranked, read_queries, score};
 
 /// What `codecite search` says when it falls back to BM25 because the
@@ -68,6 +76,11 @@ pub(crate) struct Options<'a> {
     /// Skip dense and hybrid for a repository with no embedded corpus in
     /// `embedded`.
     pub cached_only: bool,
+    /// Where each repository's git clone is kept, `<dir>/<repo>`, as
+    /// `evals/history/run.sh` keeps them; cloned when missing.
+    pub clones: &'a Path,
+    /// The committed comparator reports, `<repo>-<tool>.json`.
+    pub comparators: &'a Path,
 }
 
 /// One repository's report: `<results>/<repo>.json`.
@@ -84,7 +97,33 @@ struct Report {
     /// Each arm's scores and every query's outcome; an arm skipped is
     /// missing.
     arms: BTreeMap<String, Arm>,
+    /// The comparators run with the arms (`bm25files`), never gated.
+    #[serde(default)]
+    comparators: BTreeMap<String, Arm>,
+    /// Why the comparators were not scored, if they weren't.
+    #[serde(default)]
+    comparators_skipped: Option<String>,
 }
+
+/// A comparator's report committed by `evals/comparators`, run by hand.
+#[derive(Deserialize)]
+struct Committed {
+    engine: String,
+    repo: String,
+    /// The tool's version line.
+    version: String,
+    /// The day it ran, `YYYY-MM-DD`.
+    date: String,
+    /// The sha256 of the queries file it ran.
+    queries_sha256: String,
+    outcomes: Vec<Outcome>,
+    /// Whether the repository's queries file changed since it ran.
+    #[serde(skip)]
+    stale: bool,
+}
+
+/// The comparator a plain BM25 over files is reported as.
+const BM25_FILES: &str = "bm25files";
 
 /// A `codecite` build: reports from different ones are not pooled into a
 /// ship-rule verdict.
@@ -194,7 +233,8 @@ pub(crate) fn run(options: &Options<'_>) -> anyhow::Result<bool> {
             }
         }
     }
-    let card = scorecard(&read_reports(options.results)?, &failed);
+    let committed = read_committed(options.comparators, options.describe)?;
+    let card = scorecard(&read_reports(options.results)?, &failed, &committed);
     let path = options.results.join("scorecard.md");
     fs::write(&path, &card).with_context(|| format!("writing {}", path.display()))?;
     print!("{card}");
@@ -316,6 +356,17 @@ fn run_repo(
         }
         arm(data)
     };
+    let mut comparators = BTreeMap::new();
+    let comparators_skipped = match files_arm(options.clones, repo, &manifest, &queries) {
+        Ok(arm) => {
+            comparators.insert(BM25_FILES.to_owned(), arm);
+            None
+        }
+        Err(err) => {
+            eprintln!("{repo}: plain BM25 over files skipped: {err:#}");
+            Some(format!("{err:#}"))
+        }
+    };
     let mut arms = BTreeMap::new();
     arms.insert("bm25".to_owned(), arm(&bm25_data).context("bm25 arm")?);
     let skipped = match &embed_index {
@@ -347,7 +398,98 @@ fn run_repo(
         },
         skipped,
         arms,
+        comparators,
+        comparators_skipped,
     })
+}
+
+/// Plain BM25 over the files of `manifest`'s pinned commit, from the clone
+/// in `clones/<repo>`, which is made, or fetched into, when it lacks the
+/// commit.
+fn files_arm(clones: &Path, repo: &str, manifest: &str, queries: &[&Query]) -> anyhow::Result<Arm> {
+    let (url, commit) = git_source(manifest)?;
+    let clone = clones.join(repo);
+    let git = |args: &[&str]| -> anyhow::Result<bool> {
+        Ok(Command::new("git")
+            .args(args)
+            .output()
+            .context("running git")?
+            .status
+            .success())
+    };
+    let dir = clone.to_string_lossy().into_owned();
+    if !clone.is_dir() {
+        fs::create_dir_all(clones).with_context(|| format!("creating {}", clones.display()))?;
+        if !git(&["clone", "-q", "--filter=blob:none", "--", &url, &dir])? {
+            bail!("cannot clone {url}");
+        }
+    }
+    let object = format!("{commit}^{{commit}}");
+    if !git(&["-C", &dir, "cat-file", "-e", &object])?
+        && !git(&["-C", &dir, "fetch", "-q", "origin"])?
+    {
+        bail!("cannot fetch {url}");
+    }
+    let index = FileIndex::build(&clone, &commit)?;
+    let outcomes = score(queries, |query, _| Ok(index.rank(&query.text, DEPTH)))?;
+    Ok(Arm {
+        scores: Scores::of(outcomes.iter()),
+        outcomes,
+    })
+}
+
+/// The url and commit of a manifest's first git source.
+fn git_source(manifest: &str) -> anyhow::Result<(String, String)> {
+    let table: toml::Table = toml::from_str(manifest).context("parsing the manifest")?;
+    let source = table
+        .get("source")
+        .and_then(toml::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(toml::Value::as_table)
+        .find(|s| s.get("kind").and_then(toml::Value::as_str) == Some("git"))
+        .context("the manifest has no git source")?;
+    let field = |key: &str| {
+        source
+            .get(key)
+            .and_then(toml::Value::as_str)
+            .map(str::to_owned)
+            .with_context(|| format!("the manifest's git source has no `{key}`"))
+    };
+    Ok((field("url")?, field("commit")?))
+}
+
+/// Every committed comparator report in `dir`, each marked stale when its
+/// repository's `<describe>/<repo>/queries.toml` no longer has the sha256
+/// it ran on. None when `dir` doesn't exist.
+fn read_committed(dir: &Path, describe: &Path) -> anyhow::Result<Vec<Committed>> {
+    let mut found = Vec::new();
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Ok(found);
+    };
+    for entry in entries {
+        let path = entry?.path();
+        if path.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let mut report: Committed = serde_json::from_slice(&fs::read(&path)?)
+            .with_context(|| format!("parsing {}", path.display()))?;
+        let queries = describe.join(&report.repo).join("queries.toml");
+        report.stale =
+            fs::read(&queries).map_or(true, |bytes| sha256(&bytes) != report.queries_sha256);
+        found.push(report);
+    }
+    found.sort_by(|a, b| (&a.engine, &a.repo).cmp(&(&b.engine, &b.repo)));
+    Ok(found)
+}
+
+/// The hex sha256 of `bytes`.
+fn sha256(bytes: &[u8]) -> String {
+    use sha2::Digest as _;
+    sha2::Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// The `name` of a corpus manifest.
@@ -520,7 +662,7 @@ fn pooled(reports: &[Report], arm: &str) -> Option<Scores> {
 
 /// The scorecard: Recall@10 and MRR by arm, per repository and pooled, the
 /// ship rule, the index runs, and any repository that failed.
-fn scorecard(reports: &[Report], failed: &[(String, String)]) -> String {
+fn scorecard(reports: &[Report], failed: &[(String, String)], committed: &[Committed]) -> String {
     use std::fmt::Write as _;
     let mut out = String::new();
     let queries: usize = reports
@@ -639,6 +781,8 @@ fn scorecard(reports: &[Report], failed: &[(String, String)]) -> String {
         }
     }
 
+    out.push_str(&comparators_table(reports, committed));
+
     let _ = writeln!(out, "\n## Index\n");
     let _ = writeln!(
         out,
@@ -687,6 +831,115 @@ fn scorecard(reports: &[Report], failed: &[(String, String)]) -> String {
         for (repo, why) in failed {
             let _ = writeln!(out, "- {repo}: {}", why.lines().next().unwrap_or(""));
         }
+    }
+    out
+}
+
+/// `## Comparators`: each repository's Recall@10 for codecite's BM25 and
+/// hybrid arms beside plain BM25 over files, run now, and each committed
+/// comparator, with the committed ones' versions and dates.
+fn comparators_table<'r>(reports: &'r [Report], committed: &'r [Committed]) -> String {
+    use std::fmt::Write as _;
+    let mut tools: Vec<&str> = committed.iter().map(|c| c.engine.as_str()).collect();
+    tools.dedup();
+    let mut out = String::new();
+    let _ = writeln!(out, "\n## Comparators\n");
+    let _ = writeln!(
+        out,
+        "Reported beside codecite, never gated. Plain BM25 ranks whole files (path and \
+         text, k1 0.9, b 0.4) and ran with this build; the committed tools ran by hand \
+         (`evals/comparators`), at their defaults, and are not rerun here.\n"
+    );
+    let mut header =
+        "| Repository | Queries | codecite BM25 | codecite hybrid | plain BM25 (files)".to_owned();
+    for tool in &tools {
+        let _ = write!(header, " | {tool} (committed)");
+    }
+    let _ = writeln!(out, "{header} |");
+    let _ = writeln!(out, "| --- | ---: |{}", " ---: |".repeat(3 + tools.len()));
+    let r10 = |outcomes: Option<Vec<&Outcome>>| {
+        outcomes.map_or("-".to_owned(), |o| {
+            format!("{:.2}", Scores::of(o.into_iter()).recall_at_10)
+        })
+    };
+    let find = |tool: &str, repo: &str| {
+        committed
+            .iter()
+            .find(|c| c.engine == tool && c.repo == repo)
+    };
+    // Each column's outcomes for one repository, `None` when it has none.
+    let column = |report: &'r Report, i: usize| -> Option<Vec<&'r Outcome>> {
+        match i {
+            0 => report.arms.get("bm25").map(|a| a.outcomes.iter().collect()),
+            1 => report
+                .arms
+                .get("hybrid")
+                .map(|a| a.outcomes.iter().collect()),
+            2 => report
+                .comparators
+                .get(BM25_FILES)
+                .map(|a| a.outcomes.iter().collect()),
+            _ => find(tools[i - 3], &report.repo).map(|c| c.outcomes.iter().collect()),
+        }
+    };
+    let columns = 3 + tools.len();
+    let mut queries = 0;
+    for report in reports {
+        let n = report.arms.get("bm25").map_or(0, |a| a.outcomes.len());
+        queries += n;
+        let mut cells = Vec::new();
+        for i in 0..columns {
+            let mut cell = r10(column(report, i));
+            if i >= 3 && find(tools[i - 3], &report.repo).is_some_and(|c| c.stale) {
+                cell.push_str(" (stale)");
+            }
+            cells.push(cell);
+        }
+        let _ = writeln!(out, "| {} | {n} | {} |", report.repo, cells.join(" | "));
+    }
+    let pooled: Vec<String> = (0..columns)
+        .map(|i| {
+            let all: Option<Vec<Vec<&Outcome>>> = reports.iter().map(|r| column(r, i)).collect();
+            r10(all.map(|a| a.into_iter().flatten().collect()))
+        })
+        .collect();
+    let _ = writeln!(out, "| **pooled** | {queries} | {} |", pooled.join(" | "));
+    let skipped: Vec<String> = reports
+        .iter()
+        .filter_map(|r| {
+            r.comparators_skipped
+                .as_ref()
+                .map(|why| format!("{}: {why}", r.repo))
+        })
+        .collect();
+    if !skipped.is_empty() {
+        let _ = writeln!(out, "\nPlain BM25 skipped: {}.", skipped.join("; "));
+    }
+    if !tools.is_empty() {
+        let _ = writeln!(out);
+    }
+    for tool in &tools {
+        let mut runs: Vec<String> = committed
+            .iter()
+            .filter(|c| c.engine == *tool)
+            .map(|c| format!("{} on {}", c.version, c.date))
+            .collect();
+        runs.sort();
+        runs.dedup();
+        let stale: Vec<&str> = committed
+            .iter()
+            .filter(|c| c.engine == *tool && c.stale)
+            .map(|c| c.repo.as_str())
+            .collect();
+        let stale = if stale.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "; stale for {}: their queries changed since",
+                stale.join(", ")
+            )
+        };
+        let _ = writeln!(out, "- {tool}: committed, {}{stale}.", runs.join(", "));
     }
     out
 }
@@ -760,6 +1013,8 @@ mod tests {
             },
             skipped: hybrid.is_none().then(|| "no feature".to_owned()),
             arms,
+            comparators: BTreeMap::new(),
+            comparators_skipped: None,
         }
     }
 
@@ -847,6 +1102,7 @@ mod tests {
         let card = scorecard(
             &reports,
             &[("c".to_owned(), "cannot clone\nmore".to_owned())],
+            &[],
         );
         assert!(card.contains("4 queries over 2 repositories"), "{card}");
         assert!(
@@ -864,6 +1120,96 @@ mod tests {
             "{card}"
         );
         assert!(card.contains("- c: cannot clone\n"), "{card}");
+    }
+
+    fn committed(engine: &str, repo: &str, ranks: &[Option<usize>], stale: bool) -> Committed {
+        Committed {
+            engine: engine.into(),
+            repo: repo.into(),
+            version: format!("{engine} 1.0"),
+            date: "2026-12-12".into(),
+            queries_sha256: String::new(),
+            outcomes: arm(ranks).outcomes,
+            stale,
+        }
+    }
+
+    #[test]
+    fn comparators_sit_beside_the_arms_and_are_labelled_committed() {
+        let mut a = report("a", &[Some(1), None], Some(&[Some(1), Some(2)]));
+        a.comparators
+            .insert(BM25_FILES.to_owned(), arm(&[None, Some(3)]));
+        let mut b = report("b", &[Some(2), None], Some(&[Some(1), None]));
+        b.comparators_skipped = Some("cannot clone u".to_owned());
+        let card = scorecard(
+            &[a, b],
+            &[],
+            &[
+                committed("semble", "a", &[Some(1), Some(1)], false),
+                committed("semble", "b", &[None, Some(11)], true),
+            ],
+        );
+        assert!(
+            card.contains("| Repository | Queries | codecite BM25 | codecite hybrid | plain BM25 (files) | semble (committed) |"),
+            "{card}"
+        );
+        assert!(
+            card.contains("| a | 2 | 0.50 | 1.00 | 0.50 | 1.00 |"),
+            "{card}"
+        );
+        assert!(
+            card.contains("| b | 2 | 0.50 | 0.50 | - | 0.00 (stale) |"),
+            "{card}"
+        );
+        // b has no plain BM25, so it isn't pooled; semble is: 2 of 4.
+        assert!(
+            card.contains("| **pooled** | 4 | 0.50 | 0.75 | - | 0.50 |"),
+            "{card}"
+        );
+        assert!(
+            card.contains("Plain BM25 skipped: b: cannot clone u."),
+            "{card}"
+        );
+        assert!(
+            card.contains("- semble: committed, semble 1.0 on 2026-12-12; stale for b: their queries changed since."),
+            "{card}"
+        );
+    }
+
+    #[test]
+    fn a_committed_report_is_stale_when_its_queries_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (describe, comparators) = (dir.path().join("d"), dir.path().join("c"));
+        fs::create_dir_all(describe.join("a")).unwrap();
+        fs::create_dir_all(&comparators).unwrap();
+        fs::write(describe.join("a/queries.toml"), "q").unwrap();
+        let report = |sha: &str| {
+            format!(
+                r#"{{"engine":"zoekt","repo":"a","version":"z","date":"d","queries_sha256":"{sha}","all":{{"queries":0,"recall_at_1":0,"recall_at_10":0,"mrr":0}},"outcomes":[]}}"#
+            )
+        };
+        fs::write(comparators.join("a-zoekt.json"), report(&sha256(b"q"))).unwrap();
+        fs::write(comparators.join("notes.txt"), "not a report").unwrap();
+        let found = read_committed(&comparators, &describe).unwrap();
+        assert_eq!(found.len(), 1);
+        assert!(!found[0].stale);
+        fs::write(describe.join("a/queries.toml"), "q2").unwrap();
+        assert!(read_committed(&comparators, &describe).unwrap()[0].stale);
+        assert!(
+            read_committed(&dir.path().join("none"), &describe)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn the_git_source_gives_the_url_and_commit() {
+        let manifest = "name = \"x\"\n[[source]]\nkind = \"git\"\nurl = \"https://e/x\"\ncommit = \"abc1234\"\n";
+        assert_eq!(
+            git_source(manifest).unwrap(),
+            ("https://e/x".to_owned(), "abc1234".to_owned())
+        );
+        assert!(git_source("name = \"x\"\n").is_err());
     }
 
     #[test]

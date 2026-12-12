@@ -1,0 +1,376 @@
+{
+  "engine": "semble",
+  "version": "0.9.0",
+  "date": "2026-12-12",
+  "benchmark": "history",
+  "repo": "identity-model",
+  "commit": "f1456691dd86029efaa4424d6080508b93d940df",
+  "queries_sha256": "c6781adfb34902efb9a6f9a98cb7f96cd32498ee96c3d7aa05c24f2e6a3a498e",
+  "failures": 0,
+  "classes": {
+    "history-issue": {
+      "queries": 11,
+      "recall_at_1": 0.09090909090909091,
+      "recall_at_10": 0.45454545454545453,
+      "mrr": 0.20995670995670992
+    },
+    "history-title": {
+      "queries": 37,
+      "recall_at_1": 0.40540540540540543,
+      "recall_at_10": 0.7837837837837838,
+      "mrr": 0.5033354783354783
+    }
+  },
+  "groups": {
+    "history": {
+      "queries": 48,
+      "recall_at_1": 0.3333333333333333,
+      "recall_at_10": 0.7083333333333334,
+      "mrr": 0.4361028439153439
+    }
+  },
+  "all": {
+    "queries": 48,
+    "recall_at_1": 0.3333333333333333,
+    "recall_at_10": 0.7083333333333334,
+    "mrr": 0.4361028439153439
+  },
+  "outcomes": [
+    {
+      "id": "identity-model-pr1025-title",
+      "class": "history-title",
+      "text": "ci: bump blind-peer-review to v3.12.1",
+      "rank": 2,
+      "top": "py/CHANGELOG.md"
+    },
+    {
+      "id": "identity-model-pr920-title",
+      "class": "history-title",
+      "text": "fix(conformance): keep PyJWT error text out of the UserInfo 400 page",
+      "rank": 1,
+      "top": "conformance/app.py"
+    },
+    {
+      "id": "identity-model-pr919-title",
+      "class": "history-title",
+      "text": "docs: close 5.0 documentation gaps",
+      "rank": 6,
+      "top": "docs/identityserver-gaps.md"
+    },
+    {
+      "id": "identity-model-pr918-title",
+      "class": "history-title",
+      "text": "ci: stamp pre-release wheels with the pre-release version",
+      "rank": 3,
+      "top": "docs/pre-release-guide.md"
+    },
+    {
+      "id": "identity-model-pr910-title",
+      "class": "history-title",
+      "text": "docs: 4.x to 5.0 upgrade guide; require py-identity-model 5 in fastapi",
+      "rank": 1,
+      "top": "py/packages/fastapi-identity-model/pyproject.toml"
+    },
+    {
+      "id": "identity-model-pr842-title",
+      "class": "history-title",
+      "text": "fix(discovery): reject a document whose issuer is not the requested issuer",
+      "rank": 9,
+      "top": "rust/src/discovery/client.rs"
+    },
+    {
+      "id": "identity-model-pr899-title",
+      "class": "history-title",
+      "text": "refactor(fastapi)!: move OIDCSettings.from_env to an optional helper; accept http_client",
+      "rank": 1,
+      "top": "py/packages/fastapi-identity-model/README.md"
+    },
+    {
+      "id": "identity-model-pr898-title",
+      "class": "history-title",
+      "text": "test(py): fail if library code reads the environment",
+      "rank": 1,
+      "top": "CLAUDE.md"
+    },
+    {
+      "id": "identity-model-pr897-title",
+      "class": "history-title",
+      "text": "docs(spec): replace the config spec, vectors and fixtures with one plain page",
+      "rank": 7,
+      "top": "go/internal/conformance/spec.go"
+    },
+    {
+      "id": "identity-model-pr893-title",
+      "class": "history-title",
+      "text": "feat(py): optional config helpers \u2014 config_from_env, config_from_mapping",
+      "rank": 1,
+      "top": "docs/api/config.md"
+    },
+    {
+      "id": "identity-model-pr892-title",
+      "class": "history-title",
+      "text": "refactor(py)!: make Config a plain typed value with defaults",
+      "rank": 1,
+      "top": "py/src/py_identity_model/core/config.py"
+    },
+    {
+      "id": "identity-model-pr891-title",
+      "class": "history-title",
+      "text": "fix(discovery)!: require every Discovery \u00a73 metadata field (jwks_uri unconditionally)",
+      "rank": 6,
+      "top": "py/src/py_identity_model/sync/token_validation.py"
+    },
+    {
+      "id": "identity-model-pr887-title",
+      "class": "history-title",
+      "text": "fix(id-token): require at_hash/c_hash only for values issued with the ID Token",
+      "rank": 1,
+      "top": "py/src/py_identity_model/core/id_token_logic.py"
+    },
+    {
+      "id": "identity-model-pr884-title",
+      "class": "history-title",
+      "text": "fix(py): reject a UserInfo response with no sub claim",
+      "rank": 6,
+      "top": "py/src/py_identity_model/core/userinfo_logic.py"
+    },
+    {
+      "id": "identity-model-pr882-title",
+      "class": "history-title",
+      "text": "fix(py): enforce expected_sub on application/jwt UserInfo responses",
+      "rank": 1,
+      "top": "py/src/py_identity_model/core/userinfo_logic.py"
+    },
+    {
+      "id": "identity-model-pr878-title",
+      "class": "history-title",
+      "text": "fix(rust): drop azp enforcement from base JWT validation",
+      "rank": 2,
+      "top": "rust/src/jwt/id_token.rs"
+    },
+    {
+      "id": "identity-model-pr877-title",
+      "class": "history-title",
+      "text": "fix(fapi): treat missing REQUIRED discovery metadata as a violation",
+      "rank": 1,
+      "top": "py/src/py_identity_model/core/fapi.py"
+    },
+    {
+      "id": "identity-model-pr875-title",
+      "class": "history-title",
+      "text": "fix(logout): require exp in Back-Channel Logout Tokens",
+      "rank": 1,
+      "top": "py/src/py_identity_model/core/logout_logic.py"
+    },
+    {
+      "id": "identity-model-pr908-title",
+      "class": "history-title",
+      "text": "fix(py): enforce the caller's algorithms allowlist on discovery validation",
+      "rank": 1,
+      "top": "py/src/py_identity_model/core/token_validation_logic.py"
+    },
+    {
+      "id": "identity-model-pr908-issue",
+      "class": "history-issue",
+      "text": "fix(py): discovery validation ignores the caller's algorithms allowlist\n\n`build_resolved_config` in `py/src/py_identity_model/core/token_validation_logic.py` (~L297 on main) builds the resolved config with `algorithms=[alg]`, where `alg` is the resolved JWK `alg` or the JWT header `alg`. The caller's `TokenValidationConfig.algorithms` allowlist is discarded.",
+      "rank": 1,
+      "top": "py/src/py_identity_model/core/token_validation_logic.py"
+    },
+    {
+      "id": "identity-model-pr871-title",
+      "class": "history-title",
+      "text": "ci: run conformance, CodeQL and OSV on PRs into any branch",
+      "rank": 1,
+      "top": ".github/workflows/conformance.yml"
+    },
+    {
+      "id": "identity-model-pr675-title",
+      "class": "history-title",
+      "text": "feat(rust): DPoP key pairs, proof generation, and proof verification (RFC 9449)",
+      "rank": null,
+      "top": "go/pkg/dpop/key.go"
+    },
+    {
+      "id": "identity-model-pr826-title",
+      "class": "history-title",
+      "text": "test(spec): authorization-code vectors on the shared runners, plus pure-logic runners",
+      "rank": 1,
+      "top": "rust/src/token/mod.rs"
+    },
+    {
+      "id": "identity-model-pr826-issue",
+      "class": "history-issue",
+      "text": "spec vectors: re-land authorization-code vectors on the shared runners\n\nPart of identity-model#801. Needs identity-model#803, #804, #805 (and #806 where live vectors are used).",
+      "rank": 3,
+      "top": "py/CHANGELOG.md"
+    },
+    {
+      "id": "identity-model-pr825-title",
+      "class": "history-title",
+      "text": "test(spec): client-credentials vectors on the shared HTTP vector runners",
+      "rank": null,
+      "top": "rust/src/token/mod.rs"
+    },
+    {
+      "id": "identity-model-pr825-issue",
+      "class": "history-issue",
+      "text": "spec vectors: re-land client-credentials vectors on the shared runners\n\nPart of identity-model#801. Needs identity-model#803, #804, #805 (and #806 where live vectors are used).",
+      "rank": null,
+      "top": "py/CHANGELOG.md"
+    },
+    {
+      "id": "identity-model-pr735-title",
+      "class": "history-title",
+      "text": "ci: lint the workflow files with actionlint and shellcheck",
+      "rank": 1,
+      "top": ".github/workflows/ci.yml"
+    },
+    {
+      "id": "identity-model-pr823-title",
+      "class": "history-title",
+      "text": "test(spec): token-exchange vectors on the shared HTTP vector runners",
+      "rank": null,
+      "top": "rust/src/token/mod.rs"
+    },
+    {
+      "id": "identity-model-pr823-issue",
+      "class": "history-issue",
+      "text": "spec vectors: re-land token-exchange vectors on the shared runners\n\nPart of identity-model#801. Needs identity-model#803, #804, #805 (and #806 where live vectors are used).",
+      "rank": null,
+      "top": "py/CHANGELOG.md"
+    },
+    {
+      "id": "identity-model-pr822-title",
+      "class": "history-title",
+      "text": "test(spec): introspection vectors on the shared HTTP vector runners",
+      "rank": 8,
+      "top": "rust/src/introspection/mod.rs"
+    },
+    {
+      "id": "identity-model-pr822-issue",
+      "class": "history-issue",
+      "text": "spec vectors: re-land introspection vectors on the shared runners\n\nPart of identity-model#801. Needs identity-model#803, #804, #805 (and #806 where live vectors are used).",
+      "rank": null,
+      "top": "py/CHANGELOG.md"
+    },
+    {
+      "id": "identity-model-pr821-title",
+      "class": "history-title",
+      "text": "test(spec): discovery vectors on the shared HTTP vector runners",
+      "rank": null,
+      "top": "py/src/py_identity_model/discovery.py"
+    },
+    {
+      "id": "identity-model-pr821-issue",
+      "class": "history-issue",
+      "text": "spec vectors: re-land discovery vectors on the shared runners\n\nPart of identity-model#801. Needs identity-model#803, #804, #805 (and #806 where live vectors are used).",
+      "rank": null,
+      "top": "py/CHANGELOG.md"
+    },
+    {
+      "id": "identity-model-pr832-title",
+      "class": "history-title",
+      "text": "feat(discovery): expose structured Python and Rust failure diagnostics",
+      "rank": 10,
+      "top": "CLAUDE.md"
+    },
+    {
+      "id": "identity-model-pr838-title",
+      "class": "history-title",
+      "text": "test(infra): validate canned vector contracts and scalar form fields",
+      "rank": null,
+      "top": "go/internal/conformance/spec.go"
+    },
+    {
+      "id": "identity-model-pr736-title",
+      "class": "history-title",
+      "text": "test(tools): read the release commands instead of scanning their text",
+      "rank": 9,
+      "top": "tools/semantic-release-go.toml"
+    },
+    {
+      "id": "identity-model-pr736-issue",
+      "class": "history-issue",
+      "text": "test(tools): the GitPython pin regex truncates at whitespace, so a second constraint silently vanishes from both sides of the parity check\n\nFound by a retrospective blind-peer-review sweep of PR #666 (`test(tools): compare the whole GitPython bound, and stop enforcing shell comments`), which merged 2026-09-14 with 0 reviews.",
+      "rank": 7,
+      "top": ".github/workflows/release.yml"
+    },
+    {
+      "id": "identity-model-pr831-title",
+      "class": "history-title",
+      "text": "ci(deps): target the Python workspace in Dependabot",
+      "rank": 2,
+      "top": ".claude/skills/update-deps/SKILL.md"
+    },
+    {
+      "id": "identity-model-pr830-title",
+      "class": "history-title",
+      "text": "fix: require patched PyJWT and AnyIO versions",
+      "rank": null,
+      "top": "py/src/py_identity_model/core/jarm.py"
+    },
+    {
+      "id": "identity-model-pr816-title",
+      "class": "history-title",
+      "text": "test(spec): one Go runner for HTTP vectors, served by the node-oidc fixture",
+      "rank": null,
+      "top": "go/README.md"
+    },
+    {
+      "id": "identity-model-pr816-issue",
+      "class": "history-issue",
+      "text": "spec vectors: generic Go HTTP vector runner (revocation, userinfo, jwks)\n\nPart of identity-model#801. Needs identity-model#802.",
+      "rank": null,
+      "top": "rust/src/lib.rs"
+    },
+    {
+      "id": "identity-model-pr827-title",
+      "class": "history-title",
+      "text": "test(spec): dpop vectors on the shared runners",
+      "rank": 5,
+      "top": "conformance/run_tests.py"
+    },
+    {
+      "id": "identity-model-pr815-title",
+      "class": "history-title",
+      "text": "test(spec): one Python runner for HTTP vectors, served by the node-oidc fixture",
+      "rank": null,
+      "top": "infra/README.md"
+    },
+    {
+      "id": "identity-model-pr815-issue",
+      "class": "history-issue",
+      "text": "spec vectors: generic Python HTTP vector runner (revocation, userinfo, jwks)\n\nPart of identity-model#801. Needs identity-model#802.",
+      "rank": null,
+      "top": "go/CHANGELOG.md"
+    },
+    {
+      "id": "identity-model-pr814-title",
+      "class": "history-title",
+      "text": "test(infra): serve spec HTTP vectors from the node-oidc fixture",
+      "rank": 1,
+      "top": ".github/workflows/ci.yml"
+    },
+    {
+      "id": "identity-model-pr814-issue",
+      "class": "history-issue",
+      "text": "spec vectors: serve canned HTTP vectors from the node-oidc fixture\n\nPart of identity-model#801.",
+      "rank": 3,
+      "top": "docs/identityserver-gaps.md"
+    },
+    {
+      "id": "identity-model-pr818-title",
+      "class": "history-title",
+      "text": "fix(go): report a private embedded jwk in a DPoP proof against jwk, not alg",
+      "rank": 2,
+      "top": "go/pkg/dpop/key.go"
+    },
+    {
+      "id": "identity-model-pr818-issue",
+      "class": "history-issue",
+      "text": "fix(go): attribute an embedded private jwk in a DPoP proof to jwk, not alg\n\nPart of identity-model#801. Split out of identity-model#794, where it rode inside a test commit.",
+      "rank": 2,
+      "top": "go/pkg/dpop/key.go"
+    }
+  ]
+}

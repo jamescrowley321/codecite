@@ -1,0 +1,34 @@
+[project]
+name = "codecite-comparators"
+version = "0"
+description = "Run another code-search tool over the history or describe benchmark and commit its report (#423)"
+requires-python = ">=3.13"
+# The side-by-side harness's adapters, question loader and keyword rule
+# (experiments/side-by-side), imported in place so there is one adapter per tool.
+dependencies = ["side-by-side"]
+
+[tool.uv.sources]
+side-by-side = { path = "../../experiments/side-by-side", editable = true }
+
+[project.scripts]
+codecite-comparator = "codecite_comparators.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.11,<0.13"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "ruff==0.17.6"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-p", "no:cacheprovider"]
+
+[tool.ruff]
+line-length = 99
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "B"]
+
+[tool.ruff.format]
+quote-style = "single"

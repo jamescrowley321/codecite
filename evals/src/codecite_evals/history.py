@@ -13,6 +13,7 @@ files are frozen once committed: remining writes a new version.
 """
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -322,7 +323,12 @@ def main(argv=None):
     print(f"{args.repo}: {len(mined)} PRs, {queries} queries, pinned at {commit}")
 
 
-ENGINES = ("codecite", "grep", "popular")
+ENGINES = ("codecite", "grep", "popular", "bm25files")
+# Comparators run by hand (`evals/comparators`) and committed as
+# `<repo>-<tool>.json`; `run.sh` leaves them alone. Like `bm25files`, they
+# are reported and never gated: the gate reads codecite, grep and popular.
+COMMITTED = ("zoekt", "semble", "codanna", "probe", "ck")
+LABELS = {"bm25files": "plain BM25 (files)"}
 # Not an engine's ranking: what a query costs (`<repo>-cost.json`), or why
 # measuring it failed (`<repo>.cost-failed.txt`, with a `.` so that a
 # repository named `x-cost` keeps its own `-failed.txt`), which leaves the
@@ -335,7 +341,8 @@ COST_FAILED_SUFFIX = ".cost-failed.txt"
 def scorecard(runs: dict) -> str:
     """The scorecard: a row per repository, class and engine, then a pooled
     `all` row per engine, from each repository's bench reports (`codecite`,
-    `grep`, `popular`: the query-blind floor), its index summary line
+    `grep`, `popular`: the query-blind floor, `bm25files`: plain BM25 over
+    whole files, and the committed comparators), its index summary line
     (`index`), or why it failed (`failed`)."""
     lines = [
         "| Repository | Class | Engine | Queries | Recall@1 | Recall@10 | MRR |",
@@ -354,19 +361,80 @@ def scorecard(runs: dict) -> str:
         if "failed" in run:
             lines.append(f"| {repo} | failed: {run['failed']} |")
             continue
-        engines = [e for e in ENGINES if e in run]
+        engines = [e for e in (*ENGINES, *COMMITTED) if e in run]
         classes = sorted({c for e in engines for c in run[e]["classes"]}, reverse=True)
         for cls in classes:
             for engine in engines:
                 if s := run[engine]["classes"].get(cls):
-                    row(repo, cls, engine, s)
+                    row(repo, cls, label(engine, run[engine]), s)
         for engine in engines:
             if s := run[engine].get("all"):
-                row(repo, "all", engine, s)
+                row(repo, "all", label(engine, run[engine]), s)
         if run.get("index"):
             notes.append(f"- {repo}: {run['index']}")
     text = "\n".join(lines + ([""] + notes if notes else [])) + "\n"
-    return text + cost_table(runs)
+    return text + pooled_table(runs) + comparator_notes(runs) + cost_table(runs)
+
+
+def label(engine: str, report: dict) -> str:
+    """How the scorecard names an engine: a committed comparator says so,
+    and that it is stale when its repository's queries changed since."""
+    name = LABELS.get(engine, engine)
+    if engine in COMMITTED:
+        name += " (committed, stale)" if report.get("stale") else " (committed)"
+    return name
+
+
+def pooled_table(runs: dict) -> str:
+    """`## Pooled`: each engine's scores over every query of every
+    repository that has a codecite report, for each engine every one of
+    them has with its outcomes. Empty when none has."""
+    repos = [r for r in sorted(runs) if "codecite" in runs[r] and "failed" not in runs[r]]
+    rows = []
+    for engine in (*ENGINES, *COMMITTED):
+        if not repos or not all("outcomes" in runs[r].get(engine, {}) for r in repos):
+            continue
+        ranks = [o["rank"] for r in repos for o in runs[r][engine]["outcomes"]]
+        n = max(len(ranks), 1)
+        r1 = sum(1 for k in ranks if k is not None and k <= 1) / n
+        r10 = sum(1 for k in ranks if k is not None and k <= 10) / n
+        mrr = sum(1 / k for k in ranks if k is not None) / n
+        rows.append(f"| {label(engine, {})} | {len(ranks)} | {r1:.2f} | {r10:.2f} | {mrr:.2f} |")
+    if not rows:
+        return ""
+    header = [
+        "",
+        f"## Pooled over {len(repos)} repositories",
+        "",
+        "| Engine | Queries | Recall@1 | Recall@10 | MRR |",
+        "| --- | ---: | ---: | ---: | ---: |",
+    ]
+    return "\n".join(header + rows) + "\n"
+
+
+def comparator_notes(runs: dict) -> str:
+    """Where the comparators come from, and that they never gate: plain
+    BM25 runs every time; each committed one with its versions, dates and
+    any repository whose queries changed since it ran."""
+    if not any(e in run for run in runs.values() for e in ("bm25files", *COMMITTED)):
+        return ""
+    lines = [
+        "",
+        "Comparators are reported, never gated. Plain BM25 (files) ranks whole files"
+        " (path and text, k1 0.9, b 0.4) and runs with every run; committed ones ran by"
+        " hand (`evals/comparators`) at their defaults and are not rerun here.",
+    ]
+    for engine in COMMITTED:
+        reports = {r: run[engine] for r, run in sorted(runs.items()) if engine in run}
+        if not reports:
+            continue
+        ran = sorted({f"{rep.get('version', '?')} on {rep.get('date', '?')}" for rep in reports.values()})
+        stale = [r for r, rep in reports.items() if rep.get("stale")]
+        note = f"- {engine}: {', '.join(ran)}"
+        if stale:
+            note += f"; stale for {', '.join(stale)}: their queries changed since"
+        lines.append(note + ".")
+    return "\n".join(lines) + "\n"
 
 
 def cost_table(runs: dict) -> str:
@@ -415,13 +483,19 @@ def scorecard_main(argv=None):
         repo, _, kind = path.stem.rpartition("-")
         if path.name.endswith(COST_FAILED_SUFFIX):
             runs.setdefault(path.name.removesuffix(COST_FAILED_SUFFIX), {})[COST_FAILED] = path.read_text().strip()
-        elif path.suffix == ".json" and kind in (*ENGINES, COST):
+        elif path.suffix == ".json" and kind in (*ENGINES, *COMMITTED, COST):
             # An empty or partial report is a failed run, which `failed`
             # explains; it must not hide the other repositories.
             try:
-                runs.setdefault(repo, {})[kind] = json.loads(path.read_text())
+                report = json.loads(path.read_text())
             except json.JSONDecodeError:
                 runs.setdefault(repo, {})
+                continue
+            if kind in COMMITTED:
+                queries = args.results.parent / repo / "queries.toml"
+                now = hashlib.sha256(queries.read_bytes()).hexdigest() if queries.is_file() else None
+                report["stale"] = now != report.get("queries_sha256")
+            runs.setdefault(repo, {})[kind] = report
         elif path.suffix == ".txt" and kind in ("index", "failed"):
             runs.setdefault(repo, {})[kind] = path.read_text().strip()
     text = scorecard(runs)
