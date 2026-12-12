@@ -52,9 +52,10 @@ searches `--content all` because the answers include docs and config (its
 default is code only); ck prints `--jsonl`, the output its help recommends
 for agents, because its default text output is coloured even into a pipe;
 codecite names its corpus explicitly so a question whose first word is a
-corpus name stays a question. Probe runs under an 8 GiB address-space cap:
-uncapped, one plain-English question took it to 24 GB and the kernel killed
-it; capped, it stops with an allocation error, scored as a failure. `rg -l` and `git grep -l` do not rank: their
+corpus name stays a question. Probe runs in its own systemd user scope capped
+at 8 GiB of RAM and no swap: uncapped, one plain-English question took it to
+24 GB before the kernel killed it; capped, it is killed at the cap and scored
+as a failure. Its times include `systemd-run`'s start. `rg -l` and `git grep -l` do not rank: their
 ten are the first ten they print (rg's order varies run to run, git grep's is
 path order), and `listed` in the scorecard says how often an answer was
 anywhere in their whole list.
@@ -133,8 +134,10 @@ uv run side-by-side docs                    # docs/how-it-works.md's block
 uv run pytest && uv run ruff check
 ```
 
-`--repo`, `--tool` and `--set` (each repeatable) run a subset; a repository's
-calls file is replaced whole. The run directory defaults to
+`--repo`, `--tool` and `--set` (each repeatable) run a subset; the tools run
+replace their own rows in a repository's calls file and every other tool's
+rows stay (`--set` with a subset of sets drops the other sets' rows of those
+tools). The run directory defaults to
 `$XDG_CACHE_HOME/side-by-side`: private work trees at each pin (sharing the
 objects of `~/.cache/codecite/history/<repo>` or `~/repos/<repo>`, else
 cloned), codecite's data home, CodeGraph's HOME and zoekt's shards. Tools

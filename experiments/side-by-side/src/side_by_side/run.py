@@ -11,8 +11,8 @@ import json
 import os
 import platform
 import random
-import resource
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -171,15 +171,16 @@ def display(cmd, ctx, program=None):
     return shlex.join(out)
 
 
-def limit(memory):
-    """A preexec_fn capping the call's address space, or None. Probe can take 24 GB on one
-    plain-English question and be killed by the kernel; capped, it fails on its own."""
-    if not memory:
-        return None
-
-    def apply():
-        resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
-    return apply
+def capped(cmd, memory):
+    """`cmd` run in its own systemd user scope with at most `memory` bytes of RAM and no swap,
+    or `cmd` itself when there is no cap or no systemd-run. Probe took 24 GB on one
+    plain-English question and was killed by the kernel; in the scope it is killed at the
+    cap and scored as a failure, and nothing else on the machine is pushed out."""
+    runner = shutil.which('systemd-run')
+    if not memory or not runner:
+        return cmd
+    return [runner, '--user', '--scope', '--quiet', '-p', f'MemoryMax={memory}',
+            '-p', 'MemorySwapMax=0', *cmd]
 
 
 def call(adapter, q, ctx, timeout=CALL_TIMEOUT, keep=False):
@@ -190,9 +191,9 @@ def call(adapter, q, ctx, timeout=CALL_TIMEOUT, keep=False):
     start = time.monotonic()
     try:
         # stdin closed: rg with no path reads a piped stdin instead of the tree.
-        got = subprocess.run(cmd, cwd=ctx.tree, env=adapter.env(ctx), capture_output=True,
-                             stdin=subprocess.DEVNULL, timeout=timeout,
-                             preexec_fn=limit(adapter.memory_limit))
+        got = subprocess.run(capped(cmd, adapter.memory_limit), cwd=ctx.tree,
+                             env=adapter.env(ctx), capture_output=True,
+                             stdin=subprocess.DEVNULL, timeout=timeout)
     except subprocess.TimeoutExpired:
         row.update(ms=round((time.monotonic() - start) * 1000, 3), bytes=0, exit=None,
                    error=f'timed out after {timeout} s')
@@ -307,12 +308,22 @@ def measure_repo(ctx, questions, names, rounds, status, out, wait=None, timed_qu
             row['round'] = rnd
             rows.append(row)
     path = Path(out) / f'calls-{ctx.corpus}.jsonl'
-    path.write_text(''.join(json.dumps(r, sort_keys=True) + '\n' for r in rows))
+    # The tools run now replace their own rows; every other tool's rows stay.
+    kept = [json.loads(line) for line in path.read_text().splitlines() if line.strip()] \
+        if path.exists() else []
+    kept = [r for r in kept if r['tool'] not in names]
+    path.write_text(''.join(json.dumps(r, sort_keys=True) + '\n' for r in kept + rows))
     meta = dict(measured_at=datetime.now(UTC).isoformat(timespec='seconds'),
                 load_before=list(load_before), load_after=list(os.getloadavg()),
                 rounds=rounds, timed_questions=sorted(timed), quiet=quiet_record,
                 machine=machine(),
                 tools={n: status.get(n) for n in names})
+    previous = json.loads((Path(out) / 'metadata.json').read_text()).get(ctx.corpus) \
+        if (Path(out) / 'metadata.json').exists() else None
+    if previous:
+        meta['tools'] = {**(previous.get('tools') or {}), **meta['tools']}
+        meta['runs'] = previous.get('runs', []) + [dict(tools=sorted(names),
+                                                        measured_at=meta['measured_at'])]
     merge_json(Path(out) / 'metadata.json', ctx.corpus, meta)
     return rows
 

@@ -116,7 +116,7 @@ class Adapter:
     writes = ()
     # Exit codes that mean "answered", besides 0 (rg and git grep exit 1 on no match).
     clean_exits = (0,)
-    # An address-space cap in bytes for one call, or None; a harness applies it.
+    # A memory cap in bytes for one call, or None; a harness applies it.
     memory_limit = None
 
     def argv(self, query, ctx):
@@ -349,7 +349,7 @@ class Probe(Adapter):
 
     name, program = 'probe', 'probe'
     # One plain-English question took Probe to 24 GB and a kill by the kernel; capped at
-    # 8 GiB it fails with an allocation error instead, scored as a failure.
+    # 8 GiB of RAM it is killed at the cap instead, scored as a failure.
     memory_limit = 8 << 30
     BLOCK = re.compile(r'^File: (?P<path>.+)\nLines: (?P<start>\d+)(?:-(?P<end>\d+))?', re.M)
 
