@@ -1,6 +1,7 @@
-"""cli-vs-rg: time codecite, rg, git grep and CodeGraph on one-token lookups (#335).
+"""cli-vs-rg: time codecite and the code-search tools an agent might reach for instead, and
+check each call for the labelled answer (#335, #427).
 
-    uv run cli-vs-rg prepare | validate | measure | summarize | run
+    uv run cli-vs-rg prepare | label | validate | measure | summarize | run
 """
 
 import json
@@ -11,7 +12,7 @@ from pathlib import Path
 
 import click
 
-from cli_vs_rg import bench, docs, mcp, results
+from cli_vs_rg import bench, docs, labels, mcp, results
 
 RUN_DIR = click.option(
     '--run-dir', type=click.Path(file_okay=False, path_type=Path, resolve_path=True),
@@ -27,6 +28,9 @@ OUT = click.option(
     help='Where results merge, per repository.')
 REPO = click.option('--repo', 'repos', multiple=True, type=click.Choice(bench.REPOS),
                     help='A repository to run (repeatable; default all).')
+TOOL = click.option('--tool', 'tool_names', multiple=True, type=click.Choice(bench.TOOLS),
+                    help='A tool to index and time (repeatable; default every installed one). '
+                         "Results keep the other tools' rows.")
 ROUNDS = [
     click.option('--rounds', default=10, show_default=True, help='Timed warm rounds.'),
     click.option('--hot-rounds', default=10, show_default=True, help='Timed hot rounds.'),
@@ -54,7 +58,8 @@ def rounds_options(func):
 
 # What a run can fail with besides a bug: a reported error, a git command, an MCP server or
 # its reply. Each becomes one error line instead of a traceback.
-FAILURES = (bench.BenchError, subprocess.CalledProcessError, mcp.McpError, json.JSONDecodeError)
+FAILURES = (bench.BenchError, subprocess.CalledProcessError, mcp.McpError, json.JSONDecodeError,
+            labels.LabelError, KeyError, OSError)
 
 
 def fail(error):
@@ -66,10 +71,11 @@ def main():
     pass
 
 
-def do_prepare(run_dir, binary, out, repos, index):
+def do_prepare(run_dir, binary, out, repos, index, tool_names=()):
     bench.own_run_dir(run_dir)
-    tools = bench.resolve_tools(binary) if index else None
-    bench.prepare(run_dir, bench.load_questions(), repos, out=out, tools=tools, index=index)
+    programs = bench.resolve_tools(binary) if index else None
+    bench.prepare(run_dir, bench.load_questions(), repos, out=out, programs=programs,
+                  index=index, tool_names=list(tool_names) or None)
 
 
 def do_validate(run_dir, binary, out, repos):
@@ -83,27 +89,51 @@ def do_validate(run_dir, binary, out, repos):
 
 
 def do_measure(run_dir, binary, out, repos, rounds, hot_rounds, cold_rounds, linux_cold_rounds,
-               states, quiet_load, quiet_seconds, quiet_timeout, allow_busy):
-    tools = bench.resolve_tools(binary)
+               states, quiet_load, quiet_seconds, quiet_timeout, allow_busy, tool_names=()):
+    programs = bench.resolve_tools(binary)
     per_repo = {r: bench.rounds_for(r, rounds, hot_rounds, cold_rounds, linux_cold_rounds)
                 for r in repos}
     wait = bench.quiet_waiter(quiet_load, quiet_seconds, quiet_timeout, allow_busy)
-    bench.measure(run_dir, bench.load_questions(), repos, tools, per_repo,
-                  list(states) or list(bench.STATES), out=out, wait=wait)
+    bench.measure(run_dir, bench.load_questions(), repos, programs, per_repo,
+                  list(states) or list(bench.STATES), out=out, wait=wait,
+                  tool_names=list(tool_names) or None)
 
 
-@main.command(help='Work trees, manifests and both indexes.')
+@main.command(help="Work trees and every installed tool's index, timed and sized.")
 @RUN_DIR
 @BINARY
 @OUT
 @REPO
+@TOOL
 @click.option('--index/--no-index', default=True, show_default=True,
-              help='Index with codecite and CodeGraph, or only make trees and manifests.')
-def prepare(run_dir, binary, out, repos, index):
+              help='Index with every tool, or only make the work trees.')
+def prepare(run_dir, binary, out, repos, tool_names, index):
     try:
-        do_prepare(run_dir, binary, out, list(repos) or list(bench.REPOS), index)
+        do_prepare(run_dir, binary, out, list(repos) or list(bench.REPOS), index, tool_names)
     except FAILURES as error:
         fail(error)
+
+
+@main.command(help="Derive each one-token question's labelled answer from its pinned commit "
+              'with git grep, and write labels.json.')
+@REPO
+@click.option('--clone-root', 'roots', multiple=True, type=(str, click.Path(file_okay=False,
+              path_type=Path)), help='SOURCE DIR: where a source\'s clones are (repeatable).')
+def label(repos, roots):
+    repos = list(repos) or list(bench.REPOS)
+    data = bench.load_questions()
+    where = dict(bench.CLONE_ROOTS, **dict(roots))
+    try:
+        derived = labels.derive_all(data, repos, {r: bench.clone_for(r, data['repos'][r], where)
+                                                  for r in repos})
+    except FAILURES as error:
+        fail(error)
+    bad = [f'{qid}: {why}' for qid, lab in derived.items() if (why := labels.check(lab, lab))]
+    for line in bad:
+        bench.eprint(line)
+    if bad:
+        fail(bench.BenchError(f'{len(bad)} label(s) cannot be scored; labels.json not written'))
+    click.echo(f'wrote {labels.write(derived, repos)}')
 
 
 @main.command(help="Check every question against its class rule in the prepared trees.")
@@ -118,11 +148,12 @@ def validate(run_dir, binary, out, repos):
         fail(error)
 
 
-@main.command(help='Time every tool on every question: warm, hot and cold.')
+@main.command(help='Time and score every tool on every question: warm, hot and cold.')
 @RUN_DIR
 @BINARY
 @OUT
 @REPO
+@TOOL
 @rounds_options
 def measure(run_dir, binary, out, repos, **kwargs):
     try:
@@ -147,7 +178,8 @@ def summarize(out):
 def docs_command(out, page, check):
     try:
         old = page.read_text()
-        new = docs.splice(old, docs.section(results.read_calls(out), docs.read_meta(out)))
+        new = docs.splice(old, docs.section(results.read_calls(out), docs.read_meta(out),
+                                            results.read_index(out)))
     except (docs.DocsError, OSError) as error:
         fail(error)
     if check:
@@ -190,12 +222,13 @@ def detach_process(log_path):
 @BINARY
 @OUT
 @REPO
+@TOOL
 @click.option('--index/--no-index', default=True, show_default=True,
               help='Index in prepare, or reuse the run directory\'s indexes.')
 @rounds_options
 @click.option('--detach', is_flag=True,
               help='Run in the background, in a new session, logging to RUN_DIR/run.log.')
-def run(run_dir, binary, out, repos, index, detach, **kwargs):
+def run(run_dir, binary, out, repos, tool_names, index, detach, **kwargs):
     repos = list(repos) or list(bench.REPOS)
     try:
         bench.own_run_dir(run_dir)
@@ -210,9 +243,9 @@ def run(run_dir, binary, out, repos, index, detach, **kwargs):
             click.echo(f'cli-vs-rg run detached: pid {pid}, log {log_path}')
             return
     try:
-        do_prepare(run_dir, binary, out, repos, index)
+        do_prepare(run_dir, binary, out, repos, index, tool_names)
         do_validate(run_dir, binary, out, repos)
-        do_measure(run_dir, binary, out, repos, **kwargs)
+        do_measure(run_dir, binary, out, repos, tool_names=tool_names, **kwargs)
         bench.log(f'wrote {results.write_summary(out)}')
         bench.log('cli-vs-rg run finished')
     except FAILURES as error:

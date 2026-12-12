@@ -159,3 +159,55 @@ def test_class_table_only_for_large_repos():
         '| miss | warm | 110.0 | 1968.0 |',
         '| miss | hot | — | 1500.0 |',
     ]) in text
+
+
+# Scored calls (#427).
+def scored(tool, cls, state, ms, right, error=None, repo='fx'):
+    return dict(call(tool, cls, state, ms, repo=repo), right=right, answer_at=1 if right else None,
+                files=1, error=error)
+
+
+def test_replace_calls_keeps_tools_not_measured(tmp_path):
+    results.replace_calls(tmp_path, 'fx', ['warm'], [call('rg-n', 'miss', 'warm', 1.0),
+                                                     call('zoekt', 'miss', 'warm', 2.0)])
+    results.replace_calls(tmp_path, 'fx', ['warm'], [call('zoekt', 'miss', 'warm', 3.0)],
+                          ['zoekt'])
+    rows = results.read_jsonl(tmp_path / 'calls-fx.jsonl')
+    assert sorted((r['tool'], r['ms']) for r in rows) == [('rg-n', 1.0), ('zoekt', 3.0)]
+
+
+def test_headline_table_shows_the_share_right_and_leaves_failures_out_of_latency():
+    mine = [scored('zoekt', 'miss', 'warm', 2.0, True),
+            scored('zoekt', 'miss', 'warm', 4.0, False),
+            scored('ck', 'natural-language', 'warm', 900.0, False, error='exit 2'),
+            scored('ck', 'natural-language', 'warm', 100.0, True)]
+    lines = results.headline_table(mine)
+    assert lines[0].endswith('| right | failed |')
+    assert '| zoekt | warm | 2 | 3.0 | 4.0 | 100 | 50% | 0 |' in lines
+    assert '| ck | warm | 2 | 100.0 | 100.0 | 100 | 50% | 1 |' in lines
+
+
+def test_unscored_results_keep_their_old_tables():
+    lines = results.headline_table([call('rg-n', 'miss', 'warm', 1.0)])
+    assert lines[0] == '| tool | state | calls | p50 ms | p95 ms | median bytes |'
+
+
+def test_right_table_per_class():
+    mine = [scored('rg-n', 'exact-symbol', 'warm', 1.0, True),
+            scored('rg-n', 'natural-language', 'cold', 1.0, False),
+            scored('codecite-search', 'natural-language', 'warm', 1.0, True)]
+    lines = results.right_table(mine)
+    assert lines[0] == '| class | rg-n | codecite-search |'
+    assert '| exact-symbol | 100% | — |' in lines
+    assert '| natural-language | 0% | 100% |' in lines
+
+
+def test_summary_has_index_cost_and_share_right(tmp_path):
+    results.replace_calls(tmp_path, 'fx', ['warm'], [scored('zoekt', 'miss', 'warm', 2.0, True)])
+    (tmp_path / 'index.json').write_text(json.dumps({'fx': {
+        'zoekt': dict(seconds=1.5, cpu_seconds=3.0, peak_rss_kb=204800, bytes=2_500_000),
+        'ck': dict(seconds=0.0, cpu_seconds=0.0, peak_rss_kb=0, error='exit 1: no glibc')}}))
+    text = results.write_summary(tmp_path).read_text()
+    assert '### Share right by question class' in text
+    assert '| zoekt | 1.5 | 3 | 200 | 2.5 |' in text
+    assert '| ck | failed: exit 1: no glibc | | | |' in text

@@ -1,17 +1,33 @@
-# codecite against rg, git grep and CodeGraph (#335)
+# codecite against rg, git grep, zoekt and other code-search tools (#335, #427)
 
-What one lexical lookup costs an agent with each tool it might reach for, on
-small and large repositories, cold, warm and hot. Process start is included in
-every cold and warm number: an agent that shells out pays it on every call.
+What one lookup costs an agent with each tool it might reach for, on small and
+large repositories, cold, warm and hot, and whether the answer it got back is
+the right one. Process start is included in every cold and warm number: an
+agent that shells out pays it on every call.
 
 ## What is measured
 
-- **Tools.** `rg -n -w -F -- T`, `rg -l -w -F -- T`, `git grep -n -w -F -- T`,
-  `codecite search <corpus> T`, `codecite grep <corpus> -F T`,
-  `codecite def <corpus> T`, `codegraph query T -p <tree>` and
-  `codegraph explore T -p <tree>` (CodeGraph 1.6.0), human output, default
-  limits, each run at the work tree's root. `codecite def` runs only on
-  symbol and miss questions.
+- **Tools.** Every command line, environment, index step and output parser
+  comes from `experiments/side-by-side`'s adapters
+  (`../side-by-side/src/side_by_side/tools.py`), a path dependency of this
+  project, so the two benchmarks run the same commands: `rg -l`,
+  `git grep -l`, zoekt, `codecite search --limit 10`, `codecite def`,
+  `codegraph query -l 10`, `codegraph explore --max-files 10`, Semble,
+  Codanna, Probe and ck (the table in `../side-by-side/README.md`).
+  `src/cli_vs_rg/adapters.py` adds the three tools side-by-side doesn't run,
+  which print lines instead of files: `rg -n`, `git grep -n` and
+  `codecite grep`. Each runs at the work tree's root. `codecite def` runs only
+  on symbol and miss questions. A tool that isn't installed is skipped and
+  named in `results/metadata.json`; `--tool` (repeatable) runs a subset and
+  keeps the other tools' rows.
+- **What each tool is given.** A one-token question is a symbol to every tool:
+  grep-like tools match it as a case-sensitive word (`rg -n -w -F -e T`, as
+  before), zoekt as `case:yes ("T")`, `codecite grep` as exact text, and the
+  rest take it as their question. A natural-language question goes as written
+  to the tools that take plain English; `rg`, `git grep`, zoekt and
+  `codecite grep` get its committed keywords (side-by-side's `keywords.json`),
+  `codecite grep` as one case-insensitive alternation since it takes one
+  pattern.
 - **Questions** (`questions.json`) are single tokens, so every tool can take
   the same one: exact symbols, an ambiguous symbol, a rare term, a broad term
   and a miss. Keycloak, Kubernetes and Linux reuse the one-token labels of
@@ -23,58 +39,108 @@ every cold and warm number: an agent that shells out pays it on every call.
   are re-cased to their source spelling, `totpAppFreeOTPName` (Keycloak) and
   `RunKubelet` (Kubernetes): the fts-tuning labels are lowercase FTS tokens,
   and `rg`/`git grep` here are case-sensitive.
+- **Natural-language questions** (class `natural-language`, named by id under
+  each repository's `natural-language` key in `questions.json`): multi-word
+  questions with labels other benchmarks froze, loaded through side-by-side's
+  question loader. Five `evals/describe` questions per history repository,
+  drawn with `random.Random('cli-vs-rg/natural-language/<repo>')` from its
+  sorted ids, and every plain-English case of
+  `experiments/retrieval-generalization` on Keycloak (2) and Linux (4).
+  Kubernetes is in neither set, so it has none.
+- **Right answers.** Every call's output is parsed by its tool's adapter (a
+  server's reply by `adapters.hot_hits`) and checked for the labelled answer:
+  a call is right when one of the first ten files it returns is an answer, and
+  a miss is right only when it returns no file. Each row records `right`,
+  `answer_at` (the answer's rank) and `files` (how many it listed). The
+  one-token labels are in `labels.json`, derived by `cli-vs-rg label` from the
+  pinned commit with `git grep` alone, so no tool timed here decides what is
+  right (`src/cli_vs_rg/labels.py`): a symbol's answer is any file whose line
+  matches its language's definition pattern (Go, Python, Rust, Java and
+  Kotlin, C, TypeScript and JavaScript), joined with the frozen fts-tuning
+  answer where there is one; a rare or broad term's is any file holding it as
+  a word (a broad term's files are counted, then listed again from the tree at
+  run time); a miss has none. `validate` derives the labels again from each
+  prepared tree and refuses the run if they differ from `labels.json` or one
+  can't be scored (an exact symbol nothing defines, an ambiguous one defined
+  in one file). A natural-language answer is the file its set names, and
+  `validate` checks it exists at the pin.
+- **Index cost.** `prepare` builds every installed tool's index from scratch
+  with side-by-side's `index_repo` and records its wall and CPU seconds, peak
+  RSS and size on disk in `results/index.json`. A codecite index that fails
+  stops the run; another tool's is recorded there and its calls are skipped.
 - **Work trees.** Each repository is a private detached clone at its pin
   under the run directory, indexed by codecite (as a `local` source, into the
   run's own `XDG_DATA_HOME`) and by `codegraph init`.
 - **Cold:** before every call, `posix_fadvise(DONTNEED)` on every file in the
-  work tree (`.git/` and `.codegraph/` included), on the corpus database with
-  whichever of its `-wal`/`-shm` exist at that call, and on the tool's runtime:
+  work tree (`.git/` included), on every file of the index the tool reads
+  (its adapter's index paths, or those of the index it shares, such as the
+  corpus database with whichever of its `-wal`/`-shm` exist at that call, or
+  `.codegraph/`), and on the tool's runtime:
   its binary, or for CodeGraph's npm launcher the Node interpreter that runs
   it and every file of the npm package, its vendored Node runtime and modules
-  included (1,124 files). Shared system libraries such as libc are not
-  evicted. 5 timed rounds (3 on Linux) after an untimed one.
+  included (1,124 files). A Python tool (Semble) loses its launcher and
+  interpreter, not its installed packages. Shared system libraries such as
+  libc are not evicted. 5 timed rounds (3 on Linux) after an untimed one.
 - **Warm:** a new process per call with the page cache loaded: one untimed
   sweep, then 10 timed rounds.
-- **Hot:** one long-lived MCP server per repository, started once, its
+- **Hot:** one long-lived server per repository, started once, its
   connection and caches loaded by an untimed round, then 10 timed rounds of
-  `tools/call` round trips over stdio: `codecite mcp` (`search`, `grep` with
-  `fixed`, `definition`) and `codegraph serve --mcp --no-watch`
-  (`codegraph_explore`, the only tool its server has). CodeGraph's server runs
+  calls: `tools/call` round trips over stdio to `codecite mcp` (`search` with
+  `limit` 10, `grep` with `fixed` or `ignore_case`, `definition`) and
+  `codegraph serve --mcp --no-watch` (`codegraph_explore`, the only tool its
+  server has), and POSTs to `zoekt-webserver -html=false`'s `/api/search` over
+  one kept-alive HTTP connection, with the CLI's options (none: no result
+  cap), once its `/readyz` says the shards are loaded. Each server's peak RSS
+  (`VmHWM`) is recorded in `results/metadata.json`. CodeGraph's server runs
   as one process (`CODEGRAPH_NO_DAEMON=1`, not the shared daemon behind a
   proxy) and with its per-session explore dedup off
-  (`CODEGRAPH_EXPLORE_DEDUP=0`), so every round answers in full. MCP replies
+  (`CODEGRAPH_EXPLORE_DEDUP=0`), so every round answers in full. Server replies
   are JSON, so hot bytes are not comparable with the human output of the
-  other states. `rg`, `git grep` and `codegraph query` have no server: their
-  warm number is their best case, and the summary holds a hot codecite p50 to
-  it.
+  other states. The other tools have no server: their warm number is their
+  best case, and the summary holds a hot codecite p50 to it.
 - Within a round the (question, tool) order is shuffled with a fixed seed.
-- **Exit codes.** `rg` and `git grep` exit 1 on no match. `codecite def` exits
-  1 on every error, so its exit 1 counts as a clean miss only when stderr says
-  the corpus defines no symbol and the question is a miss; the hot
-  `definition` tool likewise only with a `no_such_symbol` error on a miss. Any
-  other failure aborts the run instead of recording a fast failure as a fast
-  answer.
+- **Exit codes.** Each adapter says which exits are clean (`rg` and
+  `git grep` exit 1 on no match). `codecite def` exits 1 on every error, so
+  its exit 1 counts as a clean miss only when stderr says the corpus defines
+  no symbol and the question is a miss; the hot `definition` tool likewise
+  only with a `no_such_symbol` error on a miss. A failure of codecite, `rg` or
+  `git grep` aborts the run instead of recording a fast failure as a fast
+  answer. Any other tool's failure (Probe killed at its 8 GiB cap, ck reading
+  a bracket as a regex range, output that doesn't parse) is recorded on its
+  row with `error`, scored wrong, counted under `failed` and left out of its
+  latency. Probe runs in its own systemd scope as in side-by-side, so its
+  times include `systemd-run`'s start and its `rss_kb` is `systemd-run`'s.
 - **A quiet machine.** Before each repository `measure` waits until no
   `rustc` or `cargo` process runs and the 1-minute load stays under 3 for 3
   minutes, and records the load it started at in `results/metadata.json`.
   If the machine never goes quiet within `--quiet-timeout` the run stops;
   `--allow-busy` measures anyway and records the repository as not quiet.
-- **Recorded:** wall ms, stdout (or reply) bytes, exit code, lines, one JSON
-  line per call in `results/calls-<repo>.jsonl`; load averages, rounds and
-  tool versions per repository in `results/metadata.json`; index timings in
-  `results/index.jsonl`; the question check in `results/questions-check.json`.
-  `results/summary.md` has the p50/p95 table for every repository and a
-  per-class p50 table for each large one.
+- **Recorded:** wall ms, CPU ms and peak RSS (from `wait4`), stdout (or
+  reply) bytes, exit code, lines, `right`, `answer_at`, `files` and any
+  `error`, one JSON line per call in `results/calls-<repo>.jsonl`; load
+  averages, rounds, tool versions, skipped tools and server memory per
+  repository in `results/metadata.json`; index cost in `results/index.json`
+  (`results/index.jsonl` holds the 2026-12-03 run's codecite and CodeGraph
+  timings); the question check in `results/questions-check.json`.
+  `results/summary.md` has the p50/p95 table with the share right for every
+  repository, the share right per class, the index cost, and a per-class p50
+  table for each large one.
 
 ## Rerun
 
 ```sh
 cargo build --release --locked -p codecite
+go install github.com/sourcegraph/zoekt/cmd/zoekt-webserver@v0.0.0-20261211025200-273b279f1963
 cd experiments/cli-vs-rg
+uv run cli-vs-rg label             # only when questions.json changes; validate checks it
 uv run cli-vs-rg run --detach      # prints the pid and the log path
 uv run cli-vs-rg docs              # docs/how-it-works.md's "Speed against rg"
 uv run pytest && uv run ruff check
 ```
+
+zoekt, `zoekt-index`, Semble, Codanna, Probe and ck are installed as
+`../side-by-side/README.md` says; `zoekt-webserver` comes from the same zoekt
+module (above) and is what the hot state needs for zoekt.
 
 `docs` writes the "Speed against rg" section of `docs/how-it-works.md` from
 `results/`, between its `cli-vs-rg:begin` and `cli-vs-rg:end` markers, so a
@@ -94,13 +160,20 @@ keeps the others' rows. `--no-index` reuses the run directory's indexes and
 keeps their committed index timings. The run directory defaults to
 `$XDG_CACHE_HOME/cli-vs-rg` (else `~/.cache/cli-vs-rg`), created private to
 you; `--run-dir` picks another, and one another user owns is refused. `rg`
-comes from the `ripgrep` wheel in the project's environment, `git` and
-`codegraph` from `PATH`, all resolved by Python.
+comes from the `ripgrep` wheel in the project's environment, every other
+program from `~/go/bin`, `~/.cargo/bin`, `~/.local/bin` or `PATH`, all
+resolved by Python.
 
 The history clones come from `evals/history/run.sh`; Keycloak, Kubernetes and
 Linux from `~/repos/<name>`.
 
 ## Results
+
+These were measured before #427, with the earlier command lines
+(`rg -n -w -F -- T`, `codecite search <corpus> T` at its default limit,
+`codegraph query T -p <tree>`), without zoekt, Semble, Codanna, Probe and ck,
+and without scoring, so `summary.md` and `docs/how-it-works.md` show no share
+right until a rerun replaces them.
 
 Measured 2026-12-03 on one machine, each repository after a quiet wait
 (`results/metadata.json`); the tables are in `results/summary.md`. The claim

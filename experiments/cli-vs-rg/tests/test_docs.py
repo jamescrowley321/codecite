@@ -170,3 +170,35 @@ def test_two_machines_say_which_repository_ran_on_which():
     text = docs.section(fixture_calls(), m)
     assert 'Test CPU 9000, 8 threads, 32 GB of memory, Linux 6.0 (Linux)' in text
     assert 'Other CPU, 8 threads, 32 GB of memory, Linux 6.0 (codecite)' in text
+
+
+# Correctness beside time (#427).
+def scored_calls():
+    rows = []
+    for repo in ('linux', 'codecite'):
+        for state, ms in (('warm', 5.0), ('cold', 50.0), ('hot', 1.0)):
+            for cls, right in (('exact-symbol', True), ('natural-language', False)):
+                for tool in ('codecite-search', 'zoekt', 'rg-n'):
+                    if state == 'hot' and tool == 'rg-n':
+                        continue
+                    rows.append(dict(call(repo, tool, cls, state, ms), right=right,
+                                     answer_at=1 if right else None, files=1, error=None))
+    return rows
+
+
+def test_unscored_results_add_no_correctness_table():
+    text = docs.section(fixture_calls(), meta('linux', 'codecite'))
+    assert 'right, and how fast' not in text and 'Building the index' not in text
+
+
+def test_scored_results_show_the_share_right_beside_the_time():
+    index = {'linux': {'zoekt': dict(seconds=120.0, cpu_seconds=900.0, peak_rss_kb=1048576,
+                                     bytes=3_000_000_000)}}
+    text = docs.section(scored_calls(), meta('linux', 'codecite'), index)
+    assert '**One-token questions: right, and how fast.**' in text
+    assert '| tool | Linux | 1 small, pooled |' in text
+    assert '| `zoekt` | 100% · 5.0 | 100% · 5.0 |' in text
+    assert '**Natural-language questions: right, and how fast.**' in text
+    assert '| `codecite-search` | 0% · 5.0 | 0% · 5.0 |' in text
+    assert '| `zoekt` | 50.0 / 5.0 / 1.0 |' in text
+    assert '| `zoekt` | 120 s · 3,000 MB · 1,024 MB RSS |' in text

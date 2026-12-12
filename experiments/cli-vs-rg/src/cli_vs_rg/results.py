@@ -13,10 +13,12 @@ from pathlib import Path
 REPOS = ('blind-peer-review', 'codecite', 'identity-model', 'identity-stack',
          'terraform-provider-descope', 'keycloak', 'kubernetes', 'linux')
 LARGE_REPOS = ('keycloak', 'kubernetes', 'linux')
-CLASSES = ('exact-symbol', 'ambiguous-symbol', 'rare-term', 'broad-term', 'miss')
+SINGLE_CLASSES = ('exact-symbol', 'ambiguous-symbol', 'rare-term', 'broad-term', 'miss')
+CLASSES = SINGLE_CLASSES + ('natural-language',)
 # The tools, in table order. Each runs at the work tree's root.
-TOOLS = ('rg-n', 'rg-l', 'git-grep', 'codecite-search', 'codecite-grep', 'codecite-def',
-         'codegraph-query', 'codegraph-explore')
+TOOLS = ('rg-n', 'rg-l', 'git-grep', 'git-grep-l', 'zoekt', 'codecite-search', 'codecite-grep',
+         'codecite-def', 'codegraph-query', 'codegraph-explore', 'semble', 'codanna', 'probe',
+         'ck')
 GREP_TOOLS = ('rg-n', 'rg-l', 'git-grep')
 CODECITE_TOOLS = ('codecite-search', 'codecite-grep', 'codecite-def')
 STATES = ('warm', 'hot', 'cold')
@@ -65,10 +67,12 @@ def calls_path(out, repo):
     return Path(out) / f'calls-{repo}.jsonl'
 
 
-def replace_calls(out, repo, states, rows):
-    """Write one repository's calls: `rows` for `states`, keeping its rows of other states."""
+def replace_calls(out, repo, states, rows, tools=None):
+    """Write one repository's calls: `rows` for `states` (and `tools`, if given), keeping its
+    rows of other states and other tools."""
     path = calls_path(out, repo)
-    kept = [r for r in read_jsonl(path) if r['state'] not in set(states)]
+    kept = [r for r in read_jsonl(path) if r['state'] not in set(states)
+            or (tools is not None and r['tool'] not in set(tools))]
     order = {s: i for i, s in enumerate(STATES)}
     merged = sorted(kept + list(rows), key=lambda r: order.get(r['state'], len(order)))
     write_jsonl(path, merged)
@@ -110,25 +114,93 @@ def fmt_ms(value):
     return '—' if value is None else f'{value:.1f}'
 
 
+def answered(call):
+    """A call that answered: a failed call (recorded with `error`) has no latency to report."""
+    return not call.get('error')
+
+
 def p50_of(calls, tool, state, cls=None):
     ms = [c['ms'] for c in calls if c['tool'] == tool and c['state'] == state
-          and (cls is None or c['class'] == cls)]
+          and (cls is None or c['class'] == cls) and answered(c)]
     return p50(ms) if ms else None
 
 
+def scored(calls):
+    """Whether these calls were scored for the right answer (#427 on); older ones were not."""
+    return any('right' in c for c in calls)
+
+
+def right_share(calls):
+    """The share of calls whose first ten files held an answer, or None when none was scored."""
+    marked = [c['right'] for c in calls if 'right' in c]
+    return sum(marked) / len(marked) if marked else None
+
+
+def fmt_share(value):
+    return '—' if value is None else f'{value:.0%}'
+
+
 def headline_table(mine):
-    lines = ['| tool | state | calls | p50 ms | p95 ms | median bytes |',
-             '| --- | --- | ---: | ---: | ---: | ---: |']
+    """Per (state, tool): calls, latency, output size and, once scored, the share right and
+    the failures."""
+    marks = scored(mine)
+    extra = ' right | failed |' if marks else ''
+    lines = ['| tool | state | calls | p50 ms | p95 ms | median bytes |' + extra,
+             '| --- | --- | ---: | ---: | ---: | ---: |' + (' ---: | ---: |' if marks else '')]
     for state in STATES:
         for tool in TOOLS:
             rows = [c for c in mine if c['tool'] == tool and c['state'] == state]
             if not rows:
                 continue
-            ms = [c['ms'] for c in rows]
+            ms = [c['ms'] for c in rows if answered(c)]
             size = statistics.median(c['bytes'] for c in rows)
-            lines.append(f'| {tool} | {state} | {len(rows)} | {fmt_ms(p50(ms))} | '
-                         f'{fmt_ms(p95(ms))} | {size:g} |')
+            line = (f'| {tool} | {state} | {len(rows)} | {fmt_ms(p50(ms) if ms else None)} | '
+                    f'{fmt_ms(p95(ms) if ms else None)} | {size:g} |')
+            if marks:
+                failed = sum(not answered(c) for c in rows)
+                line += f' {fmt_share(right_share(rows))} | {failed} |'
+            lines.append(line)
     return lines
+
+
+def right_table(mine):
+    """The share of calls right per question class and tool, over every state."""
+    tools = [t for t in TOOLS if any(c['tool'] == t for c in mine)]
+    lines = ['| class | ' + ' | '.join(tools) + ' |',
+             '| --- | ' + ' | '.join('---:' for _ in tools) + ' |']
+    for cls in CLASSES:
+        cells = [right_share([c for c in mine if c['tool'] == t and c['class'] == cls])
+                 for t in tools]
+        if all(cell is None for cell in cells):
+            continue
+        lines.append(f'| {cls} | ' + ' | '.join(fmt_share(c) for c in cells) + ' |')
+    return lines
+
+
+def index_table(index, repo):
+    """Each tool's index of one repository: wall and CPU seconds, peak RSS and size on disk."""
+    entry = index.get(repo) or {}
+    if not entry:
+        return []
+    lines = ['| tool | seconds | CPU seconds | peak RSS MB | size MB |',
+             '| --- | ---: | ---: | ---: | ---: |']
+    for tool in TOOLS:
+        row = entry.get(tool)
+        if not row:
+            continue
+        if row.get('error'):
+            lines.append(f"| {tool} | failed: {row['error'][:60]} | | | |")
+            continue
+        size = row.get('bytes')
+        lines.append(f"| {tool} | {row['seconds']:g} | {row['cpu_seconds']:g} | "
+                     f"{row['peak_rss_kb'] / 1024:,.0f} | "
+                     f"{'—' if size is None else f'{size / 1e6:,.1f}'} |")
+    return lines
+
+
+def read_index(out):
+    path = Path(out) / 'index.json'
+    return json.loads(path.read_text()) if path.exists() else {}
 
 
 def class_table(mine):
@@ -167,15 +239,21 @@ def grep_wins(mine):
     return wins
 
 
-def summarize_calls(calls):
-    """Markdown: per repository, a tool x state table, a per-class p50 table for each large
-    repository, then where a grep tool beats codecite."""
+def summarize_calls(calls, index=None):
+    """Markdown: per repository, a tool x state table, the share right per class once scored,
+    each tool's index cost, a per-class p50 table for each large repository, then where a grep
+    tool beats codecite."""
     timed_calls = [c for c in calls if c['round'] > 0]
     repos = sorted({c['repo'] for c in timed_calls}, key=repo_key)
     lines = []
     for repo in repos:
         mine = [c for c in timed_calls if c['repo'] == repo]
         lines += [f'## {repo}', '', *headline_table(mine)]
+        if scored(mine):
+            lines += ['', '### Share right by question class', '', *right_table(mine)]
+        cost = index_table(index or {}, repo)
+        if cost:
+            lines += ['', '### Index', '', *cost]
         if repo in LARGE_REPOS:
             lines += ['', '### p50 ms by question class', '', *class_table(mine)]
         wins = grep_wins(mine)
@@ -191,5 +269,5 @@ SUMMARY_HEADER = ('# cli-vs-rg results\n\nGenerated by `uv run cli-vs-rg summari
 
 def write_summary(out):
     path = Path(out) / 'summary.md'
-    path.write_text(SUMMARY_HEADER + summarize_calls(read_calls(out)))
+    path.write_text(SUMMARY_HEADER + summarize_calls(read_calls(out), read_index(out)))
     return path

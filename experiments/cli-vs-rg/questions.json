@@ -1,5 +1,5 @@
 {
-  "description": "Frozen one-token questions for #335. keycloak, kubernetes and linux copy the one-token exact-symbol, ambiguous-symbol, rare-term, broad-term and miss labels of experiments/fts-tuning/queries.json at the commits of experiments/fts-tuning/corpora.toml. The history repositories are hand-picked from their pinned trees (evals/history/<repo>/manifest.toml) and checked by bench.py validate.",
+  "description": "Frozen one-token questions for #335. keycloak, kubernetes and linux copy the one-token exact-symbol, ambiguous-symbol, rare-term, broad-term and miss labels of experiments/fts-tuning/queries.json at the commits of experiments/fts-tuning/corpora.toml. The history repositories are hand-picked from their pinned trees (evals/history/<repo>/manifest.toml) and checked by bench.py validate. Each one-token question's answer is in labels.json (`cli-vs-rg label`). natural-language names multi-word questions by id from a set experiments/side-by-side loads, with that set's answers and side-by-side's keywords: five evals/describe questions per history repository, drawn with random.Random('cli-vs-rg/natural-language/<repo>') from its sorted ids, and every retrieval-generalization plain-English case on keycloak and linux (kubernetes has none).",
   "repos": {
     "blind-peer-review": {
       "source": "history",
@@ -40,7 +40,17 @@
           "text": "zqxvorbitalfernglyph",
           "class": "miss"
         }
-      ]
+      ],
+      "natural-language": {
+        "set": "describe",
+        "ids": [
+          "blind-peer-review-d11",
+          "blind-peer-review-d13",
+          "blind-peer-review-d18",
+          "blind-peer-review-d21",
+          "blind-peer-review-d34"
+        ]
+      }
     },
     "codecite": {
       "source": "history",
@@ -81,7 +91,17 @@
           "text": "zqxvorbitalfernglyph",
           "class": "miss"
         }
-      ]
+      ],
+      "natural-language": {
+        "set": "describe",
+        "ids": [
+          "codecite-d08",
+          "codecite-d14",
+          "codecite-d16",
+          "codecite-d31",
+          "codecite-d36"
+        ]
+      }
     },
     "identity-model": {
       "source": "history",
@@ -122,7 +142,17 @@
           "text": "zqxvorbitalfernglyph",
           "class": "miss"
         }
-      ]
+      ],
+      "natural-language": {
+        "set": "describe",
+        "ids": [
+          "identity-model-d08",
+          "identity-model-d12",
+          "identity-model-d32",
+          "identity-model-d38",
+          "identity-model-d40"
+        ]
+      }
     },
     "identity-stack": {
       "source": "history",
@@ -163,7 +193,17 @@
           "text": "zqxvorbitalfernglyph",
           "class": "miss"
         }
-      ]
+      ],
+      "natural-language": {
+        "set": "describe",
+        "ids": [
+          "identity-stack-d24",
+          "identity-stack-d25",
+          "identity-stack-d34",
+          "identity-stack-d37",
+          "identity-stack-d40"
+        ]
+      }
     },
     "terraform-provider-descope": {
       "source": "history",
@@ -204,7 +244,17 @@
           "text": "zqxvorbitalfernglyph",
           "class": "miss"
         }
-      ]
+      ],
+      "natural-language": {
+        "set": "describe",
+        "ids": [
+          "terraform-provider-descope-d10",
+          "terraform-provider-descope-d11",
+          "terraform-provider-descope-d23",
+          "terraform-provider-descope-d38",
+          "terraform-provider-descope-d39"
+        ]
+      }
     },
     "keycloak": {
       "source": "local",
@@ -260,7 +310,14 @@
           "text": "token",
           "class": "broad-term"
         }
-      ]
+      ],
+      "natural-language": {
+        "set": "generic-plain",
+        "ids": [
+          "keycloak-f255-kc-token-behaviour",
+          "keycloak-f255-kc-user-behaviour"
+        ]
+      }
     },
     "kubernetes": {
       "source": "local",
@@ -367,7 +424,16 @@
           "text": "memory",
           "class": "broad-term"
         }
-      ]
+      ],
+      "natural-language": {
+        "set": "generic-plain",
+        "ids": [
+          "linux-behaviour-0",
+          "linux-behaviour-3",
+          "linux-f255-linux-read-behaviour",
+          "linux-f255-linux-tcp-behaviour"
+        ]
+      }
     }
   }
 }
