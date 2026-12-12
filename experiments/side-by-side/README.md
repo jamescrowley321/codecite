@@ -1,0 +1,180 @@
+# Side by side: one question, every code-search tool (#440)
+
+The same labelled question goes to codecite and to the code-search tools an
+agent could use instead, each through its own CLI, and each is scored on
+whether it found the right file, with its warm time and output size beside
+it. It answers gaps 1 and 2 of the benchmark audit
+(`experiments/benchmark-audit/README.md`, #421): codecite was judged mostly
+against `rg` on speed and a word-count `git grep` on quality.
+
+Two products: `results/scorecard.md`, the numbers, and
+`results/transcripts.md`, a few questions with each tool's exact command and
+the first lines it printed. `docs` puts both, shortened, into
+`docs/how-it-works.md`.
+
+## Questions
+
+Only labels other benchmarks already froze (`src/side_by_side/questions.py`):
+
+| set | questions | repositories | answer |
+| --- | ---: | --- | --- |
+| history | 206 | the five small ones, at `evals/history/` pins | any file the PR changed |
+| describe | 200 | the same, same pins | the file that holds the behaviour |
+| generic-symbol | 50 | Linux, Keycloak, Django, ripgrep, Excalidraw | the defining file |
+| generic-plain | 21 | the same | the file that holds the behaviour |
+
+The two generic sets come from `experiments/retrieval-generalization/cases.json`:
+its scored cases with an answer, `exact` and `qualified` names and one-word
+`term`s in generic-symbol, `behaviour` in generic-plain. Its `path` cases (a
+path filter not every tool takes) and `no-result` cases are left out.
+
+## Tools
+
+Each runs at the work tree's root, at its defaults, with its default output,
+capped at ten results where it has a cap (`src/side_by_side/tools.py`):
+
+| tool | command | takes |
+| --- | --- | --- |
+| `codecite-search` | `codecite search --limit 10 -- <corpus> "<question>"` | the question |
+| `codecite-def` | `codecite def -- <corpus> <symbol>` | symbol questions only |
+| `rg-l` | `rg -l -i -F -e <kw> ...` (`-w`, case-sensitive, for a symbol) | keywords |
+| `git-grep-l` | `git grep -l -i -F -e <kw> ...` (likewise) | keywords |
+| `zoekt` | `zoekt -index_dir <dir> -l 'case:no ("kw" or ...)'` (no cap: first ten scored) | keywords |
+| `codegraph-query` | `codegraph query "<question>" -p . -l 10` | the question |
+| `codegraph-explore` | `codegraph explore "<question>" -p . --max-files 10` | the question |
+| `semble` | `semble search -k 10 --content all -- "<question>" .` | the question |
+| `codanna` | `codanna mcp semantic_search_with_context --args '{"query": ..., "limit": 10}'` | the question |
+| `probe` | `probe search --max-results 10 -- "<question>" .` | the question |
+| `ck` | `ck --hybrid --topk 10 --jsonl -- "<question>" .` | the question |
+
+Deviations from a tool's bare defaults, each for a stated reason: Semble
+searches `--content all` because the answers include docs and config (its
+default is code only); ck prints `--jsonl`, the output its help recommends
+for agents, because its default text output is coloured even into a pipe;
+codecite names its corpus explicitly so a question whose first word is a
+corpus name stays a question. Probe runs in its own systemd user scope capped
+at 8 GiB of RAM and no swap: uncapped, one plain-English question took it to
+24 GB before the kernel killed it; capped, it is killed at the cap and scored
+as a failure. Its times include `systemd-run`'s start. `rg -l` and `git grep -l` do not rank: their
+ten are the first ten they print (rg's order varies run to run, git grep's is
+path order), and `listed` in the scorecard says how often an answer was
+anywhere in their whole list.
+
+Versions are in `results/versions.json`. Installed for this run, user-local:
+zoekt with `go install github.com/sourcegraph/zoekt/cmd/{zoekt,zoekt-index}@latest`
+(the module version is recorded, no ctags), Probe 0.6.0 with
+`cargo install --locked probe-code@0.6.0` (it needs the system OpenSSL, so
+build with Homebrew off `PATH`), and ck 0.8.1 from its release tarball: its
+bundled ONNX runtime needs glibc 2.38, newer than Ubuntu 22.04's 2.35, so the
+binary was patched with `patchelf` to Homebrew's glibc 2.39 and installed as
+`~/.local/bin/ck`; `cargo install ck-search` fails at link for the same
+reason. CodeGraph, Semble and Codanna were already installed.
+
+## Keywords for grep-like tools
+
+`rg`, `git grep` and zoekt can't take a plain-English question. Each question
+is turned once into the keywords an agent would most likely grep for, by a
+fixed rule (`src/side_by_side/keywords.py`), and the result is committed as
+`keywords.json` so it can be read and argued with:
+
+1. A question that is one symbol (`vfs_read`, `Flag.name_long`) gives its
+   parts, split at `.` and `::`, matched as case-sensitive whole words. A
+   one-word question labelled a term, not a name (`preadv2`), follows rule 2.
+2. Otherwise, at most three keywords, matched case-insensitively as
+   substrings, any of them (OR):
+   1. code-like tokens first, in the order they appear: anything in
+      backticks, and any word with `_`, an inner capital, `::`, a dot between
+      letters, a `/` or a leading `--`. A path gives its last part, a
+      qualified name its last part unless it is a file name, `--flag` loses
+      its dashes;
+   2. then the remaining words of four letters or more that are not stop
+      words, longest first, each cut to a prefix both its forms share
+      (`lenses` greps as `lens`, `binaries` as `binar`); a word whose form is
+      already picked is skipped.
+
+   A conventional-commit prefix (`feat(scope):`) drops its type and keeps its
+   scope as a word.
+
+`uv run side-by-side keywords` rewrites `keywords.json`; a test fails when
+it and the rule disagree. The rule is not tuned to the answers: it never
+reads them.
+
+## Scoring and timing
+
+A question's rank is the position, from 1, of the first answer file in the
+first ten distinct files a tool printed. Recall@1, Recall@10 and MRR are
+over every question the tool took. A call that crashed or exited with an
+error scores as a miss and counts as a failure;
+a tool that can't be installed or can't index is listed as not run.
+
+Every (question, tool) runs once, untimed, as round 0: that call is scored
+and keeps its command, its files and its first lines. Then a fixed-seed
+sample of up to 20 questions per set and repository (`--timed-questions`) is
+timed over `--rounds` (default 2) warm rounds: a new process per call, the
+page cache loaded, process start included, the order shuffled with a fixed
+seed. Before each repository the run waits for a quiet machine (no `rustc`
+or `cargo`, 1-minute load under 3 for 3 minutes; `quiet.py`, from
+cli-vs-rg).
+
+## Cost
+
+There is no time cap: every tool indexes and answers to completion, however
+long it takes (`--index-timeout` and `--call-timeout` exist for a quick run,
+off by default). What a tool costs is part of the result:
+
+- **Index**, built from scratch (`--fresh`, the default, deletes each tool's
+  index first): wall time, CPU time (user plus system of the tool and every
+  process it waited for), peak RSS, and the index's size on disk. In
+  `results/index.json`.
+- **Per call**: wall ms, CPU ms and peak RSS, in every row of the calls
+  files.
+
+Both come from `wait4`, so peak RSS is that of the largest single process
+(CodeGraph's Node, Semble's Python), not the sum of a tool's processes.
+Sizes on disk: codecite's database with its WAL, zoekt's shards,
+`.codegraph/`, Codanna's `.codanna/index` (not the embedding model it
+downloads), `.ck/`, and Semble's cache directory (`XDG_CACHE_HOME` is pointed
+at the run directory per repository; its model stays in the user's Hugging
+Face cache). `scorecard.md` has a cost table per repository, and `docs` puts
+the large repositories' costs on the page beside recall.
+
+ck's hybrid search reads the question as a regex as well, so a question with
+a bracketed range such as `[TFCENV-1]` makes it exit with "invalid character
+class range"; that counts as its failure.
+
+These are not the history benchmark's numbers: `codecite-bench` reads 50
+results and scores the first ten distinct files; here codecite prints ten
+results, which may hold fewer than ten files, as an agent calling the CLI
+would see.
+
+## Rerun
+
+```sh
+cargo build --release --locked -p codecite
+cd experiments/side-by-side
+uv run side-by-side run --detach            # the five small repositories
+uv run side-by-side run --large --detach    # Linux, Keycloak, Django, ripgrep, Excalidraw
+uv run side-by-side score                   # results/scorecard.md
+uv run side-by-side transcripts             # results/transcripts.md
+uv run side-by-side docs                    # docs/how-it-works.md's block
+uv run pytest && uv run ruff check
+```
+
+`--repo`, `--tool` and `--set` (each repeatable) run a subset; the tools run
+replace their own rows in a repository's calls file and every other tool's
+rows stay (`--set` with a subset of sets drops the other sets' rows of those
+tools). The run directory defaults to
+`$XDG_CACHE_HOME/side-by-side`: private work trees at each pin (sharing the
+objects of `~/.cache/codecite/history/<repo>` or `~/repos/<repo>`, else
+cloned), codecite's data home, CodeGraph's HOME and zoekt's shards. Tools
+that index into the tree (CodeGraph, Codanna, ck) have their directories
+added to the tree's `.git/info/exclude`, and codecite indexes last, so no
+tool searches another's index.
+
+`tools.py` holds only the adapters (command line, environment, index steps,
+output parser), so other harnesses can import it: #427 (cli-vs-rg) and #423
+(codecite-bench engines).
+
+## Results
+
+See `results/scorecard.md` and `results/transcripts.md`.

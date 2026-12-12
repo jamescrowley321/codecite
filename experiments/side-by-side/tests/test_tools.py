@@ -1,0 +1,152 @@
+"""Each adapter's command line, and its parser on output captured from the real tool (the
+samples are one run each at blind-peer-review's pin, with the run directory renamed /run)."""
+
+from pathlib import Path
+
+import pytest
+
+from side_by_side import tools
+
+SAMPLES = Path(__file__).parent / 'samples'
+TREE = Path('/run/trees/blind-peer-review')
+PROGRAMS = {p: f'/bin/{p}' for p in tools.PROGRAMS}
+CTX = tools.Context(tree=TREE, corpus='blind-peer-review', run=Path('/run'), programs=PROGRAMS)
+PLAIN = tools.Query(text='how are review lenses chosen for a diff',
+                    keywords=('lens', 'review', 'chosen'))
+SYMBOL = tools.Query(text='lensName', keywords=('lensName',), symbol='lensName')
+
+
+def parse(name):
+    return tools.ADAPTERS[name].parse((SAMPLES / f'{name}.txt').read_text(), TREE)
+
+
+def test_codecite_search_parses_citations_with_line_ranges():
+    hits = parse('codecite-search')
+    assert len(hits) == 10
+    assert hits[0] == tools.Hit('docs/security-hardening.md', 68, 87)
+    assert tools.Hit('scripts/run-local.mjs', 90, None) in hits
+
+
+def test_codecite_def_parses_its_one_definition():
+    assert parse('codecite-def') == [tools.Hit('evals/lib/lenses.mjs', 19, None)]
+
+
+@pytest.mark.parametrize('name, first, count', [
+    ('rg-l', 'examples/caller-workflow.yml', 141),
+    ('git-grep-l', '.claude-plugin/marketplace.json', 152),
+    ('zoekt', 'action.yml', 152),
+])
+def test_file_lists_parse_one_path_per_line(name, first, count):
+    hits = parse(name)
+    assert hits[0] == tools.Hit(first)
+    assert len(hits) == count
+
+
+def test_codegraph_query_parses_locations():
+    hits = parse('codegraph-query')
+    assert hits[0] == tools.Hit('scripts/run-local.mjs', 90)
+    assert len(hits) == 10
+
+
+def test_codegraph_explore_parses_file_blocks_and_their_numbered_lines():
+    hits = parse('codegraph-explore')
+    assert [h.path for h in hits][:3] == ['scripts/run-local.mjs', 'evals/lib/harness.mjs',
+                                          'evals/lib/lenses.mjs']
+    assert hits[0].start == 54 and hits[0].end >= 90
+
+
+def test_semble_parses_json_after_warnings():
+    hits = parse('semble')
+    assert len(hits) == 10
+    assert all(h.start and h.end for h in hits)
+    out = 'WARNING: Language diff not found\n' + (SAMPLES / 'semble.txt').read_text()
+    assert tools.ADAPTERS['semble'].parse(out, TREE) == hits
+
+
+def test_codanna_parses_numbered_results():
+    hits = parse('codanna')
+    assert len(hits) == 10
+    assert hits[0].path == 'evals/lib/fixtures.mjs'
+    assert hits[1] == tools.Hit('evals/lib/lenses.mjs', 37, 39)
+
+
+def test_probe_parses_file_and_lines_blocks():
+    hits = parse('probe')
+    assert hits[0] == tools.Hit('lenses/policy.md', 1, 10)
+    assert all(not h.path.startswith('./') for h in hits)
+
+
+def test_ck_parses_jsonl_with_absolute_paths():
+    hits = parse('ck')
+    assert len(hits) == 10
+    assert hits[0].path == 'adapters/cursor/blind-peer-review.mdc'
+    assert hits[0].start == 1
+
+
+def test_files_keeps_first_occurrence_order_and_caps():
+    hits = [tools.Hit('a'), tools.Hit('b', 1), tools.Hit('a', 3), tools.Hit('c')]
+    assert tools.files(hits) == ['a', 'b', 'c']
+    assert tools.files(hits, top=2) == ['a', 'b']
+
+
+@pytest.mark.parametrize('raw, want', [
+    ('./x/y.rs', 'x/y.rs'), ('/run/trees/blind-peer-review/x.rs', 'x.rs'), ('x.rs', 'x.rs'),
+    ('/elsewhere/x.rs', '/elsewhere/x.rs'),
+])
+def test_relative(raw, want):
+    assert tools.relative(raw, TREE) == want
+
+
+def test_text_tools_get_the_question_and_a_cap_of_ten():
+    for name in ('codecite-search', 'codegraph-query', 'codegraph-explore', 'semble', 'probe',
+                 'ck'):
+        cmd = tools.ADAPTERS[name].argv(PLAIN, CTX)
+        assert PLAIN.text in cmd, name
+        assert '10' in cmd, name
+    assert '"limit": 10' in tools.ADAPTERS['codanna'].argv(PLAIN, CTX)[-1]
+
+
+def test_codecite_search_names_the_corpus_after_a_double_dash():
+    cmd = tools.ADAPTERS['codecite-search'].argv(
+        tools.Query(text='-x codecite index'), CTX)
+    assert cmd[-3:] == ['--', 'blind-peer-review', '-x codecite index']
+
+
+def test_codecite_def_takes_only_symbols():
+    assert tools.ADAPTERS['codecite-def'].argv(PLAIN, CTX) is None
+    assert tools.ADAPTERS['codecite-def'].argv(SYMBOL, CTX)[-1] == 'lensName'
+
+
+def test_grep_tools_take_keywords_case_insensitive_or_symbols_as_words():
+    rg = tools.ADAPTERS['rg-l'].argv(PLAIN, CTX)
+    assert rg == ['/bin/rg', '-l', '-i', '-F', '-e', 'lens', '-e', 'review', '-e', 'chosen']
+    assert tools.ADAPTERS['rg-l'].argv(SYMBOL, CTX)[2] == '-w'
+    gg = tools.ADAPTERS['git-grep-l'].argv(SYMBOL, CTX)
+    assert gg == ['/bin/git', 'grep', '-l', '-w', '-F', '-e', 'lensName']
+    assert tools.ADAPTERS['rg-l'].argv(tools.Query(text='x'), CTX) is None
+
+
+def test_zoekt_query_ors_escaped_keywords():
+    assert tools.Zoekt.query(PLAIN) == 'case:no ("lens" or "review" or "chosen")'
+    assert tools.Zoekt.query(tools.Query('a.b', ('a.b',), 'a.b')) == 'case:yes ("a\\.b")'
+
+
+def test_clean_exits():
+    assert tools.ADAPTERS['rg-l'].clean(1, '')
+    assert not tools.ADAPTERS['codecite-search'].clean(1, '')
+    assert tools.ADAPTERS['codecite-def'].clean(1, 'Error: the corpus defines no symbol `x`')
+    assert not tools.ADAPTERS['codecite-def'].clean(1, 'Error: no corpus')
+
+
+def test_codanna_skips_init_when_configured(tmp_path):
+    ctx = tools.Context(tree=tmp_path, corpus='t', run=tmp_path, programs=PROGRAMS)
+    assert len(tools.ADAPTERS['codanna'].index_argv(ctx)) == 2
+    (tmp_path / '.codanna').mkdir()
+    (tmp_path / '.codanna' / 'settings.toml').write_text('')
+    assert tools.ADAPTERS['codanna'].index_argv(ctx) == [['/bin/codanna', 'index', '.']]
+
+
+def test_missing_program_raises_key_error():
+    ctx = tools.Context(tree=TREE, corpus='c', run=Path('/run'), programs={})
+    with pytest.raises(KeyError):
+        tools.ADAPTERS['ck'].argv(PLAIN, ctx)

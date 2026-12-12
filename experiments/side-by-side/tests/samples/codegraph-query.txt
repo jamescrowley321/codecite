@@ -1,0 +1,41 @@
+
+Search Results for "how are review lenses chosen for a diff":
+
+constant    lenses
+  scripts/run-local.mjs:90
+  = lensOverride ?? DEFAULT_LENSES
+
+variable    diff
+  scripts/run-local.mjs:94
+
+function    lensManifest
+  evals/lib/lenses.mjs:37
+  ()
+
+function    byteMarker
+  evals/lib/pi-diff.mjs:20
+  (maxBytes)
+
+function    truncateDiffByLines
+  evals/lib/pi-diff.mjs:63
+  (diff, maxLines)
+
+function    lineMarker
+  evals/lib/pi-diff.mjs:23
+  (maxLines, remaining)
+
+function    truncateDiff
+  evals/lib/pi-diff.mjs:77
+  (diff, maxLines, maxBytes)
+
+function    truncateDiffByBytes
+  evals/lib/pi-diff.mjs:30
+  (diff, maxBytes)
+
+function    renderGetPrDiff
+  evals/lib/pi-diff.mjs:109
+  (pullNumber, text)
+
+file        lenses.mjs
+  evals/lib/lenses.mjs:1
+

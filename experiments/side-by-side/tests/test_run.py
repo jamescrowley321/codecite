@@ -1,0 +1,87 @@
+"""Runner pieces that need no tools: the memory cap, the timed sample, merged calls."""
+
+import json
+from pathlib import Path
+
+from side_by_side import run, tools
+from side_by_side.questions import Question
+
+
+def test_capped_wraps_only_when_asked(monkeypatch):
+    monkeypatch.setattr(run.shutil, 'which', lambda _n: '/usr/bin/systemd-run')
+    assert run.capped(['probe', 'x'], None) == ['probe', 'x']
+    cmd = run.capped(['probe', 'x'], 8 << 30)
+    assert cmd[:4] == ['/usr/bin/systemd-run', '--user', '--scope', '--quiet']
+    assert f'MemoryMax={8 << 30}' in cmd and cmd[-2:] == ['probe', 'x']
+    monkeypatch.setattr(run.shutil, 'which', lambda _n: None)
+    assert run.capped(['probe'], 1) == ['probe']
+
+
+def test_timed_subset_is_per_set_and_stable():
+    qs = [Question('history', 'r', f'h{i}', 'c', 't', ('a',)) for i in range(30)] + \
+        [Question('describe', 'r', f'd{i}', 'c', 't', ('a',)) for i in range(5)]
+    got = run.timed_subset(qs, 20)
+    assert len(got) == 25 and got == run.timed_subset(qs, 20)
+    assert run.timed_subset(qs, None) == {q.id for q in qs}
+
+
+class Echo(tools.Adapter):
+    name, program = 'echo', 'echo'
+
+    def argv(self, query, ctx):
+        return [ctx.program('echo'), 'a.py']
+
+
+def test_measure_repo_replaces_only_its_tools_rows(tmp_path, monkeypatch):
+    monkeypatch.setitem(tools.ADAPTERS, 'echo', Echo())
+    out = tmp_path / 'out'
+    out.mkdir()
+    old = [dict(repo='r', id='q', tool='other', round=0), dict(repo='r', id='q', tool='echo',
+                                                                round=0, files=['old'])]
+    (out / 'calls-r.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in old))
+    ctx = tools.Context(tree=tmp_path, corpus='r', run=tmp_path,
+                        programs=dict(echo='/bin/echo'))
+    q = Question('describe', 'r', 'q', 'describe', 'text', ('a.py',))
+    run.measure_repo(ctx, [q], ['echo'], 1, {}, out)
+    rows = [json.loads(line) for line in (out / 'calls-r.jsonl').read_text().splitlines()]
+    assert [r['tool'] for r in rows].count('other') == 1
+    echo = [r for r in rows if r['tool'] == 'echo']
+    assert len(echo) == 2 and echo[0]['files'] == ['a.py'] and echo[0]['command'] == 'echo a.py'
+    meta = json.loads((out / 'metadata.json').read_text())['r']
+    assert meta['tools'] == {'echo': None} and Path(out / 'metadata.json').exists()
+
+
+def test_measured_reports_exit_output_cpu_and_rss(tmp_path):
+    got = run.measured(['sh', '-c', 'echo hi; echo err >&2; exit 3'], tmp_path, None)
+    assert (got.returncode, got.stdout, got.stderr) == (3, b'hi\n', b'err\n')
+    assert got.ms > 0 and got.cpu_ms >= 0 and got.rss_kb > 0 and not got.timed_out
+
+
+def test_measured_kills_past_its_timeout(tmp_path):
+    got = run.measured(['sleep', '5'], tmp_path, None, timeout=0.2)
+    assert got.timed_out and got.returncode == -9 and got.ms < 4000
+
+
+def test_disk_bytes_and_remove_index(tmp_path):
+    tree, rundir = tmp_path / 'tree', tmp_path / 'run'
+    (tree / '.ck').mkdir(parents=True)
+    (tree / '.ck' / 'x').write_bytes(b'a' * 10000)
+    rundir.mkdir()
+    ctx = tools.Context(tree=tree, corpus='tree', run=rundir, programs={})
+    ck = tools.ADAPTERS['ck']
+    assert run.disk_bytes(ck.index_paths(ctx)) >= 10000
+    assert run.disk_bytes([tmp_path / 'missing']) is None
+    run.remove_index(ctx, ck)
+    assert not (tree / '.ck').exists()
+
+
+def test_remove_index_refuses_paths_outside(tmp_path):
+    class Bad(tools.Adapter):
+        def index_paths(self, ctx):
+            return [tmp_path.parent]
+    ctx = tools.Context(tree=tmp_path / 't', corpus='t', run=tmp_path / 'r', programs={})
+    try:
+        run.remove_index(ctx, Bad())
+    except run.RunError:
+        return
+    raise AssertionError('removed a path outside the tree and run directory')
