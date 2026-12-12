@@ -398,6 +398,24 @@ $ ck --hybrid --topk 10 --jsonl -- 'How do we police the labelled fixture data s
 
 <!-- side-by-side:end -->
 
+### When the repository changes
+
+An agent or an engineer changes the tree while they work, so the comparison
+that matters day to day is not the first index but what each tool does with a
+change. The deltas benchmark replays real later commits from each pin, then
+uncommitted edits (add a function, rename a symbol, delete a file, move a
+file), and after each one asks every tool about the symbols that changed:
+before the tool's update and after it. It records what the update cost, how
+often each tool found the new or moved code (fresh hit), how often it still
+returned a file that no longer holds the symbol or no longer exists (stale
+hit), whether it said its index was stale, and its search time after the
+changes against a fresh index. `rg` and `git grep` read the tree on every
+call, so they are always fresh and are the baseline. The harness and the
+derived questions are in `experiments/deltas/`.
+
+<!-- deltas:begin -->
+<!-- deltas:end -->
+
 ### Speed against rg, git grep and CodeGraph
 
 Speed is the supporting part of the comparison: what one lookup costs,
