@@ -8,7 +8,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from cli_vs_rg.mcp import McpError
+from search_speed.mcp import McpError
 
 
 def free_port():

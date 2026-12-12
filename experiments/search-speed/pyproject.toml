@@ -1,5 +1,5 @@
 [project]
-name = "cli-vs-rg"
+name = "search-speed"
 version = "0"
 description = "What one lookup costs an agent with codecite and each code-search tool it might reach for, and whether it is right (#335, #427)"
 requires-python = ">=3.13"
@@ -18,7 +18,7 @@ dependencies = [
 side-by-side = { path = "../side-by-side", editable = true }
 
 [project.scripts]
-cli-vs-rg = "cli_vs_rg.cli:main"
+search-speed = "search_speed.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.11,<0.13"]

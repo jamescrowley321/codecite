@@ -3,7 +3,7 @@ revision = 3
 requires-python = ">=3.13"
 
 [[package]]
-name = "cli-vs-rg"
+name = "search-speed"
 version = "0"
 source = { editable = "." }
 dependencies = [

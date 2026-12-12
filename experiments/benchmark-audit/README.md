@@ -22,7 +22,7 @@ speed it mostly is. On quality it is judged mainly against a word-count
 | A/B agent eval (`evals/inspect/`, `evals/tasks/`) | Pass rate on hidden tests, tool use, tokens, wall time, 95% bootstrap intervals | Baseline arm (Claude Code with its own Grep, Glob, Read, Bash); optional CodeGraph arm (`-T arms=tools`), reported, never gated | 12 tasks: 3 hand-built identity tasks, `house-rules` at three corpus sizes, `spec-questions` (59 questions), 7 replays of the owner's PRs. Claude Code on Haiku, Sonnet, Opus; 5 epochs quick, 10 full | CI on the `eval` label, or by hand; at most 6 runs a day | 5 runs per arm per cell gives wide intervals. In the agent-channels run (#414) Sonnet and Opus never called codecite in any arm (0 of 15 each), so their pass rates measure adoption, not retrieval. Every corpus is the owner's |
 | Agent channels (`feat/agent-channels`, `experiments/agent-channels/`) | Whether agents call codecite under five ways of telling them, and pass rate, tokens, time | Baseline, and codecite told by prompt, `AGENTS.md`, assist hook, plugin | 4 replay tasks, 3 models, 5 epochs: 300 runs | By hand | Same tasks and power as above |
 | CodeGraph adoption (`feat/codegraph-arm`, `experiments/codegraph-adoption/`) | Tool use, hook injection size, pass rate, tokens, time | CodeGraph 1.6.7 as installed, with and without its prompt hook; codecite with CodeGraph-style instructions | Same 4 replay tasks, 3 models, 5 epochs: 300 runs | By hand | "No arm moves pass rate in a way 5 epochs can show" (its own words); 9 of 120 starred intervals, none following tool use |
-| cli-vs-rg (`experiments/cli-vs-rg/`) | Latency p50/p95 cold, warm and hot (MCP over stdio); output bytes; index seconds and database bytes | `rg -n`, `rg -l`, `git grep`, `codegraph query`, `codegraph explore` (CodeGraph 1.6.0) and its MCP server | 3 large repositories (Linux C, Kubernetes Go, Keycloak Java; 9 to 10 questions each) and the 5 history ones (7 each): 57 single-token questions in 5 classes | By hand on one machine (Core Ultra 9 185H, 22 threads), quiet-wait; results feed `docs/how-it-works.md` | Latency only: no check that the fast answer is the right one. Single tokens only, no natural-language query. One machine. No indexed competitor, so a cold scan is set against an index. Hot measures BM25 only; MCP with embeddings never ran |
+| search-speed (`experiments/search-speed/`) | Latency p50/p95 cold, warm and hot (MCP over stdio); output bytes; index seconds and database bytes | `rg -n`, `rg -l`, `git grep`, `codegraph query`, `codegraph explore` (CodeGraph 1.6.0) and its MCP server | 3 large repositories (Linux C, Kubernetes Go, Keycloak Java; 9 to 10 questions each) and the 5 history ones (7 each): 57 single-token questions in 5 classes | By hand on one machine (Core Ultra 9 185H, 22 threads), quiet-wait; results feed `docs/how-it-works.md` | Latency only: no check that the fast answer is the right one. Single tokens only, no natural-language query. One machine. No indexed competitor, so a cold scan is set against an index. Hot measures BM25 only; MCP with embeddings never ran |
 | Change frequency, Probe, Semble, Codanna (#410, `experiments/change-frequency-prior/`) | Recall@10 and Recall@1 on the history benchmark; rough per-call time | Probe 0.6.0, Semble 0.9.0 (all files, code only), Codanna 0.18.0, Semble-style embedding fusion, co-change | The history benchmark's 206 queries | By hand, once | The strongest quality comparison codecite has, but run once, on the small repositories only, each tool at its defaults through its CLI. Probe's row on one repository measures a panic. Pooled Recall@10: codecite 0.74, Semble (all files) 0.67, popular 0.62, grep 0.49, Probe 0.41, Codanna 0.33 |
 | Hybrid embeddings spike (#411, `experiments/hybrid-embeddings/`) | Recall@10 of BM25, dense and RRF fusion at several weights | BM25 alone | History benchmark | By hand | Weight chosen on the benchmark it is reported on |
 | Spec retrieval (`experiments/spec-retrieval/`) | Recall@10 per class for embeddings, lexical variants, rewrites, rerankers, sparse expansion | BM25 | Retrieval benchmark's spec queries | By hand | Variants chosen on the reported set; simulated rewrites |
@@ -132,7 +132,7 @@ lost on every comparison with a paired sign test or bootstrap interval, and
 
 - **MCP with embeddings has never run.** #417's open question is a 250 to
   275 ms model load per CLI process. A long-lived `codecite mcp` loads the
-  model once, so the hot path may cost a few ms. cli-vs-rg's hot state
+  model once, so the hot path may cost a few ms. search-speed's hot state
   measures BM25 only. This one run could settle #417's speed question.
 - **Embedding index time at scale.** 1,373 s for identity-model's 9.9k chunks
   on a loaded machine; Linux has 1.37M chunks, about 140 times as many. #419 asks the
@@ -140,10 +140,10 @@ lost on every comparison with a paired sign test or bootstrap interval, and
 - **Incremental reindex after an edit.** fts-tuning measures fresh and no-op
   runs; nothing measures reindexing after a commit that touches a few files,
   which is what a git hook pays on every commit.
-- **No indexed competitor.** cli-vs-rg sets an index against scanners. zoekt
+- **No indexed competitor.** search-speed sets an index against scanners. zoekt
   is the fair opponent on large repositories cold and warm, for latency, for
   index time and for index size (codecite's Linux database is 2.4 GiB).
-- **Latency without correctness.** cli-vs-rg times calls but doesn't check
+- **Latency without correctness.** search-speed times calls but doesn't check
   whether the answer is in the output, so a fast wrong answer counts the same
   as a fast right one. Single-token questions also leave out the
   natural-language queries `search` exists for.
@@ -215,10 +215,10 @@ In priority order; none is filed.
 3. **feat(evals): replay the baseline agent's own searches through codecite.**
    From existing transcripts, take each Grep, Glob and Read intent and the file the agent then edited; score codecite, `rg` and the tools above on them. Deterministic, no model spend, the agent's real questions.
 4. **perf(bench): measure MCP search with embeddings, and embedding index time on a large repository.**
-   Add a hot hybrid state to cli-vs-rg and one embedding index run of Kubernetes or Keycloak. Settles #417's speed question and sizes #419.
+   Add a hot hybrid state to search-speed and one embedding index run of Kubernetes or Keycloak. Settles #417's speed question and sizes #419.
 5. **ci(bench): report won and lost queries with a paired test, and fail on a regression.**
    Extends #390: each comparison lists the queries that flipped and a sign-test p-value, and the job fails when a repository loses beyond it.
-6. **feat(bench): add zoekt to cli-vs-rg, with correctness and natural-language questions.**
+6. **feat(bench): add zoekt to search-speed, with correctness and natural-language questions.**
    Time zoekt cold, warm and as a server, record index time and size, check each call's output for the labelled answer, and add a class of multi-word questions.
 7. **feat(bench): score cited line ranges against PR diff hunks.**
    Line-level precision on the history benchmark, plus bytes read before the first right answer, for every engine.

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from cli_vs_rg import docs, results
+from search_speed import docs, results
 
 ROOT = Path(__file__).resolve().parents[3]
 RESULTS = Path(__file__).resolve().parents[1] / 'results'
@@ -54,7 +54,7 @@ def test_section_names_machine_date_versions_and_the_command():
     assert 'Test CPU 9000, 8 threads, 32 GB of memory, Linux 6.0' in text
     assert '2026-12-03' in text
     assert 'ripgrep 15.1.0' in text and 'git version 2.34.1' in text
-    assert 'uv run cli-vs-rg docs' in text
+    assert 'uv run search-speed docs' in text
 
 
 def test_definition_table_shows_large_repos_with_thousands_separators():
@@ -110,11 +110,11 @@ def test_splice_refuses_missing_or_repeated_markers(doc):
 
 
 def test_the_committed_page_matches_the_committed_results():
-    # A rerun that changes results/ without `cli-vs-rg docs` fails here.
+    # A rerun that changes results/ without `search-speed docs` fails here.
     page = (ROOT / 'docs/how-it-works.md').read_text()
     want = docs.splice(page, docs.section(results.read_calls(RESULTS),
                                           docs.read_meta(RESULTS)))
-    assert page == want, 'run `uv run cli-vs-rg docs` in experiments/cli-vs-rg'
+    assert page == want, 'run `uv run search-speed docs` in experiments/search-speed'
 
 
 def test_no_timed_calls_is_refused_rather_than_writing_empty_tables():

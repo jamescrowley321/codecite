@@ -23,7 +23,7 @@ from side_by_side import questions as side_questions
 from side_by_side import run as side_run
 from side_by_side import tools
 
-from cli_vs_rg import adapters, labels, mcp, quiet, results, webserver
+from search_speed import adapters, labels, mcp, quiet, results, webserver
 
 EXPERIMENT = Path(__file__).resolve().parents[2]
 REPO_ROOT = EXPERIMENT.parent.parent
@@ -57,10 +57,10 @@ class BenchError(Exception):
 
 # Tools.
 def default_run_dir():
-    """A per-user run directory: $XDG_CACHE_HOME/cli-vs-rg, else ~/.cache/cli-vs-rg."""
+    """A per-user run directory: $XDG_CACHE_HOME/search-speed, else ~/.cache/search-speed."""
     cache = os.environ.get('XDG_CACHE_HOME')
     base = Path(cache) if cache and Path(cache).is_absolute() else Path.home() / '.cache'
-    return base / 'cli-vs-rg'
+    return base / 'search-speed'
 
 
 def own_run_dir(path):
@@ -233,7 +233,7 @@ def repo_questions(data, repo, table=None, load=side_questions.load):
     for q in data['repos'][repo]['questions']:
         label = table.get(q['id'])
         if label is None:
-            raise BenchError(f"{q['id']} has no label; run `cli-vs-rg label`")
+            raise BenchError(f"{q['id']} has no label; run `search-speed label`")
         out.append(dict(q, rule=label['rule'], answers=label.get('answers'),
                         answer_files=label.get('files')))
     return out + natural_questions(data['repos'][repo], repo, load)

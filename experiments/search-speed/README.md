@@ -1,4 +1,4 @@
-# codecite against rg, git grep, zoekt and other code-search tools (#335, #427)
+# Search speed: what one lookup costs with each code-search tool (#335, #427)
 
 What one lookup costs an agent with each tool it might reach for, on small and
 large repositories, cold, warm and hot, and whether the answer it got back is
@@ -14,7 +14,7 @@ agent that shells out pays it on every call.
   `git grep -l`, zoekt, `codecite search --limit 10`, `codecite def`,
   `codegraph query -l 10`, `codegraph explore --max-files 10`, Semble,
   Codanna, Probe and ck (the table in `../side-by-side/README.md`).
-  `src/cli_vs_rg/adapters.py` adds the three tools side-by-side doesn't run,
+  `src/search_speed/adapters.py` adds the three tools side-by-side doesn't run,
   which print lines instead of files: `rg -n`, `git grep -n` and
   `codecite grep`. Each runs at the work tree's root. `codecite def` runs only
   on symbol and miss questions. A tool that isn't installed is skipped and
@@ -43,7 +43,7 @@ agent that shells out pays it on every call.
   each repository's `natural-language` key in `questions.json`): multi-word
   questions with labels other benchmarks froze, loaded through side-by-side's
   question loader. Five `evals/describe` questions per history repository,
-  drawn with `random.Random('cli-vs-rg/natural-language/<repo>')` from its
+  drawn with `random.Random('search-speed/natural-language/<repo>')` from its
   sorted ids, and every plain-English case of
   `experiments/retrieval-generalization` on Keycloak (2) and Linux (4).
   Kubernetes is in neither set, so it has none.
@@ -52,9 +52,9 @@ agent that shells out pays it on every call.
   a call is right when one of the first ten files it returns is an answer, and
   a miss is right only when it returns no file. Each row records `right`,
   `answer_at` (the answer's rank) and `files` (how many it listed). The
-  one-token labels are in `labels.json`, derived by `cli-vs-rg label` from the
+  one-token labels are in `labels.json`, derived by `search-speed label` from the
   pinned commit with `git grep` alone, so no tool timed here decides what is
-  right (`src/cli_vs_rg/labels.py`): a symbol's answer is any file whose line
+  right (`src/search_speed/labels.py`): a symbol's answer is any file whose line
   matches its language's definition pattern (Go, Python, Rust, Java and
   Kotlin, C, TypeScript and JavaScript), joined with the frozen fts-tuning
   answer where there is one; a rare or broad term's is any file holding it as
@@ -131,10 +131,10 @@ agent that shells out pays it on every call.
 ```sh
 cargo build --release --locked -p codecite
 go install github.com/sourcegraph/zoekt/cmd/zoekt-webserver@v0.0.0-20261211025200-273b279f1963
-cd experiments/cli-vs-rg
-uv run cli-vs-rg label             # only when questions.json changes; validate checks it
-uv run cli-vs-rg run --detach      # prints the pid and the log path
-uv run cli-vs-rg docs              # docs/how-it-works.md's "Speed against rg"
+cd experiments/search-speed
+uv run search-speed label             # only when questions.json changes; validate checks it
+uv run search-speed run --detach      # prints the pid and the log path
+uv run search-speed docs              # docs/how-it-works.md's "Speed per lookup"
 uv run pytest && uv run ruff check
 ```
 
@@ -142,8 +142,8 @@ zoekt, `zoekt-index`, Semble, Codanna, Probe and ck are installed as
 `../side-by-side/README.md` says; `zoekt-webserver` comes from the same zoekt
 module (above) and is what the hot state needs for zoekt.
 
-`docs` writes the "Speed against rg" section of `docs/how-it-works.md` from
-`results/`, between its `cli-vs-rg:begin` and `cli-vs-rg:end` markers, so a
+`docs` writes the "Speed per lookup" section of `docs/how-it-works.md` from
+`results/`, between its `search-speed:begin` and `search-speed:end` markers, so a
 rerun updates the page and none of its numbers is copied by hand; `--check`
 writes nothing and fails when the page is out of date, and so does a test in
 `tests/test_docs.py`. Each repository's entry in `results/metadata.json` names
@@ -152,13 +152,13 @@ results without one. The entries measured on 2026-12-03 got theirs on
 2026-12-04 from the same machine, unchanged and not rebooted since.
 
 `run` is `prepare`, `validate`, `measure` and `summarize` in turn; each is
-also its own subcommand (`uv run cli-vs-rg --help`). `--repo linux` (repeatable)
+also its own subcommand (`uv run search-speed --help`). `--repo linux` (repeatable)
 runs a subset, and results merge per repository: each step replaces only the
 rows of the repositories it ran in `results/`, and `summary.md` is regenerated
 from the merged calls. `--state hot` (repeatable) remeasures one state and
 keeps the others' rows. `--no-index` reuses the run directory's indexes and
 keeps their committed index timings. The run directory defaults to
-`$XDG_CACHE_HOME/cli-vs-rg` (else `~/.cache/cli-vs-rg`), created private to
+`$XDG_CACHE_HOME/search-speed` (else `~/.cache/search-speed`), created private to
 you; `--run-dir` picks another, and one another user owns is refused. `rg`
 comes from the `ripgrep` wheel in the project's environment, every other
 program from `~/go/bin`, `~/.cargo/bin`, `~/.local/bin` or `PATH`, all

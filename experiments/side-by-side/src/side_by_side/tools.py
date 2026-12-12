@@ -2,7 +2,7 @@
 parser from what it prints to an ordered list of hits (a file path, and the line range where
 the tool prints one).
 
-Written to be imported by other harnesses (experiments/cli-vs-rg in #427, codecite-bench
+Written to be imported by other harnesses (experiments/search-speed in #427, codecite-bench
 engines in #423), so it holds no benchmark logic: no timing, no scoring, no question sets.
 
     from side_by_side import tools
@@ -267,7 +267,7 @@ class CodegraphQuery(Adapter):
 
     def env(self, ctx):
         # Under the run's own HOME, quiet and offline, one process with no shared daemon and
-        # no per-session dedup (as experiments/cli-vs-rg).
+        # no per-session dedup (as experiments/search-speed).
         return dict(os.environ, HOME=str(Path(ctx.run) / 'home'), DO_NOT_TRACK='1',
                     CODEGRAPH_NO_UPDATE_CHECK='1', CODEGRAPH_TELEMETRY='0', NO_COLOR='1',
                     CODEGRAPH_NO_DAEMON='1', CODEGRAPH_EXPLORE_DEDUP='0')

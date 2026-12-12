@@ -14,7 +14,7 @@ tool this benchmark times decides what counts as right:
 The natural-language questions keep the labels of the sets they come from (evals/describe and
 experiments/retrieval-generalization, through side-by-side's loader).
 
-`cli-vs-rg label` writes labels.json; `validate` derives it again and refuses a run when the
+`search-speed label` writes labels.json; `validate` derives it again and refuses a run when the
 committed file and the tree disagree.
 """
 
@@ -201,7 +201,7 @@ def differences(committed, derived):
     for qid, label in derived.items():
         old = committed.get(qid)
         if old is None:
-            out.append(f'{qid}: not in labels.json; run `cli-vs-rg label`')
+            out.append(f'{qid}: not in labels.json; run `search-speed label`')
             continue
         for key in ('rule', 'answers', 'files'):
             if old.get(key) != label.get(key):

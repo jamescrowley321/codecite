@@ -326,7 +326,7 @@ codecite earns its place only if it helps. Every change is judged on determinist
 - **Describe benchmark.** 200 hand-written queries over the history benchmark's five repositories (`evals/describe/`), each describing a behaviour without naming its identifiers, labelled with the files that implement it. It scores BM25, dense and hybrid arms. CI restores the embedded corpora from a cache the `describe-warm` workflow fills; on a miss it scores BM25 alone.
 - **History benchmark.** Queries mined from merged PRs in five repositories (`evals/history/`). The PR's title and the issue it closes are the question, and the files it changed are the answer, so no label is written by hand. It is scored against a `git grep` ranking and a query-blind popular-files floor. A ranking or indexing change that loses on any repository doesn't merge.
 - **The bench gate.** CI compares the retrieval and history benchmarks with a baseline committed in the repository, query by query, and fails when a corpus or repository loses Recall@10 beyond a one-sided sign test (p < 0.05) over the queries that flipped, or newly loses to `git grep` or the popular-files floor. One query moves a repository by 0.02 to 0.03, so a raw-delta gate would fail on noise of one label; a smaller loss is listed for review instead. A PR that means to move a number commits the new baseline with it. Latency stays out of the gate (`evals/README.md`, The bench gate).
-- **CLI against `rg`** (`experiments/cli-vs-rg/`). It measures latency, output size, index cost and peak memory against `rg`, `git grep`, zoekt, CodeGraph, Semble, Codanna, Probe and ck, cold, warm and hot (a running `codecite mcp`, `codegraph serve` or `zoekt-webserver`), on small and large repositories, with one-token and natural-language questions, and checks every call's output for the labelled answer. Its tools are experiments/side-by-side's adapters, shared, not copied.
+- **Search speed** (`experiments/search-speed/`). It measures latency, output size, index cost and peak memory against `rg`, `git grep`, zoekt, CodeGraph, Semble, Codanna, Probe and ck, cold, warm and hot (a running `codecite mcp`, `codegraph serve` or `zoekt-webserver`), on small and large repositories, with one-token and natural-language questions, and checks every call's output for the labelled answer. Its tools are experiments/side-by-side's adapters, shared, not copied.
 - **Observational studies** (`experiments/retrieval-generalization/`, `experiments/rework/`). These classify misses on held-out repositories and count review rework. They inform decisions and never gate.
 
 ### Agent benchmark
@@ -341,9 +341,9 @@ The deterministic benchmarks come first (#388). A change is judged on measuremen
 
 - the retrieval benchmark's Recall@10, with a target of 0.8 for BM25 alone;
 - the history benchmark against `git grep` and the popular-files floor;
-- cli-vs-rg's output size per call.
+- search-speed's output size per call.
 
-Speed is measured, not deterministic: cli-vs-rg latency runs on the branch and on `main` on the same machine and is reported with both. A slowdown counts as a benchmark drop.
+Speed is measured, not deterministic: search-speed latency runs on the branch and on `main` on the same machine and is reported with both. A slowdown counts as a benchmark drop.
 
 For a PR that runs the agent eval, the A/B gate:
 

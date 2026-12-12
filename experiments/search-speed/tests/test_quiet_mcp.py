@@ -5,7 +5,7 @@ import textwrap
 
 import pytest
 
-from cli_vs_rg import mcp, quiet
+from search_speed import mcp, quiet
 
 
 class Clock:

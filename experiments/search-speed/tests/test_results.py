@@ -2,7 +2,7 @@
 
 import json
 
-from cli_vs_rg import results
+from search_speed import results
 
 
 def call(tool, cls, state, ms, rnd=1, bytes_=100, repo='fx', qid='q'):

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from side_by_side import tools
 
-from cli_vs_rg import adapters, mcp, webserver
+from search_speed import adapters, mcp, webserver
 
 TREE = Path('/w/fx')
 
@@ -58,7 +58,7 @@ def test_hot_hits_from_each_server():
 
 
 def test_every_tool_has_an_adapter_and_every_strict_tool_exists():
-    from cli_vs_rg import results
+    from search_speed import results
     assert set(results.TOOLS) == set(adapters.ADAPTERS)
     assert set(adapters.STRICT) <= set(adapters.ADAPTERS)
 

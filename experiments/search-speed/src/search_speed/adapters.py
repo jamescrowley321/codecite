@@ -1,4 +1,4 @@
-"""The tools cli-vs-rg times, built on experiments/side-by-side's adapters (#441, #427).
+"""The tools search-speed times, built on experiments/side-by-side's adapters (#441, #427).
 
 `side_by_side.tools.ADAPTERS` gives every tool's command line, environment, index steps,
 index paths and output parser; this module adds only what side-by-side does not time: the
@@ -105,7 +105,7 @@ SHARED_INDEX = {'codecite-def': 'codecite-search', 'codecite-grep': 'codecite-se
 
 def query_for(question):
     """A question as the adapters take it. A one-token question is a symbol to every tool
-    (grep tools match it as a case-sensitive word, as cli-vs-rg always has); a
+    (grep tools match it as a case-sensitive word, as search-speed always has); a
     natural-language one gives grep-like tools its committed keywords."""
     if question['class'] == 'natural-language':
         return Query(text=question['text'], keywords=tuple(question['keywords']))

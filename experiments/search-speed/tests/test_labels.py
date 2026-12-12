@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from cli_vs_rg import labels
+from search_speed import labels
 
 ROOT = labels.EXPERIMENT
 

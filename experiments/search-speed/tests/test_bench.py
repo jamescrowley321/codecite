@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from side_by_side import tools
 
-from cli_vs_rg import bench
+from search_speed import bench
 
 PROGRAMS = dict(rg='/opt/rg', git='/usr/bin/git', codecite='/opt/codecite',
                 codegraph='/opt/codegraph', zoekt='/opt/zoekt', semble='/opt/semble',
@@ -242,11 +242,11 @@ def test_codecite_env_refuses_a_relative_run_dir():
 
 def test_default_run_dir_is_per_user(monkeypatch, tmp_path):
     monkeypatch.setenv('XDG_CACHE_HOME', str(tmp_path))
-    assert bench.default_run_dir() == tmp_path / 'cli-vs-rg'
+    assert bench.default_run_dir() == tmp_path / 'search-speed'
     monkeypatch.setenv('XDG_CACHE_HOME', 'relative')
-    assert bench.default_run_dir() == Path.home() / '.cache' / 'cli-vs-rg'
+    assert bench.default_run_dir() == Path.home() / '.cache' / 'search-speed'
     monkeypatch.delenv('XDG_CACHE_HOME')
-    assert bench.default_run_dir() == Path.home() / '.cache' / 'cli-vs-rg'
+    assert bench.default_run_dir() == Path.home() / '.cache' / 'search-speed'
 
 
 def test_own_run_dir_creates_it_private(tmp_path):
@@ -584,7 +584,7 @@ def test_natural_questions_come_from_their_set():
 
 def test_repo_questions_need_a_label():
     data = {'repos': {'fx': {'questions': [q('miss', 'zz')]}}}
-    with pytest.raises(bench.BenchError, match='run `cli-vs-rg label`'):
+    with pytest.raises(bench.BenchError, match='run `search-speed label`'):
         bench.repo_questions(data, 'fx', {}, load=None)
     got = bench.repo_questions(data, 'fx', {'q': {'rule': 'none', 'answers': []}}, load=None)
     assert got[0]['rule'] == 'none'

@@ -114,7 +114,7 @@ timed over `--rounds` (default 2) warm rounds: a new process per call, the
 page cache loaded, process start included, the order shuffled with a fixed
 seed. Before each repository the run waits for a quiet machine (no `rustc`
 or `cargo`, 1-minute load under 3 for 3 minutes; `quiet.py`, from
-cli-vs-rg).
+search-speed).
 
 ## Cost
 
@@ -172,7 +172,7 @@ added to the tree's `.git/info/exclude`, and codecite indexes last, so no
 tool searches another's index.
 
 `tools.py` holds only the adapters (command line, environment, index steps,
-output parser), so other harnesses can import it: #427 (cli-vs-rg) and #423
+output parser), so other harnesses can import it: #427 (search-speed) and #423
 (codecite-bench engines).
 
 ## Results
