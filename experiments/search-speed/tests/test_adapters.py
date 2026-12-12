@@ -1,0 +1,115 @@
+"""The line-printing tools' parsers, server replies, and zoekt-webserver as a server."""
+
+import json
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
+from side_by_side import tools
+
+from search_speed import adapters, mcp, webserver
+
+TREE = Path('/w/fx')
+
+
+def test_line_output_is_parsed_to_files_in_order():
+    out = 'src/b.rs:12:fn a() {}\nsrc/a.rs:3:a();\nsrc/b.rs:40:a\n'
+    for name in ('rg-n', 'git-grep'):
+        hits = adapters.ADAPTERS[name].parse(out, TREE)
+        assert tools.files(hits) == ['src/b.rs', 'src/a.rs']
+        assert hits[0] == tools.Hit('src/b.rs', 12)
+
+
+def test_codecite_grep_parses_citations():
+    # As `codecite grep` prints: a header, then `<citation>: <line>`.
+    out = ('2 matches · indexed 2026-12-12T07:42:52Z\n'
+           'fx@39e9e62aacec:evals/contract.test.mjs#L14: import { runParseStep } from "x";\n'
+           'fx@39e9e62aacec:evals/lib/harness.mjs#L104: export async function runParseStep(\n')
+    assert adapters.ADAPTERS['codecite-grep'].parse(out, TREE) == [
+        tools.Hit('evals/contract.test.mjs', 14), tools.Hit('evals/lib/harness.mjs', 104)]
+
+
+def test_query_for_each_kind():
+    one = adapters.query_for({'class': 'rare-term', 'text': 'abandon'})
+    assert one == tools.Query(text='abandon', keywords=('abandon',), symbol='abandon')
+    multi = adapters.query_for({'class': 'natural-language', 'text': 'how is x done',
+                                'keywords': ['x', 'done']})
+    assert multi == tools.Query(text='how is x done', keywords=('x', 'done'))
+
+
+def test_alternation_escapes_each_keyword():
+    query = tools.Query(text='t', keywords=('a.b', 'c'))
+    assert adapters.alternation(query) == r'a\.b|c'
+
+
+def test_hot_hits_from_each_server():
+    codecite = {'result': {'structuredContent': {'results': [
+        {'citation': 'fx@0123abc:src/a.rs#L1-L9', 'snippet': 'x'},
+        {'citation': 'fx@0123abc:src/b.rs#L4'}]}}}
+    assert adapters.hot_hits('codecite-search', codecite, TREE) == [
+        tools.Hit('src/a.rs', 1, 9), tools.Hit('src/b.rs', 4, None)]
+    zoekt = {'Result': {'Files': [{'FileName': 'z.go'}, {'FileName': 'y.go'}]}}
+    assert tools.files(adapters.hot_hits('zoekt', zoekt, TREE)) == ['z.go', 'y.go']
+    assert adapters.hot_hits('zoekt', {'Result': {'Files': None}}, TREE) == []
+    explore = {'result': {'content': [{'type': 'text', 'text': '**`src/c.rs`**\n10\tfn c()'}]}}
+    assert adapters.hot_hits('codegraph-explore', explore, TREE) == [
+        tools.Hit('src/c.rs', 10, 10)]
+
+
+def test_every_tool_has_an_adapter_and_every_strict_tool_exists():
+    from search_speed import results
+    assert set(results.TOOLS) == set(adapters.ADAPTERS)
+    assert set(adapters.STRICT) <= set(adapters.ADAPTERS)
+
+
+FAKE_ZOEKT = textwrap.dedent('''
+    import json, sys
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = 'HTTP/1.1'
+
+        def reply(self, status, body):
+            data = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header('Content-Length', str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            self.reply(200 if self.path == '/readyz' else 404, {})
+
+        def do_POST(self):
+            args = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            if args['Q'] == 'bad':
+                return self.reply(400, {'Error': 'bad query'})
+            self.reply(200, {'Result': {'Files': [{'FileName': args['Q'] + '.go'}]}})
+
+        def log_message(self, *args):
+            pass
+
+    HTTPServer(('127.0.0.1', int(sys.argv[1])), Handler).serve_forever()
+''')
+
+
+def test_zoekt_session_round_trip(tmp_path):
+    script = tmp_path / 'fake_zoekt.py'
+    script.write_text(FAKE_ZOEKT)
+    session = webserver.Session(lambda port: [sys.executable, str(script), str(port)],
+                                cwd=tmp_path, env=None, stderr=tmp_path / 'log')
+    try:
+        reply, size, ms = session.call_tool('search', {'Q': 'main', 'Opts': {}})
+        assert reply == {'Result': {'Files': [{'FileName': 'main.go'}]}}
+        assert size == len(json.dumps(reply)) and ms > 0
+        bad, _size, _ms = session.call_tool('search', {'Q': 'bad', 'Opts': {}})
+        assert bad == {'Error': 'bad query', 'status': 400}
+    finally:
+        session.close()
+    assert session.proc.poll() is not None
+
+
+def test_zoekt_session_reports_a_server_that_exits(tmp_path):
+    with pytest.raises(mcp.McpError, match='exited'):
+        webserver.Session(lambda port: [sys.executable, '-c', 'raise SystemExit(3)'],
+                          cwd=tmp_path, env=None, stderr=tmp_path / 'log')

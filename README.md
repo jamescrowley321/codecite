@@ -35,13 +35,23 @@ It isn't a replacement for `rg`. For a literal string, `rg` is still the
 right tool. codecite is for "where is the code that does X?" and "show me
 exactly that".
 
+How it compares, on the same questions sent to each tool's own CLI: on
+406 labelled questions over five small repositories (PR titles and issues,
+and plain-English questions about behaviour), `codecite search` puts the
+answer file in its first ten far more often than `rg -l` or `git grep -l`
+fed an agent's keywords, zoekt, CodeGraph, Codanna, Probe or ck. Semble is
+level with it on the PR questions and finds more on the plain-English ones,
+at about 0.8 s a call against codecite's 10 ms.
+[How it compares with other tools](docs/how-it-works.md#how-it-compares-with-other-tools)
+has the scorecard, the losses and transcripts of each tool's output.
+
 It is fast where `rg` has to read the whole tree. On the Linux kernel,
 `codecite def` finds a definition in milliseconds, and a cold `rg` takes
 about a second for the same symbol. Where reading the tree is cheap, `rg`
 wins: cold full-text search on a large repository, and anything cold on a
-small one. [Speed against rg](docs/how-it-works.md#speed-against-rg) has the
-measurements, losses included, with the machine and the command to rerun
-them.
+small one. [Speed per lookup](docs/how-it-works.md#speed-per-lookup)
+has the measurements, losses included, with the machine and the command to
+rerun them.
 
 Everything is local: one SQLite file per index, no server, no telemetry.
 

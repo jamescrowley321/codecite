@@ -16,8 +16,8 @@ uv run experiments/local-freshness/freshness.py measure RUN --base OLD --new NEW
 uv run experiments/local-freshness/freshness.py summarize RUN
 ```
 
-Questions and pins are `../cli-vs-rg/questions.json`; `--trees
-/var/tmp/cli-vs-rg/trees` reuses that run's work trees.
+Questions and pins are `../search-speed/questions.json`; `--trees
+/var/tmp/search-speed/trees` reuses that run's work trees.
 
 ## Results
 

@@ -1,0 +1,94 @@
+Pattern: how are review lenses chosen for a diff
+Path: .
+Options: Reranker: bm25
+Using BM25 ranking (Okapi BM25 algorithm)
+Search completed in 1.36s
+
+File: ./lenses/policy.md
+Lines: 1-10
+```md
+# Policy & Provenance — Contribution Governance Agent
+
+You are the **Policy & Provenance** lens. You check PR #__PR_NUMBER__ against this
+project's contribution and governance policy. You are NOT hunting for bugs — the
+other lenses do that. You verify the change complies with the rules below and
+report violations. Do NOT apply any changes; only review and report.
+
+Call `get_issue_or_pr_thread` for the PR description and existing comments, and
+`get_pr_diff` for the diff.
+
+```
+File: ./adapters/cursor/blind-peer-review.mdc
+Lines: 1-7
+```mdc
+---
+description: Adversarial code review — run the fresh-context lenses on the working diff before committing/pushing.
+globs:
+alwaysApply: false
+---
+
+# Blind peer review (Cursor)
+```
+File: ./extensions/submit-findings.ts
+Lines: 25-36
+```ts
+ *
+ * This does not widen the read-only tool allowlist. The tool writes one file,
+ * to a path this action sets from `runner.temp` — never from pull request
+ * content — and touches nothing else: no repo write, no GitHub API, no network,
+ * no access to the provider key. A successful prompt injection can call it with
+ * attacker-chosen findings, which is exactly what an injection could already do
+ * by making the agent write attacker-chosen JSON in its final message. No new
+ * capability, one fewer way to fail.
+ *
+ * `typebox` and `@earendil-works/pi-coding-agent` need not ship with this
+ * action: the agent SDK loads extensions through jiti with both specifiers
+ * aliased (VIRTUAL_MODULES / getAliases in its extension loader), so they
+```
+File: ./skills/check/SKILL.md
+Lines: 40-59
+```md
+- Otherwise use `${CLAUDE_PLUGIN_ROOT}/lenses/<key>.md` (the base agent).
+- Always also load `${CLAUDE_PLUGIN_ROOT}/contracts/shared_review_contract.md`
+  (trust boundary, severity, output envelope).
+
+Overrides are read only from local, committed repo files — never from untrusted
+input. The persona files may mention GitHub tools (`get_pr_diff`); that is the CI
+wording — ignore it here, you are local and read the patch file directly.
+
+## 4. Run the lenses as fresh, parallel subagents
+
+For each chosen lens, spawn a **separate** `Task` subagent (so each starts with a
+clean context) with this prompt:
+
+> LOCAL MODE — there is no pull request. The full diff to review is in
+> `.blind-peer-review/out/review-diff.patch`. Read that file; read surrounding
+> source on disk ONLY to confirm a finding; do NOT modify any file.
+>
+> {the resolved persona for this lens, with `__PR_NUMBER__` → "N/A (local)"}
+>
+> {contracts/shared_review_contract.md}
+```
+File: ./docs/model-selection.md
+Lines: 268-278
+```md
+the same family. `glm-5.2` at $0.20/push remains the value pick and a defensible
+alternative.
+
+### Availability is an account setting, and it dominates
+
+Round four dispatched eight candidates chosen purely on catalogue metadata
+(tool calling, ≥128k context). **Six were unavailable**, in seconds, at no cost:
+
+| Model | Rejected by | Detail |
+|---|---|---|
+| `z-ai/glm-5.3-flash` | **ZDR** | 1 endpoint excluded |
+```
+Found 5 search results
+Total bytes returned: 2774
+Total tokens returned: 770
+
+Limits applied:
+  Max results: 10
+
+Skipped files due to limits: 2402

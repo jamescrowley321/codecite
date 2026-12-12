@@ -20,8 +20,8 @@ Each binary queries a database it indexed itself, `data-base/` and
     uv run experiments/local-freshness/freshness.py measure RUN --base OLD --new NEW [--repo R ...]
     uv run experiments/local-freshness/freshness.py summarize RUN
 
-The questions and pins are experiments/cli-vs-rg/questions.json; trees are
-made as cli-vs-rg makes them, or reused from another run with --trees.
+The questions and pins are experiments/search-speed/questions.json; trees are
+made as search-speed makes them, or reused from another run with --trees.
 """
 
 import json
@@ -37,9 +37,9 @@ import click
 
 HERE = Path(__file__).resolve().parent
 EXPERIMENTS = HERE.parent
-sys.path.insert(0, str(EXPERIMENTS / 'cli-vs-rg'))
+sys.path.insert(0, str(EXPERIMENTS / 'search-speed'))
 sys.path.insert(0, str(EXPERIMENTS / 'cold-cache-search'))
-import bench as cli_vs_rg  # noqa: E402
+import bench as search_speed  # noqa: E402
 from warm_ab import Server, loadavg, stop  # noqa: E402
 
 REPOS = ('blind-peer-review', 'codecite', 'identity-model', 'identity-stack',
@@ -60,9 +60,9 @@ def db_path(run, repo, side):
 def tree_for(run, repo, entry, trees):
     """The work tree at the pin: `<trees>/<repo>` when given (checked), else a new one."""
     if trees is None:
-        return cli_vs_rg.make_tree(cli_vs_rg.clone_for(repo, entry), run, repo, entry['commit'])
+        return search_speed.make_tree(search_speed.clone_for(repo, entry), run, repo, entry['commit'])
     tree = Path(trees) / repo
-    head = cli_vs_rg.git('rev-parse', 'HEAD', cwd=tree)
+    head = search_speed.git('rev-parse', 'HEAD', cwd=tree)
     if head != entry['commit']:
         raise click.ClickException(f'{tree} is at {head}, not {entry["commit"]}')
     return tree
@@ -79,16 +79,16 @@ def cli():
 @click.option('--new', 'new', required=True, type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option('--repo', 'repos', multiple=True, type=click.Choice(REPOS))
 @click.option('--trees', type=click.Path(exists=True, file_okay=False, path_type=Path),
-              help='Reuse work trees from another run (e.g. /var/tmp/cli-vs-rg/trees).')
+              help='Reuse work trees from another run (e.g. /var/tmp/search-speed/trees).')
 def prepare(run, base, new, repos, trees):
     """Index each repository's tree, at its pin, as a local corpus, once per binary."""
     run = run.resolve()
-    data = cli_vs_rg.load_questions()
-    uses = cli_vs_rg.local_uses()
+    data = search_speed.load_questions()
+    uses = search_speed.local_uses()
     for repo in repos or REPOS:
         entry = data['repos'][repo]
         tree = tree_for(run, repo, entry, trees)
-        manifest = cli_vs_rg.write_manifest(run, repo, tree, uses.get(repo, 'adapt'))
+        manifest = search_speed.write_manifest(run, repo, tree, uses.get(repo, 'adapt'))
         for side, binary in (('base', base), ('new', new)):
             start = time.monotonic()
             result = subprocess.run([str(binary.resolve()), 'index', repo, '--manifest', str(manifest)],
@@ -148,7 +148,7 @@ def measure(run, base, new, repos, tiers, rounds, cold_rounds):
     """
     run = run.resolve()
     binaries = dict(base=str(base.resolve()), new=str(new.resolve()))
-    data = cli_vs_rg.load_questions()
+    data = search_speed.load_questions()
     trees = read_trees(run)
     envs = {side: env_for(run, side) for side in SIDES}
     out = run / 'results'
@@ -178,8 +178,8 @@ def measure(run, base, new, repos, tiers, rounds, cold_rounds):
                             else:
                                 evict = None
                                 if tier == 'cold':
-                                    files = list(cli_vs_rg.cold_files(tree, db_path(run, repo, side), binaries[side]))
-                                    evict = lambda files=files: cli_vs_rg.evict_files(files)
+                                    files = list(search_speed.cold_files(tree, db_path(run, repo, side), binaries[side]))
+                                    evict = lambda files=files: search_speed.evict_files(files)
                                 got[side] = cli_call(binaries[side], repo, q['text'], envs[side], tree, evict)
                         if got['base'][1] != got['new'][1]:
                             raise click.ClickException(f'{repo} {q["text"]!r}: base and new cite differently')
@@ -197,7 +197,7 @@ def measure(run, base, new, repos, tiers, rounds, cold_rounds):
         meta = out / 'metadata.json'
         record = json.loads(meta.read_text()) if meta.exists() else {}
         record[repo] = dict(commit=data['repos'][repo]['commit'], load_after=loadavg(),
-                            files=int(cli_vs_rg.git('ls-files', '-z', cwd=tree).count('\0')))
+                            files=int(search_speed.git('ls-files', '-z', cwd=tree).count('\0')))
         meta.write_text(json.dumps(record, indent=2, sort_keys=True) + '\n')
         click.echo(summary_table(rows))
 
