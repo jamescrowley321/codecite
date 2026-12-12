@@ -10,7 +10,9 @@ and after; no tool the benchmark times decides what is right:
 - added: a name no file held before the delta, now defined in one to three files. Right when
   a defining file is among the first ten a tool returns.
 - removed: a name defined before that no file holds after (a deleted file's, or a renamed
-  symbol's old name). Every file that held it before is stale: returning one is a stale hit.
+  symbol's old name). A file that held it before and is gone from the tree is stale:
+  returning one is a stale hit. A file that still exists (a renamed symbol's, which now holds
+  the new name) is not, since at file level a tool may return it for the new name.
 - moved: a name defined only in a file the delta moved. The new path is the answer, the old
   path is stale.
 
@@ -22,6 +24,7 @@ commits are reproducible.
 """
 
 import json
+import os
 import random
 import re
 import subprocess
@@ -69,11 +72,21 @@ class LabelError(Exception):
     pass
 
 
+# A blob-less clone fetches blobs on checkout; a stalled fetch is abandoned after
+# STALL seconds under 1 kB/s and tried again, up to TRIES times.
+STALL = 30
+TRIES = 3
+GIT_ENV = dict(os.environ, GIT_HTTP_LOW_SPEED_LIMIT='1000', GIT_HTTP_LOW_SPEED_TIME=str(STALL))
+
+
 def git(tree, *args, check=True):
-    result = subprocess.run(['git', '-C', str(tree), *args], capture_output=True, text=True,
-                            errors='replace')
-    if check and result.returncode != 0:
-        raise LabelError(f'git {" ".join(args)} failed in {tree}: {result.stderr.strip()}')
+    for attempt in range(1, TRIES + 1):
+        result = subprocess.run(['git', '-C', str(tree), *args], capture_output=True,
+                                text=True, errors='replace', env=GIT_ENV)
+        if result.returncode == 0 or not check:
+            return result.stdout
+        if attempt == TRIES:
+            raise LabelError(f'git {" ".join(args)} failed in {tree}: {result.stderr.strip()}')
     return result.stdout
 
 
@@ -114,9 +127,10 @@ def askable(name):
     return len(name) >= MIN_NAME and not name.startswith('__')
 
 
-def classify(before, after, moves=()):
+def classify(before, after, moves=(), exists=None):
     """The questions a delta raises, by kind: `before` and `after` map each candidate name to
-    (defining files, mentioning files); `moves` lists (old, new) paths the delta moved."""
+    (defining files, mentioning files); `moves` lists (old, new) paths the delta moved;
+    `exists(path)` says whether a path is still in the tree after the delta."""
     out = {'added': [], 'removed': [], 'moved': []}
     moved_to = dict(moves)
     for name in sorted(before):
@@ -127,7 +141,8 @@ def classify(before, after, moves=()):
         if not b_mentions and a_defs and len(a_defs) <= MAX_DEFS:
             out['added'].append(dict(symbol=name, answers=sorted(a_defs), stale=[]))
         elif b_defs and len(b_defs) <= MAX_DEFS and not a_mentions:
-            out['removed'].append(dict(symbol=name, answers=[], stale=sorted(b_mentions)))
+            gone = [p for p in sorted(b_mentions) if exists is None or not exists(p)]
+            out['removed'].append(dict(symbol=name, answers=[], stale=gone))
         elif len(b_defs) == 1 and len(a_defs) == 1:
             old, new = next(iter(b_defs)), next(iter(a_defs))
             if moved_to.get(old) == new:
@@ -182,7 +197,8 @@ def commit_questions(before_tree, after_tree, before, after, seed, per_kind=PER_
             candidates.update(defs.defined_in(new, read_file(after_tree, new)))
     candidates = {c for c in candidates if askable(c)}
     moves = [(old, new) for status, old, new in rows if status == 'R']
-    found = classify(grep(before_tree, candidates), grep(after_tree, candidates), moves)
+    found = classify(grep(before_tree, candidates), grep(after_tree, candidates), moves,
+                     exists=lambda p: (Path(after_tree) / p).exists())
     return sample(found, seed, per_kind)
 
 
@@ -344,7 +360,8 @@ def edit_questions(tree, edit, seed, per_kind=PER_KIND):
     apply_edit(tree, edit)
     after = grep(tree, candidates)
     moves = [(edit['path'], edit['to'])] if edit['op'] == 'move' else []
-    return sample(classify(before, after, moves), seed, per_kind)
+    return sample(classify(before, after, moves, exists=lambda p: (Path(tree) / p).exists()),
+                  seed, per_kind)
 
 
 def edit_deltas(tree, repo, start, per_kind=PER_KIND):

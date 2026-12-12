@@ -41,7 +41,7 @@ TypeScript and JavaScript); no timed tool decides what is right.
 | kind | rule | right | stale |
 | --- | --- | --- | --- |
 | added | no file mentioned the name before; one to three define it after | a defining file in the ten | – |
-| removed | one to three files defined it before; no file mentions it after | – | any file that mentioned it before |
+| removed | one to three files defined it before; no file mentions it after | – | any file that mentioned it before and no longer exists |
 | moved | defined only in a file the delta moved, before and after | the new path | the old path |
 
 Plus, for every question, any returned path that does not exist in the tree when the tool
@@ -103,6 +103,10 @@ where codecite does worse than another tool.
 
 ## Limits
 
+- Stale is judged at file level. A renamed symbol's file still exists and holds the new name,
+  so a tool returning it for the old name is not counted stale, even when its index still
+  holds the old name; only deleted and moved paths count. The before-update rows keep the
+  files each tool returned, so that case can be read there.
 - Commit questions are mostly `added`; removal, rename and move come mostly from the four
   edits, which are synthetic though mechanical.
 - One symbol per question favours symbol-aware tools and grep; plain-English freshness is not

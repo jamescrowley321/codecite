@@ -67,9 +67,11 @@ def test_classify_kinds():
     after = {'new_name': ({'c.py'}, {'c.py', 'd.py'}), 'gone_name': (set(), set()),
              'moved_name': ({'new.py'}, {'new.py'}), 'kept_name': ({'a.py'}, {'a.py'}),
              'tiny': ({'x.py'}, {'x.py'})}
-    got = labels.classify(before, after, moves=[('old.py', 'new.py')])
+    got = labels.classify(before, after, moves=[('old.py', 'new.py')],
+                          exists=lambda p: p != 'a.py')
     assert got['added'] == [dict(symbol='new_name', answers=['c.py'], stale=[])]
-    assert got['removed'] == [dict(symbol='gone_name', answers=[], stale=['a.py', 'b.py'])]
+    # b.py still exists (it may hold a renamed symbol), so only the deleted a.py is stale.
+    assert got['removed'] == [dict(symbol='gone_name', answers=[], stale=['a.py'])]
     assert got['moved'] == [dict(symbol='moved_name', answers=['new.py'], stale=['old.py'])]
 
 
@@ -99,7 +101,8 @@ def test_commit_deltas_step_over_commits_that_raise_nothing(repo):
     first = {(q['kind'], q['symbol']) for q in steps[0]['questions']}
     assert first == {('added', 'render_footer')}
     second = {(q['kind'], q['symbol']): q for q in steps[1]['questions']}
-    assert second[('removed', 'strip_spaces')]['stale'] == ['pkg/alpha.py']
+    # alpha.py lost strip_spaces but still exists: no stale file.
+    assert second[('removed', 'strip_spaces')]['stale'] == []
     assert second[('moved', 'handle_request')]['answers'] == ['pkg/handlers.py']
     assert second[('moved', 'handle_request')]['stale'] == ['pkg/beta.py']
     assert second[('moved', 'RequestQueue')]['stale'] == ['pkg/beta.py']
@@ -141,7 +144,9 @@ def test_edit_deltas_raise_their_questions(repo):
         q = by_op['move']['questions'][0]
         assert q['kind'] == 'moved' and Path(q['answers'][0]).name.startswith('moved_')
     if 'delete' in by_op:
-        assert all(q['kind'] == 'removed' for q in by_op['delete']['questions'])
+        gone = by_op['delete']['edit']['path']
+        assert all(q['kind'] == 'removed' and q['stale'] == [gone]
+                   for q in by_op['delete']['questions'])
 
 
 def test_main_language_needs_a_known_one():

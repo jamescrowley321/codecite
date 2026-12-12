@@ -58,21 +58,23 @@ def derive(repos, run_dir, commits, check):
         if not scratch.exists():
             scratch.parent.mkdir(parents=True, exist_ok=True)
             source = rn.source_of(repo)
-            sbs.git('clone', '-q', '--no-checkout', '--filter=blob:none', source, str(scratch),
-                    cwd=scratch.parent)
+            labels.git(scratch.parent, 'clone', '-q', '--no-checkout', '--filter=blob:none',
+                       source, str(scratch))
         # The tip is fixed once recorded, so a later push upstream changes nothing.
         tip = committed.get(repo, {}).get('tip') or \
             labels.git(scratch, 'rev-parse', 'origin/HEAD').strip()
         derived[repo] = labels.derive_repo(scratch, repo, pin, tip, commits=commits)
         n = len(labels.questions(derived[repo]))
         click.echo(f'{repo}: {len(derived[repo]["deltas"])} deltas, {n} questions')
+        if not check:
+            labels.write({repo: derived[repo]})
     if check:
         stale = [r for r in repos if committed.get(r) != derived[r]]
         if stale:
             raise click.ClickException(f'labels.json is stale for {", ".join(stale)}')
         click.echo('labels.json is up to date')
         return
-    click.echo(f'wrote {labels.write(derived)}')
+    click.echo(f'wrote {labels.LABELS}')
 
 
 @main.command('run', help='Index each tool at the pin, replay every delta (ask, update, ask '

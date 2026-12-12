@@ -72,17 +72,16 @@ def prepare_tree(run_dir, repo, pin):
         tree.parent.mkdir(parents=True, exist_ok=True)
         source = source_of(repo)
         log(f'{repo}: cloning {source}')
-        sbs.git('clone', '-q', '--no-checkout', '--filter=blob:none', source, str(tree),
-                cwd=tree.parent)
+        lb.git(tree.parent, 'clone', '-q', '--no-checkout', '--filter=blob:none', source,
+               str(tree))
     sbs.exclude(tree, sorted({w for a in tools.ADAPTERS.values() for w in a.writes}))
-    sbs.git('checkout', '-q', '-f', '--detach', pin, cwd=tree)
-    sbs.git('clean', '-q', '-fd', cwd=tree)
+    lb.checkout(tree, pin)
     return tree
 
 
 def apply_delta(tree, delta):
     if delta['kind'] == 'commit':
-        sbs.git('checkout', '-q', '--detach', delta['commit'], cwd=tree)
+        lb.git(tree, 'checkout', '-q', '--detach', delta['commit'])
     else:
         lb.apply_edit(tree, delta['edit'])
 
