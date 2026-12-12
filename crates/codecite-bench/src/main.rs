@@ -6,6 +6,7 @@
 
 mod answer;
 mod assist;
+mod bm25;
 mod cost;
 mod describe;
 mod gate;
@@ -28,8 +29,8 @@ const DEPTH: u32 = 10;
 /// Command-line arguments.
 #[derive(Parser)]
 #[command(about)]
-#[command(group(ArgGroup::new("baseline").args(["grep", "popular"])))]
-#[command(group(ArgGroup::new("mode").args(["grep", "popular", "cost", "assist", "describe", "compare"])))]
+#[command(group(ArgGroup::new("baseline").args(["grep", "popular", "bm25"])))]
+#[command(group(ArgGroup::new("mode").args(["grep", "popular", "bm25", "cost", "assist", "describe", "compare"])))]
 struct Cli {
     /// The labelled queries.
     #[arg(long, default_value = "evals/retrieval/queries.toml")]
@@ -47,7 +48,13 @@ struct Cli {
     /// `codecite search`: the baseline the history benchmark compares with.
     #[arg(long, requires = "commit")]
     grep: Option<PathBuf>,
-    /// The commit `--grep` searches, or `--popular` counts history up to.
+    /// Rank this repository's files at `--commit` by plain BM25 over whole
+    /// files instead: a comparator the history benchmark reports, never
+    /// gates on ([`bm25`]).
+    #[arg(long, requires = "commit")]
+    bm25: Option<PathBuf>,
+    /// The commit `--grep` or `--bm25` searches, or `--popular` counts
+    /// history up to.
     #[arg(long, requires = "baseline")]
     commit: Option<String>,
     /// Rank with no search at all: the files of `--commit` that this
@@ -88,6 +95,16 @@ struct Cli {
     /// re-indexes it and reuses its vectors rather than embed from scratch.
     #[arg(long, value_name = "DIR", requires = "describe")]
     embedded: Option<PathBuf>,
+    /// Where `--describe` keeps each repository's git clone, `<DIR>/<repo>`,
+    /// for plain BM25 over files; cloned when missing
+    /// [default: `$HISTORY_CLONES`, else `~/.cache/codecite/history`, as
+    /// `evals/history/run.sh`].
+    #[arg(long, value_name = "DIR", requires = "describe")]
+    clones: Option<PathBuf>,
+    /// Where `--describe` reads the committed comparator reports
+    /// [default: `<describe>/comparators`].
+    #[arg(long, value_name = "DIR", requires = "describe")]
+    comparators: Option<PathBuf>,
     /// With `--embedded`: skip dense and hybrid for a repository whose
     /// embedded corpus isn't in that directory yet, rather than embed it.
     #[arg(long, requires = "embedded")]
@@ -191,6 +208,16 @@ fn main() -> anyhow::Result<()> {
     }
     if let Some(dir) = &cli.describe {
         let results = cli.results.clone().unwrap_or_else(|| dir.join("results"));
+        let clones = match (&cli.clones, std::env::var_os("HISTORY_CLONES")) {
+            (Some(dir), _) => dir.clone(),
+            (None, Some(dir)) => PathBuf::from(dir),
+            (None, None) => PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?)
+                .join(".cache/codecite/history"),
+        };
+        let comparators = cli
+            .comparators
+            .clone()
+            .unwrap_or_else(|| dir.join("comparators"));
         let ok = describe::run(&describe::Options {
             codecite: &codecite,
             describe: dir,
@@ -199,6 +226,8 @@ fn main() -> anyhow::Result<()> {
             repos: &cli.repos,
             embedded: cli.embedded.as_deref(),
             cached_only: cli.cached_only,
+            clones: &clones,
+            comparators: &comparators,
         })?;
         if !ok {
             std::process::exit(1);
@@ -227,7 +256,14 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
+    let files = match (&cli.bm25, &cli.commit) {
+        (Some(repo), Some(commit)) => Some(bm25::FileIndex::build(repo, commit)?),
+        _ => None,
+    };
     let outcomes = score(&queries, |query, by_file| {
+        if let Some(files) = &files {
+            return Ok(files.rank(&query.text, DEPTH));
+        }
         match (&cli.grep, &cli.popular, &cli.commit) {
             (_, Some(repo), Some(commit)) => grep::popular_rank(repo, commit, DEPTH),
             (Some(repo), _, Some(commit)) => grep::grep_rank(repo, commit, &query.text, DEPTH),
@@ -356,8 +392,8 @@ fn ranked(
     }
 }
 
-/// The engine that ranked a run: `codecite`, the `git grep` baseline or the
-/// query-blind popular-files floor.
+/// The engine that ranked a run: `codecite`, the `git grep` baseline, the
+/// query-blind popular-files floor or plain BM25 over files.
 fn engine(cli: &Cli) -> &'static str {
     if cli.cost.is_some() {
         "cost"
@@ -369,6 +405,8 @@ fn engine(cli: &Cli) -> &'static str {
         "popular"
     } else if cli.grep.is_some() {
         "grep"
+    } else if cli.bm25.is_some() {
+        "bm25files"
     } else {
         "codecite"
     }
@@ -554,6 +592,10 @@ mod tests {
             engine_of(&["--popular", "r", "--commit", "abc1234"]),
             "popular"
         );
+        assert_eq!(
+            engine_of(&["--bm25", "r", "--commit", "abc1234"]),
+            "bm25files"
+        );
         assert_eq!(engine_of(&["--cost", "/c"]), "cost");
         assert_eq!(engine_of(&["--assist"]), "assist");
         assert_eq!(engine_of(&["--describe", "evals/describe"]), "describe");
@@ -583,6 +625,8 @@ mod tests {
         assert!(parse(&["--grep", "r"]).is_err());
         assert!(parse(&["--commit", "abc1234"]).is_err());
         assert!(parse(&["--grep", "r", "--popular", "r", "--commit", "abc1234"]).is_err());
+        assert!(parse(&["--bm25", "r"]).is_err());
+        assert!(parse(&["--bm25", "r", "--grep", "r", "--commit", "abc1234"]).is_err());
     }
 
     #[test]

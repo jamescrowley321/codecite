@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Run the history benchmark: for each mined repository (all of them, or the
 # ones named), index its pinned corpus, score codecite, the git grep
-# baseline and the query-blind popular-files floor on its queries, measure
+# baseline, the query-blind popular-files floor and plain BM25 over whole
+# files (a comparator, never gated) on its queries, measure
 # the output bytes and time of codecite and rg per query, and rebuild
 # results/scorecard.md.
 #
@@ -37,7 +38,7 @@ if [ "$#" -eq 0 ]; then
     [ -e "$report" ] || continue
     repo="$(basename "$report" -codecite.json)"
     [ -d "$here/$repo" ] && continue
-    for kind in codecite.json grep.json popular.json cost.json index.txt failed.txt; do
+    for kind in codecite.json grep.json popular.json bm25files.json zoekt.json semble.json cost.json index.txt failed.txt; do
       rm -f "$results/$repo-$kind"
     done
     rm -f "$results/$repo.cost-failed.txt"
@@ -47,7 +48,9 @@ fi
 failed=0
 for repo in "$@"; do
   dir="$here/$repo"
-  for kind in codecite.json grep.json popular.json cost.json index.txt failed.txt; do
+  # The committed zoekt and Semble reports (evals/comparators) are kept: a
+  # run here doesn't make them.
+  for kind in codecite.json grep.json popular.json bm25files.json cost.json index.txt failed.txt; do
     rm -f "$results/$repo-$kind"
   done
   # `.`, not `-`, so no repository's `<repo>-failed.txt` reads as another's.
@@ -106,6 +109,7 @@ for repo in "$@"; do
   report codecite --codecite "$bin/codecite" || { fail "codecite-bench failed for codecite"; continue; }
   report grep --grep "$clone" --commit "$commit" || { fail "codecite-bench failed for grep"; continue; }
   report popular --popular "$clone" --commit "$commit" || { fail "codecite-bench failed for popular"; continue; }
+  report bm25files --bm25 "$clone" --commit "$commit" || { fail "codecite-bench failed for bm25files"; continue; }
   # The cost report compares with rg over the pinned tree, extracted from
   # the clone so no work-tree state leaks in.
   mkdir -p "$checkout/$repo"

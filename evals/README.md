@@ -78,6 +78,37 @@ labels, so nobody can tune them toward one corpus.
 The rule from the general-purpose design: a ranking or indexing change that
 loses on any repository doesn't merge.
 
+## Comparators
+
+The history and describe scorecards set codecite beside the tools an agent
+could use instead, so every ranking change is read against them. They are
+reported and never gate: the gate compares codecite only with its own
+baseline and with grep and the popular-files floor.
+
+- **Plain BM25 over files** (`codecite-bench --bm25 <clone> --commit
+  <sha>`): every text file of the pin is one document, its path and its
+  text, split as codecite's `unicode61` index splits them and ranked by
+  Okapi BM25 with Pyserini's defaults (k1 0.9, b 0.4), the baseline of
+  SWE-bench. No chunking, role weights or name boost, so codecite's lead
+  over it is what those add. It runs in CI with every run: `run.sh` writes
+  `<repo>-bm25files.json`, and the describe benchmark scores it from the
+  history clones (`--clones`, default `$HISTORY_CLONES` or
+  `~/.cache/codecite/history`, cloned when missing).
+- **zoekt and Semble**, run by hand with `comparators/`
+  (`uv run codecite-comparator --bench history|describe --tool zoekt|semble
+  [--repo R]`, after `history/run.sh` has made the clones). It drives each
+  tool through the side-by-side harness's adapter
+  (`experiments/side-by-side`): Semble gets the question, zoekt the grep
+  keywords committed in its `keywords.json`. History reports go to
+  `history/results/<repo>-<tool>.json`, which `run.sh` keeps; describe
+  reports to `describe/comparators/`. Each records the tool's version, the
+  day it ran, the pin and the sha256 of the queries file, and the
+  scorecards show it as committed, with its version and date, and as stale
+  when its queries changed since. Rerun them after remining or changing a
+  queries file. They stay out of CI: zoekt has no tagged release, so CI
+  would build an untagged Go module tree on every PR, and Semble downloads
+  a model, for numbers that move only when the queries or the pins do.
+
 ## The bench gate
 
 CI's `bench` job compares the retrieval and history benchmarks with a
@@ -142,7 +173,8 @@ p95 guardrail of 150 ms.
 | `fixtures/node-oidc/` | The IdP the fastapi-middleware hidden tests take tokens from |
 | `retrieval/` | The retrieval benchmark's queries and corpus manifest |
 | `history/` | The history benchmark: queries mined from merged PRs, one directory per repository, `run.sh`, and `results/` |
-| `describe/` | The describe benchmark: hand-written queries, one directory per history repository, the spot check, and `results/`; run with `codecite-bench --describe evals/describe` |
+| `describe/` | The describe benchmark: hand-written queries, one directory per history repository, the spot check, `results/`, and the committed comparator reports in `comparators/`; run with `codecite-bench --describe evals/describe` |
+| `comparators/` | `codecite-comparator`, which runs zoekt or Semble over the history or describe benchmark by hand and writes its committed report (Comparators, above) |
 | `tasks/_replay/` | `check.sh`, which proves a replay task sound |
 
 ## Tasks
