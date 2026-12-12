@@ -1,0 +1,331 @@
+**Exploration: how are review lenses chosen for a diff**
+
+Found 38 symbols across 5 files.
+
+**Blast radius — what depends on these (update/verify before editing)**
+
+- `lensName` (evals/lib/lenses.mjs:19) — 3 callers in `evals/lib/fixtures.mjs`; tests: `evals/contract.test.mjs`
+- `lensManifest` (evals/lib/lenses.mjs:37) — 2 callers in `evals/lib/lenses.mjs`; tested via callers: `evals/contract.test.mjs`
+- `lensNames` (evals/lib/lenses.mjs:12) — 2 callers in `evals/lib/lenses.mjs`; tested via callers: `evals/contract.test.mjs`
+
+**Source Code**
+
+> The code below is the **verbatim, current on-disk source** of these files — re-read from disk on this call and line-numbered, byte-for-byte identical to what the Read tool returns. It is NOT a summary, outline, or stale cache. Treat each block as a Read you have already performed: do not Read a file shown here.
+
+**`scripts/run-local.mjs`** — DEFAULT_LENSES(constant), lensOverride(variable), lenses(constant), diff(variable)
+
+```javascript
+54	}
+55	
+56	let base = "origin/main";
+57	const DEFAULT_LENSES = ["cold_read", "edge_case", "acceptance", "security", "red_team"];
+58	let lensOverride = null;
+59	let PI_BIN = process.env.PI_BIN || "pi";
+60	let PROVIDER = process.env.PROVIDER || "openrouter";
+61	let MODEL = process.env.MODEL || "z-ai/glm-5.2";
+
+... (gap) ...
+
+87	  else { console.error(`Unknown arg: ${a}`); process.exit(2); }
+88	}
+89	
+90	const lenses = lensOverride ?? DEFAULT_LENSES;
+91	
+92	mkdirSync(OUT, { recursive: true });
+93	
+94	let diff;
+95	try {
+96	  diff = execFileSync("git", ["diff", `${base}...HEAD`], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+97	} catch {
+```
+
+**`evals/lib/harness.mjs`** — makeGithub(function), runParseStep(function), makeCore(calls), makeGithub(calls), headingForDisplayName(calls), +4 more
+
+```javascript
+53	 * Reviews created during the run are appended, so the post step's own
+54	 * "did it land on head?" verification sees them — exactly as in production.
+55	 */
+56	export function makeGithub({ files = [], reviews = [], reviewComments = [], issueComments = [], failIssueList = false, checkRuns = [] } = {}) {
+57	  const created = [];
+58	  const dismissed = [];
+59	  const minimized = [];
+60	  const deletedComments = [];
+61	  const state = { reviews: [...reviews] };
+62	  let nextId = 9000;
+63	
+64	  const gh = {
+65	    created, dismissed, minimized, deletedComments, state,
+66	    paginate: async (fn, params) => fn(params).then((r) => r.data),
+67	    graphql: async (_q, vars) => { minimized.push(vars.id); return { minimizeComment: { minimizedComment: { isMinimized: true } } }; },
+68	    rest: {
+69	      pulls: {
+70	        listFiles: async () => ({ data: files }),
+71	        listReviews: async () => ({ data: state.reviews }),
+72	        listReviewComments: async () => ({ data: reviewComments }),
+73	        createReview: async (p) => {
+74	          const rec = {
+75	            id: nextId++, body: p.body, state: p.event === "REQUEST_CHANGES" ? "CHANGES_REQUESTED" : "COMMENTED",
+76	            commit_id: p.commit_id, user: { login: "github-actions[bot]" },
+77	            submitted_at: `2026-01-01T00:00:${String(created.length).padStart(2, "0")}Z`,
+78	            event: p.event, comments: p.comments,
+79	          };
+80	          created.push(rec);
+81	          state.reviews.push(rec);
+82	          return { data: rec };
+83	        },
+84	        dismissReview: async (p) => {
+85	          dismissed.push(p.review_id);
+86	          const r = state.reviews.find((x) => x.id === p.review_id);
+87	          if (r) r.state = "DISMISSED";
+88	          return { data: {} };
+89	        },
+90	      },
+91	      issues: {
+92	        listComments: async () => {
+93	          if (failIssueList) throw new Error("simulated listComments failure");
+94	          return { data: issueComments };
+95	        },
+96	        deleteComment: async (p) => { deletedComments.push(p.comment_id); return { data: {} }; },
+97	      },
+98	      checks: { listForRef: async () => ({ data: checkRuns }) },
+99	    },
+100	  };
+101	  return gh;
+102	}
+103	
+104	/**
+105	 * Drive action.yml's "Parse findings + post review" step over a raw agent
+
+... (gap) ...
+
+123	  //
+124	  // Everything else runs the shipped module, so the ordinary path has no second
+125	  // copy of this logic and no step-name coupling.
+126	  const core = makeCore();
+127	  const github = makeGithub({ files, reviews, reviewComments, issueComments, failIssueList });
+128	  // `submitted` stands in for the file submit_findings writes. A string is
+129	  // written verbatim (so a corrupt file can be exercised); an object is
+130	  // serialised. `undefined` means the tool never ran — the message-only path.
+
+... (gap) ...
+
+214	}
+215	
+216	/** Build PR-files (with `patch`) from a fixture's unified diff. */
+217	export function filesFromDiff(diff) {
+218	  const out = [];
+219	  let cur = null;
+220	  for (const line of diff.split("\n")) {
+221	    const m = line.match(/^\+\+\+ b\/(.+)$/);
+222	    if (m) { cur = { filename: m[1], patch: "" }; out.push(cur); continue; }
+223	    if (/^(diff --git|index |--- |new file|deleted file|similarity|rename )/.test(line)) continue;
+224	    if (!cur) continue;
+225	    cur.patch += (cur.patch ? "\n" : "") + line;
+226	  }
+227	  return out.filter((f) => f.patch.includes("@@"));
+228	}
+229	
+230	/** Shape a bot review the way the gate expects to see one. */
+231	export function botReview({ lens, state = "COMMENTED", commit_id = HEAD_SHA, id = 1, submitted_at = "2026-01-01T00:00:00Z", body = null }) {
+```
+
+**`evals/lib/lenses.mjs`** — lensName(function), lensManifest(function), lensNames(function), LENS_KEYS(constant), shippedLensKeys(function), +1 more
+
+```javascript
+1	// Lens registry, read from the SOURCE OF TRUTH rather than duplicated.
+2	//
+3	// The display names come out of action.yml's own NAMES table and the persona
+4	// names come out of the lenses/*.md H1s. Duplicating either here would let the
+5	// evals drift from the action — and a drifted eval passes while CI breaks.
+6	
+7	import { readFileSync } from "node:fs";
+8	import { join } from "node:path";
+9	import { ROOT } from "./harness.mjs";
+10	
+11	/** Lens display names, from the one registry the action itself reads. */
+12	export function lensNames() {
+13	  const names = Object.fromEntries(lensManifest().lenses.map((l) => [l.key, l.name]));
+14	  if (!Object.keys(names).length) throw new Error("lenses/manifest.json declares no lenses");
+15	  return names;
+16	}
+17	
+18	export const LENS_KEYS = Object.keys(lensNames());
+19	export const lensName = (key) => lensNames()[key];
+20	
+21	export const personaPath = (key) => join(ROOT, "lenses", `${key}.md`);
+22	export const readPersona = (key) => readFileSync(personaPath(key), "utf8");
+23	export const readShared = () => readFileSync(join(ROOT, "lenses", "shared_instructions.md"), "utf8");
+24	
+25	/** The persona's H1 — what a model most often echoes back as `lens`. */
+26	export function personaHeading(key) {
+27	  const first = readPersona(key).split("\n").find((l) => l.startsWith("# "));
+28	  return first ? first.replace(/^#\s*/, "").trim() : null;
+29	}
+30	
+31	/** Every lens key the library ships, from the one registry that defines them. */
+32	export function shippedLensKeys() {
+33	  return lensManifest().lenses.map((l) => l.key).sort();
+34	}
+35	
+36	/** The lens registry — the single source of truth for which lenses exist. */
+37	export function lensManifest() {
+38	  return JSON.parse(readFileSync(join(ROOT, "lenses", "manifest.json"), "utf8"));
+39	}
+```
+
+**`evals/lib/fixtures.mjs`** — imports(imports), calls(calls), actionDiffDefaults(calls), lenses.mjs(imports), lensName(imports), +19 more
+
+```javascript
+11	import { readFileSync, readdirSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+12	import { join } from "node:path";
+13	import { tmpdir } from "node:os";
+14	import { ROOT } from "./harness.mjs";
+15	import { lensName } from "./lenses.mjs";
+16	import { truncateDiff, renderGetPrDiff } from "./pi-diff.mjs";
+17	
+18	import { createRequire } from "node:module";
+19	const require_ = createRequire(import.meta.url);
+20	const resolveContextModule = require_("../../scripts/resolve-context.cjs");
+21	const composePromptModule = require_("../../scripts/compose-prompt.cjs");
+22	
+23	export const FIXTURES_DIR = join(ROOT, "evals", "fixtures");
+24	const EVAL_PR = "42";
+25	const EVAL_REPO = "acme/widget";
+26	
+27	/**
+
+... (gap) ...
+
+122	 * point, so the ignore pattern works as intended. validate-fixtures.mjs
+123	 * enforces the encoding so it cannot be reintroduced by hand.
+124	 */
+125	export const decodeFixtureDiff = (t) => t.replace(/^DIFFGIT /gm, "diff --git ");
+126	
+127	export function loadFixture(id) {
+128	  const dir = join(FIXTURES_DIR, id);
+129	  const expected = JSON.parse(readFileSync(join(dir, "expected.json"), "utf8"));
+130	  return {
+131	    id,
+132	    dir,
+133	    diff: decodeFixtureDiff(readFileSync(join(dir, "diff.patch"), "utf8")),
+134	    prBody: readFileSync(join(dir, "pr-body.md"), "utf8"),
+135	    ...expected,
+136	  };
+137	}
+138	
+139	/**
+140	 * The action's TARGETING sentence — the one part of its preamble that only makes
+
+... (gap) ...
+
+277	 * applied — production's invariant, and a fixture that broke it would be
+278	 * teaching the lens to distrust a number that was never true.
+279	 */
+280	export function fixtureDiffPayload(fx) {
+281	  if (!fx.fetch) return { text: fx.diff.replace(/\n$/, ""), diffConfig: actionDiffDefaults(), truncation: null };
+282	
+283	  const defaults = actionDiffDefaults();
+284	  const maxLines = Number(fx.fetch.max_lines ?? defaults.maxLines);
+285	  const maxBytes = Number(fx.fetch.max_bytes ?? defaults.maxBytes);
+286	  const cut = truncateDiff(fx.diff.replace(/\n$/, ""), maxLines, maxBytes);
+287	  return {
+288	    text: renderGetPrDiff(EVAL_PR, cut.text),
+289	    diffConfig: { ...defaults, maxLines: String(maxLines), maxBytes: String(maxBytes) },
+290	    truncation: cut,
+291	  };
+292	}
+293	
+294	function fixtureContext(fx, payload) {
+295	  return (
+296	    `----- BEGIN PULL REQUEST CONTEXT (get_issue_or_pr_thread) -----\n` +
+297	    `Title: ${fx.pr_title}\n\n` +
+298	    `${fx.prBody.trim()}\n` +
+299	    `----- END PULL REQUEST CONTEXT -----\n\n` +
+300	    `----- BEGIN DIFF UNDER REVIEW (get_pr_diff) -----\n` +
+301	    `${payload.text}\n` +
+302	    `----- END DIFF UNDER REVIEW -----\n`
+303	  );
+304	}
+305	
+306	/** Full eval prompt for (lens, fixture). */
+307	export async function composePrompt(lensKey, fx) {
+308	  const payload = fixtureDiffPayload(fx);
+309	  const shipped = await composeFromAction(lensKey, payload.diffConfig);
+310	  return evalPreamble(fx) + shipped + "\n\n" + fixtureContext(fx, payload);
+311	}
+312	
+313	/** Every (fixture, lens) pair selected by the current filters. */
+314	export function selectRuns({ ids = listFixtureIds(), lenses = null, smokeOnly = false } = {}) {
+315	  const runs = [];
+316	  for (const id of ids) {
+317	    const fx = loadFixture(id);
+318	    if (smokeOnly && !fx.smoke) continue;
+319	    for (const [lensKey, expect] of Object.entries(fx.lenses || {})) {
+320	      if (lenses && !lenses.includes(lensKey)) continue;
+321	      runs.push({ id, lensKey, lensName: lensName(lensKey), fx, expect });
+322	    }
+323	  }
+324	  return runs;
+325	}
+326	
+```
+
+**`evals/lib/pi-diff.mjs`** — calls(calls), truncateDiffByBytes(function), truncateDiffByLines(function), truncateDiff(function), truncateDiffByBytes(calls), +2 more
+
+```javascript
+30	export function truncateDiffByBytes(diff, maxBytes) {
+31	  if (Buffer.byteLength(diff, "utf8") <= maxBytes) return { text: diff, truncated: false };
+32	
+33	  const marker = byteMarker(maxBytes);
+34	  const budget = maxBytes - Buffer.byteLength(marker, "utf8");
+35	  const buf = Buffer.from(diff, "utf8");
+36	  let cutAt = Math.min(budget, buf.length);
+
+... (gap) ...
+
+60	}
+61	
+62	/** Truncate to `maxLines` lines, replacing the tail with the line marker. */
+63	export function truncateDiffByLines(diff, maxLines) {
+64	  const lines = diff.split("\n");
+65	  if (lines.length <= maxLines) return { text: diff, truncated: false };
+66	  const remaining = lines.length - maxLines;
+67	  return {
+68	    text: lines.slice(0, maxLines).join("\n") + lineMarker(maxLines, remaining),
+69	    truncated: true,
+70	  };
+71	}
+72	
+73	/**
+74	 * Bytes first, then lines — upstream's order. The byte cut already snapped to a
+75	 * newline, so the line cut is skipped once bytes have fired.
+76	 */
+77	export function truncateDiff(diff, maxLines, maxBytes) {
+78	  const byBytes = truncateDiffByBytes(diff, maxBytes);
+79	  if (byBytes.truncated) return { text: byBytes.text, truncated: true, reason: "bytes" };
+80	  const byLines = truncateDiffByLines(diff, maxLines);
+81	  if (byLines.truncated) return { text: byLines.text, truncated: true, reason: "lines" };
+82	  return { text: diff, truncated: false, reason: null };
+
+... (gap) ...
+
+106	 * a check that lives only in the validator is a check that a future caller
+107	 * silently opts out of.
+108	 */
+109	export function renderGetPrDiff(pullNumber, text) {
+110	  if (String(text).includes("```")) {
+111	    throw new Error(
+112	      "renderGetPrDiff: the diff contains a ``` fence. get_pr_diff wraps its result in an " +
+113	        "unescaped ```diff block (docs/upstream-issues.md #3), so this would close the fence early " +
+114	        "and the remainder would read as prose rather than quoted tool output. This function will " +
+115	        "not emit a payload the real tool never produces, and will not escape it either — escaping " +
+116	        "would make the fixture measure something no lens receives. Fix the fixture.",
+117	    );
+118	  }
+119	  return `PR #${pullNumber} Diff:\n\`\`\`diff\n${text}\n\`\`\``;
+120	}
+121	
+```
+
+
+> Some file sections were trimmed for size. For a specific symbol you still need, run another `codegraph_explore` (or `codegraph_node`) with its exact name — line-numbered source, cheaper and more complete than Read.

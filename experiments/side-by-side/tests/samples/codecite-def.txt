@@ -1,0 +1,2 @@
+1 definition of lensName · indexed 2026-12-12T04:27:32Z
+blind-peer-review@39e9e62aacec:evals/lib/lenses.mjs#L19 · function lensName · source · export const lensName = (key) => lensNames()[key];
