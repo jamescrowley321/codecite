@@ -35,6 +35,11 @@ def read_meta(out):
     return json.loads(path.read_text()) if path.exists() else {}
 
 
+def read_index(out):
+    path = Path(out) / 'index.json'
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
 def answers_by_id():
     return {q.id: q for q in qs.raw_questions()}
 
@@ -58,7 +63,9 @@ def outcomes(rows, questions):
         q = questions[row['id']]
         files = row.get('files') or []
         r = rank(files, q.answers) if not row.get('error') else None
-        listed = bool(set(files) & set(q.answers)) and not row.get('error')
+        anywhere = row['answer_at'] if 'answer_at' in row else \
+            next((i for i, f in enumerate(files, 1) if f in set(q.answers)), None)
+        listed = bool(anywhere) and not row.get('error')
         found.setdefault((q.set, row['tool']), []).append((q, r, listed, row.get('error')))
     return found
 
@@ -77,7 +84,8 @@ def scorecard(rows, questions=None):
             timed.setdefault(key, []).append(row['ms'])
         if row.get('round') == 0:
             sizes.setdefault(key, []).append(row.get('bytes'))
-            listed_counts.setdefault(key, []).append(len(row.get('files') or []))
+            listed_counts.setdefault(key, []).append(
+                row.get('files_total', len(row.get('files') or [])))
     table = []
     for name in qs.SETS:
         for tool in ORDER:
@@ -123,6 +131,69 @@ def head_to_head(rows, questions=None, base='codecite-search'):
     return table
 
 
+# Tools that read another tool's index: their index cost is counted there.
+SHARED = {'codecite-def': 'codecite-search', 'codegraph-explore': 'codegraph-query'}
+
+
+def cost(rows, index):
+    """One dict per (repo, tool) that ran: its index's wall seconds, CPU seconds, peak RSS
+    and bytes on disk, and per call the p50 CPU ms and p50 peak RSS (every call that
+    finished)."""
+    calls = {}
+    for row in rows:
+        if row.get('error') or row.get('cpu_ms') is None:
+            continue
+        calls.setdefault((row['repo'], row['tool']), []).append(row)
+    keys = {(r['repo'], r['tool']) for r in rows}
+    keys |= {(repo, tool) for repo, built in index.items() for tool in built}
+    table = []
+    for repo, tool in sorted(keys, key=lambda k: (k[0], ORDER.index(k[1])
+                                                  if k[1] in ORDER else 99)):
+        built = (index.get(repo) or {}).get(tool) or {}
+        got = calls.get((repo, tool), [])
+        table.append(dict(
+            repo=repo, tool=tool, shared=SHARED.get(tool),
+            index_s=built.get('seconds'), index_cpu_s=built.get('cpu_seconds'),
+            index_rss_kb=built.get('peak_rss_kb'), index_bytes=built.get('bytes'),
+            index_error=built.get('error'),
+            call_cpu_ms=p50([r['cpu_ms'] for r in got]),
+            call_rss_kb=p50([r['rss_kb'] for r in got])))
+    return table
+
+
+def mb(kb_or_bytes, unit='kb'):
+    if kb_or_bytes is None:
+        return '—'
+    value = kb_or_bytes / 1024 if unit == 'kb' else kb_or_bytes / (1 << 20)
+    if value >= 1024:
+        return f'{value / 1024:,.1f} GB'
+    return f'{value:,.0f} MB' if value >= 10 else f'{value:,.1f} MB'
+
+
+def secs(value):
+    if value is None:
+        return '—'
+    if value >= 3600:
+        return f'{value / 3600:,.1f} h'
+    if value >= 100:
+        return f'{value / 60:,.1f} min'
+    return f'{value:,.1f} s'
+
+
+def index_cell(r):
+    """An index's cost in a few words, for tables."""
+    if r['tool'] in ('rg-l', 'git-grep-l', 'probe'):
+        return 'no index'
+    if r['shared']:
+        return f"`{r['shared']}`'s"
+    if r['index_error']:
+        return 'failed: ' + r['index_error'].split(':')[0]
+    if r['index_s'] is None:
+        return '—'
+    return (f"{secs(r['index_s'])}, {secs(r['index_cpu_s'])} CPU, "
+            f"{mb(r['index_rss_kb'])} RSS, {mb(r['index_bytes'], 'bytes')}")
+
+
 def fmt(value, digits=2):
     if value is None:
         return '—'
@@ -137,7 +208,7 @@ def ms(value):
     return f'{value:,.0f}' if value >= 100 else f'{value:,.1f}'
 
 
-def markdown(rows, meta, questions=None):
+def markdown(rows, meta, questions=None, index=None):
     """results/scorecard.md: every set's table, the head-to-head counts and per-repository
     Recall@10."""
     questions = questions or answers_by_id()
@@ -195,6 +266,27 @@ def markdown(rows, meta, questions=None):
                     cells.append(f'{sum(1 for x in got if x) / len(got):.2f}' if got else '—')
                 lines.append(f'| {rp} | ' + ' | '.join(cells) + ' |')
             lines.append('')
+    costs = cost(rows, index or {})
+    if costs:
+        lines += ['## Cost per repository', '',
+                  'Index: a full build from scratch, wall time, CPU time (user plus system, '
+                  'every process it waited for), peak RSS of its largest process, and the '
+                  'index on disk. Per call: p50 CPU ms and p50 peak RSS over every call that '
+                  'finished. Probe, rg and git grep have no index.', '',
+                  '| repository | tool | index s | index CPU s | index peak RSS | index on disk '
+                  '| call CPU ms | call peak RSS |',
+                  '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |']
+        for r in costs:
+            if r['shared']:
+                index_cols = [f"`{r['shared']}`'s"] + [''] * 3
+            elif r['index_error']:
+                index_cols = ['failed'] + [''] * 3
+            else:
+                index_cols = [secs(r['index_s']), secs(r['index_cpu_s']),
+                              mb(r['index_rss_kb']), mb(r['index_bytes'], 'bytes')]
+            lines.append(f"| {r['repo']} | {r['tool']} | " + ' | '.join(index_cols)
+                         + f" | {fmt(r['call_cpu_ms'], 0)} | {mb(r['call_rss_kb'])} |")
+        lines.append('')
     status = {}
     for repo, m in sorted(meta.items()):
         for tool, why in (m.get('tools') or {}).items():
@@ -211,6 +303,6 @@ def markdown(rows, meta, questions=None):
 
 def write(out):
     out = Path(out)
-    text = markdown(read_calls(out), read_meta(out))
+    text = markdown(read_calls(out), read_meta(out), index=read_index(out))
     (out / 'scorecard.md').write_text(text)
     return out / 'scorecard.md'

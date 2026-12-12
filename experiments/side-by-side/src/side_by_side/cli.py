@@ -86,9 +86,15 @@ def detach_process(log_path):
 @click.option('--rounds', default=2, show_default=True, help='Timed warm rounds.')
 @click.option('--timed-questions', default=20, show_default=True,
               help='Questions per set and repository that are timed; 0 times all.')
-@click.option('--index-timeout', default=run.INDEX_TIMEOUT, show_default=True,
+@click.option('--index-timeout', type=int, default=None,
               help='Seconds one tool may take to index one repository; past it the tool is '
-              'recorded as not run there.')
+              'recorded as not run there. Default: no cap, every tool runs to completion.')
+@click.option('--call-timeout', type=int, default=None,
+              help='Seconds one call may take before it is killed and scored as a failure. '
+              'Default: no cap.')
+@click.option('--fresh/--reuse', default=True, show_default=True,
+              help='Delete each tool\'s index before building it, so index time, CPU and '
+              'memory are a full build\'s; or let tools update what is there.')
 @click.option('--index/--no-index', default=True, show_default=True,
               help='Build every tool\'s index first, or reuse the run directory\'s.')
 @click.option('--quiet-load', default=3.0, show_default=True)
@@ -99,7 +105,7 @@ def detach_process(log_path):
 @click.option('--detach', is_flag=True,
               help='Run in the background in a new session, logging to RUN_DIR/run.log.')
 def run_command(run_dir, binary, out, repos, large, tool_names, sets, rounds, timed_questions,
-                index_timeout, index,
+                index_timeout, call_timeout, fresh, index,
                 quiet_load, quiet_seconds, quiet_timeout, allow_busy, detach):
     repos = list(repos) or list(qs.LARGE if large else qs.SMALL)
     tool_names = list(tool_names) or list(tools.ADAPTERS)
@@ -123,7 +129,8 @@ def run_command(run_dir, binary, out, repos, large, tool_names, sets, rounds, ti
     try:
         run.run(run_dir, repos, tool_names, rounds, out=out, programs=programs, wait=wait,
                 index=index, sets=list(sets) or None,
-                timed_questions=timed_questions or None, index_timeout=index_timeout)
+                timed_questions=timed_questions or None, index_timeout=index_timeout,
+                call_timeout=call_timeout, fresh=fresh)
         run.log(f'wrote {score.write(out)}')
         run.log('side-by-side run finished')
     except (run.RunError, subprocess.CalledProcessError, KeyError) as error:

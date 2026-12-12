@@ -121,7 +121,7 @@ def test_docs_section_and_splice(tmp_path, monkeypatch):
     text = docs.section(write_results(tmp_path / 'results', extra=zoekt))
     assert 'Test CPU, 8 threads, 32 GB of memory, Linux 6' in text
     assert 'ripgrep 15.1.0' in text and 'each after a quiet wait' in text
-    assert '**Recall@10**' in text and '| `codecite-search` | 0.50 | 1.00 |' in text
+    assert 'Recall@10' in text and '| `codecite-search` | 0.50 (0.50) | 1.00 (0.00) |' in text
     assert "describe (plain English): codecite's best 0.50 against `zoekt` 1.00" in text
     assert '`semble` 1 of 2' in text
     assert '`ck` (not installed)' in text
@@ -139,3 +139,24 @@ def test_docs_refuse_missing_markers_and_machines(tmp_path, monkeypatch):
     meta = {'r': dict(measured_at='2026-12-11T00:00:00+00:00', machine=None)}
     with pytest.raises(docs.DocsError):
         docs.section(write_results(tmp_path / 'results', meta))
+
+
+def test_verdict_names_the_memory_cap():
+    r = dict(tool='probe', error='exit -9: ', files=[])
+    assert transcripts.verdict(r, QS['d1']) == 'failed: killed at its 8 GiB memory cap'
+
+
+def test_cost_table_joins_index_and_calls():
+    rows = [dict(fixture()[0], cpu_ms=5.0, rss_kb=2048), dict(fixture()[11], cpu_ms=1.0,
+                                                               rss_kb=1024)]
+    index = {'r': {'codecite-search': dict(seconds=2.0, cpu_seconds=3.0, peak_rss_kb=51200,
+                                           bytes=1 << 20)},
+             'g': {'ck': dict(error='did not finish in 10 s', seconds=10.0)}}
+    got = {(c['repo'], c['tool']): c for c in score.cost(rows, index)}
+    cs = got[('r', 'codecite-search')]
+    assert cs['call_cpu_ms'] == 5.0 and cs['call_rss_kb'] == 2048
+    assert score.index_cell(cs) == '2.0 s, 3.0 s CPU, 50 MB RSS, 1.0 MB'
+    assert score.index_cell(got[('g', 'codecite-def')]) == "`codecite-search`'s"
+    assert score.index_cell(got[('g', 'ck')]) == 'failed: did not finish in 10 s'
+    text = score.markdown(rows, {}, QS, index)
+    assert '## Cost per repository' in text

@@ -49,3 +49,39 @@ def test_measure_repo_replaces_only_its_tools_rows(tmp_path, monkeypatch):
     assert len(echo) == 2 and echo[0]['files'] == ['a.py'] and echo[0]['command'] == 'echo a.py'
     meta = json.loads((out / 'metadata.json').read_text())['r']
     assert meta['tools'] == {'echo': None} and Path(out / 'metadata.json').exists()
+
+
+def test_measured_reports_exit_output_cpu_and_rss(tmp_path):
+    got = run.measured(['sh', '-c', 'echo hi; echo err >&2; exit 3'], tmp_path, None)
+    assert (got.returncode, got.stdout, got.stderr) == (3, b'hi\n', b'err\n')
+    assert got.ms > 0 and got.cpu_ms >= 0 and got.rss_kb > 0 and not got.timed_out
+
+
+def test_measured_kills_past_its_timeout(tmp_path):
+    got = run.measured(['sleep', '5'], tmp_path, None, timeout=0.2)
+    assert got.timed_out and got.returncode == -9 and got.ms < 4000
+
+
+def test_disk_bytes_and_remove_index(tmp_path):
+    tree, rundir = tmp_path / 'tree', tmp_path / 'run'
+    (tree / '.ck').mkdir(parents=True)
+    (tree / '.ck' / 'x').write_bytes(b'a' * 10000)
+    rundir.mkdir()
+    ctx = tools.Context(tree=tree, corpus='tree', run=rundir, programs={})
+    ck = tools.ADAPTERS['ck']
+    assert run.disk_bytes(ck.index_paths(ctx)) >= 10000
+    assert run.disk_bytes([tmp_path / 'missing']) is None
+    run.remove_index(ctx, ck)
+    assert not (tree / '.ck').exists()
+
+
+def test_remove_index_refuses_paths_outside(tmp_path):
+    class Bad(tools.Adapter):
+        def index_paths(self, ctx):
+            return [tmp_path.parent]
+    ctx = tools.Context(tree=tmp_path / 't', corpus='t', run=tmp_path / 'r', programs={})
+    try:
+        run.remove_index(ctx, Bad())
+    except run.RunError:
+        return
+    raise AssertionError('removed a path outside the tree and run directory')

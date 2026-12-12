@@ -132,6 +132,10 @@ class Adapter:
         """The commands that build its index, run in order at the tree's root; [] if none."""
         return []
 
+    def index_paths(self, ctx):
+        """Where its index lives on disk: what a harness sizes, and removes for a fresh build."""
+        return []
+
     def version_argv(self, ctx):
         return [ctx.program(self.program), '--version']
 
@@ -161,6 +165,10 @@ class CodeciteSearch(Adapter):
     def index_argv(self, ctx):
         return [[ctx.program('codecite'), 'index']]
 
+    def index_paths(self, ctx):
+        db = Path(ctx.run) / 'data' / 'codecite' / f'{ctx.corpus}.db'
+        return [db, db.with_name(db.name + '-wal'), db.with_name(db.name + '-shm')]
+
 
 class CodeciteDef(CodeciteSearch):
     name = 'codecite-def'
@@ -177,6 +185,9 @@ class CodeciteDef(CodeciteSearch):
 
     def index_argv(self, ctx):
         return []  # codecite-search's index
+
+    def index_paths(self, ctx):
+        return []  # codecite-search's index, counted there
 
 
 class RgFiles(Adapter):
@@ -236,6 +247,9 @@ class Zoekt(Adapter):
     def version_argv(self, ctx):
         return None  # zoekt has no version flag; the harness records its Go module version
 
+    def index_paths(self, ctx):
+        return [self.index_dir(ctx)]
+
 
 class CodegraphQuery(Adapter):
     """`codegraph query`: CodeGraph's symbol search, ten results by default."""
@@ -260,6 +274,9 @@ class CodegraphQuery(Adapter):
 
     def index_argv(self, ctx):
         return [[ctx.program('codegraph'), 'init', '--yes', '.']]
+
+    def index_paths(self, ctx):
+        return [Path(ctx.tree) / '.codegraph']
 
 
 class CodegraphExplore(CodegraphQuery):
@@ -297,6 +314,9 @@ class CodegraphExplore(CodegraphQuery):
     def index_argv(self, ctx):
         return []  # codegraph-query's index
 
+    def index_paths(self, ctx):
+        return []  # codegraph-query's index, counted there
+
 
 class Semble(Adapter):
     """Semble: static embeddings fused with BM25. Searches code, docs and config (`--content
@@ -315,6 +335,19 @@ class Semble(Adapter):
         data = json.loads(out[start:])
         return [Hit(relative(r['file_path'], tree), r.get('start_line'), r.get('end_line'))
                 for r in data.get('results', [])]
+
+    @staticmethod
+    def cache(ctx):
+        return Path(ctx.run) / 'semble' / Path(ctx.tree).name
+
+    def env(self, ctx):
+        # Its index cache per repository, so it can be sized; the model stays in the user's
+        # Hugging Face cache, so it isn't downloaded again per repository.
+        hf = os.environ.get('HF_HOME') or str(Path.home() / '.cache' / 'huggingface')
+        return dict(os.environ, XDG_CACHE_HOME=str(self.cache(ctx)), HF_HOME=hf)
+
+    def index_paths(self, ctx):
+        return [self.cache(ctx) / 'semble']
 
     def index_argv(self, ctx):
         # Semble builds and caches its index on the first search of a tree.
@@ -342,6 +375,10 @@ class Codanna(Adapter):
         init = [] if (Path(ctx.tree) / '.codanna' / 'settings.toml').exists() else \
             [[ctx.program('codanna'), 'init']]
         return init + [[ctx.program('codanna'), 'index', '.']]
+
+    def index_paths(self, ctx):
+        # Its index; the embedding model it downloads into .fastembed_cache is not counted.
+        return [Path(ctx.tree) / '.codanna' / 'index']
 
 
 class Probe(Adapter):
@@ -385,6 +422,9 @@ class Ck(Adapter):
 
     def index_argv(self, ctx):
         return [[ctx.program('ck'), '--index', '.']]
+
+    def index_paths(self, ctx):
+        return [Path(ctx.tree) / '.ck']
 
 
 ADAPTERS = {a.name: a for a in (CodeciteSearch(), CodeciteDef(), RgFiles(), GitGrepFiles(),

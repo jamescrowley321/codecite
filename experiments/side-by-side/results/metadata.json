@@ -1,0 +1,472 @@
+{
+ "blind-peer-review": {
+  "load_after": [
+   5.71435546875,
+   4.6962890625,
+   4.51025390625
+  ],
+  "load_before": [
+   2.80712890625,
+   3.45166015625,
+   4.2041015625
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T06:19:19+00:00",
+  "quiet": {
+   "load_at_start": [
+    2.80712890625,
+    3.45166015625,
+    4.2041015625
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 270
+  },
+  "rounds": 2,
+  "runs": [
+   {
+    "measured_at": "2026-12-12T06:19:19+00:00",
+    "tools": [
+     "probe"
+    ]
+   }
+  ],
+  "timed_questions": [
+   "blind-peer-review-d01",
+   "blind-peer-review-d03",
+   "blind-peer-review-d04",
+   "blind-peer-review-d10",
+   "blind-peer-review-d11",
+   "blind-peer-review-d14",
+   "blind-peer-review-d16",
+   "blind-peer-review-d17",
+   "blind-peer-review-d19",
+   "blind-peer-review-d20",
+   "blind-peer-review-d21",
+   "blind-peer-review-d22",
+   "blind-peer-review-d23",
+   "blind-peer-review-d24",
+   "blind-peer-review-d28",
+   "blind-peer-review-d29",
+   "blind-peer-review-d34",
+   "blind-peer-review-d35",
+   "blind-peer-review-d36",
+   "blind-peer-review-d38",
+   "blind-peer-review-pr104-title",
+   "blind-peer-review-pr105-title",
+   "blind-peer-review-pr107-title",
+   "blind-peer-review-pr123-issue",
+   "blind-peer-review-pr124-title",
+   "blind-peer-review-pr126-issue",
+   "blind-peer-review-pr126-title",
+   "blind-peer-review-pr127-title",
+   "blind-peer-review-pr130-title",
+   "blind-peer-review-pr138-title",
+   "blind-peer-review-pr145-title",
+   "blind-peer-review-pr154-title",
+   "blind-peer-review-pr164-title",
+   "blind-peer-review-pr182-title",
+   "blind-peer-review-pr184-title",
+   "blind-peer-review-pr88-issue",
+   "blind-peer-review-pr91-title",
+   "blind-peer-review-pr92-title",
+   "blind-peer-review-pr93-title",
+   "blind-peer-review-pr94-title"
+  ],
+  "tools": {
+   "ck": null,
+   "codanna": null,
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ },
+ "codecite": {
+  "load_after": [
+   5.6123046875,
+   4.576171875,
+   4.03466796875
+  ],
+  "load_before": [
+   2.39013671875,
+   2.8408203125,
+   3.4326171875
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T06:41:41+00:00",
+  "quiet": {
+   "load_at_start": [
+    2.39013671875,
+    2.8408203125,
+    3.4326171875
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 1081
+  },
+  "rounds": 2,
+  "runs": [
+   {
+    "measured_at": "2026-12-12T06:41:41+00:00",
+    "tools": [
+     "probe"
+    ]
+   }
+  ],
+  "timed_questions": [
+   "codecite-d01",
+   "codecite-d03",
+   "codecite-d04",
+   "codecite-d10",
+   "codecite-d11",
+   "codecite-d14",
+   "codecite-d16",
+   "codecite-d17",
+   "codecite-d19",
+   "codecite-d20",
+   "codecite-d21",
+   "codecite-d22",
+   "codecite-d23",
+   "codecite-d24",
+   "codecite-d28",
+   "codecite-d29",
+   "codecite-d34",
+   "codecite-d35",
+   "codecite-d36",
+   "codecite-d38",
+   "codecite-pr120-title",
+   "codecite-pr122-title",
+   "codecite-pr126-title",
+   "codecite-pr131-issue",
+   "codecite-pr132-issue",
+   "codecite-pr132-title",
+   "codecite-pr133-issue",
+   "codecite-pr133-title",
+   "codecite-pr137-issue",
+   "codecite-pr137-title",
+   "codecite-pr140-title",
+   "codecite-pr142-title",
+   "codecite-pr147-issue",
+   "codecite-pr148-issue",
+   "codecite-pr148-title",
+   "codecite-pr151-title",
+   "codecite-pr163-issue",
+   "codecite-pr167-issue",
+   "codecite-pr167-title",
+   "codecite-pr173-title"
+  ],
+  "tools": {
+   "ck": null,
+   "codanna": null,
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ },
+ "identity-model": {
+  "load_after": [
+   5.80615234375,
+   5.0478515625,
+   4.177734375
+  ],
+  "load_before": [
+   2.85791015625,
+   2.923828125,
+   3.3330078125
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T07:00:15+00:00",
+  "quiet": {
+   "load_at_start": [
+    2.85791015625,
+    2.923828125,
+    3.3330078125
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 671
+  },
+  "rounds": 2,
+  "runs": [
+   {
+    "measured_at": "2026-12-12T07:00:15+00:00",
+    "tools": [
+     "probe"
+    ]
+   }
+  ],
+  "timed_questions": [
+   "identity-model-d01",
+   "identity-model-d03",
+   "identity-model-d04",
+   "identity-model-d10",
+   "identity-model-d11",
+   "identity-model-d14",
+   "identity-model-d16",
+   "identity-model-d17",
+   "identity-model-d19",
+   "identity-model-d20",
+   "identity-model-d21",
+   "identity-model-d22",
+   "identity-model-d23",
+   "identity-model-d24",
+   "identity-model-d28",
+   "identity-model-d29",
+   "identity-model-d34",
+   "identity-model-d35",
+   "identity-model-d36",
+   "identity-model-d38",
+   "identity-model-pr675-title",
+   "identity-model-pr735-title",
+   "identity-model-pr814-title",
+   "identity-model-pr815-title",
+   "identity-model-pr816-issue",
+   "identity-model-pr816-title",
+   "identity-model-pr818-issue",
+   "identity-model-pr822-issue",
+   "identity-model-pr822-title",
+   "identity-model-pr823-title",
+   "identity-model-pr825-issue",
+   "identity-model-pr825-title",
+   "identity-model-pr827-title",
+   "identity-model-pr875-title",
+   "identity-model-pr877-title",
+   "identity-model-pr884-title",
+   "identity-model-pr891-title",
+   "identity-model-pr892-title",
+   "identity-model-pr910-title",
+   "identity-model-pr918-title"
+  ],
+  "tools": {
+   "ck": null,
+   "codanna": null,
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ },
+ "identity-stack": {
+  "load_after": [
+   8.41748046875,
+   5.82861328125,
+   4.54150390625
+  ],
+  "load_before": [
+   2.517578125,
+   3.06494140625,
+   3.5341796875
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T07:14:36+00:00",
+  "quiet": {
+   "load_at_start": [
+    2.517578125,
+    3.06494140625,
+    3.5341796875
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 601
+  },
+  "rounds": 2,
+  "runs": [
+   {
+    "measured_at": "2026-12-12T07:14:36+00:00",
+    "tools": [
+     "probe"
+    ]
+   }
+  ],
+  "timed_questions": [
+   "identity-stack-d01",
+   "identity-stack-d03",
+   "identity-stack-d04",
+   "identity-stack-d10",
+   "identity-stack-d11",
+   "identity-stack-d14",
+   "identity-stack-d16",
+   "identity-stack-d17",
+   "identity-stack-d19",
+   "identity-stack-d20",
+   "identity-stack-d21",
+   "identity-stack-d22",
+   "identity-stack-d23",
+   "identity-stack-d24",
+   "identity-stack-d28",
+   "identity-stack-d29",
+   "identity-stack-d34",
+   "identity-stack-d35",
+   "identity-stack-d36",
+   "identity-stack-d38",
+   "identity-stack-pr372-title",
+   "identity-stack-pr379-issue",
+   "identity-stack-pr391-title",
+   "identity-stack-pr396-title",
+   "identity-stack-pr410-title",
+   "identity-stack-pr421-issue",
+   "identity-stack-pr421-title",
+   "identity-stack-pr423-title",
+   "identity-stack-pr431-title",
+   "identity-stack-pr435-title",
+   "identity-stack-pr444-title",
+   "identity-stack-pr451-title",
+   "identity-stack-pr452-title",
+   "identity-stack-pr453-issue",
+   "identity-stack-pr453-title",
+   "identity-stack-pr454-issue",
+   "identity-stack-pr457-title",
+   "identity-stack-pr461-issue",
+   "identity-stack-pr461-title",
+   "identity-stack-pr473-title"
+  ],
+  "tools": {
+   "ck": null,
+   "codanna": null,
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ },
+ "terraform-provider-descope": {
+  "load_after": [
+   8.86328125,
+   5.25244140625,
+   4.4140625
+  ],
+  "load_before": [
+   2.2470703125,
+   3.22119140625,
+   3.7685546875
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T07:24:35+00:00",
+  "quiet": {
+   "load_at_start": [
+    2.2470703125,
+    3.22119140625,
+    3.7685546875
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 450
+  },
+  "rounds": 2,
+  "runs": [
+   {
+    "measured_at": "2026-12-12T07:24:35+00:00",
+    "tools": [
+     "probe"
+    ]
+   }
+  ],
+  "timed_questions": [
+   "terraform-provider-descope-d01",
+   "terraform-provider-descope-d03",
+   "terraform-provider-descope-d04",
+   "terraform-provider-descope-d10",
+   "terraform-provider-descope-d11",
+   "terraform-provider-descope-d14",
+   "terraform-provider-descope-d16",
+   "terraform-provider-descope-d17",
+   "terraform-provider-descope-d19",
+   "terraform-provider-descope-d20",
+   "terraform-provider-descope-d21",
+   "terraform-provider-descope-d22",
+   "terraform-provider-descope-d23",
+   "terraform-provider-descope-d24",
+   "terraform-provider-descope-d28",
+   "terraform-provider-descope-d29",
+   "terraform-provider-descope-d34",
+   "terraform-provider-descope-d35",
+   "terraform-provider-descope-d36",
+   "terraform-provider-descope-d38",
+   "terraform-provider-descope-pr117-title",
+   "terraform-provider-descope-pr119-title",
+   "terraform-provider-descope-pr120-title",
+   "terraform-provider-descope-pr124-title",
+   "terraform-provider-descope-pr125-title",
+   "terraform-provider-descope-pr129-title",
+   "terraform-provider-descope-pr136-title",
+   "terraform-provider-descope-pr140-title",
+   "terraform-provider-descope-pr142-title",
+   "terraform-provider-descope-pr156-title",
+   "terraform-provider-descope-pr178-title",
+   "terraform-provider-descope-pr185-title",
+   "terraform-provider-descope-pr189-title",
+   "terraform-provider-descope-pr196-title",
+   "terraform-provider-descope-pr203-title",
+   "terraform-provider-descope-pr210-title",
+   "terraform-provider-descope-pr217-title",
+   "terraform-provider-descope-pr218-issue",
+   "terraform-provider-descope-pr218-title",
+   "terraform-provider-descope-pr227-title"
+  ],
+  "tools": {
+   "ck": null,
+   "codanna": null,
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ }
+}

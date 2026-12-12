@@ -13,8 +13,11 @@ import platform
 import random
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -29,8 +32,11 @@ DEFAULT_BINARY = qs.REPO_ROOT / 'target' / 'release' / 'codecite'
 EXTRA_BIN = (Path.home() / 'go' / 'bin', Path.home() / '.cargo' / 'bin',
              Path.home() / '.local' / 'bin')
 HEAD_LINES = 12
-CALL_TIMEOUT = 600
-INDEX_TIMEOUT = 2 * 3600
+HEAD_WIDTH = 240
+KEEP_FILES = 50
+# No time cap by default: every tool runs to completion, and its cost is the result.
+CALL_TIMEOUT = None
+INDEX_TIMEOUT = None
 
 
 class RunError(Exception):
@@ -109,10 +115,83 @@ def merge_json(path, key, value):
     path.write_text(json.dumps(data, indent=1, sort_keys=True) + '\n')
 
 
-def index_repo(ctx, names, out, timeout=INDEX_TIMEOUT):
-    """Build each tool's index once; returns {tool: None or why it can't run}. Index time is
-    recorded in out/index.json. codecite indexes last, after every other tool has written into
-    the tree, so its freshness check sees the tree as it stays."""
+class Measured:
+    """One finished process: exit code, output, wall ms, CPU ms and peak RSS."""
+
+    def __init__(self, returncode, stdout, stderr, ms, cpu_ms, rss_kb, timed_out):
+        self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
+        self.ms, self.cpu_ms, self.rss_kb, self.timed_out = ms, cpu_ms, rss_kb, timed_out
+
+
+def measured(cmd, cwd, env, timeout=None):
+    """Run `cmd` with stdin closed (rg with no path reads a piped stdin instead of the tree),
+    and take its resource use from wait4: user plus system CPU of it and every descendant it
+    waited for, and the peak RSS of the largest single one of them (not their sum). Past
+    `timeout` seconds its whole process group is killed."""
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        start = time.monotonic()
+        proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=out, stderr=err,
+                                stdin=subprocess.DEVNULL, start_new_session=True)
+        fired = threading.Event()
+
+        def kill():
+            fired.set()
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        timer = threading.Timer(timeout, kill) if timeout else None
+        if timer:
+            timer.start()
+        try:
+            _pid, status, usage = os.wait4(proc.pid, 0)
+        finally:
+            if timer:
+                timer.cancel()
+        ms = (time.monotonic() - start) * 1000
+        proc.returncode = os.waitstatus_to_exitcode(status)
+        out.seek(0)
+        err.seek(0)
+        return Measured(proc.returncode, out.read(), err.read(), round(ms, 3),
+                        round((usage.ru_utime + usage.ru_stime) * 1000, 1), usage.ru_maxrss,
+                        fired.is_set())
+
+
+def disk_bytes(paths):
+    """Bytes on disk of every file under `paths` (files or directories); None if none exist."""
+    total, seen = 0, False
+    for path in map(Path, paths):
+        if path.is_file():
+            total, seen = total + path.stat().st_blocks * 512, True
+        elif path.is_dir():
+            seen = True
+            for root, _dirs, names in os.walk(path):
+                for name in names:
+                    f = Path(root) / name
+                    if f.is_file() and not f.is_symlink():
+                        total += f.stat().st_blocks * 512
+    return total if seen else None
+
+
+def remove_index(ctx, adapter):
+    """Delete a tool's index so the next build is from scratch. Only paths inside the tree or
+    the run directory are ever removed."""
+    for path in map(Path, adapter.index_paths(ctx)):
+        inside = any(path.resolve().is_relative_to(Path(root).resolve())
+                     for root in (ctx.tree, ctx.run))
+        if not inside or path.resolve() in (Path(ctx.tree).resolve(), Path(ctx.run).resolve()):
+            raise RunError(f'refusing to remove {path}: not inside the tree or run directory')
+        if path.is_dir():
+            shutil.rmtree(path)
+        elif path.exists():
+            path.unlink()
+
+
+def index_repo(ctx, names, out, timeout=INDEX_TIMEOUT, fresh=True):
+    """Build each tool's index (from scratch when `fresh`); returns {tool: None or why it can't
+    run}. Wall time, CPU time, peak RSS and the index's size on disk go to out/index.json.
+    codecite indexes last, after every other tool has written into the tree, so its freshness
+    check sees the tree as it stays."""
     status, record = {}, {}
     order = sorted(names, key=lambda n: n.startswith('codecite'))
     for name in order:
@@ -124,23 +203,31 @@ def index_repo(ctx, names, out, timeout=INDEX_TIMEOUT):
             continue
         if not steps:
             continue
+        if fresh:
+            remove_index(ctx, adapter)
         log(f'{ctx.corpus}: index {name}')
-        start = time.monotonic()
+        cost = dict(seconds=0.0, cpu_seconds=0.0, peak_rss_kb=0)
         try:
             for step in steps:
-                got = subprocess.run(step, cwd=ctx.tree, env=adapter.env(ctx),
-                                     capture_output=True, text=True, timeout=timeout,
-                                     stdin=subprocess.DEVNULL)
+                got = measured(step, ctx.tree, adapter.env(ctx), timeout)
+                cost['seconds'] += got.ms / 1000
+                cost['cpu_seconds'] += got.cpu_ms / 1000
+                cost['peak_rss_kb'] = max(cost['peak_rss_kb'], got.rss_kb)
+                if got.timed_out:
+                    raise RunError(f'did not finish in {timeout} s')
                 if got.returncode != 0:
-                    raise RunError(f'exit {got.returncode}: {got.stderr.strip()[-300:]}')
-        except (RunError, subprocess.TimeoutExpired, OSError) as error:
+                    tail = got.stderr.decode(errors='replace').strip()[-300:]
+                    raise RunError(f'exit {got.returncode}: {tail}')
+        except (RunError, OSError) as error:
             status[name] = f'index failed: {error}'
-            record[name] = dict(error=str(error)[:300])
+            record[name] = dict(error=str(error)[:300], **rounded(cost))
             log(f'{ctx.corpus}: {name} index failed: {error}')
             continue
-        seconds = round(time.monotonic() - start, 1)
-        record[name] = dict(seconds=seconds)
-        log(f'{ctx.corpus}: {name} indexed in {seconds} s')
+        record[name] = dict(rounded(cost), bytes=disk_bytes(adapter.index_paths(ctx)),
+                            fresh=fresh)
+        log(f"{ctx.corpus}: {name} indexed in {record[name]['seconds']} s, "
+            f"{record[name]['cpu_seconds']} s CPU, peak RSS {cost['peak_rss_kb'] // 1024} MB, "
+            f"{record[name]['bytes']} bytes")
     # Tools that share another's index fail with it.
     shared = {'codecite-def': 'codecite-search', 'codegraph-explore': 'codegraph-query'}
     for name, base in shared.items():
@@ -152,6 +239,11 @@ def index_repo(ctx, names, out, timeout=INDEX_TIMEOUT):
         data.setdefault(ctx.corpus, {}).update(record)
         path.write_text(json.dumps(data, indent=1, sort_keys=True) + '\n')
     return status
+
+
+def rounded(cost):
+    return dict(seconds=round(cost['seconds'], 1), cpu_seconds=round(cost['cpu_seconds'], 1),
+                peak_rss_kb=cost['peak_rss_kb'])
 
 
 def query_for(q):
@@ -183,28 +275,29 @@ def capped(cmd, memory):
             '-p', 'MemorySwapMax=0', *cmd]
 
 
+def answer_at(files, answers):
+    """Position, from 1, of the first answer anywhere in `files`, or None."""
+    answers = set(answers)
+    return next((i for i, f in enumerate(files, 1) if f in answers), None)
+
+
 def call(adapter, q, ctx, timeout=CALL_TIMEOUT, keep=False):
     """One call: wall ms around the whole process, its output's size, and on a kept call the
     files it returned and its first lines."""
     cmd = adapter.argv(query_for(q), ctx)
     row = dict(repo=q.repo, set=q.set, id=q.id, tool=adapter.name)
-    start = time.monotonic()
     try:
-        # stdin closed: rg with no path reads a piped stdin instead of the tree.
-        got = subprocess.run(capped(cmd, adapter.memory_limit), cwd=ctx.tree,
-                             env=adapter.env(ctx), capture_output=True,
-                             stdin=subprocess.DEVNULL, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        row.update(ms=round((time.monotonic() - start) * 1000, 3), bytes=0, exit=None,
-                   error=f'timed out after {timeout} s')
-        return row
+        got = measured(capped(cmd, adapter.memory_limit), ctx.tree, adapter.env(ctx), timeout)
     except OSError as error:
         row.update(ms=None, bytes=0, exit=None, error=str(error))
         return row
-    ms = (time.monotonic() - start) * 1000
     out = got.stdout.decode(errors='replace')
     err = got.stderr.decode(errors='replace')
-    row.update(ms=round(ms, 3), bytes=len(got.stdout), exit=got.returncode, error=None)
+    row.update(ms=got.ms, cpu_ms=got.cpu_ms, rss_kb=got.rss_kb, bytes=len(got.stdout),
+               exit=got.returncode, error=None)
+    if got.timed_out:
+        row['error'] = f'timed out after {timeout} s'
+        return row
     if not adapter.clean(got.returncode, err):
         row['error'] = f'exit {got.returncode}: {err.strip()[-300:]}'
     if keep:
@@ -213,8 +306,12 @@ def call(adapter, q, ctx, timeout=CALL_TIMEOUT, keep=False):
         except (ValueError, KeyError) as error:
             hits = []
             row['error'] = f'unparsable output: {error}'
-        row.update(command=display(cmd, ctx, adapter.program), files=tools.files(hits),
-                   head=out.splitlines()[:HEAD_LINES],
+        found = tools.files(hits)
+        # The first KEEP_FILES files, their count, and where the first answer sits in the
+        # whole list, so a grep that lists thousands of Linux files stays a small row.
+        row.update(command=display(cmd, ctx, adapter.program), files=found[:KEEP_FILES],
+                   files_total=len(found), answer_at=answer_at(found, q.answers),
+                   head=[line[:HEAD_WIDTH] for line in out.splitlines()[:HEAD_LINES]],
                    stderr=err.strip().splitlines()[-3:] if row['error'] else [])
     return row
 
@@ -281,7 +378,8 @@ def timed_subset(questions, per_set):
     return chosen
 
 
-def measure_repo(ctx, questions, names, rounds, status, out, wait=None, timed_questions=None):
+def measure_repo(ctx, questions, names, rounds, status, out, wait=None, timed_questions=None,
+                 timeout=CALL_TIMEOUT):
     """Round 0 (scored, untimed) of every (question, tool), then `rounds` timed warm rounds of
     the timed questions."""
     quiet_record = wait() if wait else None
@@ -304,7 +402,7 @@ def measure_repo(ctx, questions, names, rounds, status, out, wait=None, timed_qu
         for i, (q, adapter) in enumerate(order, 1):
             if i % 100 == 0:
                 log(f'{ctx.corpus}: round {rnd}, {i}/{len(order)} calls')
-            row = call(adapter, q, ctx, keep=rnd == 0)
+            row = call(adapter, q, ctx, timeout=timeout, keep=rnd == 0)
             row['round'] = rnd
             rows.append(row)
     path = Path(out) / f'calls-{ctx.corpus}.jsonl'
@@ -329,7 +427,8 @@ def measure_repo(ctx, questions, names, rounds, status, out, wait=None, timed_qu
 
 
 def run(run_dir, repo_names, tool_names, rounds, out=RESULTS, programs=None, wait=None,
-        index=True, sets=None, timed_questions=None, index_timeout=INDEX_TIMEOUT):
+        index=True, sets=None, timed_questions=None, index_timeout=INDEX_TIMEOUT,
+        call_timeout=CALL_TIMEOUT, fresh=True):
     run_dir = own_run_dir(run_dir)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -347,7 +446,7 @@ def run(run_dir, repo_names, tool_names, rounds, out=RESULTS, programs=None, wai
                 status[t] = f'not installed: {program}'
         live = [t for t in tool_names if not status.get(t)]
         if index:
-            status.update(index_repo(ctx, live, out, timeout=index_timeout))
+            status.update(index_repo(ctx, live, out, timeout=index_timeout, fresh=fresh))
         else:
             previous = json.loads((out / 'metadata.json').read_text()).get(name, {}) \
                 if (out / 'metadata.json').exists() else {}
@@ -355,7 +454,7 @@ def run(run_dir, repo_names, tool_names, rounds, out=RESULTS, programs=None, wai
         questions = qs.load(sets=sets, repos_=[name])
         log(f'{name}: {len(questions)} questions, tools {", ".join(tool_names)}')
         measure_repo(ctx, questions, tool_names, rounds, status, out, wait=wait,
-                     timed_questions=timed_questions)
+                     timed_questions=timed_questions, timeout=call_timeout)
         log(f'{name}: done')
 
 

@@ -103,8 +103,8 @@ reads them.
 
 A question's rank is the position, from 1, of the first answer file in the
 first ten distinct files a tool printed. Recall@1, Recall@10 and MRR are
-over every question the tool took. A call that crashed, timed out (10
-minutes) or exited with an error scores as a miss and counts as a failure;
+over every question the tool took. A call that crashed or exited with an
+error scores as a miss and counts as a failure;
 a tool that can't be installed or can't index is listed as not run.
 
 Every (question, tool) runs once, untimed, as round 0: that call is scored
@@ -114,7 +114,33 @@ timed over `--rounds` (default 2) warm rounds: a new process per call, the
 page cache loaded, process start included, the order shuffled with a fixed
 seed. Before each repository the run waits for a quiet machine (no `rustc`
 or `cargo`, 1-minute load under 3 for 3 minutes; `quiet.py`, from
-cli-vs-rg). Index time per tool is in `results/index.json`.
+cli-vs-rg).
+
+## Cost
+
+There is no time cap: every tool indexes and answers to completion, however
+long it takes (`--index-timeout` and `--call-timeout` exist for a quick run,
+off by default). What a tool costs is part of the result:
+
+- **Index**, built from scratch (`--fresh`, the default, deletes each tool's
+  index first): wall time, CPU time (user plus system of the tool and every
+  process it waited for), peak RSS, and the index's size on disk. In
+  `results/index.json`.
+- **Per call**: wall ms, CPU ms and peak RSS, in every row of the calls
+  files.
+
+Both come from `wait4`, so peak RSS is that of the largest single process
+(CodeGraph's Node, Semble's Python), not the sum of a tool's processes.
+Sizes on disk: codecite's database with its WAL, zoekt's shards,
+`.codegraph/`, Codanna's `.codanna/index` (not the embedding model it
+downloads), `.ck/`, and Semble's cache directory (`XDG_CACHE_HOME` is pointed
+at the run directory per repository; its model stays in the user's Hugging
+Face cache). `scorecard.md` has a cost table per repository, and `docs` puts
+the large repositories' costs on the page beside recall.
+
+ck's hybrid search reads the question as a regex as well, so a question with
+a bracketed range such as `[TFCENV-1]` makes it exit with "invalid character
+class range"; that counts as its failure.
 
 These are not the history benchmark's numbers: `codecite-bench` reads 50
 results and scores the first ten distinct files; here codecite prints ten

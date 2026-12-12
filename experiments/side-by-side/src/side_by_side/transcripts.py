@@ -12,7 +12,7 @@ The questions are picked by rule, from round 0's calls, unless named:
 
 from pathlib import Path
 
-from side_by_side import score
+from side_by_side import score, tools
 
 LINES = 10
 WIDTH = 150
@@ -68,12 +68,16 @@ def pick(rows, questions):
 
 def verdict(row, q):
     if row.get('error'):
-        return f"failed: {row['error'].splitlines()[0][:120]}"
+        error = row['error'].splitlines()[0][:120]
+        cap = getattr(tools.ADAPTERS.get(row['tool']), 'memory_limit', None)
+        if error.startswith('exit -9') and cap:
+            error = f'killed at its {cap >> 30} GiB memory cap'
+        return f'failed: {error}'
     r = score.rank(row.get('files') or [], q.answers)
-    n = len(row.get('files') or [])
+    n = row.get('files_total', len(row.get('files') or []))
     if r:
         return f'answer at {r} of {min(n, score.TOP)} files'
-    if set(row.get('files') or []) & set(q.answers):
+    if row.get('answer_at') or set(row.get('files') or []) & set(q.answers):
         return f'answer listed past the first {score.TOP} of {n} files'
     return f'no answer in {n} file{"s" if n != 1 else ""}'
 

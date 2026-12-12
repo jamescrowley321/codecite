@@ -40,6 +40,36 @@ def machine_line(meta):
     return f"{m['cpu']}, {m['threads']} threads, {m['memory_gb']} GB of memory, {m['os']}"
 
 
+def cost_tables(rows, index):
+    """The at-scale cost: index build and per-call resources per tool, one column per
+    repository, the large repositories when any has run, else the small ones."""
+    costs = score.cost(rows, index)
+    if not costs:
+        return []
+    measured = {r['repo'] for r in costs}
+    repos = [r for r in qs.LARGE if r in measured] or [r for r in qs.SMALL if r in measured]
+    cell = {(r['repo'], r['tool']): r for r in costs}
+    tools_ = [t for t in score.ORDER if any((rp, t) in cell for rp in repos)]
+    header = '| tool | ' + ' | '.join(repos) + ' |'
+    rule = '| --- |' + ' --- |' * len(repos)
+    lines = ['**At scale: what each tool costs.** Building its index from scratch: wall time, '
+             'CPU time, peak RSS and size on disk (no time cap; a tool still building is '
+             'shown as such):', '', header, rule]
+    for t in tools_:
+        lines.append(f'| `{t}` | ' + ' | '.join(
+            score.index_cell(cell[(rp, t)]) if (rp, t) in cell else 'not run yet'
+            for rp in repos) + ' |')
+    lines += ['', 'Per call, p50 CPU time and p50 peak RSS (a new process each call):', '',
+              header, rule]
+    for t in tools_:
+        lines.append(f'| `{t}` | ' + ' | '.join(
+            (f"{score.fmt(cell[(rp, t)]['call_cpu_ms'], 0)} ms, "
+             f"{score.mb(cell[(rp, t)]['call_rss_kb'])}")
+            if (rp, t) in cell and cell[(rp, t)]['call_cpu_ms'] is not None else '—'
+            for rp in repos) + ' |')
+    return lines + ['']
+
+
 def section(out):
     out = Path(out)
     rows, meta = score.read_calls(out), score.read_meta(out)
@@ -59,7 +89,8 @@ def section(out):
     lines = [NOTE, '',
              f"Measured {when} on {machine_line(meta)}, on {len(repos)} repositories "
              f"({', '.join(repos)}){', each after a quiet wait' if quiet else ''}. Versions: "
-             + '; '.join(v for _k, v in sorted(versions.items()) if v) + '. '
+             + '; '.join(v if not v[:1].isdigit() else f'{k} {v}'
+                         for k, v in sorted(versions.items()) if v) + '. '
              'Every tool ran through its own CLI at the repository root with its default '
              'output, capped at ten results where it has a cap; `rg`, `git grep` and zoekt got '
              'the keywords in `experiments/side-by-side/keywords.json`. Scored at file level on '
@@ -71,12 +102,15 @@ def section(out):
     rule = '| --- |' + ' ---: |' * len(sets)
     counts = ', '.join(f"{SET_NAMES[s]} {max(r['n'] for r in card if r['set'] == s)}"
                        for s in sets)
-    lines += [f'**Recall@10**, the share of questions with an answer file in the first ten '
-              f'(questions: {counts}; `codecite def` takes only the symbol questions):', '',
+    defs = '; `codecite def` takes only the symbol questions' \
+        if 'generic-symbol' in sets else ''
+    lines += [f'**Recall@10, and Recall@1 in brackets**: the share of questions with an answer '
+              f'file in the first ten, and first (questions: {counts}{defs}):', '',
               header, rule]
     for t in tools_:
         lines.append(f'| `{t}` | ' + ' | '.join(
-            f"{cell[(s, t)]['r10']:.2f}" if (s, t) in cell else '—' for s in sets) + ' |')
+            f"{cell[(s, t)]['r10']:.2f} ({cell[(s, t)]['r1']:.2f})" if (s, t) in cell
+            else '—' for s in sets) + ' |')
     lines += ['', '**Warm time and output**, p50 ms per call (a new process each time, process '
               'start included) and p50 bytes printed:', '', header, rule]
     for t in tools_:
@@ -108,6 +142,7 @@ def section(out):
     if down:
         lines += ['**Did not run** on some repositories: ' + ', '.join(down)
                   + '; `scorecard.md` says where.', '']
+    lines += cost_tables(rows, score.read_index(out))
     parts, _ = transcripts.build(rows, questions, lines=TRANSCRIPT_LINES, level='####')
     if parts:
         lines += [f'**Transcripts.** Each tool\'s exact command and the first '
