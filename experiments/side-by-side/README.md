@@ -205,6 +205,12 @@ Notes on the recorded run (2026-12-12):
   `-p`; the adapter now puts it after `--` (as above), so a question that
   starts with `-` can't be read as an option. No recorded question starts with
   one, so the results stand.
+- zoekt's recorded calls escaped a keyword's regexp characters only once
+  inside its quotes, and zoekt's quoted strings drop one level of
+  backslashes, so a `.` in a keyword (`AGENTS.md`, `uv.lock`) matched any
+  character. The adapter now escapes twice. This touches zoekt on 12 of the
+  477 questions, which could only have matched more files; the committed
+  zoekt results keep the earlier escaping rather than being rerun.
 - The embedding models under `models` in `metadata.json` were read from the
   run's indexes and caches on 2026-12-13, after the run; the harness now
   records them at run time.

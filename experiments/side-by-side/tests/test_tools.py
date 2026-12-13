@@ -129,7 +129,24 @@ def test_grep_tools_take_keywords_case_insensitive_or_symbols_as_words():
 
 def test_zoekt_query_ors_escaped_keywords():
     assert tools.Zoekt.query(PLAIN) == 'case:no ("lens" or "review" or "chosen")'
-    assert tools.Zoekt.query(tools.Query('a.b', ('a.b',), 'a.b')) == 'case:yes ("a\\.b")'
+    # zoekt's quoted string drops one level of backslashes before its regexp parser sees the
+    # pattern (query/parse.go, parseStringLiteral), so a literal dot is `\\.` inside quotes.
+    assert tools.Zoekt.query(tools.Query('a.b', ('a.b',), 'a.b')) == r'case:yes ("a\\.b")'
+    assert tools.Zoekt.query(tools.Query('q', ('say"x', 'a+b'))) == \
+        r'case:no ("say\"x" or "a\\+b")'
+
+
+def test_zoekt_pattern_unquotes_to_a_literal_regexp():
+    import re
+
+    def unquote(lit):  # parseStringLiteral: `\c` becomes `c`
+        return re.sub(r'\\(.)', r'\1', lit)
+    for word in ('fn.main', 'a+b*c', 'x(y)', 'say"x', 'back\\slash', 'q?[z]{2}^$|'):
+        quoted = tools.Zoekt.quote(word)
+        assert quoted.startswith('"') and quoted.endswith('"')
+        pattern = unquote(quoted[1:-1])
+        assert re.fullmatch(pattern, word) and not re.fullmatch(pattern, word.replace('.', 'x')
+                                                                 if '.' in word else word + 'x')
 
 
 def test_clean_exits():

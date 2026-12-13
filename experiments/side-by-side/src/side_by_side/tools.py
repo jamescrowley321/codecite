@@ -234,9 +234,20 @@ class Zoekt(Adapter):
     def index_dir(ctx):
         return Path(ctx.run) / 'zoekt' / Path(ctx.tree).name
 
-    @staticmethod
-    def query(query):
-        terms = ' or '.join('"' + re.escape(k).replace('"', '\\"') + '"' for k in query.keywords)
+    # Characters special to Go's regexp syntax, which zoekt parses every term with.
+    REGEXP_SPECIAL = re.compile(r'([\\.+*?()|\[\]{}^$])')
+
+    @classmethod
+    def quote(cls, word):
+        """`word` as a zoekt quoted term that matches it literally: escaped for the regexp
+        parser, then for the quoted string, which drops one level of backslashes before the
+        regexp parser sees it (query/parse.go, parseStringLiteral). So `a.b` is `"a\\\\.b"`."""
+        pattern = cls.REGEXP_SPECIAL.sub(r'\\\1', word)
+        return '"' + pattern.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+    @classmethod
+    def query(cls, query):
+        terms = ' or '.join(cls.quote(k) for k in query.keywords)
         return ('case:yes ' if query.symbol else 'case:no ') + f'({terms})'
 
     def argv(self, query, ctx):
