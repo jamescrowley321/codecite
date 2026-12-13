@@ -55,7 +55,9 @@ codecite names its corpus explicitly so a question whose first word is a
 corpus name stays a question. Probe runs in its own systemd user scope capped
 at 8 GiB of RAM and no swap: uncapped, one plain-English question took it to
 24 GB before the kernel killed it; capped, it is killed at the cap and scored
-as a failure. Its times include `systemd-run`'s start. `rg -l` and `git grep -l` do not rank: their
+as a failure. Its times include `systemd-run`'s start. Where no user scope
+starts (no user manager, as over SSH without lingering), Probe is not run
+rather than run uncapped. `rg -l` and `git grep -l` do not rank: their
 ten are the first ten they print (rg's order varies run to run, git grep's is
 path order), and `listed` in the scorecard says how often an answer was
 anywhere in their whole list.
