@@ -13,8 +13,10 @@
 # ripgrep (RG names the program, default `rg`).
 # A repository that fails is reported in the scorecard and the run goes on;
 # one whose cost step fails keeps its recall rows, with the failure under the
-# cost table. The script exits non-zero at the end if any repository failed;
-# a failed cost step alone doesn't, since cost is a report, not a gate.
+# cost table, and one whose plain BM25 fails keeps its other rows, with the
+# failure under the comparators. The script exits non-zero at the end if any
+# repository failed; a failed cost step or plain BM25 alone doesn't, since
+# neither is a gate.
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -38,23 +40,23 @@ if [ "$#" -eq 0 ]; then
     [ -e "$report" ] || continue
     repo="$(basename "$report" -codecite.json)"
     [ -d "$here/$repo" ] && continue
-    for kind in codecite.json grep.json popular.json bm25files.json zoekt.json semble.json cost.json index.txt failed.txt; do
+    for kind in codecite.json grep.json popular.json bm25files.json zoekt.json semble.json codanna.json probe.json ck.json cost.json index.txt failed.txt; do
       rm -f "$results/$repo-$kind"
     done
-    rm -f "$results/$repo.cost-failed.txt"
+    rm -f "$results/$repo.cost-failed.txt" "$results/$repo.bm25files-failed.txt"
   done
 fi
 
 failed=0
 for repo in "$@"; do
   dir="$here/$repo"
-  # The committed zoekt and Semble reports (evals/comparators) are kept: a
-  # run here doesn't make them.
+  # The committed comparators' reports (evals/comparators) are kept: a run
+  # here doesn't make them.
   for kind in codecite.json grep.json popular.json bm25files.json cost.json index.txt failed.txt; do
     rm -f "$results/$repo-$kind"
   done
   # `.`, not `-`, so no repository's `<repo>-failed.txt` reads as another's.
-  rm -f "$results/$repo.cost-failed.txt"
+  rm -f "$results/$repo.cost-failed.txt" "$results/$repo.bm25files-failed.txt"
   fail() {
     printf '%s\n' "$1" | head -n 1 >"$results/$repo-failed.txt"
     echo "$repo: failed: $1" >&2
@@ -64,6 +66,10 @@ for repo in "$@"; do
   cost_failed() {
     printf '%s\n' "$1" | head -n 1 >"$results/$repo.cost-failed.txt"
     echo "$repo: cost failed: $1" >&2
+  }
+  bm25_failed() {
+    printf '%s\n' "$1" | head -n 1 >"$results/$repo.bm25files-failed.txt"
+    echo "$repo: plain BM25 failed: $1" >&2
   }
   commit="$(sed -n 's/^commit = "\([0-9a-f]*\)"$/\1/p' "$dir/manifest.toml")"
   url="$(sed -n 's/^url = "\(.*\)"$/\1/p' "$dir/manifest.toml")"
@@ -109,7 +115,8 @@ for repo in "$@"; do
   report codecite --codecite "$bin/codecite" || { fail "codecite-bench failed for codecite"; continue; }
   report grep --grep "$clone" --commit "$commit" || { fail "codecite-bench failed for grep"; continue; }
   report popular --popular "$clone" --commit "$commit" || { fail "codecite-bench failed for popular"; continue; }
-  report bm25files --bm25 "$clone" --commit "$commit" || { fail "codecite-bench failed for bm25files"; continue; }
+  # A comparator, never gated: its failure is reported and the run goes on.
+  report bm25files --bm25 "$clone" --commit "$commit" || bm25_failed "codecite-bench failed for bm25files"
   # The cost report compares with rg over the pinned tree, extracted from
   # the clone so no work-tree state leaks in.
   mkdir -p "$checkout/$repo"

@@ -10,6 +10,8 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use anyhow::{Context as _, bail};
+use unicode_normalization::UnicodeNormalization as _;
+use unicode_normalization::char::is_combining_mark;
 
 use crate::grep::check_commit;
 
@@ -21,13 +23,91 @@ const B: f64 = 0.4;
 /// codecite's walker.
 const SNIFF: usize = 8000;
 
-/// The words of `text` as FTS5's `unicode61` tokenizer splits them, the
-/// tokenizer codecite's index uses: runs of letters and digits, lowercased.
-/// `_` and every other symbol separate words.
-pub(crate) fn tokens(text: &str) -> impl Iterator<Item = String> + '_ {
-    text.split(|c: char| !c.is_alphanumeric())
+/// The words of `text` as FTS5's `unicode61` tokenizer splits them with
+/// its default `remove_diacritics=1`, the tokenizer codecite's index uses:
+/// runs of letters and digits, lowercased, accents folded away ("ç" is
+/// "c"). `_` and every other symbol separate words.
+pub(crate) fn tokens(text: &str) -> std::vec::IntoIter<String> {
+    let folded: String = if text.is_ascii() {
+        text.to_owned()
+    } else {
+        // Decomposed, then without the combining marks: the base letters.
+        text.nfd().filter(|&c| !is_combining_mark(c)).collect()
+    };
+    folded
+        .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
         .map(str::to_lowercase)
+        .collect::<Vec<_>>()
+        .into_iter()
+}
+
+/// Fetches every blob of `commit` that the repository at `git_dir`, a
+/// partial clone, lacks, in one request, as git's own lazy fetch does for
+/// a batch: reading them one by one would fetch each on its own. Returns
+/// how many it fetched; none when the clone has them all.
+pub(crate) fn fetch_missing(git_dir: &Path, commit: &str) -> anyhow::Result<usize> {
+    check_commit(commit)?;
+    let listed = Command::new("git")
+        .arg("-C")
+        .arg(git_dir)
+        .args([
+            "rev-list",
+            "--objects",
+            "--no-walk",
+            "--missing=print",
+            commit,
+        ])
+        .output()
+        .context("running git rev-list")?;
+    if !listed.status.success() {
+        bail!(
+            "git rev-list failed: {}",
+            String::from_utf8_lossy(&listed.stderr).trim()
+        );
+    }
+    let missing: String = String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .filter_map(|l| l.strip_prefix('?'))
+        .map(|oid| format!("{oid}\n"))
+        .collect();
+    let count = missing.lines().count();
+    if count == 0 {
+        return Ok(0);
+    }
+    let mut child = Command::new("git")
+        .arg("-C")
+        .arg(git_dir)
+        .args([
+            "-c",
+            "fetch.negotiationAlgorithm=noop",
+            "fetch",
+            "-q",
+            "origin",
+            "--no-tags",
+            "--no-write-fetch-head",
+            "--recurse-submodules=no",
+            "--filter=blob:none",
+            "--stdin",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("running git fetch")?;
+    child
+        .stdin
+        .take()
+        .context("git fetch's stdin")?
+        .write_all(missing.as_bytes())?;
+    let output = child.wait_with_output()?;
+    if !output.status.success() {
+        bail!(
+            "git fetch of {count} missing blobs failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    Ok(count)
 }
 
 /// An inverted index of one commit's text files.
@@ -42,9 +122,11 @@ pub struct FileIndex {
 
 impl FileIndex {
     /// Indexes every blob of `commit` in the repository at `git_dir` that
-    /// isn't binary (a NUL in its first 8000 bytes) or a symlink.
+    /// isn't binary (a NUL in its first 8000 bytes) or a symlink. A partial
+    /// clone fetches the blobs it lacks first, in one request.
     pub fn build(git_dir: &Path, commit: &str) -> anyhow::Result<FileIndex> {
         check_commit(commit)?;
+        fetch_missing(git_dir, commit)?;
         let tree = Command::new("git")
             .arg("-C")
             .arg(git_dir)
@@ -222,7 +304,64 @@ mod tests {
     #[test]
     fn words_split_as_unicode61_does() {
         let words: Vec<String> = tokens("refresh_token = RefreshToken(ç, 42)").collect();
-        assert_eq!(words, ["refresh", "token", "refreshtoken", "ç", "42"]);
+        assert_eq!(words, ["refresh", "token", "refreshtoken", "c", "42"]);
+        // `remove_diacritics`, codecite's default, folds accents away.
+        let words: Vec<String> = tokens("Façade Über naïve").collect();
+        assert_eq!(words, ["facade", "uber", "naive"]);
+    }
+
+    /// A repository of three files, its commit, and a partial clone of it
+    /// with none of their blobs.
+    fn partial_clone(root: &Path) -> (std::path::PathBuf, String) {
+        let source = root.join("source");
+        std::fs::create_dir(&source).unwrap();
+        git(&source, &["init", "-q"]);
+        for (name, text) in [
+            ("a.py", "refresh token\n"),
+            ("b.py", "rotate\n"),
+            ("c.md", "docs\n"),
+        ] {
+            std::fs::write(source.join(name), text).unwrap();
+        }
+        git(&source, &["add", "."]);
+        git(&source, &["commit", "-q", "-m", "one"]);
+        git(&source, &["config", "uploadpack.allowFilter", "true"]);
+        git(
+            &source,
+            &["config", "uploadpack.allowAnySHA1InWant", "true"],
+        );
+        let commit = git(&source, &["rev-parse", "HEAD"]).trim().to_owned();
+        let url = format!("file://{}", source.display());
+        git(
+            root,
+            &[
+                "clone",
+                "-q",
+                "--filter=blob:none",
+                "--no-checkout",
+                &url,
+                "clone",
+            ],
+        );
+        (root.join("clone"), commit)
+    }
+
+    #[test]
+    fn a_partial_clone_fetches_its_missing_blobs_in_one_go() {
+        let dir = tempfile::tempdir().unwrap();
+        let (clone, commit) = partial_clone(dir.path());
+        assert_eq!(fetch_missing(&clone, &commit).unwrap(), 3);
+        assert_eq!(
+            fetch_missing(&clone, &commit).unwrap(),
+            0,
+            "all present now"
+        );
+        let index = FileIndex::build(&clone, &commit).unwrap();
+        assert_eq!(index.paths.len(), 3);
+        assert_eq!(
+            index.rank("refresh", 10),
+            [format!("bm25files@{commit}:a.py#L1")]
+        );
     }
 
     #[test]

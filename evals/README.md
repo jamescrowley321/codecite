@@ -87,13 +87,19 @@ baseline and with grep and the popular-files floor.
 
 - **Plain BM25 over files** (`codecite-bench --bm25 <clone> --commit
   <sha>`): every text file of the pin is one document, its path and its
-  text, split as codecite's `unicode61` index splits them and ranked by
+  text, split and accent-folded as codecite's `unicode61` index splits
+  them, and ranked by
   Okapi BM25 with Pyserini's defaults (k1 0.9, b 0.4), the baseline of
   SWE-bench. No chunking, role weights or name boost, so codecite's lead
   over it is what those add. It runs in CI with every run: `run.sh` writes
   `<repo>-bm25files.json`, and the describe benchmark scores it from the
   history clones (`--clones`, default `$HISTORY_CLONES` or
-  `~/.cache/codecite/history`, cloned when missing).
+  `~/.cache/codecite/history`, cloned when missing). The clones are
+  partial, so it fetches the pin's missing blobs in one request first. A
+  failure is reported and fails nothing: `run.sh` writes
+  `<repo>.bm25files-failed.txt`, shown under the comparators, and keeps the
+  repository's other rows; the describe scorecard notes it, and skips a
+  committed report it can't read.
 - **zoekt and Semble**, run by hand with `comparators/`
   (`uv run codecite-comparator --bench history|describe --tool zoekt|semble
   [--repo R]`, after `history/run.sh` has made the clones). It drives each

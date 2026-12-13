@@ -212,3 +212,26 @@ fn nothing_paired_fails() {
     assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
     assert!(stdout(&out).contains("no query pairs"), "{}", stdout(&out));
 }
+
+#[test]
+fn comparators_that_beat_codecite_leave_the_verdict_alone() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = |name: &str, comparators: bool| {
+        let d = root.path().join(name);
+        fs::create_dir(&d).unwrap();
+        fs::write(d.join("r-codecite.json"), report(40, 30)).unwrap();
+        fs::write(d.join("r-grep.json"), report(40, 20)).unwrap();
+        if comparators {
+            // Plain BM25 and the committed tools are reported, never gated:
+            // each finds every answer, and none may fail the run.
+            for engine in ["bm25files", "zoekt", "semble", "codanna", "probe", "ck"] {
+                fs::write(d.join(format!("r-{engine}.json")), report(40, 40)).unwrap();
+            }
+        }
+        d
+    };
+    let without = compare(&dir("baseline", false), &dir("plain", false));
+    let with = compare(&dir("base2", false), &dir("beaten", true));
+    assert!(with.status.success(), "{}", stdout(&with));
+    assert_eq!(stdout(&with), stdout(&without).replace("plain", "beaten"));
+}

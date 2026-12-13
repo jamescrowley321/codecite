@@ -336,11 +336,11 @@ def test_a_cost_report_with_no_measured_queries_shows_no_zeros():
     assert "| r | 0 |" not in cost
 
 
-def test_run_sh_files_a_cost_failure_apart_from_the_recall_reports(tmp_path):
-    """run.sh against stub binaries whose cost step fails: the recall
-    reports stay, the failure lands in `<repo>.cost-failed.txt` and under
-    the cost table, a stale one from an earlier run is cleared first, and
-    the run still succeeds: cost is a report, not a gate."""
+def run_sh(tmp_path, bench_stub, stale=()):
+    """Runs a copy of run.sh on one repository, `demo`, against stub
+    binaries: `bench_stub` is codecite-bench's shell body. Files named in
+    `stale` are left in the results first, as an earlier run would. Returns
+    the finished process, the results directory and what codecite indexed."""
     import os
     import shutil
     import subprocess
@@ -371,14 +371,13 @@ def test_run_sh_files_a_cost_failure_apart_from_the_recall_reports(tmp_path):
     (bin_dir / "codecite").write_text(
         f'#!/bin/sh\n[ "$1" = index ] && cp "$4" {indexed}\nprintf \'chunks: 1 written\\nelapsed: 0.01s\\n\'\n'
     )
-    (bin_dir / "codecite-bench").write_text(
-        '#!/bin/sh\nfor a in "$@"; do [ "$a" = --cost ] && exit 1; done\necho \'{"classes": {}}\'\n'
-    )
+    (bin_dir / "codecite-bench").write_text("#!/bin/sh\n" + bench_stub)
     for stub in bin_dir.iterdir():
         stub.chmod(0o755)
     results = here / "results"
     results.mkdir()
-    (results / "demo.cost-failed.txt").write_text("stale\n")
+    for name in stale:
+        (results / name).write_text("stale\n")
     # A `uv` that rebuilds the scorecard with this interpreter, so the run
     # can finish without a project to sync.
     (bin_dir / "uv").write_text(
@@ -393,6 +392,19 @@ def test_run_sh_files_a_cost_failure_apart_from_the_recall_reports(tmp_path):
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
     }
     done = subprocess.run(["bash", str(here / "run.sh"), "demo"], env=env, capture_output=True, text=True)
+    return done, results, indexed, repo, commit
+
+
+def test_run_sh_files_a_cost_failure_apart_from_the_recall_reports(tmp_path):
+    """run.sh against stub binaries whose cost step fails: the recall
+    reports stay, the failure lands in `<repo>.cost-failed.txt` and under
+    the cost table, a stale one from an earlier run is cleared first, and
+    the run still succeeds: cost is a report, not a gate."""
+    done, results, indexed, repo, commit = run_sh(
+        tmp_path,
+        'for a in "$@"; do [ "$a" = --cost ] && exit 1; done\necho \'{"classes": {}}\'\n',
+        stale=["demo.cost-failed.txt"],
+    )
     assert done.returncode == 0, done.stderr
     assert indexed.read_text() == f'name = "history-demo"\n[[source]]\nurl = "{repo}"\ncommit = "{commit}"\n'
     assert "demo: cost failed: codecite-bench failed for cost" in done.stderr
@@ -403,6 +415,44 @@ def test_run_sh_files_a_cost_failure_apart_from_the_recall_reports(tmp_path):
     assert (results / "demo.cost-failed.txt").read_text() == "codecite-bench failed for cost\n"
     cost = (results / "scorecard.md").read_text().split("## Cost per query")[1]
     assert "| demo | failed: codecite-bench failed for cost |" in cost
+
+
+def test_run_sh_reports_a_plain_bm25_failure_without_failing_the_run(tmp_path):
+    """Plain BM25 is a comparator, never gated: when it fails, the gated
+    reports and the cost report stay, the failure lands in
+    `<repo>.bm25files-failed.txt` and under the comparators, and the run
+    still succeeds."""
+    done, results, *_ = run_sh(
+        tmp_path,
+        'for a in "$@"; do [ "$a" = --bm25 ] && exit 1; done\n'
+        'for a in "$@"; do [ "$a" = --cost ] && { echo \'{"queries": 0}\'; exit 0; }; done\n'
+        'echo \'{"classes": {}}\'\n',
+        stale=["demo.bm25files-failed.txt"],
+    )
+    assert done.returncode == 0, done.stderr
+    assert "demo: plain BM25 failed: codecite-bench failed for bm25files" in done.stderr
+    for kind in ("codecite", "grep", "popular", "cost"):
+        assert (results / f"demo-{kind}.json").exists(), kind
+    assert not (results / "demo-bm25files.json").exists()
+    assert not (results / "demo-failed.txt").exists()
+    assert (results / "demo.bm25files-failed.txt").read_text() == "codecite-bench failed for bm25files\n"
+    text = (results / "scorecard.md").read_text()
+    assert "| demo | failed" not in text
+    assert "- plain BM25 (files) failed for demo: codecite-bench failed for bm25files." in text
+
+
+def test_run_sh_clears_every_committed_comparator_of_a_removed_repository():
+    """A full run deletes a removed repository's results, the committed
+    comparators' reports among them."""
+    from pathlib import Path
+
+    from codecite_evals.history import COMMITTED
+
+    script = (Path(__file__).resolve().parents[1] / "history" / "run.sh").read_text()
+    cleanup = script.split("A full run drops")[1].split("\nfi\n")[0]
+    for kind in COMMITTED:
+        assert f" {kind}.json" in cleanup, kind
+    assert "bm25files-failed.txt" in cleanup
 
 
 def test_comparators_are_labelled_pooled_and_flagged_stale(tmp_path):
@@ -434,6 +484,7 @@ def test_comparators_are_labelled_pooled_and_flagged_stale(tmp_path):
     assert "## Pooled over 2 repositories" in text
     assert "| codecite | 4 | 0.50 | 0.50 | 0.50 |" in text
     assert "| plain BM25 (files) | 4 | 0.00 | 0.50 | 0.21 |" in text
-    assert "| semble (committed) | 4 | 0.50 | 1.00 | 0.75 |" in text
+    # The pooled row holds b's stale outcomes, so it says so too.
+    assert "| semble (committed, stale) | 4 | 0.50 | 1.00 | 0.75 |" in text
     assert "- semble: 0.9.0 on 2026-12-12; stale for b: their queries changed since." in text
     assert "never gated" in text

@@ -336,6 +336,10 @@ LABELS = {"bm25files": "plain BM25 (files)"}
 COST = "cost"
 COST_FAILED = "cost_failed"
 COST_FAILED_SUFFIX = ".cost-failed.txt"
+# Why plain BM25 failed (`<repo>.bm25files-failed.txt`): a comparator, so its
+# failure leaves the repository's other rows and the exit status alone.
+BM25_FAILED = "bm25files_failed"
+BM25_FAILED_SUFFIX = ".bm25files-failed.txt"
 
 
 def scorecard(runs: dict) -> str:
@@ -399,7 +403,9 @@ def pooled_table(runs: dict) -> str:
         r1 = sum(1 for k in ranks if k is not None and k <= 1) / n
         r10 = sum(1 for k in ranks if k is not None and k <= 10) / n
         mrr = sum(1 / k for k in ranks if k is not None) / n
-        rows.append(f"| {label(engine, {})} | {len(ranks)} | {r1:.2f} | {r10:.2f} | {mrr:.2f} |")
+        # Stale when any repository's report it pools is.
+        stale = {"stale": any(runs[r][engine].get("stale") for r in repos)}
+        rows.append(f"| {label(engine, stale)} | {len(ranks)} | {r1:.2f} | {r10:.2f} | {mrr:.2f} |")
     if not rows:
         return ""
     header = [
@@ -416,7 +422,7 @@ def comparator_notes(runs: dict) -> str:
     """Where the comparators come from, and that they never gate: plain
     BM25 runs every time; each committed one with its versions, dates and
     any repository whose queries changed since it ran."""
-    if not any(e in run for run in runs.values() for e in ("bm25files", *COMMITTED)):
+    if not any(e in run for run in runs.values() for e in ("bm25files", BM25_FAILED, *COMMITTED)):
         return ""
     lines = [
         "",
@@ -424,6 +430,9 @@ def comparator_notes(runs: dict) -> str:
         " (path and text, k1 0.9, b 0.4) and runs with every run; committed ones ran by"
         " hand (`evals/comparators`) at their defaults and are not rerun here.",
     ]
+    for repo, run in sorted(runs.items()):
+        if why := run.get(BM25_FAILED):
+            lines.append(f"- {LABELS['bm25files']} failed for {repo}: {why}.")
     for engine in COMMITTED:
         reports = {r: run[engine] for r, run in sorted(runs.items()) if engine in run}
         if not reports:
@@ -483,6 +492,8 @@ def scorecard_main(argv=None):
         repo, _, kind = path.stem.rpartition("-")
         if path.name.endswith(COST_FAILED_SUFFIX):
             runs.setdefault(path.name.removesuffix(COST_FAILED_SUFFIX), {})[COST_FAILED] = path.read_text().strip()
+        elif path.name.endswith(BM25_FAILED_SUFFIX):
+            runs.setdefault(path.name.removesuffix(BM25_FAILED_SUFFIX), {})[BM25_FAILED] = path.read_text().strip()
         elif path.suffix == ".json" and kind in (*ENGINES, *COMMITTED, COST):
             # An empty or partial report is a failed run, which `failed`
             # explains; it must not hide the other repositories.
