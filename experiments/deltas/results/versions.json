@@ -1,0 +1,13 @@
+{
+ "versions": {
+  "ck": "ck 0.8.1",
+  "codanna": "codanna 0.18.0",
+  "codecite": "codecite 0.0.1",
+  "codegraph": "1.6.0",
+  "git": "git version 2.34.1",
+  "probe": "probe-code 0.6.0",
+  "rg": "ripgrep 15.1.0",
+  "semble": "0.9.0",
+  "zoekt": "zoekt v0.0.0-20261211025200-273b279f1963"
+ }
+}
