@@ -160,3 +160,63 @@ def test_write_keeps_other_repositories(tmp_path):
     labels.write({'a': dict(deltas=[])}, path)
     labels.write({'b': dict(deltas=[])}, path)
     assert set(labels.read(path)) == {'a', 'b'}
+
+
+def git_tree(tmp_path, files):
+    tree = tmp_path / 't'
+    tree.mkdir()
+    sh(tree, 'init', '-q', '-b', 'main')
+    for path, text in files.items():
+        write(tree, path, text)
+    return tree
+
+
+def test_choose_edits_skips_dunder_names(tmp_path):
+    # `__init__` is long enough to be a rename pick but is never askable, so it has no usage.
+    files = {f'pkg/m{i}.py': f'class Widget{i}Store:\n    def __init__(self):\n        pass\n'
+             for i in range(4)}
+    tree = git_tree(tmp_path, files)
+    edits = labels.choose_edits(tree, 'r', sorted(files))
+    assert {e['op'] for e in edits} >= {'add', 'rename'}
+    assert all(e.get('old') != '__init__' for e in edits)
+
+
+def test_choose_edits_adds_only_to_java_not_kotlin(tmp_path):
+    files = {f'src/K{i}.kt': f'class KotlinThing{i}(val x: Int)\n' for i in range(6)}
+    files['src/J.java'] = 'class JavaThing {\n    void f() {}\n}\n'
+    tree = git_tree(tmp_path, files)
+    edits = labels.choose_edits(tree, 'r', sorted(files))
+    add = next(e for e in edits if e['op'] == 'add')
+    assert add['path'] == 'src/J.java'
+
+
+def test_apply_edit_add_needs_a_closing_brace(tmp_path):
+    write(tmp_path, 'K.kt', 'class Plain(val x: Int)\n')
+    with pytest.raises(labels.LabelError):
+        labels.apply_edit(tmp_path, dict(op='add', path='K.kt', text='\n  fun g() = 1\n',
+                                         before_last_brace=True))
+    assert (tmp_path / 'K.kt').read_text() == 'class Plain(val x: Int)\n'
+
+
+def test_apply_edit_keeps_bytes_that_are_not_utf8(tmp_path):
+    raw = b'# caf\xe9\ndef old_name():\n    pass\n'
+    (tmp_path / 'a.py').write_bytes(raw)
+    (tmp_path / 'b.py').write_bytes(raw)
+    labels.apply_edit(tmp_path, dict(op='add', path='a.py', text='\ndef g():\n    pass\n'))
+    assert (tmp_path / 'a.py').read_bytes() == raw + b'\ndef g():\n    pass\n'
+    labels.apply_edit(tmp_path, dict(op='rename', old='old_name', new='new_name',
+                                     paths=['b.py']))
+    assert (tmp_path / 'b.py').read_bytes() == raw.replace(b'old_name', b'new_name')
+
+
+def test_ensure_commit_fetches_a_commit_the_clone_lacks(tmp_path):
+    upstream = git_tree(tmp_path, {'a.py': 'x = 1\n'})
+    commit(upstream, 'one')
+    clone = tmp_path / 'clone'
+    sh(tmp_path, 'clone', '-q', str(upstream), str(clone))
+    write(upstream, 'a.py', 'x = 2\n')
+    later = commit(upstream, 'two')
+    labels.ensure_commit(clone, later)
+    assert sh(clone, 'cat-file', '-t', later) == 'commit'
+    with pytest.raises(labels.LabelError, match='not in'):
+        labels.ensure_commit(clone, '0' * 40)

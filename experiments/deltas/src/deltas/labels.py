@@ -171,6 +171,20 @@ def changed_paths(tree, a, b):
     return rows
 
 
+def has_commit(tree, rev):
+    return subprocess.run(['git', '-C', str(tree), 'cat-file', '-e', f'{rev}^{{commit}}'],
+                          capture_output=True).returncode == 0
+
+
+def ensure_commit(tree, rev):
+    """Fetch `rev` into a reused clone that lacks it (one cloned before the recorded tip)."""
+    if has_commit(tree, rev):
+        return
+    git(tree, 'fetch', '-q', 'origin', check=False)
+    if not has_commit(tree, rev):
+        raise LabelError(f'{rev} is not in {tree}, even after a fetch from origin')
+
+
 def checkout(tree, rev):
     """Put a work tree at `rev` with nothing else in it. On a blob-less clone this fetches the
     blobs it needs in one batch, where reading them one by one at a revision would fetch each
@@ -253,6 +267,15 @@ def main_language(files):
     return max(sorted(counts), key=lambda k: counts[k])
 
 
+def read_source(path):
+    """A source file's text. Bytes that are not UTF-8 survive a read and a write unchanged."""
+    return Path(path).read_text(encoding='utf-8', errors='surrogateescape')
+
+
+def write_source(path, text):
+    Path(path).write_text(text, encoding='utf-8', errors='surrogateescape')
+
+
 def apply_edit(tree, edit):
     """Make one recorded edit in the work tree. The run calls this too, so what is timed is
     exactly what was labelled."""
@@ -260,18 +283,20 @@ def apply_edit(tree, edit):
     op = edit['op']
     if op == 'add':
         path = tree / edit['path']
-        text = path.read_text()
+        text = read_source(path)
         if edit.get('before_last_brace'):
             cut = text.rstrip().rfind('}')
+            if cut < 0:
+                raise LabelError(f"{edit['path']} has no closing brace to add before")
             text = text[:cut] + edit['text'] + text[cut:]
         else:
             text = text + edit['text']
-        path.write_text(text)
+        write_source(path, text)
     elif op == 'rename':
         pattern = re.compile(rf'(?<![\w$]){re.escape(edit["old"])}(?![\w$])')
         for rel in edit['paths']:
             path = tree / rel
-            path.write_text(pattern.sub(edit['new'], path.read_text()))
+            write_source(path, pattern.sub(edit['new'], read_source(path)))
     elif op == 'delete':
         (tree / edit['path']).unlink()
     elif op == 'move':
@@ -306,7 +331,8 @@ def choose_edits(tree, repo, lang_files):
     while grep(tree, [name])[name][1]:
         name += 'X'
     for f in order:
-        if per_file[f] and defs.language(f) == lang:
+        # The Java template is not Kotlin, and a Kotlin file need not end in a brace.
+        if per_file[f] and defs.language(f) == lang and Path(f).suffix.lower() != '.kt':
             edits['add'] = dict(op='add', path=f, symbol=name,
                                 text=template.format(name=name),
                                 before_last_brace=lang == 'java')
@@ -316,7 +342,7 @@ def choose_edits(tree, repo, lang_files):
     for f in order:
         if f in used:
             continue
-        picks = [n for n in per_file[f] if len(n) >= 8 and usage[n][0] == {f}
+        picks = [n for n in per_file[f] if len(n) >= 8 and usage.get(n) and usage[n][0] == {f}
                  and len(usage[n][1]) <= RENAME_MAX_FILES and not usage[n][1] & used]
         if picks:
             old = sorted(picks)[0]
