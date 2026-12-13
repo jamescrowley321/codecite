@@ -342,6 +342,12 @@ pub struct ErrorInfo {
     // `default` tells the schema the field may be left out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub candidates: Vec<String>,
+    /// Why the corpus is stale, when it is, as a result's `stale_reason`
+    /// says: a miss on a stale corpus may only mean the index is behind,
+    /// such as a symbol added since the index run. Left out when the
+    /// corpus is fresh, or when the error is itself a `stale_index`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stale_reason: Option<String>,
 }
 
 impl From<&codecite_core::Error> for ToolError {
@@ -351,7 +357,68 @@ impl From<&codecite_core::Error> for ToolError {
                 kind: err.kind().into(),
                 message: with_causes(err),
                 candidates: err.candidates().to_vec(),
+                stale_reason: None,
             },
+        }
+    }
+}
+
+/// A query that failed, with why its corpus is stale, if it is and the
+/// check could tell.
+#[derive(Debug)]
+struct Failed {
+    /// What went wrong.
+    error: codecite_core::Error,
+    /// Why the corpus is stale, when it is.
+    stale_reason: Option<String>,
+}
+
+impl From<codecite_core::Error> for Failed {
+    fn from(error: codecite_core::Error) -> Self {
+        Failed {
+            error,
+            stale_reason: None,
+        }
+    }
+}
+
+impl From<std::io::Error> for Failed {
+    fn from(error: std::io::Error) -> Self {
+        codecite_core::Error::from(error).into()
+    }
+}
+
+impl From<Failed> for ToolError {
+    fn from(failed: Failed) -> Self {
+        let mut tool_error = ToolError::from(&failed.error);
+        tool_error.error.stale_reason = failed.stale_reason;
+        tool_error
+    }
+}
+
+/// `query`'s result with why the corpus is stale, if it is, checked while
+/// `query` runs, as [`Store::answer_beside`] does; but a query that fails
+/// on a stale corpus keeps the reason beside its error (#446), unless the
+/// error is the refusal of a stale index, which says so itself.
+fn answer_beside<T>(
+    store: &Store,
+    query: impl FnOnce() -> codecite_core::Result<T>,
+) -> Result<Answer<T>, Failed> {
+    let (result, staleness) = store.staleness_alongside(query);
+    match result {
+        Ok(result) => Ok(Answer {
+            result,
+            stale_reason: staleness?.reason,
+        }),
+        Err(error) => {
+            let stale_reason = match error {
+                codecite_core::Error::StaleIndex { .. } => None,
+                _ => staleness.ok().and_then(|staleness| staleness.reason),
+            };
+            Err(Failed {
+                error,
+                stale_reason,
+            })
         }
     }
 }
@@ -377,19 +444,21 @@ fn tool_error<T>(error: ToolError) -> ToolResult<T> {
 /// cancellation, meanwhile. The closure must own what it uses (`'static`)
 /// and be `Send`, since it runs on another thread, perhaps after the call
 /// that spawned it has returned.
-async fn blocking<T, F>(query: F) -> ToolResult<T>
+async fn blocking<T, E, F>(query: F) -> ToolResult<T>
 where
     T: Send + 'static,
-    F: FnOnce() -> codecite_core::Result<T> + Send + 'static,
+    E: Into<Failed> + Send + 'static,
+    F: FnOnce() -> std::result::Result<T, E> + Send + 'static,
 {
     match tokio::task::spawn_blocking(query).await {
         Ok(Ok(value)) => Ok(Json(Output::Ok(value))),
-        Ok(Err(err)) => tool_error(ToolError::from(&err)),
+        Ok(Err(err)) => tool_error(ToolError::from(err.into())),
         Err(join) => tool_error(ToolError {
             error: ErrorInfo {
                 kind: "internal".into(),
                 message: format!("the query stopped unexpectedly: {join}"),
                 candidates: Vec::new(),
+                stale_reason: None,
             },
         }),
     }
@@ -470,7 +539,7 @@ impl Server {
         let dir = self.data_dir.clone();
         blocking(move || {
             let store = Store::open_corpus_or_only(&dir, params.corpus.as_deref())?;
-            store.answer_beside(|| {
+            answer_beside(&store, || {
                 let graph = store.graph(&GraphQuery {
                     symbol: &params.symbol,
                     direction,
@@ -512,7 +581,7 @@ impl Server {
         blocking(move || {
             let store = open(&dir, params.corpus.as_deref())?;
             let model = model.as_ref().map(|m| &*m.0);
-            store.answer_beside(|| {
+            answer_beside(&store, || {
                 let query = SearchQuery {
                     text: &params.query,
                     language: params.language.as_deref(),
@@ -540,7 +609,7 @@ impl Server {
         let dir = self.data_dir.clone();
         blocking(move || {
             let store = open(&dir, params.corpus.as_deref())?;
-            store.answer_beside(|| {
+            answer_beside(&store, || {
                 let matches = store.grep(&GrepQuery {
                     pattern: &params.pattern,
                     fixed: params.fixed,
@@ -568,7 +637,7 @@ impl Server {
         let dir = self.data_dir.clone();
         blocking(move || {
             let store = open(&dir, params.corpus.as_deref())?;
-            store.answer_beside(|| {
+            answer_beside(&store, || {
                 let found = store.definition(&params.symbol, params.allow_stale)?;
                 Ok(found)
             })
@@ -587,7 +656,7 @@ impl Server {
         let dir = self.data_dir.clone();
         blocking(move || {
             let store = Store::open_corpus_or_only(&dir, params.corpus.as_deref())?;
-            store.answer_beside(|| {
+            answer_beside(&store, || {
                 let found =
                     store.references(&params.symbol, params.min_confidence, params.allow_stale)?;
                 Ok(found)
@@ -638,7 +707,7 @@ impl Server {
                 Some(&cwd),
             )?;
             let store = open(&dir, params.corpus.as_deref())?;
-            store.answer_beside(|| {
+            answer_beside(&store, || {
                 let found = store.context(&ContextQuery {
                     target: &target,
                     allow_stale: params.allow_stale,
@@ -660,7 +729,7 @@ impl Server {
         let dir = self.data_dir.clone();
         blocking(move || {
             let store = open(&dir, params.corpus.as_deref())?;
-            store.answer_beside(|| {
+            answer_beside(&store, || {
                 let result = codecite_spec::read(
                     &store,
                     &params.citation,
@@ -686,7 +755,7 @@ impl Server {
         let dir = self.data_dir.clone();
         blocking(move || {
             let store = open(&dir, params.corpus.as_deref())?;
-            store.answer_beside(|| {
+            answer_beside(&store, || {
                 let result = codecite_spec::diff(
                     &store,
                     &params.document,
@@ -721,6 +790,7 @@ impl Server {
                         kind: "invalid_arguments".into(),
                         message: "give `citation`, or `topic` and `document`, not both".into(),
                         candidates: Vec::new(),
+                        stale_reason: None,
                     },
                 });
             }
@@ -731,7 +801,7 @@ impl Server {
         };
         blocking(move || {
             let store = open(&dir, params.corpus.as_deref())?;
-            store.answer_beside(|| {
+            answer_beside(&store, || {
                 let result = match target {
                     Ok(citation) => codecite_spec::requirements(&store, &citation, &options)?,
                     Err((topic, document)) => {
@@ -1707,6 +1777,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_miss_on_a_stale_corpus_says_it_is_stale() {
+        // `app` has no freshness record, so the corpus is stale, and a
+        // symbol nothing defines may only be newer than the index.
+        let dir = fixture();
+        let session = Session::start(dir.path()).await;
+        let err = session
+            .err("definition", json!({"symbol": "added_later"}))
+            .await;
+        assert_eq!(err["kind"], "no_such_symbol");
+        assert_eq!(err["stale_reason"], "app: no freshness record", "{err}");
+        session.stop().await;
+
+        // Judged by its age and indexed recently, it is fresh: no reason.
+        rusqlite::Connection::open(dir.path().join("demo.db"))
+            .unwrap()
+            .execute("UPDATE source SET kind = 'git'", [])
+            .unwrap();
+        let session = Session::start(dir.path()).await;
+        let err = session
+            .err("definition", json!({"symbol": "added_later"}))
+            .await;
+        assert_eq!(err["kind"], "no_such_symbol");
+        assert!(err.get("stale_reason").is_none(), "{err}");
+        session.stop().await;
+    }
+
+    #[tokio::test]
     async fn a_stale_index_is_refused_unless_allowed() {
         let dir = fixture();
         rusqlite::Connection::open(dir.path().join("demo.db"))
@@ -1719,6 +1816,8 @@ mod tests {
         let session = Session::start(dir.path()).await;
         let err = session.err("search", json!({"query": "validate"})).await;
         assert_eq!(err["kind"], "stale_index");
+        // The refusal says the index is stale; no reason repeats it.
+        assert!(err.get("stale_reason").is_none(), "{err}");
         let err = session.err("read", json!({"citation": "§4.3"})).await;
         assert_eq!(err["kind"], "stale_index");
         let allowed = json!({"query": "validate", "allow_stale": true});

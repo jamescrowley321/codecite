@@ -1575,14 +1575,23 @@ fn open_corpus(dir: &Path, corpus: &str) -> anyhow::Result<Store> {
 /// Runs `query` and says why `corpus` is stale, if it is, on stderr as a
 /// schema warning is, once the query has answered: its `--json` output
 /// carries the reason as `stale_reason`. The checkouts are checked while
-/// the query runs: see [`Store::staleness_beside`].
+/// the query runs: see [`Store::staleness_alongside`].
+///
+/// A query that fails on a stale corpus says it is stale too, before its
+/// error, so a symbol added since the index run is told from one nothing
+/// defines (#446). Its error still wins over the check's, and an error
+/// that is itself the refusal of a stale index says nothing more.
 pub(crate) fn stale_beside<T>(
     store: &Store,
     corpus: &str,
     query: impl FnOnce() -> anyhow::Result<T>,
 ) -> anyhow::Result<(T, Option<String>)> {
-    let (result, staleness) = store.staleness_beside(query)?;
-    let reason = staleness.reason;
+    let (result, staleness) = store.staleness_alongside(query);
+    let reason = match (&result, staleness) {
+        (Err(err), _) if is_stale_refusal(err) => None,
+        (Err(_), staleness) => staleness.ok().and_then(|staleness| staleness.reason),
+        (Ok(_), staleness) => staleness?.reason,
+    };
     if let Some(reason) = &reason {
         // The reason can quote a path from the checkout or git's stderr.
         eprintln!(
@@ -1591,7 +1600,16 @@ pub(crate) fn stale_beside<T>(
             escape_controls(reason)
         );
     }
-    Ok((result, reason))
+    Ok((result?, reason))
+}
+
+/// Whether `err` is a query refusing a stale index, which says so itself.
+fn is_stale_refusal(err: &anyhow::Error) -> bool {
+    err.chain().any(|cause| {
+        cause
+            .downcast_ref::<codecite_core::Error>()
+            .is_some_and(|err| matches!(err, codecite_core::Error::StaleIndex { .. }))
+    })
 }
 
 /// `result` as a query's `--json` prints it: its JSON with
