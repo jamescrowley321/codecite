@@ -177,4 +177,18 @@ output parser), so other harnesses can import it: #427 (search-speed) and #423
 
 ## Results
 
-See `results/scorecard.md` and `results/transcripts.md`.
+See `results/scorecard.md` and `results/transcripts.md`. The scorecard and the
+docs block lead with correctness and warm search speed per repository size,
+the five small repositories pooled, then ripgrep, Excalidraw, Django, Keycloak
+and Linux; then one table of whether each tool can index and answer on
+Keycloak and Linux at all (first index's wall time and peak RSS, or why not).
+The per-set tables and the full cost per repository follow.
+
+Notes on the recorded run (2026-12-12):
+
+- Linux ran with `--index-timeout 600 --call-timeout 30`, the only capped
+  repository: Codanna and ck did not finish indexing in 10 minutes, and every
+  Probe call timed out at 30 s, so those three have no Linux score.
+- Linux has only 16 questions, so its accuracy column is indicative.
+- Linux's Semble and Codanna index timings may be inflated: an overlapping ck
+  build ran from 14:16 to 14:19 on 2026-12-12.

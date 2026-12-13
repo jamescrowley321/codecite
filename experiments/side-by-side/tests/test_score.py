@@ -160,3 +160,41 @@ def test_cost_table_joins_index_and_calls():
     assert score.index_cell(got[('g', 'ck')]) == 'failed: did not finish in 10 s'
     text = score.markdown(rows, {}, QS, index)
     assert '## Cost per repository' in text
+
+
+def test_by_size_pools_small_repositories_and_orders_by_size():
+    qs_ = {
+        'a': Question('describe', 'codecite', 'a', 'describe', 'q', ('a.py',)),
+        'b': Question('describe', 'identity-model', 'b', 'describe', 'q', ('b.py',)),
+        'l': Question('generic-plain', 'linux', 'l', 'behaviour', 'q', ('l.c',)),
+        'k': Question('generic-plain', 'keycloak', 'k', 'behaviour', 'q', ('k.java',)),
+    }
+    rows = [dict(repo=q.repo, set=q.set, id=i, tool='rg-l', round=0, ms=1.0, bytes=1,
+                 files=[f]) for i, q, f in (('a', qs_['a'], 'a.py'), ('b', qs_['b'], 'x.py'),
+                                            ('l', qs_['l'], 'l.c'), ('k', qs_['k'], 'x'))]
+    rows.append(dict(rows[2], round=1, ms=90.0))
+    got = {(r['group'], r['tool']): r for r in score.by_size(rows, qs_)}
+    assert [g for g, _t in got] == ['small', 'keycloak', 'linux']
+    assert got[('small', 'rg-l')]['n'] == 2 and got[('small', 'rg-l')]['r10'] == 0.5
+    assert got[('linux', 'rg-l')]['ms'] == 90.0 and got[('keycloak', 'rg-l')]['ms'] is None
+    text = '\n'.join(score.size_tables(rows, qs_))
+    assert '| tool | five small (2) | keycloak (1) | linux (1) |' in text
+    assert 'Linux has only 16 questions' in text
+
+
+def test_usable_names_index_cost_or_why_not():
+    rows = [dict(repo='linux', tool='probe', round=0, error='timed out after 30 s', id='x'),
+            dict(repo='linux', tool='rg-l', round=0, id='x'),
+            dict(repo='linux', tool='codecite-def', round=0, id='x'),
+            dict(repo='keycloak', tool='rg-l', round=0, id='y')]
+    index = {'linux': {'codecite-search': dict(seconds=306.3, peak_rss_kb=172592),
+                       'ck': dict(error='did not finish in 600 s', seconds=600.0)}}
+    repos, table = score.usable(rows, index)
+    assert repos == ['keycloak', 'linux']
+    cells = {r['tool']: r['cells'] for r in table}
+    assert cells['codecite-search']['linux'] == '5.1 min, 169 MB RSS'
+    assert cells['codecite-search']['keycloak'] == 'not run'
+    assert cells['codecite-def']['linux'] == "`codecite-search`'s index"
+    assert cells['ck']['linux'] == 'did not finish in 10 min'
+    assert cells['probe']['linux'] == 'failed: every call errored (timed out after 30 s)'
+    assert cells['rg-l']['keycloak'] == 'no index'

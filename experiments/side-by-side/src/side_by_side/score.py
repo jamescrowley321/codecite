@@ -131,6 +131,146 @@ def head_to_head(rows, questions=None, base='codecite-search'):
     return table
 
 
+# Repositories from smallest to largest; the five small ones are pooled into one column.
+BY_SIZE = ('small', 'ripgrep', 'excalidraw', 'django', 'keycloak', 'linux')
+# The repositories the "usable on a large repository?" table reads.
+AT_SCALE = ('keycloak', 'linux')
+
+
+def size_group(repo):
+    return 'small' if repo in qs.SMALL else repo
+
+
+def size_order(groups):
+    return sorted(groups, key=lambda g: (BY_SIZE.index(g) if g in BY_SIZE else len(BY_SIZE), g))
+
+
+def by_size(rows, questions=None):
+    """One dict per (size group, tool): Recall@10 and Recall@1 over every question of that
+    group's repositories, whatever its set, and the p50 warm ms of its timed calls. The five
+    small repositories form one group, `small`; every other repository is its own."""
+    questions = questions or answers_by_id()
+    ranks, timed = {}, {}
+    for (_name, tool), got in outcomes(rows, questions).items():
+        for q, r, *_ in got:
+            ranks.setdefault((size_group(q.repo), tool), []).append(r)
+    for row in rows:
+        if row['id'] in questions and row.get('round', 0) > 0 and not row.get('error'):
+            timed.setdefault((size_group(questions[row['id']].repo), row['tool']),
+                             []).append(row['ms'])
+    table = []
+    for group in size_order({g for g, _t in ranks}):
+        for tool in ORDER:
+            got = ranks.get((group, tool))
+            if not got:
+                continue
+            n = len(got)
+            table.append(dict(group=group, tool=tool, n=n,
+                              r10=sum(1 for r in got if r) / n,
+                              r1=sum(1 for r in got if r == 1) / n,
+                              ms=p50(timed.get((group, tool), []))))
+    return table
+
+
+def group_label(group, rows_):
+    n = max(r['n'] for r in rows_ if r['group'] == group)
+    if group == 'small':
+        return f'five small ({n})'
+    return f'{group} ({n})'
+
+
+def timeout_text(error):
+    """'did not finish in 600 s' reads as 'did not finish in 10 min'."""
+    words = error.split()
+    if error.startswith('did not finish in ') and words[-1] == 's':
+        try:
+            seconds = float(words[-2])
+        except ValueError:
+            return error
+        return f'did not finish in {secs(seconds)}' if seconds < 100 \
+            else f'did not finish in {seconds / 60:g} min'
+    return error
+
+
+def usable(rows, index, repos=AT_SCALE):
+    """Per tool, for each large repository: its first index's wall time and peak RSS, or why
+    it has none (no index, did not finish, every call failed). Only repositories in the
+    results and tools that ran on one of them."""
+    repos = [rp for rp in repos if rp in index or any(r['repo'] == rp for r in rows)]
+    calls = {}
+    for row in rows:
+        if row['repo'] in repos and row.get('round') == 0:
+            calls.setdefault((row['repo'], row['tool']), []).append(row)
+    table = []
+    for tool in ORDER:
+        if not any((rp, tool) in calls or tool in (index.get(rp) or {}) for rp in repos):
+            continue
+        cells = {}
+        for rp in repos:
+            built = (index.get(rp) or {}).get(tool)
+            got = calls.get((rp, tool), [])
+            errors = [r['error'] for r in got if r.get('error')]
+            if built and built.get('error'):
+                cells[rp] = timeout_text(built['error'])
+            elif got and len(errors) == len(got):
+                why = errors[0] if len(set(errors)) == 1 else 'errors'
+                cells[rp] = f'failed: every call errored ({why})'
+            elif tool in SHARED:
+                cells[rp] = f"`{SHARED[tool]}`'s index"
+            elif built:
+                cells[rp] = f"{secs(built.get('seconds'))}, {mb(built.get('peak_rss_kb'))} RSS"
+            elif got:
+                cells[rp] = 'no index'
+            else:
+                cells[rp] = 'not run'
+        table.append(dict(tool=tool, cells=cells))
+    return repos, table
+
+
+def size_tables(rows, questions, level='##'):
+    """Recall@10 and warm p50 ms per repository size, smallest first, as markdown lines."""
+    sized = by_size(rows, questions)
+    if not sized:
+        return []
+    groups = size_order({r['group'] for r in sized})
+    cell = {(r['group'], r['tool']): r for r in sized}
+    tools_ = [t for t in ORDER if any((g, t) in cell for g in groups)]
+    header = '| tool | ' + ' | '.join(group_label(g, sized) for g in groups) + ' |'
+    rule = '| --- |' + ' ---: |' * len(groups)
+    lines = [f'{level} Correctness by repository size', '',
+             'Recall@10, and Recall@1 in brackets, over every question on those '
+             'repositories, smallest first; the question count is in brackets in each '
+             'heading. `codecite-def` takes only symbol questions.'
+             + (' Linux has only 16 questions, so its column is indicative.'
+                if 'linux' in groups else ''), '', header, rule]
+    for t in tools_:
+        lines.append(f'| `{t}` | ' + ' | '.join(
+            f"{cell[(g, t)]['r10']:.2f} ({cell[(g, t)]['r1']:.2f})" if (g, t) in cell
+            else '—' for g in groups) + ' |')
+    lines += ['', f'{level} Warm search speed by repository size', '',
+              'p50 ms per call over the timed warm rounds: a new process each call, process '
+              'start included.', '', header, rule]
+    for t in tools_:
+        lines.append(f'| `{t}` | ' + ' | '.join(
+            f"{ms(cell[(g, t)]['ms'])} ms" if (g, t) in cell and cell[(g, t)]['ms'] is not None
+            else '—' for g in groups) + ' |')
+    return lines + ['']
+
+
+def usable_table(rows, index, level='##'):
+    """The one index-cost table: can each tool index and answer on a large repository."""
+    repos, table = usable(rows, index)
+    if not table:
+        return []
+    lines = [f'{level} Usable on a large repository?', '',
+             'First index, built from scratch: wall time and peak RSS of its largest process, '
+             'or why there is none.', '',
+             '| tool | ' + ' | '.join(repos) + ' |', '| --- |' + ' --- |' * len(repos)]
+    for r in table:
+        lines.append(f"| `{r['tool']}` | " + ' | '.join(r['cells'][rp] for rp in repos) + ' |')
+    return lines + ['']
+
+
 # Tools that read another tool's index: their index cost is counted there.
 SHARED = {'codecite-def': 'codecite-search', 'codegraph-explore': 'codegraph-query'}
 
@@ -221,6 +361,8 @@ def markdown(rows, meta, questions=None, index=None):
              'warm wall time of the timed rounds, process start included. Bytes: p50 '
              'output. Failures: calls that crashed, timed out or exited with an error; they '
              'score as misses.', '']
+    lines += size_tables(rows, questions)
+    lines += usable_table(rows, index or {})
     for name in qs.SETS:
         part = [r for r in card if r['set'] == name]
         if not part:

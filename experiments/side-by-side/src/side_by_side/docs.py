@@ -40,36 +40,6 @@ def machine_line(meta):
     return f"{m['cpu']}, {m['threads']} threads, {m['memory_gb']} GB of memory, {m['os']}"
 
 
-def cost_tables(rows, index):
-    """The at-scale cost: index build and per-call resources per tool, one column per
-    repository, the large repositories when any has run, else the small ones."""
-    costs = score.cost(rows, index)
-    if not costs:
-        return []
-    measured = {r['repo'] for r in costs}
-    repos = [r for r in qs.LARGE if r in measured] or [r for r in qs.SMALL if r in measured]
-    cell = {(r['repo'], r['tool']): r for r in costs}
-    tools_ = [t for t in score.ORDER if any((rp, t) in cell for rp in repos)]
-    header = '| tool | ' + ' | '.join(repos) + ' |'
-    rule = '| --- |' + ' --- |' * len(repos)
-    lines = ['**At scale: what each tool costs.** Building its index from scratch: wall time, '
-             'CPU time, peak RSS and size on disk (no time cap; a tool still building is '
-             'shown as such):', '', header, rule]
-    for t in tools_:
-        lines.append(f'| `{t}` | ' + ' | '.join(
-            score.index_cell(cell[(rp, t)]) if (rp, t) in cell else 'not run yet'
-            for rp in repos) + ' |')
-    lines += ['', 'Per call, p50 CPU time and p50 peak RSS (a new process each call):', '',
-              header, rule]
-    for t in tools_:
-        lines.append(f'| `{t}` | ' + ' | '.join(
-            (f"{score.fmt(cell[(rp, t)]['call_cpu_ms'], 0)} ms, "
-             f"{score.mb(cell[(rp, t)]['call_rss_kb'])}")
-            if (rp, t) in cell and cell[(rp, t)]['call_cpu_ms'] is not None else '—'
-            for rp in repos) + ' |')
-    return lines + ['']
-
-
 def section(out):
     out = Path(out)
     rows, meta = score.read_calls(out), score.read_meta(out)
@@ -98,6 +68,9 @@ def section(out):
              'experiments/side-by-side && uv run side-by-side run --detach && uv run '
              'side-by-side docs`; every table, per repository, is in '
              '`experiments/side-by-side/results/scorecard.md`.', '']
+    lines += score.size_tables(rows, questions, level='###')
+    lines += score.usable_table(rows, score.read_index(out), level='###')
+    lines += ['### By question set', '']
     header = '| tool | ' + ' | '.join(SET_NAMES[s] for s in sets) + ' |'
     rule = '| --- |' + ' ---: |' * len(sets)
     counts = ', '.join(f"{SET_NAMES[s]} {max(r['n'] for r in card if r['set'] == s)}"
@@ -142,7 +115,6 @@ def section(out):
     if down:
         lines += ['**Did not run** on some repositories: ' + ', '.join(down)
                   + '; `scorecard.md` says where.', '']
-    lines += cost_tables(rows, score.read_index(out))
     parts, _ = transcripts.build(rows, questions, lines=TRANSCRIPT_LINES, level='####')
     if parts:
         lines += [f'**Transcripts.** Each tool\'s exact command and the first '
