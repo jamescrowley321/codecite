@@ -85,7 +85,7 @@ agent that shells out pays it on every call.
   included (1,124 files). A Python tool (Semble) loses its launcher and
   interpreter, not its installed packages. Shared system libraries such as
   libc are not evicted, nor are the embedding tools' models (Semble's in
-  `HF_HOME`, Codanna's and ck's `.fastembed_cache/`), so cold is fully cold
+  `HF_HOME`, Codanna's in `.fastembed_cache/`, ck's wherever it keeps it), so cold is fully cold
   only for the tools without a model; the docs section says so. 5 timed rounds (3 on Linux) after an untimed one.
 - **Warm:** a new process per call with the page cache loaded: one untimed
   sweep, then 10 timed rounds.
