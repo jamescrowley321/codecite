@@ -20,6 +20,7 @@ import random
 import re
 import subprocess
 import time
+import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -31,7 +32,9 @@ from deltas import updates as up
 
 EXPERIMENT = lb.EXPERIMENT
 RESULTS = EXPERIMENT / 'results'
-LARGE = {'keycloak': 'https://github.com/keycloak/keycloak'}
+# The large repository and where its URL and pin live: retrieval-generalization's corpora.
+LARGE = ('keycloak',)
+CORPORA = lb.REPO_ROOT / 'experiments' / 'retrieval-generalization' / 'corpora.toml'
 # The practical budget (#444): a first index past INDEX_BUDGET seconds, or an update past
 # UPDATE_BUDGET, makes the tool "not practical at this size" for the repository, and it is
 # skipped there from then on. A call past CALL_TIMEOUT is killed and scored as a failure.
@@ -51,16 +54,26 @@ def default_run_dir():
     return base / 'deltas'
 
 
-def source_of(repo):
-    """The URL a repository is cloned from: a large repository's, or the upstream of its
-    evals/history clone. That clone is partial (blob-less), so cloning from it could not
-    check out the later commits; a blob-less clone of the upstream fetches what it needs."""
+def manifest_source(repo):
+    """{url, commit} of a repository's pin, from the committed manifests: a large one's in
+    retrieval-generalization's corpora.toml, a small one's in evals/history."""
     if repo in LARGE:
-        return LARGE[repo]
-    history = Path.home() / '.cache' / 'codecite' / 'history' / repo
-    url = subprocess.run(['git', '-C', str(history), 'config', '--get', 'remote.origin.url'],
-                         capture_output=True, text=True).stdout.strip()
-    return url or f'https://github.com/jamescrowley321/{repo}'
+        found = [r for r in tomllib.loads(CORPORA.read_text())['repo'] if r['name'] == repo]
+        if not found:
+            raise lb.LabelError(f'{repo} is not in {CORPORA}')
+        return found[0]
+    manifest = lb.REPO_ROOT / 'evals' / 'history' / repo / 'manifest.toml'
+    return tomllib.loads(manifest.read_text())['source'][0]
+
+
+def source_of(repo):
+    """The upstream URL a repository is cloned from, blob-less, so a checkout of a later
+    commit fetches what it needs."""
+    return manifest_source(repo)['url']
+
+
+def pin_of(repo):
+    return manifest_source(repo)['commit']
 
 
 def prepare_tree(run_dir, repo, pin):
@@ -81,7 +94,7 @@ def prepare_tree(run_dir, repo, pin):
 
 def apply_delta(tree, delta):
     if delta['kind'] == 'commit':
-        lb.git(tree, 'checkout', '-q', '--detach', delta['commit'])
+        lb.git(tree, 'checkout', '-q', '-f', '--detach', delta['commit'])
     else:
         lb.apply_edit(tree, delta['edit'])
 
@@ -167,7 +180,11 @@ def speed_questions(entry, count=SPEED_QUESTIONS):
 
 def index_all(ctx, names, out, budget):
     """Build every tool's index from scratch with side-by-side's index step; {tool: why it
-    can't run} for the ones that failed or ran past the budget."""
+    can't run} for the ones that failed or ran past the budget. A tool that answers from
+    another's index (codecite-def, codegraph-explore) has no index step of its own, so the
+    index it reads is built too."""
+    names = list(names) + [b for b in dict.fromkeys(up.base(n) for n in names)
+                           if b not in names]
     status = sbs.index_repo(ctx, names, out, timeout=budget, fresh=True)
     for name, why in list(status.items()):
         if why and 'did not finish' in why:
@@ -179,10 +196,28 @@ def drop(names, status):
     return [n for n in names if not status.get(n) and not status.get(up.base(n))]
 
 
+class Rows(list):
+    """Rows tagged with their repository as they are added, so a replay that fails part way
+    still hands back what it measured."""
+
+    def __init__(self, repo):
+        super().__init__()
+        self.repo = repo
+
+    def append(self, row):
+        super().append(dict(row, repo=self.repo))
+
+    def __iadd__(self, rows):
+        for row in rows:
+            self.append(row)
+        return self
+
+
 def replay(ctx, entry, names, status, rounds, out, update_budget=UPDATE_BUDGET,
-           index_budget=INDEX_BUDGET, timeout=CALL_TIMEOUT):
-    """Every delta of one repository, then the speed comparison. Returns the rows."""
-    rows = []
+           index_budget=INDEX_BUDGET, timeout=CALL_TIMEOUT, rows=None):
+    """Every delta of one repository, then the speed comparison. Adds the rows to `rows` as
+    they are measured, and returns it."""
+    rows = Rows(ctx.corpus) if rows is None else rows
     live = drop(names, status)
     timed = speed_questions(entry)
     if rounds:
@@ -220,16 +255,39 @@ def replay(ctx, entry, names, status, rounds, out, update_budget=UPDATE_BUDGET,
         log(f'{ctx.corpus}: speed on a fresh index of the same tree')
         rows += speed(ctx, live, timed, 'fresh', rounds, timeout)
         rows.append(dict(type='sizes', after_deltas=sizes))
-    return [dict(r, repo=ctx.corpus) for r in rows]
+    return rows
 
 
 def write_rows(path, rows, names):
-    """The tools run now replace their own rows; every other tool's stay."""
+    """The tools run now replace their own rows, and their base tools' update rows (stored
+    under the base's name); every other tool's stay. Index sizes merge per tool."""
     path = Path(path)
     kept = [json.loads(ln) for ln in path.read_text().splitlines() if ln.strip()] \
         if path.exists() else []
-    kept = [r for r in kept if r.get('tool') not in names and r.get('type') != 'sizes']
-    path.write_text(''.join(json.dumps(r, sort_keys=True) + '\n' for r in kept + rows))
+    bases = {up.base(n) for n in names}
+    sizes = {}
+    for r in kept + list(rows):
+        if r.get('type') == 'sizes':
+            sizes.update(r.get('after_deltas') or {})
+    kept = [r for r in kept if r.get('type') != 'sizes' and r.get('tool') not in names
+            and not (r.get('type') == 'update' and r.get('tool') in bases)]
+    new = [r for r in rows if r.get('type') != 'sizes']
+    if sizes:
+        repo = next((r['repo'] for r in kept + new if 'repo' in r), None)
+        new.append(dict(type='sizes', after_deltas=sizes, **({'repo': repo} if repo else {})))
+    path.write_text(''.join(json.dumps(r, sort_keys=True) + '\n' for r in kept + new))
+
+
+def write_meta(path, repo, meta, names):
+    """One repository's run record. A partial re-run keeps the other tools' status, and lists
+    every run with its tools and time."""
+    path = Path(path)
+    previous = (json.loads(path.read_text()) if path.exists() else {}).get(repo) or {}
+    meta = dict(meta, tools={**(previous.get('tools') or {}), **meta['tools']})
+    meta['runs'] = previous.get('runs', []) + [dict(tools=sorted(names),
+                                                    measured_at=meta['measured_at'],
+                                                    rounds=meta['rounds'])]
+    sbs.merge_json(path, repo, meta)
 
 
 def wait_for_unit(unit, poll=60):
@@ -265,14 +323,24 @@ def run(run_dir, repo_names, tool_names, rounds, out=RESULTS, programs=None, wai
         status.update(index_all(ctx, drop(tool_names, status), pin_dir, index_budget))
         started = datetime.now(UTC).isoformat(timespec='seconds')
         load_before = os.getloadavg()
-        rows = replay(ctx, entry, tool_names, status, rounds, out, update_budget,
-                      index_budget, timeout)
-        write_rows(out / f'calls-{repo}.jsonl', rows, tool_names)
-        meta = dict(measured_at=started, load_before=list(load_before),
-                    load_after=list(os.getloadavg()), rounds=rounds, quiet=quiet_record,
-                    machine=sbs.machine(), budgets=dict(index=index_budget,
-                                                        update=update_budget, call=timeout),
-                    tools={t: status.get(t) or status.get(up.base(t)) for t in tool_names})
-        sbs.merge_json(out / 'metadata.json', repo, meta)
+        rows, failure = Rows(repo), None
+        try:
+            replay(ctx, entry, tool_names, status, rounds, out, update_budget, index_budget,
+                   timeout, rows=rows)
+        except BaseException as error:
+            failure = error
+            raise
+        finally:
+            # What was measured before a failure is kept, and the run is marked partial.
+            write_rows(out / f'calls-{repo}.jsonl', rows, tool_names)
+            meta = dict(measured_at=started, load_before=list(load_before),
+                        load_after=list(os.getloadavg()), rounds=rounds, quiet=quiet_record,
+                        machine=sbs.machine(), budgets=dict(index=index_budget,
+                                                            update=update_budget,
+                                                            call=timeout),
+                        tools={t: status.get(t) or status.get(up.base(t)) for t in tool_names})
+            if failure is not None:
+                meta['partial'] = f'{type(failure).__name__}: {failure}'
+            write_meta(out / 'metadata.json', repo, meta, tool_names)
         prepare_tree(run_dir, repo, entry['pin'])
         log(f'{repo}: done')

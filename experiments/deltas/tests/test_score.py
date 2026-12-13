@@ -115,3 +115,21 @@ def test_section_and_splice(tmp_path):
 def test_section_needs_results(tmp_path):
     with pytest.raises(docs.DocsError):
         docs.section(tmp_path, DATA)
+
+
+def test_section_splits_not_practical_from_failed(tmp_path):
+    out = tmp_path / 'results'
+    out.mkdir()
+    (out / 'calls-r.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows()))
+    machine = dict(cpu='CPU', threads=4, memory_gb=8, os='Linux')
+    (out / 'metadata.json').write_text(json.dumps({'r': dict(
+        measured_at='2026-12-12T00:00:00+00:00', machine=machine,
+        tools={'codecite-search': 'index failed: exit 1', 'rg-l': 'not installed: rg',
+               'codecite-def': 'not practical at this size: first index over 600 s'},
+        budgets=dict(index=600, update=60, call=60))}))
+    text = docs.section(out, DATA)
+    practical, failed = text.split('**Failed or not run**')
+    assert '`codecite-def`, r: not practical' in practical
+    assert 'index failed' not in practical and 'not installed' not in practical
+    assert '`codecite-search`, r: index failed' in failed
+    assert '`rg-l`, r: not installed' in failed

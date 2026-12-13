@@ -113,4 +113,8 @@ def section(out, data=None):
                   f"{next(iter(meta.values()))['budgets']['index']} s or an update over "
                   f"{next(iter(meta.values()))['budgets']['update']} s; skipped there):", '']
         lines += gone + ['']
+    broken = score.failed(summary)
+    if broken:
+        lines += ['**Failed or not run** (not installed, or its index failed):', '']
+        lines += broken + ['']
     return '\n'.join(lines).rstrip() + '\n'

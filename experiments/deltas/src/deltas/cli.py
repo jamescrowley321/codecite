@@ -5,7 +5,6 @@
 
 import os
 import subprocess
-import tomllib
 from pathlib import Path
 
 import click
@@ -18,19 +17,11 @@ from deltas import run as rn
 
 SMALL = ('blind-peer-review', 'codecite', 'identity-model', 'identity-stack',
          'terraform-provider-descope')
-LARGE = tuple(rn.LARGE)
-PINS = {'keycloak': 'd0284ffeb094f3b1e8b2c5a528d2d1c6314a33b1'}
+LARGE = rn.LARGE
 OUT = click.option(
     '--results', 'out', type=click.Path(file_okay=False, path_type=Path, resolve_path=True),
     default=rn.RESULTS, show_default='experiments/deltas/results',
     help='Where results are written.')
-
-
-def pin_of(repo):
-    if repo in PINS:
-        return PINS[repo]
-    manifest = labels.REPO_ROOT / 'evals' / 'history' / repo / 'manifest.toml'
-    return tomllib.loads(manifest.read_text())['source'][0]['commit']
 
 
 @click.group(help=__doc__)
@@ -49,12 +40,18 @@ def main():
 @click.option('--check', is_flag=True,
               help='Write nothing; fail if labels.json differs from a fresh derivation.')
 def derive(repos, run_dir, commits, check):
-    repos = list(repos) or list(SMALL)
+    try:
+        derive_all(list(repos) or list(SMALL), run_dir, commits, check)
+    except labels.LabelError as error:
+        raise click.ClickException(str(error)) from error
+
+
+def derive_all(repos, run_dir, commits, check):
     committed = labels.read()
     derived = {}
     for repo in repos:
         scratch = sbs.own_run_dir(run_dir) / 'labels' / repo
-        pin = pin_of(repo)
+        pin = rn.pin_of(repo)
         if not scratch.exists():
             scratch.parent.mkdir(parents=True, exist_ok=True)
             source = rn.source_of(repo)
@@ -63,6 +60,8 @@ def derive(repos, run_dir, commits, check):
         # The tip is fixed once recorded, so a later push upstream changes nothing.
         tip = committed.get(repo, {}).get('tip') or \
             labels.git(scratch, 'rev-parse', 'origin/HEAD').strip()
+        # A scratch clone made before the recorded tip lacks it.
+        labels.ensure_commit(scratch, tip)
         derived[repo] = labels.derive_repo(scratch, repo, pin, tip, commits=commits)
         n = len(labels.questions(derived[repo]))
         click.echo(f'{repo}: {len(derived[repo]["deltas"])} deltas, {n} questions')

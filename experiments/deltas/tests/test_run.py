@@ -1,6 +1,8 @@
+import json
 import sys
 from pathlib import Path
 
+import pytest
 from side_by_side import tools
 
 from deltas import run, updates
@@ -78,3 +80,74 @@ def test_write_rows_keeps_other_tools(tmp_path):
     run.write_rows(path, [dict(tool='a', ms=3)], ['a'])
     text = path.read_text()
     assert '"ms": 2' in text and '"ms": 3' in text and '"ms": 1' not in text
+
+
+def test_source_and_pin_come_from_the_committed_manifests():
+    assert run.source_of('keycloak') == 'https://github.com/keycloak/keycloak'
+    assert run.pin_of('keycloak') == 'd0284ffeb094f3b1e8b2c5a528d2d1c6314a33b1'
+    assert run.source_of('codecite') == 'https://github.com/jamescrowley321/codecite'
+    assert len(run.pin_of('codecite')) == 40
+
+
+def test_index_all_builds_the_index_a_shared_tool_reads(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(run.sbs, 'index_repo',
+                        lambda ctx, names, out, timeout, fresh: seen.append(list(names)) or {})
+    run.index_all(None, ['codecite-def', 'rg-l'], tmp_path, 1)
+    assert seen == [['codecite-def', 'rg-l', 'codecite-search']]
+
+
+def test_write_rows_replaces_the_shared_update_rows_and_merges_sizes(tmp_path):
+    path = Path(tmp_path) / 'calls-r.jsonl'
+    run.write_rows(path, [dict(type='update', tool='codecite-search', ms=1),
+                          dict(type='query', tool='codecite-search', ms=2),
+                          dict(type='sizes', after_deltas={'codecite-def': 1, 'zoekt': 9})],
+                   ['codecite-search', 'codecite-def', 'zoekt'])
+    run.write_rows(path, [dict(type='update', tool='codecite-search', ms=3),
+                          dict(type='sizes', after_deltas={'codecite-def': 5})],
+                   ['codecite-def'])
+    rows = [json.loads(ln) for ln in path.read_text().splitlines()]
+    updates = [r['ms'] for r in rows if r['type'] == 'update']
+    sizes = [r for r in rows if r['type'] == 'sizes']
+    assert updates == [3]
+    assert [r['ms'] for r in rows if r['type'] == 'query'] == [2]
+    assert len(sizes) == 1 and sizes[0]['after_deltas'] == {'codecite-def': 5, 'zoekt': 9}
+
+
+def fake_run(tmp_path, monkeypatch, replay):
+    monkeypatch.setattr(run.lb, 'read', lambda: {'r': dict(pin='p', deltas=[])})
+    monkeypatch.setattr(run, 'prepare_tree', lambda run_dir, repo, pin: tmp_path)
+    monkeypatch.setattr(run, 'index_all', lambda *a: {})
+    monkeypatch.setattr(run.sbs, 'versions', lambda programs: {})
+    monkeypatch.setattr(run.sbs, 'machine', lambda: dict(cpu='CPU'))
+    monkeypatch.setattr(run, 'replay', replay)
+    programs = {a.program: '/bin/true' for a in tools.ADAPTERS.values()}
+    return lambda names: run.run(tmp_path / 'run', ['r'], names, 0, out=tmp_path / 'out',
+                                 programs=programs)
+
+
+def test_a_failed_replay_keeps_its_rows_and_is_marked_partial(tmp_path, monkeypatch):
+    def replay(ctx, entry, names, status, rounds, out, *a, rows):
+        rows.append(dict(type='query', tool='rg-l', repo='r', ms=1))
+        raise OSError('disk full')
+
+    go = fake_run(tmp_path, monkeypatch, replay)
+    with pytest.raises(OSError):
+        go(['rg-l'])
+    assert '"tool": "rg-l"' in (tmp_path / 'out' / 'calls-r.jsonl').read_text()
+    meta = json.loads((tmp_path / 'out' / 'metadata.json').read_text())['r']
+    assert 'disk full' in meta['partial']
+
+
+def test_a_partial_rerun_keeps_other_tools_status(tmp_path, monkeypatch):
+    def replay(ctx, entry, names, status, rounds, out, *a, rows):
+        if 'ck' in names:
+            status['ck'] = 'not practical at this size: first index over 600 s'
+
+    go = fake_run(tmp_path, monkeypatch, replay)
+    go(['ck', 'rg-l'])
+    go(['rg-l'])
+    meta = json.loads((tmp_path / 'out' / 'metadata.json').read_text())['r']
+    assert meta['tools']['ck'].startswith('not practical')
+    assert [r['tools'] for r in meta['runs']] == [['ck', 'rg-l'], ['rg-l']]
+    assert 'partial' not in meta

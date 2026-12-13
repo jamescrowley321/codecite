@@ -21,6 +21,9 @@ from deltas import labels as lb
 from deltas import updates as up
 
 FRESH_KINDS = ('added', 'moved')
+# The status run.py gives a tool past the practical budget; any other status (not installed,
+# index failed) is a failure, not a size limit.
+PRACTICAL = 'not practical at this size'
 
 
 def read_rows(out):
@@ -89,7 +92,8 @@ def summarise(rows, questions, meta=None):
             rec[f'{phase}_failed'] = sum(1 for r in qrows if r.get('error'))
             rec[f'{phase}_ms'] = p50([r.get('ms') for r in qrows if not r.get('error')])
             if phase == 'pre':
-                # Warned when it mattered: before the update, on a call that was stale.
+                # warned: the share of every call before the update that said the index was
+                # stale; stale_unwarned: the stale calls among them that said nothing.
                 stale_calls = [r for r, j in zip(qrows, judged, strict=True) if j[1]]
                 rec['warned'] = rate([bool(r.get('warned')) for r in qrows])
                 rec['stale_unwarned'] = sum(1 for r in stale_calls if not r.get('warned'))
@@ -102,9 +106,10 @@ def summarise(rows, questions, meta=None):
             rec[f'speed_{state}_ms'] = p50([r['ms'] for r in mine if r.get('type') == 'speed'
                                             and r.get('state') == state
                                             and not r.get('error')])
-        rec['not_practical'] = sorted({f'{repo}: {why}' for repo, m in meta.items()
-                                       for t, why in (m.get('tools') or {}).items()
-                                       if t == tool and why})
+        why_not = sorted({f'{repo}: {why}' for repo, m in meta.items()
+                          for t, why in (m.get('tools') or {}).items() if t == tool and why})
+        rec['not_practical'] = [w for w in why_not if PRACTICAL in w]
+        rec['failed'] = [w for w in why_not if PRACTICAL not in w]
         out.append(rec)
     return out
 
@@ -150,11 +155,15 @@ def details(summary):
     return lines
 
 
-def not_practical(summary):
+def not_practical(summary, key='not_practical'):
     out = []
     for r in summary:
-        out += [f"- `{r['tool']}`, {why}" for why in r['not_practical']]
+        out += [f"- `{r['tool']}`, {why}" for why in r[key]]
     return out
+
+
+def failed(summary):
+    return not_practical(summary, 'failed')
 
 
 def markdown(out, data=None):
@@ -173,6 +182,9 @@ def markdown(out, data=None):
                   f"{sum(len(data[p]['deltas']) for p in picked if p in data)} deltas.", '']
         lines += headline(summary) + [''] + details(summary) + ['']
         lines += not_practical(summary) + ['']
+        gone = failed(summary)
+        if gone:
+            lines += ['Failed or not run:', ''] + gone + ['']
     return '\n'.join(lines).rstrip() + '\n'
 
 
