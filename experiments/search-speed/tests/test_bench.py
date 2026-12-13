@@ -45,9 +45,9 @@ def test_argv_every_tool():
     assert bench.argv('codecite-def', question, CTX) == ['/opt/codecite', 'def', '--', 'fx',
                                                          'parse_config']
     assert bench.argv('codegraph-query', question, CTX) == [
-        '/opt/codegraph', 'query', 'parse_config', '-p', '.', '-l', '10']
+        '/opt/codegraph', 'query', '-p', '.', '-l', '10', '--', 'parse_config']
     assert bench.argv('codegraph-explore', question, CTX) == [
-        '/opt/codegraph', 'explore', 'parse_config', '-p', '.', '--max-files', '10']
+        '/opt/codegraph', 'explore', '-p', '.', '--max-files', '10', '--', 'parse_config']
     for tool in ('semble', 'codanna', 'probe', 'ck'):
         cmd = bench.argv(tool, question, CTX)
         assert cmd[0] == f'/opt/{tool}' and any('parse_config' in a for a in cmd)
