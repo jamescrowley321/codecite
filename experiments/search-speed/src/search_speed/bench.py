@@ -7,6 +7,7 @@ or server request for each (tool, question) (from experiments/side-by-side's ada
 prepare, validate and measure steps.
 """
 
+import http.client
 import json
 import os
 import platform
@@ -162,6 +163,8 @@ def call_error(tool, cls, exit_code, stderr):
 def hot_error(tool, cls, response):
     """None when a server call answered; else what went wrong. The definition tool's
     no-symbol error is a clean miss, on a miss question only, as `call_error`."""
+    if not isinstance(response, dict):
+        return f'reply is not a JSON object: {response!r:.100}'
     if tool == 'zoekt':
         if 'Error' in response or response.get('status', 200) != 200:
             return f"zoekt-webserver error: {response.get('Error', response.get('status'))}"
@@ -216,7 +219,10 @@ def natural_questions(entry, repo, load=side_questions.load):
     chosen = entry.get(NATURAL)
     if not chosen:
         return []
-    found = {q.id: q for q in load(sets=[chosen['set']], repos_=[repo])}
+    try:
+        found = {q.id: q for q in load(sets=[chosen['set']], repos_=[repo])}
+    except KeyError as error:  # a question with no committed keywords
+        raise BenchError(f'{repo}: {error.args[0] if error.args else error}') from error
     missing = [i for i in chosen['ids'] if i not in found]
     if missing:
         raise BenchError(f"{repo}: no {chosen['set']} question {', '.join(missing)}")
@@ -320,7 +326,7 @@ def prepare(run, data, repos, out=RESULTS, programs=None, index=True, roots=CLON
         ctx = context(run, repo, programs)
         # side-by-side indexes the tools it knows; the line-printing ones have no index of
         # their own (codecite grep reads codecite search's).
-        names = [t for t in (tool_names or TOOLS) if installed(t, programs)
+        names = [t for t in index_names(tool_names, run, repo) if installed(t, programs)
                  and t in tools.ADAPTERS]
         status = side_run.index_repo(ctx, names, out)
         for tool, why in status.items():
@@ -328,6 +334,18 @@ def prepare(run, data, repos, out=RESULTS, programs=None, index=True, roots=CLON
                 raise BenchError(f'{repo}: {tool}: {why}')
         if git('status', '--porcelain', cwd=tree):
             raise BenchError(f'{tree} is dirty after indexing')
+
+
+def index_names(tool_names, run, repo):
+    """The tools whose index `prepare` builds for `tool_names` (None: every tool): each one,
+    the tool whose index it shares, and codecite search's while the run has none, since
+    validate reads it."""
+    if tool_names is None:
+        return list(TOOLS)
+    names = dict.fromkeys(adapters.SHARED_INDEX.get(t, t) for t in tool_names)
+    if not db_path(run, repo).is_file():
+        names['codecite-search'] = None
+    return list(names)
 
 
 def index_failures(out, repo):
@@ -393,6 +411,11 @@ def validate(run, data, repos, binary, out=RESULTS, table=None, load=side_questi
         tree = tree_dir(run, repo)
         if not tree.is_dir():
             raise BenchError(f'{tree} is missing; run prepare first')
+        needs_def = entry['source'] == 'history' and any(
+            q['class'] in SYMBOL_CLASSES for q in entry['questions'])
+        if needs_def and not db_path(run, repo).is_file():
+            raise BenchError(f'no codecite index for {repo}: validate reads `codecite def`; run '
+                             'prepare with --tool codecite-search, or with no --tool')
         for q in entry['questions']:
             counts = grep_counts(tree, q['text'])
             if entry['source'] == 'history' and q['class'] in SYMBOL_CLASSES:
@@ -597,20 +620,55 @@ def strict_or_record(tool, where, error):
     return error
 
 
-def measure_state(repo, state, rounds, work, ctx, run, emit, answers=None):
+# What a hot call or its reply can fail with: the server's own error, the wire, a reply that
+# isn't JSON, or one whose shape the parser doesn't expect.
+HOT_FAILURES = (mcp.McpError, OSError, http.client.HTTPException, ValueError, KeyError,
+                TypeError, AttributeError)
+
+
+def start_servers(work, ctx, run, repo, sessions, skipped):
+    """Start each server the hot work needs into `sessions`. A strict server that fails stops
+    the run; any other's tools go into `skipped`. Returns the work whose server is up."""
+    for server in sorted({HOT_TOOLS[tool][0] for _q, tool in work}):
+        try:
+            sessions[server] = start_server(server, ctx, run, repo)
+        except HOT_FAILURES as failure:
+            if server in adapters.STRICT_SERVERS:
+                raise
+            why = f'{server} server failed to start: {failure}'
+            log(f'{repo}: {why}')
+            for tool in sorted({t for _q, t in work if HOT_TOOLS[t][0] == server}):
+                skipped[f'{tool} (hot)'] = why
+    return [(q, tool) for q, tool in work if HOT_TOOLS[tool][0] in sessions]
+
+
+def hot_call(session, tool, q, name, arguments, tree):
+    """One hot call: (reply, reply bytes, wall ms, hits, error). A call that fails anywhere,
+    on the wire or in its reply, comes back with its error and no timing."""
+    try:
+        response, size, ms = session.call_tool(name, arguments)
+        error = hot_error(tool, q['class'], response)
+        hits = [] if error else adapters.hot_hits(tool, response, tree)
+    except HOT_FAILURES as failure:
+        return {}, None, None, [], f'server call failed: {failure!r}'
+    return response if isinstance(response, dict) else {}, size, ms, hits, error
+
+
+def measure_state(repo, state, rounds, work, ctx, run, emit, answers=None, skipped=None):
     """One state's untimed round 0 and `rounds` timed rounds; `emit` takes each row. Returns
-    each hot server's peak RSS in kB."""
+    each hot server's peak RSS in kB. A non-strict server that fails to start has its tools
+    put in `skipped`; once it has exited, its remaining calls are recorded as failed."""
     tree = Path(ctx.tree)
     answers = answers or {}
-    sessions, memory = {}, {}
+    skipped = {} if skipped is None else skipped
+    sessions, memory, gone = {}, {}, {}
     runtimes = {}
     skip = {w.rstrip('/') for w in WRITES}
     # The tree's own files once; each tool's index per call.
     files = list(tree_files(tree, skip)) if state == 'cold' else []
     try:
         if state == 'hot':
-            for server in sorted({HOT_TOOLS[tool][0] for _q, tool in work}):
-                sessions[server] = start_server(server, ctx, run, repo)
+            work = start_servers(work, ctx, run, repo, sessions, skipped)
         for rnd in range(rounds + 1):
             log(f'{repo}: {state} round {rnd}/{rounds}')
             for q, tool in round_order(work, repo, state, rnd):
@@ -620,12 +678,17 @@ def measure_state(repo, state, rounds, work, ctx, run, emit, answers=None):
                 adapter = adapters.ADAPTERS[tool]
                 if state == 'hot':
                     server, name, arguments = hot_request(tool, q, ctx)
-                    response, size, ms = sessions[server].call_tool(name, arguments)
-                    error = strict_or_record(tool, where, hot_error(tool, q['class'], response))
+                    if server in gone:
+                        response, size, ms, hits, error = {}, None, None, [], gone[server]
+                    else:
+                        response, size, ms, hits, error = hot_call(
+                            sessions[server], tool, q, name, arguments, tree)
+                        if error and sessions[server].proc.poll() is not None:
+                            gone[server] = f'{server} server exited: {error}'
+                    error = strict_or_record(tool, where, error)
                     is_error = bool((response.get('result') or {}).get('isError'))
-                    row.update(ms=round(ms, 3), bytes=size, lines=None, exit=None,
-                               is_error=is_error)
-                    hits = [] if error else adapters.hot_hits(tool, response, tree)
+                    row.update(ms=None if ms is None else round(ms, 3), bytes=size, lines=None,
+                               exit=None, is_error=is_error)
                 else:
                     evict = None
                     if state == 'cold':
@@ -657,6 +720,16 @@ def measure_state(repo, state, rounds, work, ctx, run, emit, answers=None):
     return memory
 
 
+def round_conflicts(out, repo, rounds, states):
+    """Lines saying where a run of a few tools would merge rows measured with other rounds
+    than the repository's other tools were."""
+    path = Path(out) / 'metadata.json'
+    meta = json.loads(path.read_text()) if path.exists() else {}
+    old = ((meta.get('repos') or {}).get(repo) or {}).get('rounds') or {}
+    return [f'{repo}: {s} was measured with {old[s]} rounds, not {rounds[s]}'
+            for s in states if s in old and old[s] != rounds[s]]
+
+
 def measure(run, data, repos, programs, rounds, states, out=RESULTS, wait=None,
             tool_names=None, table=None, load=side_questions.load):
     """Time and score every installed tool on every question for each repository, then merge
@@ -664,6 +737,12 @@ def measure(run, data, repos, programs, rounds, states, out=RESULTS, wait=None,
     only after all its states finish, keeping the states and tools not measured now."""
     table = labels.read() if table is None else table
     names = list(tool_names or TOOLS)
+    subset = tool_names is not None and set(names) != set(TOOLS)
+    if subset:
+        conflicts = [c for r in repos for c in round_conflicts(out, r, rounds[r], states)]
+        if conflicts:
+            raise BenchError('; '.join(conflicts) + ": a run of a few tools keeps the others' "
+                             'rows, so it takes their rounds (or measure every tool)')
     for repo in repos:
         tree = tree_dir(run, repo)
         if not tree.is_dir():
@@ -685,7 +764,7 @@ def measure(run, data, repos, programs, rounds, states, out=RESULTS, wait=None,
                            if not (state == 'hot' and f'{t} (hot)' in skipped)]
             work = pairs(questions, state, state_tools)
             memory = measure_state(repo, state, rounds[repo][state], work, ctx, run,
-                                   rows.append, answers)
+                                   rows.append, answers, skipped=skipped)
             if memory:
                 servers[state] = memory
         results.replace_calls(Path(out), repo, states, rows, names)
@@ -694,7 +773,8 @@ def measure(run, data, repos, programs, rounds, states, out=RESULTS, wait=None,
             rounds={s: rounds[repo][s] for s in states}, versions=versions(programs),
             machine=machine(), quiet=quiet_record, skipped=skipped,
             server_peak_rss_kb=servers.get('hot', {}))
-        results.merge_metadata(Path(out) / 'metadata.json', repo, meta, states)
+        results.merge_metadata(Path(out) / 'metadata.json', repo, meta, states,
+                               tools=names if subset else None)
 
 
 def rounds_for(repo, warm, hot, cold, linux_cold):

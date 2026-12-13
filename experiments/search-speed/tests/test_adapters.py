@@ -1,6 +1,7 @@
 """The line-printing tools' parsers, server replies, and zoekt-webserver as a server."""
 
 import json
+import socket
 import sys
 import textwrap
 from pathlib import Path
@@ -84,6 +85,17 @@ FAKE_ZOEKT = textwrap.dedent('''
             args = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             if args['Q'] == 'bad':
                 return self.reply(400, {'Error': 'bad query'})
+            if args['Q'] == 'crash':
+                data = b'internal error'
+                self.send_response(500)
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                return self.wfile.write(data)
+            if args['Q'] == 'list':
+                return self.reply(200, ['not', 'an', 'object'])
+            if args['Q'] == 'drop':
+                self.close_connection = True
+                return
             self.reply(200, {'Result': {'Files': [{'FileName': args['Q'] + '.go'}]}})
 
         def log_message(self, *args):
@@ -104,6 +116,15 @@ def test_zoekt_session_round_trip(tmp_path):
         assert size == len(json.dumps(reply)) and ms > 0
         bad, _size, _ms = session.call_tool('search', {'Q': 'bad', 'Opts': {}})
         assert bad == {'Error': 'bad query', 'status': 400}
+        crash, _size, _ms = session.call_tool('search', {'Q': 'crash', 'Opts': {}})
+        assert crash == {'Error': 'internal error', 'status': 500}
+        listed, _size, _ms = session.call_tool('search', {'Q': 'list', 'Opts': {}})
+        assert listed['Error'].startswith('reply is not a JSON object')
+        with pytest.raises(mcp.McpError, match='request failed'):
+            session.call_tool('search', {'Q': 'drop', 'Opts': {}})
+        # The session reconnects after a dropped connection.
+        again, _size, _ms = session.call_tool('search', {'Q': 'main', 'Opts': {}})
+        assert again == reply
     finally:
         session.close()
     assert session.proc.poll() is not None
@@ -113,3 +134,21 @@ def test_zoekt_session_reports_a_server_that_exits(tmp_path):
     with pytest.raises(mcp.McpError, match='exited'):
         webserver.Session(lambda port: [sys.executable, '-c', 'raise SystemExit(3)'],
                           cwd=tmp_path, env=None, stderr=tmp_path / 'log')
+
+
+def test_zoekt_session_retries_a_port_taken_before_it_binds(tmp_path, monkeypatch):
+    script = tmp_path / 'fake_zoekt.py'
+    script.write_text(FAKE_ZOEKT)
+    taken = socket.socket()
+    taken.bind(('127.0.0.1', 0))
+    ports = iter([taken.getsockname()[1]])
+    real = webserver.free_port
+    monkeypatch.setattr(webserver, 'free_port', lambda: next(ports, None) or real())
+    session = webserver.Session(lambda port: [sys.executable, str(script), str(port)],
+                                cwd=tmp_path, env=None, stderr=tmp_path / 'log')
+    try:
+        assert session.port != taken.getsockname()[1]
+        assert session.call_tool('search', {'Q': 'main', 'Opts': {}})[0]['Result']
+    finally:
+        session.close()
+        taken.close()

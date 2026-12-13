@@ -57,9 +57,10 @@ def rounds_options(func):
 
 
 # What a run can fail with besides a bug: a reported error, a git command, an MCP server or
-# its reply. Each becomes one error line instead of a traceback.
+# its reply, or the file system (a missing or unreadable file, a full disk; the message names
+# the path). Each becomes one error line instead of a traceback; a KeyError, a bug, keeps its.
 FAILURES = (bench.BenchError, subprocess.CalledProcessError, mcp.McpError, json.JSONDecodeError,
-            labels.LabelError, KeyError, OSError)
+            labels.LabelError, OSError)
 
 
 def fail(error):

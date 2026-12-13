@@ -19,7 +19,11 @@ agent that shells out pays it on every call.
   `codecite grep`. Each runs at the work tree's root. `codecite def` runs only
   on symbol and miss questions. A tool that isn't installed is skipped and
   named in `results/metadata.json`; `--tool` (repeatable) runs a subset and
-  keeps the other tools' rows.
+  keeps the other tools' rows, versions, skip reasons and servers' peak RSS.
+  It must use the rounds those rows were measured with, or it is refused.
+  `prepare --tool` also builds the index a tool shares (codecite search's for
+  `codecite grep` and `def`, `codegraph query`'s for `explore`), and codecite
+  search's while the run has none, since `validate` reads it.
 - **What each tool is given.** A one-token question is a symbol to every tool:
   grep-like tools match it as a case-sensitive word (`rg -n -w -F -e T`, as
   before), zoekt as `case:yes ("T")`, `codecite grep` as exact text, and the
@@ -108,7 +112,9 @@ agent that shells out pays it on every call.
   answer. Any other tool's failure (Probe killed at its 8 GiB cap, ck reading
   a bracket as a regex range, output that doesn't parse) is recorded on its
   row with `error`, scored wrong, counted under `failed` and left out of its
-  latency. Probe runs in its own systemd scope as in side-by-side, so its
+  latency. So is a hot call to CodeGraph's or zoekt's server that fails on
+  the wire or with a reply that doesn't parse; if one of those servers fails
+  to start, its tools' hot calls are skipped and named in the metadata. Probe runs in its own systemd scope as in side-by-side, so its
   times include `systemd-run`'s start and its `rss_kb` is `systemd-run`'s.
 - **A quiet machine.** Before each repository `measure` waits until no
   `rustc` or `cargo` process runs and the 1-minute load stays under 3 for 3

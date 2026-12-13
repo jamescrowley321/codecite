@@ -122,6 +122,9 @@ HOT_TOOLS = {
     'codegraph-explore': ('codegraph', 'codegraph_explore'),
     'zoekt': ('zoekt', 'search'),
 }
+# Servers that answer a strict tool: one that fails to start stops the run. Any other is
+# recorded as skipped for the hot state.
+STRICT_SERVERS = {server for tool, (server, _name) in HOT_TOOLS.items() if tool in STRICT}
 
 
 def hot_arguments(tool, query, ctx):

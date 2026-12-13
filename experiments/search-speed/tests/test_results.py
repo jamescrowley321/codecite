@@ -211,3 +211,24 @@ def test_summary_has_index_cost_and_share_right(tmp_path):
     assert '### Share right by question class' in text
     assert '| zoekt | 1.5 | 3 | 200 | 2.5 |' in text
     assert '| ck | failed: exit 1: no glibc | | | |' in text
+
+
+def test_merge_metadata_of_a_tool_subset_keeps_the_other_tools(tmp_path):
+    path = tmp_path / 'metadata.json'
+    full = dict(commit='a', measured_at='t1', rounds={'hot': 2},
+                versions={'codecite': '1', 'codegraph': '2', 'zoekt': '3'},
+                skipped={'ck': 'not installed: ck', 'zoekt (hot)': 'not installed'},
+                server_peak_rss_kb={'codecite': 100, 'codegraph': 200})
+    results.merge_metadata(path, 'fx', full, ['hot'])
+    subset = dict(commit='a', measured_at='t2', rounds={'hot': 2}, versions={'zoekt': '4'},
+                  skipped={}, server_peak_rss_kb={'zoekt': 50})
+    results.merge_metadata(path, 'fx', subset, ['hot'], tools=['zoekt'])
+    meta = json.loads(path.read_text())['repos']['fx']
+    assert meta['versions'] == {'codecite': '1', 'codegraph': '2', 'zoekt': '4'}
+    assert meta['skipped'] == {'ck': 'not installed: ck'}
+    assert meta['server_peak_rss_kb'] == {'codecite': 100, 'codegraph': 200, 'zoekt': 50}
+    assert meta['measured_at'] == 't2'
+    # A run without the hot state started no server: the peak RSS stays.
+    results.merge_metadata(path, 'fx', dict(subset, rounds={'warm': 1}, server_peak_rss_kb={}),
+                           ['warm'])
+    assert json.loads(path.read_text())['repos']['fx']['server_peak_rss_kb']['codecite'] == 100

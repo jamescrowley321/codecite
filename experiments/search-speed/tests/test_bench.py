@@ -1,5 +1,6 @@
 """Unit tests for the argument builders, outcome classification, eviction and preparation."""
 
+import http.client
 import json
 import os
 import subprocess
@@ -188,6 +189,8 @@ def test_hot_outcomes():
     assert bench.hot_error('codecite-def', 'miss', tool_error('stale_index'))
     assert bench.hot_error('codecite-grep', 'miss', tool_error('unknown_corpus'))
     assert bench.hot_error('codecite-grep', 'miss', {'error': {'code': -32602}})
+    assert 'not a JSON object' in bench.hot_error('zoekt', 'miss', None)
+    assert 'not a JSON object' in bench.hot_error('codecite-search', 'miss', [])
 
 
 # Questions.
@@ -411,6 +414,25 @@ def test_prepare_indexes_every_tool_and_stops_on_a_codecite_failure(clone, tmp_p
         bench.prepare(tmp_path / 'run', data, ['fx'], **args)
 
 
+def test_prepare_builds_the_index_a_tool_shares(clone, tmp_path, monkeypatch):
+    clone, first = clone
+    data = {'repos': {'fx': {'source': 'local', 'commit': first, 'questions': []}}}
+    seen = []
+    monkeypatch.setattr(bench.side_run, 'index_repo',
+                        lambda ctx, names, out: seen.append(sorted(names)) or {})
+    args = dict(out=tmp_path / 'out', programs=PROGRAMS, roots=dict(local=tmp_path / 'clones'))
+    run = tmp_path / 'run'
+    bench.prepare(run, data, ['fx'], tool_names=['codecite-grep', 'codegraph-explore'], **args)
+    assert seen[-1] == ['codecite-search', 'codegraph-query']
+    # validate reads codecite's index, so a subset without it builds it while it is missing.
+    bench.prepare(run, data, ['fx'], tool_names=['zoekt'], **args)
+    assert seen[-1] == ['codecite-search', 'zoekt']
+    bench.db_path(run, 'fx').parent.mkdir(parents=True)
+    bench.db_path(run, 'fx').write_text('')
+    bench.prepare(run, data, ['fx'], tool_names=['zoekt'], **args)
+    assert seen[-1] == ['zoekt']
+
+
 def test_codegraph_runs_one_process_no_dedup():
     env = bench.adapters.ADAPTERS['codegraph-query'].env(CTX)
     assert env['HOME'] == '/r/home'
@@ -484,24 +506,120 @@ def test_cold_rounds_evict_the_tree_the_index_and_late_index_files(monkeypatch, 
     assert not any(tree / '.ck' / 'x' in e for e in evicted)
 
 
-def test_hot_sessions_close_when_a_later_server_fails(monkeypatch, tmp_path):
+class FakeSession:
+    """A hot server: `replies` maps a request name to a reply, or to an exception it raises."""
+
+    def __init__(self, server, replies, closed=None):
+        self.server, self.replies, self.closed = server, replies, closed
+        self.proc = type('Proc', (), dict(pid=os.getpid(), poll=lambda self: None))()
+
+    def call_tool(self, name, arguments):
+        reply = self.replies[name]
+        if isinstance(reply, BaseException):
+            raise reply
+        return reply, 10, 1.5
+
+    def close(self):
+        if self.closed is not None:
+            self.closed.append(self.server)
+
+
+def fake_servers(monkeypatch, replies, closed=None, fail=()):
+    def start(server, ctx, run, repo):
+        if server in fail:
+            raise bench.mcp.McpError(f'{server} initialize failed')
+        return FakeSession(server, replies, closed)
+    monkeypatch.setattr(bench, 'start_server', start)
+
+
+CODECITE_REPLY = {'result': {'structuredContent': {'results': [
+    {'citation': 'fx@0123abc:lib.rs#L1-L2'}]}}}
+
+
+def test_hot_sessions_close_when_a_strict_call_fails(monkeypatch, tmp_path):
     closed = []
-
-    class Session:
-        def __init__(self, server):
-            if server == 'codegraph':
-                raise bench.mcp.McpError('initialize failed')
-            self.server = server
-
-        def close(self):
-            closed.append(self.server)
-
-    monkeypatch.setattr(bench, 'start_server', lambda server, ctx, run, repo: Session(server))
-    work = [(q('exact-symbol', 'a'), 'codecite-search'), (q('exact-symbol', 'a'),
-                                                          'codegraph-explore')]
-    with pytest.raises(bench.mcp.McpError):
+    fake_servers(monkeypatch, {'search': bench.mcp.McpError('connection dropped'),
+                               'codegraph_explore': {'result': {'content': []}}}, closed)
+    work = [(labelled(), 'codecite-search'), (labelled(), 'codegraph-explore')]
+    with pytest.raises(bench.BenchError, match='codecite-search hot: .*connection dropped'):
         bench.measure_state('fx', 'hot', 1, work, CTX, tmp_path, lambda r: None)
-    assert closed == ['codecite']
+    assert sorted(closed) == ['codecite', 'codegraph']
+
+
+def test_a_strict_server_that_fails_to_start_stops_the_run(monkeypatch, tmp_path):
+    fake_servers(monkeypatch, {}, fail=('codecite',))
+    with pytest.raises(bench.mcp.McpError, match='codecite initialize failed'):
+        bench.measure_state('fx', 'hot', 1, [(labelled(), 'codecite-search')], CTX, tmp_path,
+                            lambda r: None)
+
+
+def test_a_non_strict_server_that_fails_to_start_is_skipped(monkeypatch, tmp_path):
+    fake_servers(monkeypatch, {'search': CODECITE_REPLY}, fail=('codegraph', 'zoekt'))
+    rows, skipped = [], {}
+    work = [(labelled(), 'codecite-search'), (labelled(), 'codegraph-explore'),
+            (labelled(), 'zoekt')]
+    bench.measure_state('fx', 'hot', 1, work, CTX, tmp_path, rows.append, {'q': {'lib.rs'}},
+                        skipped=skipped)
+    assert {r['tool'] for r in rows} == {'codecite-search'}
+    assert all(r['right'] for r in rows)
+    assert skipped == {'codegraph-explore (hot)': 'codegraph server failed to start: '
+                       'codegraph initialize failed',
+                       'zoekt (hot)': 'zoekt server failed to start: zoekt initialize failed'}
+
+
+@pytest.mark.parametrize('reply', [
+    bench.mcp.McpError('read timed out'),
+    http.client.IncompleteRead(b'{"Res'),
+    None,
+    {'Result': {'Files': [{'Name': 'no FileName'}]}},
+])
+def test_a_non_strict_hot_call_failure_is_recorded(monkeypatch, tmp_path, reply):
+    fake_servers(monkeypatch, {'search': reply})
+    rows = []
+    bench.measure_state('fx', 'hot', 1, [(labelled(), 'zoekt')], CTX, tmp_path, rows.append)
+    assert len(rows) == 2
+    assert all(r['error'] and r['right'] is False for r in rows)
+
+
+def test_hot_rows_and_server_peak_rss(monkeypatch, tmp_path):
+    fake_servers(monkeypatch, {'search': CODECITE_REPLY})
+    rows = []
+    memory = bench.measure_state('fx', 'hot', 1, [(labelled(), 'codecite-search')], CTX,
+                                 tmp_path, rows.append, {'q': {'lib.rs'}})
+    assert set(memory) == {'codecite'} and memory['codecite'] > 0
+    assert rows[1]['ms'] == 1.5 and rows[1]['bytes'] == 10 and rows[1]['right'] is True
+
+
+def test_measure_records_server_memory_and_skipped_servers(monkeypatch, tmp_path):
+    fake_servers(monkeypatch, {'search': CODECITE_REPLY}, fail=('codegraph',))
+    run, out = tmp_path / 'run', tmp_path / 'out'
+    bench.tree_dir(run, 'fx').mkdir(parents=True)
+    data = {'repos': {'fx': {'source': 'local', 'commit': 'c', 'questions': [q('exact-symbol')]}}}
+    table = {'q': {'rule': 'definition', 'answers': ['lib.rs']}}
+    monkeypatch.setattr(bench, 'versions', lambda programs: {})
+    bench.measure(run, data, ['fx'], PROGRAMS, {'fx': dict(hot=1)}, ['hot'], out=out,
+                  tool_names=['codecite-search', 'codegraph-explore'], table=table,
+                  load=lambda **kwargs: [])
+    meta = json.loads((out / 'metadata.json').read_text())['repos']['fx']
+    assert meta['server_peak_rss_kb']['codecite'] > 0
+    assert 'codegraph-explore (hot)' in meta['skipped']
+
+
+def test_a_tool_subset_must_match_the_rounds_already_measured(monkeypatch, tmp_path):
+    fake_servers(monkeypatch, dict.fromkeys(['search', 'grep', 'definition'], CODECITE_REPLY))
+    run, out = tmp_path / 'run', tmp_path / 'out'
+    bench.tree_dir(run, 'fx').mkdir(parents=True)
+    data = {'repos': {'fx': {'source': 'local', 'commit': 'c', 'questions': [q('exact-symbol')]}}}
+    table = {'q': {'rule': 'definition', 'answers': ['lib.rs']}}
+    monkeypatch.setattr(bench, 'versions', lambda programs: {})
+    args = dict(out=out, table=table, load=lambda **kwargs: [])
+    bench.measure(run, data, ['fx'], PROGRAMS, {'fx': dict(hot=2)}, ['hot'],
+                  tool_names=['codecite-search'], **args)
+    with pytest.raises(bench.BenchError, match='hot was measured with 2 rounds, not 1'):
+        bench.measure(run, data, ['fx'], PROGRAMS, {'fx': dict(hot=1)}, ['hot'],
+                      tool_names=['codecite-def'], **args)
+    # Every tool at once replaces the rows, so any rounds go.
+    bench.measure(run, data, ['fx'], PROGRAMS, {'fx': dict(hot=1)}, ['hot'], **args)
 
 
 def labelled(cls='exact-symbol', text='a', answers=('lib.rs',), rule='definition'):
@@ -582,6 +700,15 @@ def test_natural_questions_come_from_their_set():
     assert bench.natural_questions({}, 'fx', load) == []
 
 
+def test_natural_questions_without_keywords_say_so():
+    def load(sets, repos_):
+        raise KeyError('d1 is not in keywords.json; run `side-by-side keywords`')
+
+    with pytest.raises(bench.BenchError, match='d1 is not in keywords.json'):
+        bench.natural_questions({'natural-language': {'set': 'describe', 'ids': ['d1']}}, 'fx',
+                                load)
+
+
 def test_repo_questions_need_a_label():
     data = {'repos': {'fx': {'questions': [q('miss', 'zz')]}}}
     with pytest.raises(bench.BenchError, match='run `search-speed label`'):
@@ -600,6 +727,40 @@ def test_validate_before_prepare_says_so(tmp_path):
     data = dict(repos=dict(fx=dict(source='local', questions=[q])))
     with pytest.raises(bench.BenchError, match='run prepare first'):
         bench.validate(tmp_path, data, ['fx'], tmp_path / 'cc', out=tmp_path)
+
+
+def test_validate_without_codecite_index_says_so(clone, tmp_path):
+    clone, first = clone
+    data = {'repos': {'fx': {'source': 'history', 'commit': first,
+                             'questions': [q('exact-symbol')]}}}
+    run = tmp_path / 'run'
+    bench.prepare(run, data, ['fx'], out=tmp_path / 'out', index=False,
+                  roots=dict(history=tmp_path / 'clones'))
+    with pytest.raises(bench.BenchError, match='no codecite index for fx'):
+        bench.validate(run, data, ['fx'], tmp_path / 'cc', out=tmp_path / 'out', table={})
+
+
+def test_check_labels_reports_a_stale_label_and_a_missing_answer(clone, tmp_path):
+    clone, first = clone
+    data = {'repos': {'fx': {'source': 'local', 'commit': first,
+                             'questions': [dict(q('rare-term', 'parse_config'), id='t'),
+                                           dict(q('miss', 'zz_nowhere'), id='m')],
+                             'natural-language': {'set': 'describe', 'ids': ['d1']}}}}
+    run = tmp_path / 'run'
+    bench.prepare(run, data, ['fx'], out=tmp_path / 'out', index=False,
+                  roots=dict(local=tmp_path / 'clones'))
+
+    class Found:
+        id, text, keywords, answers = 'd1', 'where', ('k',), ('lib.rs', 'gone.rs')
+
+    table = {'t': {'rule': 'mentions', 'files': 2, 'answers': ['lib.rs', 'old.rs']},
+             'm': {'rule': 'none', 'answers': []}}
+    failures = bench.check_labels(run, data, ['fx'], table, load=lambda **kwargs: [Found()])
+    assert failures == [
+        "t: committed answers ['lib.rs', 'old.rs'] but the tree gives ['lib.rs']",
+        "t: committed files 2 but the tree gives 1",
+        'd1: answer gone.rs is not a file at the pin',
+    ]
 
 
 @pytest.mark.parametrize('allow_busy', [False, True])

@@ -78,15 +78,30 @@ def replace_calls(out, repo, states, rows, tools=None):
     write_jsonl(path, merged)
 
 
-def merge_metadata(path, repo, entry, states):
-    """Set one repository's metadata entry. Rounds of states not measured now are kept."""
+def merge_metadata(path, repo, entry, states, tools=None):
+    """Set one repository's metadata entry. Rounds of states not measured now are kept. A run
+    of a few `tools` keeps the other tools' versions, skip reasons and servers' peak RSS; the
+    run-wide fields (when, load, quiet) are this run's. Servers' peak RSS is kept when the
+    hot state is not measured now."""
     path = Path(path)
     meta = json.loads(path.read_text()) if path.exists() else {}
     repos = meta.setdefault('repos', {})
-    old_rounds = (repos.get(repo) or {}).get('rounds') or {}
-    rounds = {s: n for s, n in old_rounds.items() if s not in set(states)}
+    old = repos.get(repo) or {}
+    rounds = {s: n for s, n in (old.get('rounds') or {}).items() if s not in set(states)}
     rounds.update(entry.get('rounds', {}))
-    repos[repo] = dict(entry, rounds=rounds)
+    entry = dict(entry, rounds=rounds)
+    if 'hot' not in states and 'server_peak_rss_kb' in old:
+        entry['server_peak_rss_kb'] = old['server_peak_rss_kb']  # no server ran now
+    if tools is not None:
+        measured = set(tools)
+        skipped = {k: v for k, v in (old.get('skipped') or {}).items()
+                   if k.split(' (')[0] not in measured}
+        entry.update(
+            skipped=dict(skipped, **entry.get('skipped', {})),
+            versions=dict(old.get('versions') or {}, **entry.get('versions', {})),
+            server_peak_rss_kb=dict(old.get('server_peak_rss_kb') or {},
+                                    **entry.get('server_peak_rss_kb', {})))
+    repos[repo] = entry
     meta['repos'] = dict(sorted(repos.items(), key=lambda item: repo_key(item[0])))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(meta, indent=2) + '\n')
