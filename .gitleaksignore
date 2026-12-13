@@ -27,6 +27,3 @@ cff20c0aaffaebc66b85dab75a63a4c2bbb0fa10:experiments/graph-reuse/corpora.toml:so
 00006ac0bf34b8404d54b83122d7dc992b91bde9:experiments/cold-cache-search/results/index-metadata-base.json:generic-api-key:13
 840428d3894d30de040c27b426aec696b18fb5eb:experiments/cold-cache-search/results/index-metadata-branch.json:generic-api-key:7
 840428d3894d30de040c27b426aec696b18fb5eb:experiments/cold-cache-search/results/index-metadata-branch.json:generic-api-key:13
-# Question IDs (keycloak-f255-keycloak-rare-frozen, keycloak-qualified-0) in the side-by-side run metadata, which generic-api-key reads as keycloak-keyed secrets.
-c3e962f450141a4577178e379c1b4e8ed71ccc93:experiments/side-by-side/results/metadata.json:generic-api-key:602
-c3e962f450141a4577178e379c1b4e8ed71ccc93:experiments/side-by-side/results/metadata.json:generic-api-key:604

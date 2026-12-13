@@ -234,9 +234,32 @@ class Zoekt(Adapter):
     def index_dir(ctx):
         return Path(ctx.run) / 'zoekt' / Path(ctx.tree).name
 
+    # Characters special to Go's regexp syntax, which zoekt parses every term with.
+    REGEXP_SPECIAL = re.compile(r'([\\.+*?()|\[\]{}^$])')
+
+    @classmethod
+    def quote(cls, word):
+        """`word` as a zoekt quoted term that matches it literally: escaped for the regexp
+        parser, then for the quoted string, which drops one level of backslashes before the
+        regexp parser sees it (query/parse.go, parseStringLiteral). So `a.b` is `"a\\\\.b"`."""
+        return cls.quoted(cls.REGEXP_SPECIAL.sub(r'\\\1', word))
+
     @staticmethod
-    def query(query):
-        terms = ' or '.join('"' + re.escape(k).replace('"', '\\"') + '"' for k in query.keywords)
+    def quoted(pattern):
+        return '"' + pattern.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+    @classmethod
+    def word(cls, word):
+        """`word` as a whole word, as `rg -w` and `git grep -w` match a symbol: a `\\b` on
+        each side that is a word character."""
+        return cls.quoted((r'\b' if re.match(r'\w', word) else '')
+                          + cls.REGEXP_SPECIAL.sub(r'\\\1', word)
+                          + (r'\b' if re.search(r'\w$', word) else ''))
+
+    @classmethod
+    def query(cls, query):
+        quote = cls.word if query.symbol else cls.quote
+        terms = ' or '.join(quote(k) for k in query.keywords)
         return ('case:yes ' if query.symbol else 'case:no ') + f'({terms})'
 
     def argv(self, query, ctx):
@@ -367,7 +390,7 @@ class Semble(Adapter):
         found = sorted((self.cache(ctx) / 'semble').glob('*/index-*/metadata.json'))
         if not found:
             return None
-        meta = json.loads(found[-1].read_text())
+        meta = json.loads(found[-1].read_text(encoding='utf-8'))
         dense, sparse = meta.get('model_path'), meta.get('sparse_model_path')
         refs = hf_revisions(Path(self.hf_home()) / 'hub')
         return dict(model=dense, sparse_model=sparse,
@@ -411,7 +434,7 @@ class Codanna(Adapter):
         settings = Path(ctx.tree) / '.codanna' / 'settings.toml'
         if not settings.exists():
             return None
-        found = re.search(r'^model\s*=\s*"([^"]+)"', settings.read_text(), re.M)
+        found = re.search(r'^model\s*=\s*"([^"]+)"', settings.read_text(encoding='utf-8'), re.M)
         return dict(model=found[1] if found else None,
                     revisions=hf_revisions(Path(ctx.tree) / '.fastembed_cache'))
 
@@ -465,7 +488,7 @@ class Ck(Adapter):
         manifest = Path(ctx.tree) / '.ck' / 'manifest.json'
         if not manifest.exists():
             return None
-        name = json.loads(manifest.read_text()).get('embedding_model')
+        name = json.loads(manifest.read_text(encoding='utf-8')).get('embedding_model')
         return dict(model=name,
                     revisions=hf_revisions(Path.home() / '.cache' / 'ck' / 'models'))
 
@@ -476,7 +499,7 @@ def hf_revisions(cache):
     found = {}
     for ref in sorted(Path(cache).glob('models--*/refs/main')):
         repo = ref.parent.parent.name.removeprefix('models--').replace('--', '/')
-        found[repo] = ref.read_text().strip()
+        found[repo] = ref.read_text(encoding='utf-8').strip()
     return found
 
 

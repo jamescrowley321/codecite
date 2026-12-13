@@ -15,7 +15,7 @@ def busy_processes(proc=Path('/proc'), names=BUSY):
         if not entry.name.isdigit():
             continue
         try:
-            comm = (entry / 'comm').read_text().strip()
+            comm = (entry / 'comm').read_text(encoding='utf-8').strip()
         except OSError:
             continue
         if comm in names:
