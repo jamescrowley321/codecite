@@ -16,8 +16,11 @@ uv run experiments/local-freshness/freshness.py measure RUN --base OLD --new NEW
 uv run experiments/local-freshness/freshness.py summarize RUN
 ```
 
-Questions and pins are `../search-speed/questions.json`; `--trees
-/var/tmp/search-speed/trees` reuses that run's work trees.
+The script is frozen and no longer runs: it imports the flat
+`experiments/cli-vs-rg/bench.py` of its own branch (f052c57, #338), whose
+`local_uses`, `write_manifest` and `cold_files` never reached `main`. Its
+questions and pins are now `../search-speed/questions.json`. To rerun it, port
+those helpers to `search_speed.bench` first.
 
 ## Results
 
