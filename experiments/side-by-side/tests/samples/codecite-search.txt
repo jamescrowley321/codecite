@@ -1,0 +1,11 @@
+10 results · indexed 2026-12-12T04:27:32Z
+blind-peer-review@39e9e62aacec:docs/security-hardening.md#L68-L87 · section Budget / abuse — controls (LLM06 Unbounded Consumption) · ## Budget / abuse — controls (LLM06 Unbounded Consumption)
+blind-peer-review@39e9e62aacec:skills/check/SKILL.md#L48-L65 · section 4. Run the lenses as fresh, parallel subagents · ## 4. Run the lenses as fresh, parallel subagents
+blind-peer-review@39e9e62aacec:extensions/submit-findings.ts#L2-L45 · window · * `submit_findings` — the lens's output channel.
+blind-peer-review@39e9e62aacec:docs/model-selection.md#L1-L18 · section Choosing the model a lens runs on · # Choosing the model a lens runs on
+blind-peer-review@39e9e62aacec:lenses/shared_instructions.md#L114-L173 · section Output — call `submit_findings` (THIS IS THE ONLY THING THAT POSTS THE REVIEW) · ## Output — call `submit_findings` (THIS IS THE ONLY THING THAT POSTS THE REVIEW)
+blind-peer-review@39e9e62aacec:contracts/shared_review_contract.md#L35-L74 · section Output envelope · ## Output envelope
+blind-peer-review@39e9e62aacec:scripts/run-local.mjs#L90 · variable lenses · const lenses = lensOverride ?? DEFAULT_LENSES;
+blind-peer-review@39e9e62aacec:action.yml#L61-L120 · window · lens:
+blind-peer-review@39e9e62aacec:scripts/vendor.mjs#L52-L85 · window · for (const f of readdirSync(join(ROOT, "lenses"))) {
+blind-peer-review@39e9e62aacec:agents/cold_read.md#L2-L14 · window · name: cold_read

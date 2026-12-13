@@ -1,0 +1,202 @@
+Found 10 results for query: 'how are review lenses chosen for a diff'
+
+1. decodeFixtureDiff - Function at evals/lib/fixtures.mjs:125 [symbol_id:353]
+   Similarity Score: 0.467
+   Documentation:
+     Fixture patches are stored with `DIFFGIT ` where a real patch says
+     `diff --git `, and decoded here.
+     
+     This is not cosmetic. The review agent's diff-fetch filters the PR diff by
+     splitting it on the SUBSTRING "diff --git " — not line-anchored — and then
+     ...
+
+   1 function(s) call decodeFixtureDiff:
+     <- Function loadFixture at evals/lib/fixtures.mjs:133 [symbol_id:354]
+
+   Changing decodeFixtureDiff would impact 3 symbol(s) (max depth: 2):
+
+     functions (3):
+       - scorePhase [symbol_id:650]
+       - selectRuns [symbol_id:379]
+       - loadFixture [symbol_id:354]
+
+2. lensManifest - Function at evals/lib/lenses.mjs:37-39 [symbol_id:106]
+   Similarity Score: 0.463
+   Documentation:
+     The lens registry — the single source of truth for which lenses exist.
+   Signature: function lensManifest()
+
+   2 function(s) call lensManifest:
+     <- Function lensNames at evals/lib/lenses.mjs:13 [symbol_id:96]
+     <- Function shippedLensKeys at evals/lib/lenses.mjs:33 [symbol_id:105]
+
+   Changing lensManifest would impact 3 symbol(s) (max depth: 2):
+
+     functions (3):
+       - shippedLensKeys [symbol_id:105]
+       - lensName [symbol_id:99]
+       - lensNames [symbol_id:96]
+
+3. fixtureDiffPayload - Function at evals/lib/fixtures.mjs:280-292 [symbol_id:370]
+   Similarity Score: 0.426
+   Documentation:
+     The diff payload, and the caps it was produced under.
+     
+     Default mode feeds the fixture's diff inline — cheap, and right for every
+     fixture whose subject is not the fetch itself. Fetch mode runs the fixture's
+     diff through the ported `get_pr_diff` truncation at the fixture's caps and
+     ...
+   Signature: function fixtureDiffPayload(fx)
+
+   fixtureDiffPayload calls 4 function(s):
+     -> Function actionDiffDefaults at evals/lib/fixtures.mjs:90 [symbol_id:351] (called at evals/lib/fixtures.mjs:281)
+     -> Function actionDiffDefaults at evals/lib/fixtures.mjs:90 [symbol_id:351] (called at evals/lib/fixtures.mjs:283)
+     -> Function truncateDiff at evals/lib/pi-diff.mjs:77 [symbol_id:174] (called at evals/lib/fixtures.mjs:286)
+     -> Function renderGetPrDiff at evals/lib/pi-diff.mjs:109 [symbol_id:177] (called at evals/lib/fixtures.mjs:288)
+
+   1 function(s) call fixtureDiffPayload:
+     <- Function composePrompt at evals/lib/fixtures.mjs:308 [symbol_id:376]
+
+   Changing fixtureDiffPayload would impact 2 symbol(s) (max depth: 2):
+
+     functions (2):
+       - compose [symbol_id:634]
+       - composePrompt [symbol_id:376]
+
+4. filesFromDiff - Function at evals/lib/harness.mjs:217-228 [symbol_id:439]
+   Similarity Score: 0.398
+   Documentation:
+     Build PR-files (with `patch`) from a fixture's unified diff.
+   Signature: function filesFromDiff(diff)
+
+   1 function(s) call filesFromDiff:
+     <- Function scorePhase at evals/run.mjs:272 [symbol_id:650]
+
+   Changing filesFromDiff would impact 1 symbol(s) (max depth: 2):
+
+     functions (1):
+       - scorePhase [symbol_id:650]
+
+5. evalPreamble - Function at evals/lib/fixtures.mjs:250-267 [symbol_id:367]
+   Similarity Score: 0.380
+   Documentation:
+     Eval-mode preamble. Replaces ONLY the two read tools with their results,
+     already fetched. It deliberately says nothing about severity, grounding or
+     output format — all of that must come from the shipped shared_instructions.md,
+     or the eval stops measuring the thing it is supposed to measure.
+     
+     ...
+   Signature: function evalPreamble(fx)
+
+   1 function(s) call evalPreamble:
+     <- Function composePrompt at evals/lib/fixtures.mjs:310 [symbol_id:376]
+
+   Changing evalPreamble would impact 2 symbol(s) (max depth: 2):
+
+     functions (2):
+       - composePrompt [symbol_id:376]
+       - compose [symbol_id:634]
+
+6. selectRuns - Function at evals/lib/fixtures.mjs:314-325 [symbol_id:379]
+   Similarity Score: 0.378
+   Documentation:
+     Every (fixture, lens) pair selected by the current filters.
+   Signature: function selectRuns({ ids = listFixtureIds(), lenses = null, smokeOnly = false } = {})
+
+   selectRuns calls 3 function(s):
+     -> Function listFixtureIds at evals/lib/fixtures.mjs:98 [symbol_id:352] (called at evals/lib/fixtures.mjs:314)
+     -> Function loadFixture at evals/lib/fixtures.mjs:127 [symbol_id:354] (called at evals/lib/fixtures.mjs:317)
+     -> Function lensName at evals/lib/lenses.mjs:19 [symbol_id:99] (called at evals/lib/fixtures.mjs:321)
+
+   1 function(s) call selectRuns:
+     <- Function compose at evals/run.mjs:127 [symbol_id:634]
+
+   Changing selectRuns would impact 1 symbol(s) (max depth: 2):
+
+     functions (1):
+       - compose [symbol_id:634]
+
+7. actionDiffDefaults - Function at evals/lib/fixtures.mjs:90-96 [symbol_id:351]
+   Similarity Score: 0.375
+   Documentation:
+     The diff-acquisition config production runs with, from action.yml's own defaults.
+   Signature: function actionDiffDefaults()
+
+   actionDiffDefaults calls 3 function(s):
+     -> Function actionInputDefault at evals/lib/fixtures.mjs:47 [symbol_id:345] (called at evals/lib/fixtures.mjs:92)
+     -> Function actionInputDefault at evals/lib/fixtures.mjs:47 [symbol_id:345] (called at evals/lib/fixtures.mjs:93)
+     -> Function actionInputDefault at evals/lib/fixtures.mjs:47 [symbol_id:345] (called at evals/lib/fixtures.mjs:94)
+
+   3 function(s) call actionDiffDefaults:
+     <- Function composeFromAction at evals/lib/fixtures.mjs:185 [symbol_id:363]
+     <- Function fixtureDiffPayload at evals/lib/fixtures.mjs:281 [symbol_id:370]
+     <- Function fixtureDiffPayload at evals/lib/fixtures.mjs:283 [symbol_id:370]
+
+   Changing actionDiffDefaults would impact 3 symbol(s) (max depth: 2):
+
+     functions (3):
+       - fixtureDiffPayload [symbol_id:370]
+       - composeFromAction [symbol_id:363]
+       - composePrompt [symbol_id:376]
+
+8. shippedLensKeys - Function at evals/lib/lenses.mjs:32-34 [symbol_id:105]
+   Similarity Score: 0.370
+   Documentation:
+     Every lens key the library ships, from the one registry that defines them.
+   Signature: function shippedLensKeys()
+
+   shippedLensKeys calls 1 function(s):
+     -> Function lensManifest at evals/lib/lenses.mjs:37 [symbol_id:106] (called at evals/lib/lenses.mjs:33)
+
+9. lensNames - Function at evals/lib/lenses.mjs:12-16 [symbol_id:96]
+   Similarity Score: 0.357
+   Documentation:
+     Lens display names, from the one registry the action itself reads.
+   Signature: function lensNames()
+
+   lensNames calls 1 function(s):
+     -> Function lensManifest at evals/lib/lenses.mjs:37 [symbol_id:106] (called at evals/lib/lenses.mjs:13)
+
+   1 function(s) call lensNames:
+     <- Function lensName at evals/lib/lenses.mjs:19 [symbol_id:99]
+
+   Changing lensNames would impact 2 symbol(s) (max depth: 2):
+
+     functions (2):
+       - selectRuns [symbol_id:379]
+       - lensName [symbol_id:99]
+
+10. runParseStep - Function at evals/lib/harness.mjs:109-168 [symbol_id:422]
+   Similarity Score: 0.347
+   Documentation:
+     Drive action.yml's "Parse findings + post review" step over a raw agent
+     message. Returns what CI would observe: the failure string (if the lens job
+     fails), and the review body/event actually posted.
+   Signature: async function runParseStep({
+  lensName, agentResponse, files = defaultFiles(), reviews = [], reviewComments = [],
+  issueComments = [], failIssueList = false,
+  dismissSuperseded = "false", cleanupAgentComments = "true", agentSuccess = "true", yml = null,
+  lensHeading = undefined, submitted = undefined,
+})
+
+   runParseStep calls 7 function(s):
+     -> Function defaultFiles at evals/lib/harness.mjs:209 [symbol_id:438] (called at evals/lib/harness.mjs:110)
+     -> Function makeCore at evals/lib/harness.mjs:28 [symbol_id:411] (called at evals/lib/harness.mjs:126)
+     -> Function makeGithub at evals/lib/harness.mjs:56 [symbol_id:414] (called at evals/lib/harness.mjs:127)
+     -> Function headingForDisplayName at evals/lib/harness.mjs:267 [symbol_id:449] (called at evals/lib/harness.mjs:144)
+     -> Function makeContext at evals/lib/harness.mjs:43 [symbol_id:413] (called at evals/lib/harness.mjs:146)
+     -> Function extractStepScript at evals/lib/action-script.mjs:20 [symbol_id:222] (called at evals/lib/harness.mjs:151)
+     -> Function runGithubScript at evals/lib/action-script.mjs:71 [symbol_id:236] (called at evals/lib/harness.mjs:152)
+
+   1 function(s) call runParseStep:
+     <- Function scorePhase at evals/run.mjs:291 [symbol_id:650]
+
+   Changing runParseStep would impact 1 symbol(s) (max depth: 2):
+
+     functions (1):
+       - scorePhase [symbol_id:650]
+
+
+---
+Guidance: Rich context provided for 10 matches. Investigate specific relationships using targeted tools like 'get_calls' or 'find_callers'.
+

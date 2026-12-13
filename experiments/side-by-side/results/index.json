@@ -1,0 +1,440 @@
+{
+ "blind-peer-review": {
+  "ck": {
+   "bytes": 4255744,
+   "cpu_seconds": 2313.1,
+   "fresh": true,
+   "peak_rss_kb": 252416,
+   "seconds": 194.3
+  },
+  "codanna": {
+   "bytes": 438272,
+   "cpu_seconds": 3.0,
+   "fresh": true,
+   "peak_rss_kb": 664640,
+   "seconds": 1.3
+  },
+  "codecite-search": {
+   "bytes": 3338240,
+   "cpu_seconds": 0.6,
+   "fresh": true,
+   "peak_rss_kb": 28748,
+   "seconds": 0.6
+  },
+  "codegraph-query": {
+   "bytes": 1855488,
+   "cpu_seconds": 1.8,
+   "fresh": true,
+   "peak_rss_kb": 327548,
+   "seconds": 0.6
+  },
+  "semble": {
+   "bytes": 11300864,
+   "cpu_seconds": 5.1,
+   "fresh": true,
+   "peak_rss_kb": 203184,
+   "seconds": 2.1
+  },
+  "zoekt": {
+   "bytes": 5316608,
+   "cpu_seconds": 0.2,
+   "fresh": true,
+   "peak_rss_kb": 98384,
+   "seconds": 0.1
+  }
+ },
+ "codecite": {
+  "ck": {
+   "bytes": 11862016,
+   "cpu_seconds": 6227.4,
+   "fresh": true,
+   "peak_rss_kb": 272640,
+   "seconds": 430.5
+  },
+  "codanna": {
+   "bytes": 3035136,
+   "cpu_seconds": 14.8,
+   "fresh": true,
+   "peak_rss_kb": 763920,
+   "seconds": 3.4
+  },
+  "codecite-search": {
+   "bytes": 4964352,
+   "cpu_seconds": 0.7,
+   "fresh": true,
+   "peak_rss_kb": 30836,
+   "seconds": 0.7
+  },
+  "codegraph-query": {
+   "bytes": 8732672,
+   "cpu_seconds": 2.8,
+   "fresh": true,
+   "peak_rss_kb": 511896,
+   "seconds": 1.0
+  },
+  "semble": {
+   "bytes": 26050560,
+   "cpu_seconds": 6.5,
+   "fresh": true,
+   "peak_rss_kb": 228596,
+   "seconds": 2.8
+  },
+  "zoekt": {
+   "bytes": 8216576,
+   "cpu_seconds": 0.3,
+   "fresh": true,
+   "peak_rss_kb": 98560,
+   "seconds": 0.2
+  }
+ },
+ "django": {
+  "ck": {
+   "bytes": 156299264,
+   "cpu_seconds": 41395.0,
+   "fresh": true,
+   "peak_rss_kb": 283220,
+   "seconds": 3174.1
+  },
+  "codanna": {
+   "bytes": 65499136,
+   "cpu_seconds": 184.2,
+   "fresh": true,
+   "peak_rss_kb": 1468676,
+   "seconds": 29.8
+  },
+  "codecite-search": {
+   "bytes": 93732864,
+   "cpu_seconds": 6.8,
+   "fresh": true,
+   "peak_rss_kb": 41000,
+   "seconds": 6.8
+  },
+  "codegraph-query": {
+   "bytes": 157507584,
+   "cpu_seconds": 29.8,
+   "fresh": true,
+   "peak_rss_kb": 1929760,
+   "seconds": 8.2
+  },
+  "semble": {
+   "bytes": 150794240,
+   "cpu_seconds": 19.2,
+   "fresh": true,
+   "peak_rss_kb": 830592,
+   "seconds": 5.1
+  },
+  "zoekt": {
+   "bytes": 103829504,
+   "cpu_seconds": 2.1,
+   "fresh": true,
+   "peak_rss_kb": 291632,
+   "seconds": 1.6
+  }
+ },
+ "excalidraw": {
+  "ck": {
+   "bytes": 27807744,
+   "cpu_seconds": 8099.4,
+   "fresh": true,
+   "peak_rss_kb": 273292,
+   "seconds": 615.6
+  },
+  "codanna": {
+   "bytes": 5668864,
+   "cpu_seconds": 17.7,
+   "fresh": true,
+   "peak_rss_kb": 792660,
+   "seconds": 2.9
+  },
+  "codecite-search": {
+   "bytes": 16015360,
+   "cpu_seconds": 1.5,
+   "fresh": true,
+   "peak_rss_kb": 35348,
+   "seconds": 1.5
+  },
+  "codegraph-query": {
+   "bytes": 36458496,
+   "cpu_seconds": 7.9,
+   "fresh": true,
+   "peak_rss_kb": 923960,
+   "seconds": 2.6
+  },
+  "semble": {
+   "bytes": 29679616,
+   "cpu_seconds": 12.1,
+   "fresh": true,
+   "peak_rss_kb": 272236,
+   "seconds": 2.4
+  },
+  "zoekt": {
+   "bytes": 23396352,
+   "cpu_seconds": 0.6,
+   "fresh": true,
+   "peak_rss_kb": 132144,
+   "seconds": 0.4
+  }
+ },
+ "identity-model": {
+  "ck": {
+   "bytes": 22642688,
+   "cpu_seconds": 5810.6,
+   "fresh": true,
+   "peak_rss_kb": 264188,
+   "seconds": 449.4
+  },
+  "codanna": {
+   "bytes": 17362944,
+   "cpu_seconds": 82.4,
+   "fresh": true,
+   "peak_rss_kb": 1089116,
+   "seconds": 15.9
+  },
+  "codecite-search": {
+   "bytes": 15065088,
+   "cpu_seconds": 1.3,
+   "fresh": true,
+   "peak_rss_kb": 34852,
+   "seconds": 1.3
+  },
+  "codegraph-query": {
+   "bytes": 32018432,
+   "cpu_seconds": 6.4,
+   "fresh": true,
+   "peak_rss_kb": 684936,
+   "seconds": 1.8
+  },
+  "semble": {
+   "bytes": 38281216,
+   "cpu_seconds": 13.5,
+   "fresh": true,
+   "peak_rss_kb": 292592,
+   "seconds": 2.7
+  },
+  "zoekt": {
+   "bytes": 17608704,
+   "cpu_seconds": 0.4,
+   "fresh": true,
+   "peak_rss_kb": 135872,
+   "seconds": 0.3
+  }
+ },
+ "identity-stack": {
+  "ck": {
+   "bytes": 9949184,
+   "cpu_seconds": 2219.5,
+   "fresh": true,
+   "peak_rss_kb": 263740,
+   "seconds": 175.8
+  },
+  "codanna": {
+   "bytes": 6799360,
+   "cpu_seconds": 16.4,
+   "fresh": true,
+   "peak_rss_kb": 747540,
+   "seconds": 3.7
+  },
+  "codecite-search": {
+   "bytes": 5898240,
+   "cpu_seconds": 0.7,
+   "fresh": true,
+   "peak_rss_kb": 35344,
+   "seconds": 0.7
+  },
+  "codegraph-query": {
+   "bytes": 14942208,
+   "cpu_seconds": 2.9,
+   "fresh": true,
+   "peak_rss_kb": 391744,
+   "seconds": 1.1
+  },
+  "semble": {
+   "bytes": 16318464,
+   "cpu_seconds": 13.2,
+   "fresh": true,
+   "peak_rss_kb": 205392,
+   "seconds": 2.4
+  },
+  "zoekt": {
+   "bytes": 6807552,
+   "cpu_seconds": 0.3,
+   "fresh": true,
+   "peak_rss_kb": 85360,
+   "seconds": 0.1
+  }
+ },
+ "keycloak": {
+  "ck": {
+   "bytes": 185679872,
+   "cpu_seconds": 68243.5,
+   "fresh": true,
+   "peak_rss_kb": 326128,
+   "seconds": 5081.0
+  },
+  "codanna": {
+   "bytes": 126562304,
+   "cpu_seconds": 593.8,
+   "fresh": true,
+   "peak_rss_kb": 2010900,
+   "seconds": 117.0
+  },
+  "codecite-search": {
+   "bytes": 250617856,
+   "cpu_seconds": 17.6,
+   "fresh": true,
+   "peak_rss_kb": 40672,
+   "seconds": 17.7
+  },
+  "codegraph-query": {
+   "bytes": 915914752,
+   "cpu_seconds": 151.0,
+   "fresh": true,
+   "peak_rss_kb": 5015496,
+   "seconds": 40.4
+  },
+  "semble": {
+   "bytes": 427433984,
+   "cpu_seconds": 42.2,
+   "fresh": true,
+   "peak_rss_kb": 2015156,
+   "seconds": 12.5
+  },
+  "zoekt": {
+   "bytes": 229257216,
+   "cpu_seconds": 4.6,
+   "fresh": true,
+   "peak_rss_kb": 539132,
+   "seconds": 4.0
+  }
+ },
+ "linux": {
+  "ck": {
+   "cpu_seconds": 5519.5,
+   "error": "did not finish in 600 s",
+   "peak_rss_kb": 293536,
+   "seconds": 600.0
+  },
+  "codanna": {
+   "cpu_seconds": 3846.3,
+   "error": "did not finish in 600 s",
+   "peak_rss_kb": 18766436,
+   "seconds": 601.0
+  },
+  "codecite-search": {
+   "bytes": 3140120576,
+   "cpu_seconds": 304.8,
+   "fresh": true,
+   "peak_rss_kb": 172592,
+   "seconds": 306.3
+  },
+  "codegraph-query": {
+   "bytes": 4738777088,
+   "cpu_seconds": 1273.6,
+   "fresh": true,
+   "peak_rss_kb": 9725756,
+   "seconds": 553.7
+  },
+  "semble": {
+   "bytes": 5320269824,
+   "cpu_seconds": 500.4,
+   "fresh": true,
+   "peak_rss_kb": 23409184,
+   "seconds": 256.7
+  },
+  "zoekt": {
+   "bytes": 3188662272,
+   "cpu_seconds": 171.4,
+   "fresh": true,
+   "peak_rss_kb": 1185944,
+   "seconds": 139.8
+  }
+ },
+ "ripgrep": {
+  "ck": {
+   "bytes": 13676544,
+   "cpu_seconds": 4075.4,
+   "fresh": true,
+   "peak_rss_kb": 256552,
+   "seconds": 303.3
+  },
+  "codanna": {
+   "bytes": 4927488,
+   "cpu_seconds": 31.7,
+   "fresh": true,
+   "peak_rss_kb": 865140,
+   "seconds": 7.0
+  },
+  "codecite-search": {
+   "bytes": 7798784,
+   "cpu_seconds": 0.8,
+   "fresh": true,
+   "peak_rss_kb": 34864,
+   "seconds": 0.9
+  },
+  "codegraph-query": {
+   "bytes": 14827520,
+   "cpu_seconds": 4.3,
+   "fresh": true,
+   "peak_rss_kb": 490884,
+   "seconds": 1.4
+  },
+  "semble": {
+   "bytes": 17612800,
+   "cpu_seconds": 5.7,
+   "fresh": true,
+   "peak_rss_kb": 216120,
+   "seconds": 2.0
+  },
+  "zoekt": {
+   "bytes": 9437184,
+   "cpu_seconds": 0.3,
+   "fresh": true,
+   "peak_rss_kb": 96624,
+   "seconds": 0.2
+  }
+ },
+ "terraform-provider-descope": {
+  "ck": {
+   "bytes": 8183808,
+   "cpu_seconds": 1606.1,
+   "fresh": true,
+   "peak_rss_kb": 263296,
+   "seconds": 128.9
+  },
+  "codanna": {
+   "bytes": 4087808,
+   "cpu_seconds": 5.1,
+   "fresh": true,
+   "peak_rss_kb": 660076,
+   "seconds": 1.6
+  },
+  "codecite-search": {
+   "bytes": 5062656,
+   "cpu_seconds": 0.6,
+   "fresh": true,
+   "peak_rss_kb": 35428,
+   "seconds": 0.6
+  },
+  "codegraph-query": {
+   "bytes": 12824576,
+   "cpu_seconds": 2.9,
+   "fresh": true,
+   "peak_rss_kb": 337816,
+   "seconds": 1.0
+  },
+  "semble": {
+   "bytes": 9699328,
+   "cpu_seconds": 11.8,
+   "fresh": true,
+   "peak_rss_kb": 194968,
+   "seconds": 2.2
+  },
+  "zoekt": {
+   "bytes": 5480448,
+   "cpu_seconds": 0.2,
+   "fresh": true,
+   "peak_rss_kb": 81488,
+   "seconds": 0.1
+  }
+ }
+}

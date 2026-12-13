@@ -1,0 +1,1061 @@
+{
+ "blind-peer-review": {
+  "load_after": [
+   2.09521484375,
+   2.44970703125,
+   3.681640625
+  ],
+  "load_before": [
+   1.2890625,
+   3.07080078125,
+   4.900390625
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T08:05:25+00:00",
+  "models": {
+   "ck": {
+    "model": "BAAI/bge-small-en-v1.5",
+    "revisions": {
+     "Xenova/bge-small-en-v1.5": "ea104dacec62c0de699686887e3f920caeb4f3e3"
+    }
+   },
+   "codanna": {
+    "model": "AllMiniLML6V2",
+    "revisions": {
+     "Qdrant/all-MiniLM-L6-v2-onnx": "d13954661f83248295ba75c1ed411eef3b7b936e"
+    }
+   },
+   "semble": {
+    "model": "minishlab/blink-code-16M-int8",
+    "revisions": {
+     "minishlab/blink-code-16M-int8": "fab6ed20c9564d7c2b285cabcb977b21544bcd2c",
+     "minishlab/shimmer": "5340bba846fb05cd1f1b8f027f2659f5fdbf2f06"
+    },
+    "sparse_model": "minishlab/shimmer"
+   }
+  },
+  "quiet": {
+   "load_at_start": [
+    1.2890625,
+    3.07080078125,
+    4.900390625
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 1382
+  },
+  "rounds": 2,
+  "runs": [
+   {
+    "measured_at": "2026-12-12T06:19:19+00:00",
+    "tools": [
+     "probe"
+    ]
+   },
+   {
+    "measured_at": "2026-12-12T08:05:25+00:00",
+    "tools": [
+     "ck",
+     "codanna",
+     "codecite-def",
+     "codecite-search",
+     "codegraph-explore",
+     "codegraph-query",
+     "git-grep-l",
+     "probe",
+     "rg-l",
+     "semble",
+     "zoekt"
+    ]
+   }
+  ],
+  "timed_questions": [
+   "blind-peer-review-d01",
+   "blind-peer-review-d03",
+   "blind-peer-review-d04",
+   "blind-peer-review-d10",
+   "blind-peer-review-d11",
+   "blind-peer-review-d14",
+   "blind-peer-review-d16",
+   "blind-peer-review-d17",
+   "blind-peer-review-d19",
+   "blind-peer-review-d20",
+   "blind-peer-review-d21",
+   "blind-peer-review-d22",
+   "blind-peer-review-d23",
+   "blind-peer-review-d24",
+   "blind-peer-review-d28",
+   "blind-peer-review-d29",
+   "blind-peer-review-d34",
+   "blind-peer-review-d35",
+   "blind-peer-review-d36",
+   "blind-peer-review-d38",
+   "blind-peer-review-pr104-title",
+   "blind-peer-review-pr105-title",
+   "blind-peer-review-pr107-title",
+   "blind-peer-review-pr123-issue",
+   "blind-peer-review-pr124-title",
+   "blind-peer-review-pr126-issue",
+   "blind-peer-review-pr126-title",
+   "blind-peer-review-pr127-title",
+   "blind-peer-review-pr130-title",
+   "blind-peer-review-pr138-title",
+   "blind-peer-review-pr145-title",
+   "blind-peer-review-pr154-title",
+   "blind-peer-review-pr164-title",
+   "blind-peer-review-pr182-title",
+   "blind-peer-review-pr184-title",
+   "blind-peer-review-pr88-issue",
+   "blind-peer-review-pr91-title",
+   "blind-peer-review-pr92-title",
+   "blind-peer-review-pr93-title",
+   "blind-peer-review-pr94-title"
+  ],
+  "tools": {
+   "ck": null,
+   "codanna": null,
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ },
+ "codecite": {
+  "load_after": [
+   2.2255859375,
+   3.3134765625,
+   4.70166015625
+  ],
+  "load_before": [
+   1.27978515625,
+   5.060546875,
+   6.00732421875
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T08:28:13+00:00",
+  "models": {
+   "ck": {
+    "model": "BAAI/bge-small-en-v1.5",
+    "revisions": {
+     "Xenova/bge-small-en-v1.5": "ea104dacec62c0de699686887e3f920caeb4f3e3"
+    }
+   },
+   "codanna": {
+    "model": "AllMiniLML6V2",
+    "revisions": {
+     "Qdrant/all-MiniLM-L6-v2-onnx": "d13954661f83248295ba75c1ed411eef3b7b936e"
+    }
+   },
+   "semble": {
+    "model": "minishlab/blink-code-16M-int8",
+    "revisions": {
+     "minishlab/blink-code-16M-int8": "fab6ed20c9564d7c2b285cabcb977b21544bcd2c",
+     "minishlab/shimmer": "5340bba846fb05cd1f1b8f027f2659f5fdbf2f06"
+    },
+    "sparse_model": "minishlab/shimmer"
+   }
+  },
+  "quiet": {
+   "load_at_start": [
+    1.27978515625,
+    5.060546875,
+    6.00732421875
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 310
+  },
+  "rounds": 2,
+  "runs": [
+   {
+    "measured_at": "2026-12-12T06:41:41+00:00",
+    "tools": [
+     "probe"
+    ]
+   },
+   {
+    "measured_at": "2026-12-12T08:28:13+00:00",
+    "tools": [
+     "ck",
+     "codanna",
+     "codecite-def",
+     "codecite-search",
+     "codegraph-explore",
+     "codegraph-query",
+     "git-grep-l",
+     "probe",
+     "rg-l",
+     "semble",
+     "zoekt"
+    ]
+   }
+  ],
+  "timed_questions": [
+   "codecite-d01",
+   "codecite-d03",
+   "codecite-d04",
+   "codecite-d10",
+   "codecite-d11",
+   "codecite-d14",
+   "codecite-d16",
+   "codecite-d17",
+   "codecite-d19",
+   "codecite-d20",
+   "codecite-d21",
+   "codecite-d22",
+   "codecite-d23",
+   "codecite-d24",
+   "codecite-d28",
+   "codecite-d29",
+   "codecite-d34",
+   "codecite-d35",
+   "codecite-d36",
+   "codecite-d38",
+   "codecite-pr120-title",
+   "codecite-pr122-title",
+   "codecite-pr126-title",
+   "codecite-pr131-issue",
+   "codecite-pr132-issue",
+   "codecite-pr132-title",
+   "codecite-pr133-issue",
+   "codecite-pr133-title",
+   "codecite-pr137-issue",
+   "codecite-pr137-title",
+   "codecite-pr140-title",
+   "codecite-pr142-title",
+   "codecite-pr147-issue",
+   "codecite-pr148-issue",
+   "codecite-pr148-title",
+   "codecite-pr151-title",
+   "codecite-pr163-issue",
+   "codecite-pr167-issue",
+   "codecite-pr167-title",
+   "codecite-pr173-title"
+  ],
+  "tools": {
+   "ck": null,
+   "codanna": null,
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ },
+ "django": {
+  "load_after": [
+   2.4580078125,
+   3.9521484375,
+   8.81298828125
+  ],
+  "load_before": [
+   1.10791015625,
+   6.5810546875,
+   11.79150390625
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T10:34:08+00:00",
+  "models": {
+   "ck": {
+    "model": "BAAI/bge-small-en-v1.5",
+    "revisions": {
+     "Xenova/bge-small-en-v1.5": "ea104dacec62c0de699686887e3f920caeb4f3e3"
+    }
+   },
+   "codanna": {
+    "model": "AllMiniLML6V2",
+    "revisions": {
+     "Qdrant/all-MiniLM-L6-v2-onnx": "d13954661f83248295ba75c1ed411eef3b7b936e"
+    }
+   },
+   "semble": {
+    "model": "minishlab/blink-code-16M-int8",
+    "revisions": {
+     "minishlab/blink-code-16M-int8": "fab6ed20c9564d7c2b285cabcb977b21544bcd2c",
+     "minishlab/shimmer": "5340bba846fb05cd1f1b8f027f2659f5fdbf2f06"
+    },
+    "sparse_model": "minishlab/shimmer"
+   }
+  },
+  "quiet": {
+   "load_at_start": [
+    1.10791015625,
+    6.5810546875,
+    11.79150390625
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 310
+  },
+  "rounds": 2,
+  "timed_questions": [
+   "django-behaviour-11",
+   "django-behaviour-14",
+   "django-behaviour-2",
+   "django-behaviour-6",
+   "django-behaviour-9",
+   "django-exact-0",
+   "django-exact-15",
+   "django-exact-19",
+   "django-exact-2",
+   "django-exact-3",
+   "django-exact-6",
+   "django-qualified-11",
+   "django-qualified-4",
+   "django-qualified-7"
+  ],
+  "tools": {
+   "ck": null,
+   "codanna": null,
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ },
+ "excalidraw": {
+  "load_after": [
+   2.9814453125,
+   4.689453125,
+   7.40234375
+  ],
+  "load_before": [
+   1.33984375,
+   5.86181640625,
+   8.333984375
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T11:06:58+00:00",
+  "models": {
+   "ck": {
+    "model": "BAAI/bge-small-en-v1.5",
+    "revisions": {
+     "Xenova/bge-small-en-v1.5": "ea104dacec62c0de699686887e3f920caeb4f3e3"
+    }
+   },
+   "codanna": {
+    "model": "AllMiniLML6V2",
+    "revisions": {
+     "Qdrant/all-MiniLM-L6-v2-onnx": "d13954661f83248295ba75c1ed411eef3b7b936e"
+    }
+   },
+   "semble": {
+    "model": "minishlab/blink-code-16M-int8",
+    "revisions": {
+     "minishlab/blink-code-16M-int8": "fab6ed20c9564d7c2b285cabcb977b21544bcd2c",
+     "minishlab/shimmer": "5340bba846fb05cd1f1b8f027f2659f5fdbf2f06"
+    },
+    "sparse_model": "minishlab/shimmer"
+   }
+  },
+  "quiet": {
+   "load_at_start": [
+    1.33984375,
+    5.86181640625,
+    8.333984375
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 310
+  },
+  "rounds": 2,
+  "timed_questions": [
+   "excalidraw-behaviour-2",
+   "excalidraw-behaviour-4",
+   "excalidraw-behaviour-6",
+   "excalidraw-behaviour-8",
+   "excalidraw-behaviour-9",
+   "excalidraw-exact-2",
+   "excalidraw-exact-3",
+   "excalidraw-exact-4",
+   "excalidraw-exact-5",
+   "excalidraw-exact-6",
+   "excalidraw-exact-7",
+   "excalidraw-qualified-emitter-clear",
+   "excalidraw-qualified-emitter-on",
+   "excalidraw-qualified-queue-push"
+  ],
+  "tools": {
+   "ck": null,
+   "codanna": null,
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ },
+ "identity-model": {
+  "load_after": [
+   3.27294921875,
+   3.85693359375,
+   5.29150390625
+  ],
+  "load_before": [
+   1.2958984375,
+   5.7802734375,
+   7.28857421875
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T08:54:46+00:00",
+  "models": {
+   "ck": {
+    "model": "BAAI/bge-small-en-v1.5",
+    "revisions": {
+     "Xenova/bge-small-en-v1.5": "ea104dacec62c0de699686887e3f920caeb4f3e3"
+    }
+   },
+   "codanna": {
+    "model": "AllMiniLML6V2",
+    "revisions": {
+     "Qdrant/all-MiniLM-L6-v2-onnx": "d13954661f83248295ba75c1ed411eef3b7b936e"
+    }
+   },
+   "semble": {
+    "model": "minishlab/blink-code-16M-int8",
+    "revisions": {
+     "minishlab/blink-code-16M-int8": "fab6ed20c9564d7c2b285cabcb977b21544bcd2c",
+     "minishlab/shimmer": "5340bba846fb05cd1f1b8f027f2659f5fdbf2f06"
+    },
+    "sparse_model": "minishlab/shimmer"
+   }
+  },
+  "quiet": {
+   "load_at_start": [
+    1.2958984375,
+    5.7802734375,
+    7.28857421875
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 300
+  },
+  "rounds": 2,
+  "runs": [
+   {
+    "measured_at": "2026-12-12T07:00:15+00:00",
+    "tools": [
+     "probe"
+    ]
+   },
+   {
+    "measured_at": "2026-12-12T08:54:46+00:00",
+    "tools": [
+     "ck",
+     "codanna",
+     "codecite-def",
+     "codecite-search",
+     "codegraph-explore",
+     "codegraph-query",
+     "git-grep-l",
+     "probe",
+     "rg-l",
+     "semble",
+     "zoekt"
+    ]
+   }
+  ],
+  "timed_questions": [
+   "identity-model-d01",
+   "identity-model-d03",
+   "identity-model-d04",
+   "identity-model-d10",
+   "identity-model-d11",
+   "identity-model-d14",
+   "identity-model-d16",
+   "identity-model-d17",
+   "identity-model-d19",
+   "identity-model-d20",
+   "identity-model-d21",
+   "identity-model-d22",
+   "identity-model-d23",
+   "identity-model-d24",
+   "identity-model-d28",
+   "identity-model-d29",
+   "identity-model-d34",
+   "identity-model-d35",
+   "identity-model-d36",
+   "identity-model-d38",
+   "identity-model-pr675-title",
+   "identity-model-pr735-title",
+   "identity-model-pr814-title",
+   "identity-model-pr815-title",
+   "identity-model-pr816-issue",
+   "identity-model-pr816-title",
+   "identity-model-pr818-issue",
+   "identity-model-pr822-issue",
+   "identity-model-pr822-title",
+   "identity-model-pr823-title",
+   "identity-model-pr825-issue",
+   "identity-model-pr825-title",
+   "identity-model-pr827-title",
+   "identity-model-pr875-title",
+   "identity-model-pr877-title",
+   "identity-model-pr884-title",
+   "identity-model-pr891-title",
+   "identity-model-pr892-title",
+   "identity-model-pr910-title",
+   "identity-model-pr918-title"
+  ],
+  "tools": {
+   "ck": null,
+   "codanna": null,
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ },
+ "identity-stack": {
+  "load_after": [
+   4.35888671875,
+   3.82177734375,
+   4.54931640625
+  ],
+  "load_before": [
+   1.2578125,
+   4.16748046875,
+   5.517578125
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T09:13:20+00:00",
+  "models": {
+   "ck": {
+    "model": "BAAI/bge-small-en-v1.5",
+    "revisions": {
+     "Xenova/bge-small-en-v1.5": "ea104dacec62c0de699686887e3f920caeb4f3e3"
+    }
+   },
+   "codanna": {
+    "model": "AllMiniLML6V2",
+    "revisions": {
+     "Qdrant/all-MiniLM-L6-v2-onnx": "d13954661f83248295ba75c1ed411eef3b7b936e"
+    }
+   },
+   "semble": {
+    "model": "minishlab/blink-code-16M-int8",
+    "revisions": {
+     "minishlab/blink-code-16M-int8": "fab6ed20c9564d7c2b285cabcb977b21544bcd2c",
+     "minishlab/shimmer": "5340bba846fb05cd1f1b8f027f2659f5fdbf2f06"
+    },
+    "sparse_model": "minishlab/shimmer"
+   }
+  },
+  "quiet": {
+   "load_at_start": [
+    1.2578125,
+    4.16748046875,
+    5.517578125
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 310
+  },
+  "rounds": 2,
+  "runs": [
+   {
+    "measured_at": "2026-12-12T07:14:36+00:00",
+    "tools": [
+     "probe"
+    ]
+   },
+   {
+    "measured_at": "2026-12-12T09:13:20+00:00",
+    "tools": [
+     "ck",
+     "codanna",
+     "codecite-def",
+     "codecite-search",
+     "codegraph-explore",
+     "codegraph-query",
+     "git-grep-l",
+     "probe",
+     "rg-l",
+     "semble",
+     "zoekt"
+    ]
+   }
+  ],
+  "timed_questions": [
+   "identity-stack-d01",
+   "identity-stack-d03",
+   "identity-stack-d04",
+   "identity-stack-d10",
+   "identity-stack-d11",
+   "identity-stack-d14",
+   "identity-stack-d16",
+   "identity-stack-d17",
+   "identity-stack-d19",
+   "identity-stack-d20",
+   "identity-stack-d21",
+   "identity-stack-d22",
+   "identity-stack-d23",
+   "identity-stack-d24",
+   "identity-stack-d28",
+   "identity-stack-d29",
+   "identity-stack-d34",
+   "identity-stack-d35",
+   "identity-stack-d36",
+   "identity-stack-d38",
+   "identity-stack-pr372-title",
+   "identity-stack-pr379-issue",
+   "identity-stack-pr391-title",
+   "identity-stack-pr396-title",
+   "identity-stack-pr410-title",
+   "identity-stack-pr421-issue",
+   "identity-stack-pr421-title",
+   "identity-stack-pr423-title",
+   "identity-stack-pr431-title",
+   "identity-stack-pr435-title",
+   "identity-stack-pr444-title",
+   "identity-stack-pr451-title",
+   "identity-stack-pr452-title",
+   "identity-stack-pr453-issue",
+   "identity-stack-pr453-title",
+   "identity-stack-pr454-issue",
+   "identity-stack-pr457-title",
+   "identity-stack-pr461-issue",
+   "identity-stack-pr461-title",
+   "identity-stack-pr473-title"
+  ],
+  "tools": {
+   "ck": null,
+   "codanna": null,
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ },
+ "keycloak": {
+  "load_after": [
+   3.8330078125,
+   3.18701171875,
+   6.23486328125
+  ],
+  "load_before": [
+   1.47412109375,
+   6.39599609375,
+   12.041015625
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T12:55:23+00:00",
+  "models": {
+   "ck": {
+    "model": "BAAI/bge-small-en-v1.5",
+    "revisions": {
+     "Xenova/bge-small-en-v1.5": "ea104dacec62c0de699686887e3f920caeb4f3e3"
+    }
+   },
+   "codanna": {
+    "model": "AllMiniLML6V2",
+    "revisions": {
+     "Qdrant/all-MiniLM-L6-v2-onnx": "d13954661f83248295ba75c1ed411eef3b7b936e"
+    }
+   },
+   "semble": {
+    "model": "minishlab/blink-code-16M-int8",
+    "revisions": {
+     "minishlab/blink-code-16M-int8": "fab6ed20c9564d7c2b285cabcb977b21544bcd2c",
+     "minishlab/shimmer": "5340bba846fb05cd1f1b8f027f2659f5fdbf2f06"
+    },
+    "sparse_model": "minishlab/shimmer"
+   }
+  },
+  "quiet": {
+   "load_at_start": [
+    1.47412109375,
+    6.39599609375,
+    12.041015625
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 290
+  },
+  "rounds": 2,
+  "timed_questions": [
+   "keycloak-exact-1",
+   "keycloak-exact-14",
+   "keycloak-exact-17",
+   "keycloak-exact-3",
+   "keycloak-exact-4",
+   "keycloak-exact-7",
+   "keycloak-f255-kc-authentication-manager",
+   "keycloak-f255-kc-token-behaviour",
+   "keycloak-f255-kc-user-behaviour",
+   "keycloak-f255-keycloak-rare-frozen",
+   "keycloak-qualified-0",
+   "keycloak-qualified-2",
+   "keycloak-qualified-5"
+  ],
+  "tools": {
+   "ck": null,
+   "codanna": null,
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ },
+ "linux": {
+  "load_after": [
+   2.9375,
+   2.03857421875,
+   2.17822265625
+  ],
+  "load_before": [
+   0.154296875,
+   4.59326171875,
+   9.28125
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T21:38:50+00:00",
+  "models": {
+   "semble": {
+    "model": "minishlab/blink-code-16M-int8",
+    "revisions": {
+     "minishlab/blink-code-16M-int8": "fab6ed20c9564d7c2b285cabcb977b21544bcd2c",
+     "minishlab/shimmer": "5340bba846fb05cd1f1b8f027f2659f5fdbf2f06"
+    },
+    "sparse_model": "minishlab/shimmer"
+   }
+  },
+  "quiet": {
+   "load_at_start": [
+    0.154296875,
+    4.59326171875,
+    9.28125
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 421
+  },
+  "rounds": 2,
+  "timed_questions": [
+   "linux-behaviour-0",
+   "linux-behaviour-3",
+   "linux-exact-0",
+   "linux-exact-3",
+   "linux-exact-4",
+   "linux-exact-5",
+   "linux-exact-7",
+   "linux-exact-8",
+   "linux-f255-linux-openat",
+   "linux-f255-linux-rare-frozen",
+   "linux-f255-linux-read-behaviour",
+   "linux-f255-linux-socket",
+   "linux-f255-linux-tcp-behaviour",
+   "linux-f255-linux-tcp-connect",
+   "linux-f255-linux-vfs-read",
+   "linux-f255-linux-vfs-write"
+  ],
+  "tools": {
+   "ck": "index failed: did not finish in 600 s",
+   "codanna": "index failed: did not finish in 600 s",
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ },
+ "ripgrep": {
+  "load_after": [
+   2.38916015625,
+   3.591796875,
+   6.90380859375
+  ],
+  "load_before": [
+   1.25830078125,
+   4.93408203125,
+   8.1298828125
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T10:48:07+00:00",
+  "models": {
+   "ck": {
+    "model": "BAAI/bge-small-en-v1.5",
+    "revisions": {
+     "Xenova/bge-small-en-v1.5": "ea104dacec62c0de699686887e3f920caeb4f3e3"
+    }
+   },
+   "codanna": {
+    "model": "AllMiniLML6V2",
+    "revisions": {
+     "Qdrant/all-MiniLM-L6-v2-onnx": "d13954661f83248295ba75c1ed411eef3b7b936e"
+    }
+   },
+   "semble": {
+    "model": "minishlab/blink-code-16M-int8",
+    "revisions": {
+     "minishlab/blink-code-16M-int8": "fab6ed20c9564d7c2b285cabcb977b21544bcd2c",
+     "minishlab/shimmer": "5340bba846fb05cd1f1b8f027f2659f5fdbf2f06"
+    },
+    "sparse_model": "minishlab/shimmer"
+   }
+  },
+  "quiet": {
+   "load_at_start": [
+    1.25830078125,
+    4.93408203125,
+    8.1298828125
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 300
+  },
+  "rounds": 2,
+  "timed_questions": [
+   "ripgrep-behaviour-0",
+   "ripgrep-behaviour-10",
+   "ripgrep-behaviour-11",
+   "ripgrep-behaviour-2",
+   "ripgrep-behaviour-6",
+   "ripgrep-exact-10",
+   "ripgrep-exact-11",
+   "ripgrep-exact-13",
+   "ripgrep-exact-16",
+   "ripgrep-exact-2",
+   "ripgrep-exact-6",
+   "ripgrep-qualified-0",
+   "ripgrep-qualified-3",
+   "ripgrep-qualified-4"
+  ],
+  "tools": {
+   "ck": null,
+   "codanna": null,
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ },
+ "terraform-provider-descope": {
+  "load_after": [
+   6.01611328125,
+   4.93603515625,
+   4.7353515625
+  ],
+  "load_before": [
+   1.2060546875,
+   3.529296875,
+   4.57373046875
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T09:28:47+00:00",
+  "models": {
+   "ck": {
+    "model": "BAAI/bge-small-en-v1.5",
+    "revisions": {
+     "Xenova/bge-small-en-v1.5": "ea104dacec62c0de699686887e3f920caeb4f3e3"
+    }
+   },
+   "codanna": {
+    "model": "AllMiniLML6V2",
+    "revisions": {
+     "Qdrant/all-MiniLM-L6-v2-onnx": "d13954661f83248295ba75c1ed411eef3b7b936e"
+    }
+   },
+   "semble": {
+    "model": "minishlab/blink-code-16M-int8",
+    "revisions": {
+     "minishlab/blink-code-16M-int8": "fab6ed20c9564d7c2b285cabcb977b21544bcd2c",
+     "minishlab/shimmer": "5340bba846fb05cd1f1b8f027f2659f5fdbf2f06"
+    },
+    "sparse_model": "minishlab/shimmer"
+   }
+  },
+  "quiet": {
+   "load_at_start": [
+    1.2060546875,
+    3.529296875,
+    4.57373046875
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 310
+  },
+  "rounds": 2,
+  "runs": [
+   {
+    "measured_at": "2026-12-12T07:24:35+00:00",
+    "tools": [
+     "probe"
+    ]
+   },
+   {
+    "measured_at": "2026-12-12T09:28:47+00:00",
+    "tools": [
+     "ck",
+     "codanna",
+     "codecite-def",
+     "codecite-search",
+     "codegraph-explore",
+     "codegraph-query",
+     "git-grep-l",
+     "probe",
+     "rg-l",
+     "semble",
+     "zoekt"
+    ]
+   }
+  ],
+  "timed_questions": [
+   "terraform-provider-descope-d01",
+   "terraform-provider-descope-d03",
+   "terraform-provider-descope-d04",
+   "terraform-provider-descope-d10",
+   "terraform-provider-descope-d11",
+   "terraform-provider-descope-d14",
+   "terraform-provider-descope-d16",
+   "terraform-provider-descope-d17",
+   "terraform-provider-descope-d19",
+   "terraform-provider-descope-d20",
+   "terraform-provider-descope-d21",
+   "terraform-provider-descope-d22",
+   "terraform-provider-descope-d23",
+   "terraform-provider-descope-d24",
+   "terraform-provider-descope-d28",
+   "terraform-provider-descope-d29",
+   "terraform-provider-descope-d34",
+   "terraform-provider-descope-d35",
+   "terraform-provider-descope-d36",
+   "terraform-provider-descope-d38",
+   "terraform-provider-descope-pr117-title",
+   "terraform-provider-descope-pr119-title",
+   "terraform-provider-descope-pr120-title",
+   "terraform-provider-descope-pr124-title",
+   "terraform-provider-descope-pr125-title",
+   "terraform-provider-descope-pr129-title",
+   "terraform-provider-descope-pr136-title",
+   "terraform-provider-descope-pr140-title",
+   "terraform-provider-descope-pr142-title",
+   "terraform-provider-descope-pr156-title",
+   "terraform-provider-descope-pr178-title",
+   "terraform-provider-descope-pr185-title",
+   "terraform-provider-descope-pr189-title",
+   "terraform-provider-descope-pr196-title",
+   "terraform-provider-descope-pr203-title",
+   "terraform-provider-descope-pr210-title",
+   "terraform-provider-descope-pr217-title",
+   "terraform-provider-descope-pr218-issue",
+   "terraform-provider-descope-pr218-title",
+   "terraform-provider-descope-pr227-title"
+  ],
+  "tools": {
+   "ck": null,
+   "codanna": null,
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ }
+}
