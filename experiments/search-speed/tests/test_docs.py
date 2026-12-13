@@ -202,3 +202,10 @@ def test_scored_results_show_the_share_right_beside_the_time():
     assert '| `codecite-search` | 0% · 5.0 | 0% · 5.0 |' in text
     assert '| `zoekt` | 50.0 / 5.0 / 1.0 |' in text
     assert '| `zoekt` | 120 s · 3,000 MB · 1,024 MB RSS |' in text
+
+
+def test_median_bytes_skips_calls_that_never_ran():
+    rows = [dict(repo='fx', tool='ck', state='warm', bytes=None),
+            dict(repo='fx', tool='ck', state='warm', bytes=40)]
+    assert docs.median_bytes(rows, 'fx', 'ck') == 40
+    assert docs.median_bytes(rows[:1], 'fx', 'ck') is None

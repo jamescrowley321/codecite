@@ -168,9 +168,11 @@ def headline_table(mine):
             if not rows:
                 continue
             ms = [c['ms'] for c in rows if answered(c)]
-            size = statistics.median(c['bytes'] for c in rows)
+            # A failed hot call has no reply, so no size.
+            sizes = [c['bytes'] for c in rows if c.get('bytes') is not None]
+            size = f'{statistics.median(sizes):g}' if sizes else '—'
             line = (f'| {tool} | {state} | {len(rows)} | {fmt_ms(p50(ms) if ms else None)} | '
-                    f'{fmt_ms(p95(ms) if ms else None)} | {size:g} |')
+                    f'{fmt_ms(p95(ms) if ms else None)} | {size} |')
             if marks:
                 failed = sum(not answered(c) for c in rows)
                 line += f' {fmt_share(right_share(rows))} | {failed} |'

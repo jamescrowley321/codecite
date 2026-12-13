@@ -112,9 +112,13 @@ agent that shells out pays it on every call.
   answer. Any other tool's failure (Probe killed at its 8 GiB cap, ck reading
   a bracket as a regex range, output that doesn't parse) is recorded on its
   row with `error`, scored wrong, counted under `failed` and left out of its
-  latency. So is a hot call to CodeGraph's or zoekt's server that fails on
-  the wire or with a reply that doesn't parse; if one of those servers fails
-  to start, its tools' hot calls are skipped and named in the metadata. Probe runs in its own systemd scope as in side-by-side, so its
+  latency. So is a tool that can't be started at all, and a hot call to
+  CodeGraph's or zoekt's server that fails on the wire or with a reply that
+  doesn't parse. A call that raises (a timeout, a dropped connection) retires
+  that server, so a hung one can't stall the run: its remaining calls are
+  recorded as failed. If one of those servers fails to start, its tools' hot
+  calls are skipped and named in the metadata. A failed index of codecite
+  stops `measure` too. Probe runs in its own systemd scope as in side-by-side, so its
   times include `systemd-run`'s start and its `rss_kb` is `systemd-run`'s.
 - **A quiet machine.** Before each repository `measure` waits until no
   `rustc` or `cargo` process runs and the 1-minute load stays under 3 for 3

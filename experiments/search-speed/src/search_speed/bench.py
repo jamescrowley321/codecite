@@ -442,7 +442,8 @@ def pairs(questions, state, tool_names=None):
     """Every (question, tool) call one round of `state` makes, in question then tool order."""
     probe = probe_context()
     build = hot_request if state == 'hot' else argv
-    return [(q, tool) for q in questions for tool in (tool_names or TOOLS)
+    names = TOOLS if tool_names is None else tool_names
+    return [(q, tool) for q in questions for tool in names
             if build(tool, q, probe) is not None]
 
 
@@ -643,21 +644,27 @@ def start_servers(work, ctx, run, repo, sessions, skipped):
 
 
 def hot_call(session, tool, q, name, arguments, tree):
-    """One hot call: (reply, reply bytes, wall ms, hits, error). A call that fails anywhere,
-    on the wire or in its reply, comes back with its error and no timing."""
+    """One hot call: (reply, reply bytes, wall ms, hits, error, broken). A call that fails
+    anywhere, on the wire or in its reply, comes back with its error and no timing; `broken`
+    says the call itself raised (a timeout, a dropped connection, a reply that isn't JSON), so
+    the session can no longer be trusted: a late reply would land in the next call's time."""
     try:
         response, size, ms = session.call_tool(name, arguments)
+    except HOT_FAILURES as failure:
+        return {}, None, None, [], f'server call failed: {failure!r}', True
+    try:
         error = hot_error(tool, q['class'], response)
         hits = [] if error else adapters.hot_hits(tool, response, tree)
     except HOT_FAILURES as failure:
-        return {}, None, None, [], f'server call failed: {failure!r}'
-    return response if isinstance(response, dict) else {}, size, ms, hits, error
+        error, hits = f'unparsable reply: {failure!r}', []
+    return response if isinstance(response, dict) else {}, size, ms, hits, error, False
 
 
 def measure_state(repo, state, rounds, work, ctx, run, emit, answers=None, skipped=None):
     """One state's untimed round 0 and `rounds` timed rounds; `emit` takes each row. Returns
     each hot server's peak RSS in kB. A non-strict server that fails to start has its tools
-    put in `skipped`; once it has exited, its remaining calls are recorded as failed."""
+    put in `skipped`; one whose call raises (a timeout, a dropped connection) is closed, so a
+    hung server can't stall the run, and its remaining calls are recorded as failed."""
     tree = Path(ctx.tree)
     answers = answers or {}
     skipped = {} if skipped is None else skipped
@@ -681,23 +688,34 @@ def measure_state(repo, state, rounds, work, ctx, run, emit, answers=None, skipp
                     if server in gone:
                         response, size, ms, hits, error = {}, None, None, [], gone[server]
                     else:
-                        response, size, ms, hits, error = hot_call(
+                        response, size, ms, hits, error, broken = hot_call(
                             sessions[server], tool, q, name, arguments, tree)
-                        if error and sessions[server].proc.poll() is not None:
-                            gone[server] = f'{server} server exited: {error}'
+                        exited = sessions[server].proc.poll() is not None
+                        if (broken or exited) and tool not in adapters.STRICT:
+                            gone[server] = f'{server} server retired: {error}'
+                            memory[server] = peak_rss_kb(sessions[server].proc.pid)
+                            sessions.pop(server).close()
                     error = strict_or_record(tool, where, error)
                     is_error = bool((response.get('result') or {}).get('isError'))
                     row.update(ms=None if ms is None else round(ms, 3), bytes=size, lines=None,
                                exit=None, is_error=is_error)
                 else:
                     evict = None
-                    if state == 'cold':
-                        if tool not in runtimes:
-                            runtimes[tool] = runtime_files(ctx.program(adapter.program))
-                        evict = lambda tool=tool: evict_files(  # noqa: E731
-                            files + index_files(tool, ctx) + runtimes[tool])
-                    got = run_call(argv(tool, q, ctx), tree, adapter.env(ctx), evict,
-                                   adapter.memory_limit)
+                    try:
+                        if state == 'cold':
+                            if tool not in runtimes:
+                                runtimes[tool] = runtime_files(ctx.program(adapter.program))
+                            evict = lambda tool=tool: evict_files(  # noqa: E731
+                                files + index_files(tool, ctx) + runtimes[tool])
+                        got = run_call(argv(tool, q, ctx), tree, adapter.env(ctx), evict,
+                                       adapter.memory_limit)
+                    except OSError as failure:  # the tool could not be started at all
+                        error = strict_or_record(tool, where, f'could not run: {failure}')
+                        row.update(ms=None, cpu_ms=None, rss_kb=None, bytes=None, lines=None,
+                                   exit=None)
+                        score(row, q, tool, [], answers.get(q['id'], set()), error)
+                        emit(row)
+                        continue
                     stdout = got.pop('stdout')
                     error = strict_or_record(tool, where,
                                              call_error(tool, q['class'], got['exit'],
@@ -714,6 +732,8 @@ def measure_state(repo, state, rounds, work, ctx, run, emit, answers=None, skipp
                 emit(row)
         for server, session in sessions.items():
             memory[server] = peak_rss_kb(session.proc.pid)
+        # A retired server's peak is unknown once it is gone: leave it out.
+        memory = {k: v for k, v in memory.items() if v is not None}
     finally:
         for session in sessions.values():
             session.close()
@@ -750,7 +770,12 @@ def measure(run, data, repos, programs, rounds, states, out=RESULTS, wait=None,
         ctx = context(run, repo, programs)
         skipped = {t: f'not installed: {adapters.ADAPTERS[t].program}' for t in names
                    if not installed(t, programs)}
-        skipped.update({t: why for t, why in index_failures(out, repo).items() if t in names})
+        failed = {t: why for t, why in index_failures(out, repo).items() if t in names}
+        strict = sorted(set(failed) & set(adapters.STRICT))
+        if strict:
+            raise BenchError(f"{repo}: {', '.join(strict)} index failed: {failed[strict[0]]}; "
+                             'run prepare again')
+        skipped.update(failed)
         if 'hot' in states and 'zoekt' in names and 'zoekt-webserver' not in programs:
             skipped['zoekt (hot)'] = 'not installed: zoekt-webserver'
         live = [t for t in names if t not in skipped]

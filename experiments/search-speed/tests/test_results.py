@@ -232,3 +232,13 @@ def test_merge_metadata_of_a_tool_subset_keeps_the_other_tools(tmp_path):
     results.merge_metadata(path, 'fx', dict(subset, rounds={'warm': 1}, server_peak_rss_kb={}),
                            ['warm'])
     assert json.loads(path.read_text())['repos']['fx']['server_peak_rss_kb']['codecite'] == 100
+
+
+def test_headline_table_with_failed_hot_calls():
+    failed = dict(call('codegraph-explore', 'exact-symbol', 'hot', None), bytes=None,
+                  error='server call failed', right=False)
+    lines = results.headline_table([failed, dict(failed, round=2)])
+    assert lines[2].startswith('| codegraph-explore | hot | 2 | — | — | — |')
+    mixed = results.headline_table([failed, call('codegraph-explore', 'exact-symbol', 'hot',
+                                                 3.0, bytes_=40)])
+    assert '| 40 |' in mixed[2]

@@ -57,7 +57,7 @@ def p50(calls, repo, tool, state, classes=None):
 
 def median_bytes(calls, repo, tool, state='warm'):
     values = [c['bytes'] for c in calls if c['repo'] == repo and c['tool'] == tool
-              and c['state'] == state]
+              and c['state'] == state and c.get('bytes') is not None]
     return statistics.median(values) if values else None
 
 

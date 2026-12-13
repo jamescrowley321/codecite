@@ -127,6 +127,10 @@ def test_pairs_per_state():
     assert len(hot) == 2 * len(bench.HOT_TOOLS) - 1
 
 
+def test_pairs_of_no_tools_are_none():
+    assert bench.pairs([q('exact-symbol')], 'warm', []) == []
+
+
 def test_pairs_keep_to_the_tools_asked_for():
     questions = [q('exact-symbol', 'y'), nl()]
     assert bench.pairs(questions, 'warm', ['zoekt', 'codecite-def']) == [
@@ -325,7 +329,7 @@ def test_evict_files_tolerates_a_vanished_file(tmp_path):
 def test_run_call_measures_bytes_lines_and_exit(tmp_path):
     got = bench.run_call(['printf', 'a\\nbb\\n'], cwd=tmp_path, env=os.environ, evict=None)
     assert (got['bytes'], got['lines'], got['exit']) == (5, 2, 0)
-    assert got['ms'] > 0
+    assert got['ms'] > 0 and got['cpu_ms'] >= 0 and got['rss_kb'] > 0
 
 
 def test_run_call_evicts_before_the_call(tmp_path):
@@ -773,3 +777,81 @@ def test_a_busy_machine_is_not_measured_unless_allowed(monkeypatch, allow_busy):
     else:
         with pytest.raises(bench.BenchError, match='never went quiet'):
             wait()
+
+
+def test_committed_natural_questions_resolve_against_their_sets():
+    data = bench.load_questions()
+    found = {r: bench.natural_questions(e, r) for r, e in data['repos'].items()}
+    assert sum(map(len, found.values())) == 5 * 5 + 6
+    for questions in found.values():
+        for question in questions:
+            assert question['keywords'] and question['answers'], question['id']
+
+
+def test_a_state_whose_tools_are_all_skipped_times_nothing(monkeypatch, tmp_path):
+    run, out = tmp_path / 'run', tmp_path / 'out'
+    bench.tree_dir(run, 'fx').mkdir(parents=True)
+    data = {'repos': {'fx': {'source': 'local', 'commit': 'c', 'questions': [q('exact-symbol')]}}}
+    monkeypatch.setattr(bench, 'versions', lambda programs: {})
+    monkeypatch.setattr(bench, 'start_server', lambda *args: pytest.fail('no server to start'))
+    bench.measure(run, data, ['fx'], PROGRAMS, {'fx': dict(hot=1)}, ['hot'], out=out,
+                  tool_names=['zoekt'], table={'q': {'rule': 'definition', 'answers': []}},
+                  load=lambda **kwargs: [])
+    assert not (out / 'calls-fx.jsonl').read_text().strip()
+    meta = json.loads((out / 'metadata.json').read_text())['repos']['fx']
+    assert meta['skipped'] == {'zoekt (hot)': 'not installed: zoekt-webserver'}
+
+
+def test_a_strict_index_failure_stops_measure(monkeypatch, tmp_path):
+    run, out = tmp_path / 'run', tmp_path / 'out'
+    bench.tree_dir(run, 'fx').mkdir(parents=True)
+    out.mkdir()
+    (out / 'index.json').write_text(json.dumps({'fx': {'codecite-search': {'error': 'exit 2'}}}))
+    data = {'repos': {'fx': {'source': 'local', 'commit': 'c', 'questions': [q('exact-symbol')]}}}
+    with pytest.raises(bench.BenchError, match='codecite-search.*index failed: exit 2'):
+        bench.measure(run, data, ['fx'], PROGRAMS, {'fx': dict(warm=1)}, ['warm'], out=out,
+                      table={'q': {'rule': 'definition', 'answers': []}},
+                      load=lambda **kwargs: [])
+
+
+@pytest.mark.parametrize('state', ['warm', 'cold'])
+def test_a_tool_that_cannot_start_is_recorded_unless_strict(monkeypatch, tmp_path, state):
+    def call(cmd, cwd, env, evict, memory=None):
+        raise PermissionError(13, 'Permission denied', cmd[0])
+
+    monkeypatch.setattr(bench, 'run_call', call)
+    monkeypatch.setattr(bench, 'runtime_files', lambda exe: [])
+    ctx = tools.Context(tree=tmp_path, corpus='fx', run=tmp_path, programs=PROGRAMS)
+    rows = []
+    bench.measure_state('fx', state, 0, [(labelled(), 'ck')], ctx, tmp_path, rows.append)
+    assert 'Permission denied' in rows[0]['error'] and rows[0]['ms'] is None
+    with pytest.raises(bench.BenchError, match='rg-n .*Permission denied'):
+        bench.measure_state('fx', state, 0, [(labelled(), 'rg-n')], ctx, tmp_path, rows.append)
+
+
+def test_a_missing_runtime_is_recorded_on_the_row(monkeypatch, tmp_path):
+    def runtime(exe):
+        raise FileNotFoundError(2, 'No such file or directory', exe)
+
+    monkeypatch.setattr(bench, 'runtime_files', runtime)
+    ctx = tools.Context(tree=tmp_path, corpus='fx', run=tmp_path, programs=PROGRAMS)
+    rows = []
+    bench.measure_state('fx', 'cold', 0, [(labelled(), 'ck')], ctx, tmp_path, rows.append)
+    assert 'No such file' in rows[0]['error']
+
+
+def test_a_hung_non_strict_server_is_retired_after_its_first_failure(monkeypatch, tmp_path):
+    calls, closed = [], []
+
+    class Hung(FakeSession):
+        def call_tool(self, name, arguments):
+            calls.append(name)
+            raise bench.mcp.McpError('no reply within 600 s')
+
+    monkeypatch.setattr(bench, 'start_server',
+                        lambda server, ctx, run, repo: Hung(server, {}, closed))
+    rows = []
+    bench.measure_state('fx', 'hot', 2, [(labelled(), 'codegraph-explore')], CTX, tmp_path,
+                        rows.append)
+    assert calls == ['codegraph_explore'] and closed == ['codegraph']
+    assert len(rows) == 3 and all('no reply within 600 s' in r['error'] for r in rows)
