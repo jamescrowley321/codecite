@@ -284,6 +284,111 @@ fn the_human_form_says_stale_on_stderr_only() {
     }
 }
 
+/// A symbol added since the index run, which `def` can't find there.
+const ADDED: &str = "\
+/// Added after the index run.
+pub fn added_later() {}
+";
+
+/// The stderr and whether it succeeded, for `args` run in the checkout.
+fn run(app: &App, args: &[&str]) -> (bool, String) {
+    let output = codecite(&app.repo(), app.home(), args);
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    (output.status.success(), stderr)
+}
+
+#[test]
+fn def_of_a_symbol_added_since_indexing_says_the_index_is_stale() {
+    let app = App::indexed();
+    fs::write(app.repo().join("src/lib.rs"), format!("{LIB}{ADDED}")).unwrap();
+    app.touch("src/lib.rs");
+    // `def` misses the new symbol but says why it may have: the same line
+    // `search` prints, before the error, with or without `--json`.
+    for args in [
+        &["def", "added_later"][..],
+        &["def", "added_later", "--json"],
+    ] {
+        let (succeeded, stderr) = run(&app, args);
+        assert!(!succeeded, "{args:?}: {stderr}");
+        let mut lines = stderr.lines();
+        assert_eq!(
+            lines.next(),
+            Some("codecite: stale: app (app: src/lib.rs changed); run codecite index"),
+            "{args:?}: {stderr}"
+        );
+        assert!(
+            lines
+                .next()
+                .is_some_and(|line| line.starts_with("Error: ") && line.contains("added_later")),
+            "{args:?}: {stderr}"
+        );
+    }
+    // Indexed again, it finds it.
+    app.index();
+    let (succeeded, stderr) = run(&app, &["def", "added_later"]);
+    assert!(succeeded, "{stderr}");
+    assert!(!stderr.contains("stale"), "{stderr}");
+}
+
+#[test]
+fn a_miss_on_a_fresh_index_does_not_say_stale() {
+    let app = App::indexed();
+    for args in [
+        &["def", "added_later"][..],
+        &["def", "added_later", "--json"],
+    ] {
+        let (succeeded, stderr) = run(&app, args);
+        assert!(!succeeded, "{args:?}: {stderr}");
+        assert!(stderr.starts_with("Error: "), "{args:?}: {stderr}");
+        assert!(!stderr.contains("stale"), "{args:?}: {stderr}");
+    }
+}
+
+#[test]
+fn read_and_cite_failing_on_a_stale_index_say_it_is_stale() {
+    let app = App::indexed();
+    fs::write(app.repo().join("src/new.rs"), ADDED).unwrap();
+    // A file added since the index run, at the commit it ran on.
+    let head = Command::new("git")
+        .arg("-C")
+        .arg(app.repo())
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    let head = String::from_utf8(head.stdout).unwrap();
+    let citation = format!("app@{}:src/new.rs#L1", head.trim());
+    for args in [
+        &["read", citation.as_str()][..],
+        &["cite", "app", citation.as_str()],
+    ] {
+        let (succeeded, stderr) = run(&app, args);
+        assert!(!succeeded, "{args:?}: {stderr}");
+        assert!(
+            stderr.starts_with(
+                "codecite: stale: app (app: new untracked files); run codecite index\nError: "
+            ) && stderr.contains("has no indexed file"),
+            "{args:?}: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn a_refused_old_index_is_not_reported_twice() {
+    let app = App::indexed();
+    let db = app.db();
+    db.execute("UPDATE source SET kind = 'git'", []).unwrap();
+    db.execute(
+        "UPDATE meta SET value = '2020-01-01T00:00:00Z' WHERE key = 'indexed_at'",
+        [],
+    )
+    .unwrap();
+    // The refusal already says the index is stale.
+    let (succeeded, stderr) = run(&app, &["def", "validate_token"]);
+    assert!(!succeeded, "{stderr}");
+    assert!(stderr.starts_with("Error: "), "{stderr}");
+    assert!(!stderr.contains("codecite: stale:"), "{stderr}");
+}
+
 #[test]
 fn the_stale_line_escapes_control_characters_in_a_path() {
     let app = App::indexed();

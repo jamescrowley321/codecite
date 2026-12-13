@@ -77,7 +77,7 @@ elapsed: 4.76s
 - A local source is indexed as its `HEAD` plus your uncommitted changes.
   Re-run `codecite index` after you edit. Later runs only rewrite what
   changed. Until then a query still answers, and prints a `stale` line
-  saying what changed ([reference](reference.md#a-stale-local-checkout)).
+  saying what changed, even when it finds nothing ([reference](reference.md#a-stale-local-checkout)).
   `codecite index --if-stale` from a git hook keeps it current
   ([recipe](reference.md#keep-it-current-from-git-hooks)).
 - What git ignores, secrets (`.env*`, keys, certificates), symlinks,

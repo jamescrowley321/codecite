@@ -203,7 +203,9 @@ impl Store {
     /// about as long as the slower of the two, not their sum.
     ///
     /// `query`'s error wins over the check's, as it would if the check ran
-    /// after it.
+    /// after it. To learn whether the corpus is stale when `query` fails,
+    /// as a symbol added since the index run does, use
+    /// [`Store::staleness_alongside`].
     ///
     /// # Errors
     ///
@@ -215,16 +217,21 @@ impl Store {
     where
         E: From<crate::Error>,
     {
+        let (result, staleness) = self.staleness_alongside(query);
+        Ok((result?, staleness?))
+    }
+
+    /// Runs `query` and [`Store::staleness`] at the same time, as
+    /// [`Store::staleness_beside`] does, and returns both outcomes, so a
+    /// query that fails can still say the corpus is stale.
+    pub fn staleness_alongside<T>(&self, query: impl FnOnce() -> T) -> (T, Result<Staleness>) {
         let pending = match self.pending() {
-            Ok(Pending::Settled(staleness)) => return Ok((query()?, staleness)),
+            Ok(Pending::Settled(staleness)) => return (query(), Ok(staleness)),
             Ok(pending) => pending,
-            Err(err) => {
-                query()?;
-                return Err(err.into());
-            }
+            Err(err) => return (query(), Err(err)),
         };
         // A scoped thread may borrow nothing from this one here, but the
-        // scope still guarantees it is joined before `staleness_beside`
+        // scope still guarantees it is joined before `staleness_alongside`
         // returns, even when `query` panics.
         std::thread::scope(|scope| {
             let check = scope.spawn(move || pending.resolve());
@@ -232,7 +239,7 @@ impl Store {
             let staleness = check
                 .join()
                 .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-            Ok((result?, staleness?))
+            (result, staleness)
         })
     }
 
@@ -472,6 +479,20 @@ mod tests {
             .staleness_beside(|| -> Result<()> { Err(no_such_symbol()) })
             .unwrap_err();
         assert!(matches!(err, Error::NoSuchSymbol { .. }), "{err:?}");
+    }
+
+    #[test]
+    fn a_failed_query_still_learns_the_corpus_is_stale() {
+        let mut corpus = Corpus::new();
+        corpus.add("old", "local", "/nonexistent/checkout");
+        let (result, staleness) = corpus
+            .store
+            .staleness_alongside(|| -> Result<()> { Err(no_such_symbol()) });
+        assert!(
+            matches!(result, Err(Error::NoSuchSymbol { .. })),
+            "{result:?}"
+        );
+        assert!(staleness.unwrap().stale);
     }
 
     #[test]
