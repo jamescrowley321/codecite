@@ -60,10 +60,10 @@ def repos():
     """Every repository with its pin and where its clone comes from."""
     found = {}
     for name in SMALL:
-        manifest = tomllib.loads((HISTORY / name / 'manifest.toml').read_text())
+        manifest = tomllib.loads((HISTORY / name / 'manifest.toml').read_text(encoding='utf-8'))
         found[name] = Repo(name, manifest['source'][0]['commit'],
                            str(Path.home() / '.cache' / 'codecite' / 'history' / name))
-    corpora = tomllib.loads((GENERIC / 'corpora.toml').read_text())
+    corpora = tomllib.loads((GENERIC / 'corpora.toml').read_text(encoding='utf-8'))
     for entry in corpora['repo']:
         local = Path.home() / 'repos' / entry['name']
         source = str(local) if (local / '.git').exists() else entry['url']
@@ -75,7 +75,7 @@ def _toml_set(root, name):
     out = []
     for repo in SMALL:
         path = root / repo / 'queries.toml'
-        for q in tomllib.loads(path.read_text())['query']:
+        for q in tomllib.loads(path.read_text(encoding='utf-8'))['query']:
             out.append(Question(name, repo, q['id'], q['class'], q['text'],
                                 tuple(q['answers'])))
     return out
@@ -83,7 +83,7 @@ def _toml_set(root, name):
 
 def _generic():
     out = []
-    for case in json.loads((GENERIC / 'cases.json').read_text())['cases']:
+    for case in json.loads((GENERIC / 'cases.json').read_text(encoding='utf-8'))['cases']:
         answers = tuple(dict.fromkeys(a['path'] for a in case['answers']))
         if not case['score'] or not answers:
             continue
@@ -119,7 +119,7 @@ def load(path=KEYWORDS, sets=None, repos_=None):
     """Every question with its committed keywords. A question missing from keywords.json is
     an error: rerun `side-by-side keywords`. Keywords that no longer match the rule are caught
     by `side-by-side keywords --check` and its test, not here."""
-    table = json.loads(Path(path).read_text())
+    table = json.loads(Path(path).read_text(encoding='utf-8'))
     out = []
     for q in raw_questions():
         if sets and q.set not in sets:

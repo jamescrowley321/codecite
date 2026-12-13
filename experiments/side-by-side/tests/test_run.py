@@ -228,3 +228,41 @@ def test_cli_refuses_negative_counts_and_timeouts(tmp_path, monkeypatch):
                                             str(tmp_path), '--results', str(tmp_path), flag,
                                             value])
         assert got.exit_code == 2 and 'Invalid value' in got.output, (flag, got.output)
+
+
+def test_measure_repo_drops_the_old_rows_of_a_tool_whose_index_now_failed(tmp_path,
+                                                                          monkeypatch):
+    out = tmp_path / 'out'
+    out.mkdir()
+    old = [dict(repo='r', set='describe', id='q', tool='ck', round=0, files=['stale']),
+           dict(repo='r', set='history', id='h', tool='ck', round=0, files=['other set']),
+           dict(repo='r', set='describe', id='q', tool='probe', round=0, files=['kept'])]
+    (out / 'calls-r.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in old))
+    ctx = tools.Context(tree=tmp_path, corpus='r', run=tmp_path, programs={})
+    q = Question('describe', 'r', 'q', 'describe', 'text', ('a.py',))
+    status = {'ck': 'index failed: did not finish in 600 s',
+              'probe': 'not run: no systemd user scope to hold its memory cap'}
+    run.measure_repo(ctx, [q], ['ck', 'probe'], 0, status, out)
+    rows = [json.loads(line) for line in (out / 'calls-r.jsonl').read_text().splitlines()]
+    assert sorted(r['files'][0] for r in rows) == ['kept', 'other set']
+
+
+def test_any_parser_error_is_an_unparsable_call_not_a_crash(tmp_path):
+    class Odd(Echo):
+        def parse(self, out, tree):
+            return None['results']  # TypeError, as from `"results": null`
+    ctx = tools.Context(tree=tmp_path, corpus='r', run=tmp_path,
+                        programs=dict(echo='/bin/echo'))
+    q = Question('describe', 'r', 'q', 'describe', 'text', ('a.py',))
+    row = run.call(Odd(), q, ctx, keep=True)
+    assert row['error'].startswith('unparsable output: ') and row['files'] == []
+
+
+def test_a_partial_run_updates_only_its_own_programs_versions(tmp_path, monkeypatch):
+    (tmp_path / 'versions.json').write_text(json.dumps(
+        {'versions': {'ck': 'ck 0.8.1', 'rg': 'ripgrep 14'}}))
+    monkeypatch.setattr(run, 'versions', lambda programs, only=None: {
+        p: f'{p} new' for p in only})
+    run.record_versions(tmp_path, {'rg': '/bin/rg', 'ck': '/bin/ck'}, ['rg-l'])
+    got = json.loads((tmp_path / 'versions.json').read_text())['versions']
+    assert got == {'ck': 'ck 0.8.1', 'rg': 'rg new'}

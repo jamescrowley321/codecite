@@ -32,11 +32,11 @@ def keywords(check):
     table = qs.extract_keywords(qs.raw_questions())
     text = json.dumps(table, indent=1, ensure_ascii=False) + '\n'
     if check:
-        if not qs.KEYWORDS.exists() or qs.KEYWORDS.read_text() != text:
+        if not qs.KEYWORDS.exists() or qs.KEYWORDS.read_text(encoding='utf-8') != text:
             raise click.ClickException('keywords.json is stale; run `side-by-side keywords`')
         click.echo('keywords.json is up to date')
         return
-    qs.KEYWORDS.write_text(text)
+    qs.KEYWORDS.write_text(text, encoding='utf-8')
     click.echo(f'wrote {qs.KEYWORDS} ({len(table)} questions)')
 
 
@@ -164,7 +164,7 @@ def transcripts_command(out, ids):
 @click.option('--check', is_flag=True, help='Write nothing; fail if the page is out of date.')
 def docs_command(out, page, check):
     try:
-        old = page.read_text()
+        old = page.read_text(encoding='utf-8')
         new = docs.splice(old, docs.section(out))
     except (docs.DocsError, OSError) as error:
         raise click.ClickException(str(error)) from error
@@ -173,5 +173,5 @@ def docs_command(out, page, check):
             raise click.ClickException(f'{page} is out of date; run `uv run side-by-side docs`')
         click.echo(f'{page} is up to date')
         return
-    page.write_text(new)
+    page.write_text(new, encoding='utf-8')
     click.echo(f'wrote {page}')
