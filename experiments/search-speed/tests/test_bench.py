@@ -37,7 +37,7 @@ def test_argv_every_tool():
     assert bench.argv('git-grep-l', question, CTX) == ['/usr/bin/git', 'grep', '-l', '-w',
                                                        '-F', '-e', 'parse_config']
     assert bench.argv('zoekt', question, CTX) == ['/opt/zoekt', '-index_dir', '/r/zoekt/fx',
-                                                  '-l', 'case:yes ("parse_config")']
+                                                  '-l', 'case:yes ("\\\\bparse_config\\\\b")']
     assert bench.argv('codecite-search', question, CTX) == [
         '/opt/codecite', 'search', '--limit', '10', '--', 'fx', 'parse_config']
     assert bench.argv('codecite-grep', question, CTX) == ['/opt/codecite', 'grep', '-F', '--',
@@ -98,7 +98,7 @@ def test_hot_requests_mirror_the_command_lines():
     assert bench.hot_request('codegraph-explore', question, CTX) == (
         'codegraph', 'codegraph_explore', {'query': 'parse_config', 'projectPath': '/w/fx'})
     assert bench.hot_request('zoekt', question, CTX) == (
-        'zoekt', 'search', {'Q': 'case:yes ("parse_config")', 'Opts': {}})
+        'zoekt', 'search', {'Q': 'case:yes ("\\\\bparse_config\\\\b")', 'Opts': {}})
 
 
 @pytest.mark.parametrize('tool', ['rg-n', 'rg-l', 'git-grep', 'git-grep-l', 'codegraph-query',
