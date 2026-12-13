@@ -1,14 +1,14 @@
 {
  "blind-peer-review": {
   "load_after": [
-   5.71435546875,
-   4.6962890625,
-   4.51025390625
+   2.09521484375,
+   2.44970703125,
+   3.681640625
   ],
   "load_before": [
-   2.80712890625,
-   3.45166015625,
-   4.2041015625
+   1.2890625,
+   3.07080078125,
+   4.900390625
   ],
   "machine": {
    "cpu": "Intel(R) Core(TM) Ultra 9 185H",
@@ -16,17 +16,17 @@
    "os": "Linux 6.8.0-149-generic",
    "threads": 22
   },
-  "measured_at": "2026-12-12T06:19:19+00:00",
+  "measured_at": "2026-12-12T08:05:25+00:00",
   "quiet": {
    "load_at_start": [
-    2.80712890625,
-    3.45166015625,
-    4.2041015625
+    1.2890625,
+    3.07080078125,
+    4.900390625
    ],
    "max_load": 3.0,
    "quiet": true,
    "quiet_seconds": 180,
-   "waited_seconds": 270
+   "waited_seconds": 1382
   },
   "rounds": 2,
   "runs": [
@@ -34,6 +34,22 @@
     "measured_at": "2026-12-12T06:19:19+00:00",
     "tools": [
      "probe"
+    ]
+   },
+   {
+    "measured_at": "2026-12-12T08:05:25+00:00",
+    "tools": [
+     "ck",
+     "codanna",
+     "codecite-def",
+     "codecite-search",
+     "codegraph-explore",
+     "codegraph-query",
+     "git-grep-l",
+     "probe",
+     "rg-l",
+     "semble",
+     "zoekt"
     ]
    }
   ],
@@ -95,14 +111,14 @@
  },
  "codecite": {
   "load_after": [
-   5.6123046875,
-   4.576171875,
-   4.03466796875
+   2.2255859375,
+   3.3134765625,
+   4.70166015625
   ],
   "load_before": [
-   2.39013671875,
-   2.8408203125,
-   3.4326171875
+   1.27978515625,
+   5.060546875,
+   6.00732421875
   ],
   "machine": {
    "cpu": "Intel(R) Core(TM) Ultra 9 185H",
@@ -110,17 +126,17 @@
    "os": "Linux 6.8.0-149-generic",
    "threads": 22
   },
-  "measured_at": "2026-12-12T06:41:41+00:00",
+  "measured_at": "2026-12-12T08:28:13+00:00",
   "quiet": {
    "load_at_start": [
-    2.39013671875,
-    2.8408203125,
-    3.4326171875
+    1.27978515625,
+    5.060546875,
+    6.00732421875
    ],
    "max_load": 3.0,
    "quiet": true,
    "quiet_seconds": 180,
-   "waited_seconds": 1081
+   "waited_seconds": 310
   },
   "rounds": 2,
   "runs": [
@@ -128,6 +144,22 @@
     "measured_at": "2026-12-12T06:41:41+00:00",
     "tools": [
      "probe"
+    ]
+   },
+   {
+    "measured_at": "2026-12-12T08:28:13+00:00",
+    "tools": [
+     "ck",
+     "codanna",
+     "codecite-def",
+     "codecite-search",
+     "codegraph-explore",
+     "codegraph-query",
+     "git-grep-l",
+     "probe",
+     "rg-l",
+     "semble",
+     "zoekt"
     ]
    }
   ],
@@ -187,16 +219,16 @@
    "zoekt": null
   }
  },
- "identity-model": {
+ "django": {
   "load_after": [
-   5.80615234375,
-   5.0478515625,
-   4.177734375
+   2.4580078125,
+   3.9521484375,
+   8.81298828125
   ],
   "load_before": [
-   2.85791015625,
-   2.923828125,
-   3.3330078125
+   1.10791015625,
+   6.5810546875,
+   11.79150390625
   ],
   "machine": {
    "cpu": "Intel(R) Core(TM) Ultra 9 185H",
@@ -204,17 +236,137 @@
    "os": "Linux 6.8.0-149-generic",
    "threads": 22
   },
-  "measured_at": "2026-12-12T07:00:15+00:00",
+  "measured_at": "2026-12-12T10:34:08+00:00",
   "quiet": {
    "load_at_start": [
-    2.85791015625,
-    2.923828125,
-    3.3330078125
+    1.10791015625,
+    6.5810546875,
+    11.79150390625
    ],
    "max_load": 3.0,
    "quiet": true,
    "quiet_seconds": 180,
-   "waited_seconds": 671
+   "waited_seconds": 310
+  },
+  "rounds": 2,
+  "timed_questions": [
+   "django-behaviour-11",
+   "django-behaviour-14",
+   "django-behaviour-2",
+   "django-behaviour-6",
+   "django-behaviour-9",
+   "django-exact-0",
+   "django-exact-15",
+   "django-exact-19",
+   "django-exact-2",
+   "django-exact-3",
+   "django-exact-6",
+   "django-qualified-11",
+   "django-qualified-4",
+   "django-qualified-7"
+  ],
+  "tools": {
+   "ck": null,
+   "codanna": null,
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ },
+ "excalidraw": {
+  "load_after": [
+   2.9814453125,
+   4.689453125,
+   7.40234375
+  ],
+  "load_before": [
+   1.33984375,
+   5.86181640625,
+   8.333984375
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T11:06:58+00:00",
+  "quiet": {
+   "load_at_start": [
+    1.33984375,
+    5.86181640625,
+    8.333984375
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 310
+  },
+  "rounds": 2,
+  "timed_questions": [
+   "excalidraw-behaviour-2",
+   "excalidraw-behaviour-4",
+   "excalidraw-behaviour-6",
+   "excalidraw-behaviour-8",
+   "excalidraw-behaviour-9",
+   "excalidraw-exact-2",
+   "excalidraw-exact-3",
+   "excalidraw-exact-4",
+   "excalidraw-exact-5",
+   "excalidraw-exact-6",
+   "excalidraw-exact-7",
+   "excalidraw-qualified-emitter-clear",
+   "excalidraw-qualified-emitter-on",
+   "excalidraw-qualified-queue-push"
+  ],
+  "tools": {
+   "ck": null,
+   "codanna": null,
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ },
+ "identity-model": {
+  "load_after": [
+   3.27294921875,
+   3.85693359375,
+   5.29150390625
+  ],
+  "load_before": [
+   1.2958984375,
+   5.7802734375,
+   7.28857421875
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T08:54:46+00:00",
+  "quiet": {
+   "load_at_start": [
+    1.2958984375,
+    5.7802734375,
+    7.28857421875
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 300
   },
   "rounds": 2,
   "runs": [
@@ -222,6 +374,22 @@
     "measured_at": "2026-12-12T07:00:15+00:00",
     "tools": [
      "probe"
+    ]
+   },
+   {
+    "measured_at": "2026-12-12T08:54:46+00:00",
+    "tools": [
+     "ck",
+     "codanna",
+     "codecite-def",
+     "codecite-search",
+     "codegraph-explore",
+     "codegraph-query",
+     "git-grep-l",
+     "probe",
+     "rg-l",
+     "semble",
+     "zoekt"
     ]
    }
   ],
@@ -283,14 +451,14 @@
  },
  "identity-stack": {
   "load_after": [
-   8.41748046875,
-   5.82861328125,
-   4.54150390625
+   4.35888671875,
+   3.82177734375,
+   4.54931640625
   ],
   "load_before": [
-   2.517578125,
-   3.06494140625,
-   3.5341796875
+   1.2578125,
+   4.16748046875,
+   5.517578125
   ],
   "machine": {
    "cpu": "Intel(R) Core(TM) Ultra 9 185H",
@@ -298,17 +466,17 @@
    "os": "Linux 6.8.0-149-generic",
    "threads": 22
   },
-  "measured_at": "2026-12-12T07:14:36+00:00",
+  "measured_at": "2026-12-12T09:13:20+00:00",
   "quiet": {
    "load_at_start": [
-    2.517578125,
-    3.06494140625,
-    3.5341796875
+    1.2578125,
+    4.16748046875,
+    5.517578125
    ],
    "max_load": 3.0,
    "quiet": true,
    "quiet_seconds": 180,
-   "waited_seconds": 601
+   "waited_seconds": 310
   },
   "rounds": 2,
   "runs": [
@@ -316,6 +484,22 @@
     "measured_at": "2026-12-12T07:14:36+00:00",
     "tools": [
      "probe"
+    ]
+   },
+   {
+    "measured_at": "2026-12-12T09:13:20+00:00",
+    "tools": [
+     "ck",
+     "codanna",
+     "codecite-def",
+     "codecite-search",
+     "codegraph-explore",
+     "codegraph-query",
+     "git-grep-l",
+     "probe",
+     "rg-l",
+     "semble",
+     "zoekt"
     ]
    }
   ],
@@ -375,16 +559,16 @@
    "zoekt": null
   }
  },
- "terraform-provider-descope": {
+ "keycloak": {
   "load_after": [
-   8.86328125,
-   5.25244140625,
-   4.4140625
+   3.8330078125,
+   3.18701171875,
+   6.23486328125
   ],
   "load_before": [
-   2.2470703125,
-   3.22119140625,
-   3.7685546875
+   1.47412109375,
+   6.39599609375,
+   12.041015625
   ],
   "machine": {
    "cpu": "Intel(R) Core(TM) Ultra 9 185H",
@@ -392,17 +576,198 @@
    "os": "Linux 6.8.0-149-generic",
    "threads": 22
   },
-  "measured_at": "2026-12-12T07:24:35+00:00",
+  "measured_at": "2026-12-12T12:55:23+00:00",
   "quiet": {
    "load_at_start": [
-    2.2470703125,
-    3.22119140625,
-    3.7685546875
+    1.47412109375,
+    6.39599609375,
+    12.041015625
    ],
    "max_load": 3.0,
    "quiet": true,
    "quiet_seconds": 180,
-   "waited_seconds": 450
+   "waited_seconds": 290
+  },
+  "rounds": 2,
+  "timed_questions": [
+   "keycloak-exact-1",
+   "keycloak-exact-14",
+   "keycloak-exact-17",
+   "keycloak-exact-3",
+   "keycloak-exact-4",
+   "keycloak-exact-7",
+   "keycloak-f255-kc-authentication-manager",
+   "keycloak-f255-kc-token-behaviour",
+   "keycloak-f255-kc-user-behaviour",
+   "keycloak-f255-keycloak-rare-frozen",
+   "keycloak-qualified-0",
+   "keycloak-qualified-2",
+   "keycloak-qualified-5"
+  ],
+  "tools": {
+   "ck": null,
+   "codanna": null,
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ },
+ "linux": {
+  "load_after": [
+   2.9375,
+   2.03857421875,
+   2.17822265625
+  ],
+  "load_before": [
+   0.154296875,
+   4.59326171875,
+   9.28125
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T21:38:50+00:00",
+  "quiet": {
+   "load_at_start": [
+    0.154296875,
+    4.59326171875,
+    9.28125
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 421
+  },
+  "rounds": 2,
+  "timed_questions": [
+   "linux-behaviour-0",
+   "linux-behaviour-3",
+   "linux-exact-0",
+   "linux-exact-3",
+   "linux-exact-4",
+   "linux-exact-5",
+   "linux-exact-7",
+   "linux-exact-8",
+   "linux-f255-linux-openat",
+   "linux-f255-linux-rare-frozen",
+   "linux-f255-linux-read-behaviour",
+   "linux-f255-linux-socket",
+   "linux-f255-linux-tcp-behaviour",
+   "linux-f255-linux-tcp-connect",
+   "linux-f255-linux-vfs-read",
+   "linux-f255-linux-vfs-write"
+  ],
+  "tools": {
+   "ck": "index failed: did not finish in 600 s",
+   "codanna": "index failed: did not finish in 600 s",
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ },
+ "ripgrep": {
+  "load_after": [
+   2.38916015625,
+   3.591796875,
+   6.90380859375
+  ],
+  "load_before": [
+   1.25830078125,
+   4.93408203125,
+   8.1298828125
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T10:48:07+00:00",
+  "quiet": {
+   "load_at_start": [
+    1.25830078125,
+    4.93408203125,
+    8.1298828125
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 300
+  },
+  "rounds": 2,
+  "timed_questions": [
+   "ripgrep-behaviour-0",
+   "ripgrep-behaviour-10",
+   "ripgrep-behaviour-11",
+   "ripgrep-behaviour-2",
+   "ripgrep-behaviour-6",
+   "ripgrep-exact-10",
+   "ripgrep-exact-11",
+   "ripgrep-exact-13",
+   "ripgrep-exact-16",
+   "ripgrep-exact-2",
+   "ripgrep-exact-6",
+   "ripgrep-qualified-0",
+   "ripgrep-qualified-3",
+   "ripgrep-qualified-4"
+  ],
+  "tools": {
+   "ck": null,
+   "codanna": null,
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ },
+ "terraform-provider-descope": {
+  "load_after": [
+   6.01611328125,
+   4.93603515625,
+   4.7353515625
+  ],
+  "load_before": [
+   1.2060546875,
+   3.529296875,
+   4.57373046875
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T09:28:47+00:00",
+  "quiet": {
+   "load_at_start": [
+    1.2060546875,
+    3.529296875,
+    4.57373046875
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 310
   },
   "rounds": 2,
   "runs": [
@@ -410,6 +775,22 @@
     "measured_at": "2026-12-12T07:24:35+00:00",
     "tools": [
      "probe"
+    ]
+   },
+   {
+    "measured_at": "2026-12-12T09:28:47+00:00",
+    "tools": [
+     "ck",
+     "codanna",
+     "codecite-def",
+     "codecite-search",
+     "codegraph-explore",
+     "codegraph-query",
+     "git-grep-l",
+     "probe",
+     "rg-l",
+     "semble",
+     "zoekt"
     ]
    }
   ],
