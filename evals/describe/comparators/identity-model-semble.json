@@ -1,0 +1,307 @@
+{
+  "engine": "semble",
+  "version": "0.9.0",
+  "date": "2026-12-12",
+  "benchmark": "describe",
+  "repo": "identity-model",
+  "commit": "f1456691dd86029efaa4424d6080508b93d940df",
+  "queries_sha256": "f23558faead61c5d3ebbca10726c14c407e35743a6007f8c077f00a547fdfa4b",
+  "failures": 0,
+  "classes": {
+    "describe": {
+      "queries": 40,
+      "recall_at_1": 0.475,
+      "recall_at_10": 0.9,
+      "mrr": 0.6131547619047619
+    }
+  },
+  "groups": {},
+  "all": {
+    "queries": 40,
+    "recall_at_1": 0.475,
+    "recall_at_10": 0.9,
+    "mrr": 0.6131547619047619
+  },
+  "outcomes": [
+    {
+      "id": "identity-model-d01",
+      "class": "describe",
+      "text": "How long are fetched signing keys cached before we ask the provider again, and how can an operator change that duration?",
+      "rank": 2,
+      "top": "rust/src/jwks/client.rs"
+    },
+    {
+      "id": "identity-model-d02",
+      "class": "describe",
+      "text": "Where do we stop a burst of lookups for an unknown key ID from hammering the provider, by limiting how often a refresh can happen?",
+      "rank": 3,
+      "top": "rust/src/jwks/client.rs"
+    },
+    {
+      "id": "identity-model-d03",
+      "class": "describe",
+      "text": "Which code generates the random secret and its hash that prove the same client both started and finished a login?",
+      "rank": 1,
+      "top": "rust/src/token/pkce.rs"
+    },
+    {
+      "id": "identity-model-d04",
+      "class": "describe",
+      "text": "How does an HTTP client automatically retry when the server demands a fresh nonce for sender-constrained tokens (RFC 9449)?",
+      "rank": 3,
+      "top": "py/src/py_identity_model/sync/token_client.py"
+    },
+    {
+      "id": "identity-model-d05",
+      "class": "describe",
+      "text": "Where does a resource server decide an RFC 9449 sender-constraint header is too old, or doesn't match the method and URL of the request?",
+      "rank": 4,
+      "top": "go/pkg/dpop/doc.go"
+    },
+    {
+      "id": "identity-model-d06",
+      "class": "describe",
+      "text": "How do we compute the RFC 7638 fingerprint of the credential that ties requests to their sender?",
+      "rank": null,
+      "top": "py/README.md"
+    },
+    {
+      "id": "identity-model-d07",
+      "class": "describe",
+      "text": "Which code builds the signed RFC 9449 JWT that binds a call to a client's key and hashes the token into it?",
+      "rank": null,
+      "top": "conformance/README.md"
+    },
+    {
+      "id": "identity-model-d08",
+      "class": "describe",
+      "text": "How is the thumbprint of a client's TLS certificate compared with the one in the access token to confirm the token is certificate-bound?",
+      "rank": 1,
+      "top": "py/src/py_identity_model/core/mtls.py"
+    },
+    {
+      "id": "identity-model-d09",
+      "class": "describe",
+      "text": "What protects the way back from a login against forgery by comparing the echoed state value in constant time?",
+      "rank": 1,
+      "top": "py/src/py_identity_model/core/state_validation.py"
+    },
+    {
+      "id": "identity-model-d10",
+      "class": "describe",
+      "text": "Where do we refuse provider endpoints that point at private or link-local IP addresses?",
+      "rank": 1,
+      "top": "py/src/py_identity_model/core/response_processors.py"
+    },
+    {
+      "id": "identity-model-d11",
+      "class": "describe",
+      "text": "How is plain HTTP allowed only for localhost when fetching a provider's discovery document?",
+      "rank": 3,
+      "top": "py/src/py_identity_model/sync/discovery.py"
+    },
+    {
+      "id": "identity-model-d12",
+      "class": "describe",
+      "text": "How are 429 and 5xx responses retried with exponential backoff, honouring the wait time the server asks for?",
+      "rank": 2,
+      "top": "py/src/py_identity_model/sync/http_client.py"
+    },
+    {
+      "id": "identity-model-d13",
+      "class": "describe",
+      "text": "In the Python library, how can I pass in my own pooled httpx instance with lifecycle management instead of the shared default?",
+      "rank": 1,
+      "top": "py/src/py_identity_model/sync/managed_client.py"
+    },
+    {
+      "id": "identity-model-d14",
+      "class": "describe",
+      "text": "How is invalid configuration rejected at construction, with every problem listed together instead of just the first?",
+      "rank": 6,
+      "top": "docs/api/claims-validation.md"
+    },
+    {
+      "id": "identity-model-d15",
+      "class": "describe",
+      "text": "How can an app plug in its own rules about the decoded payload, like requiring a tenant, and combine several validators so that all or any must pass?",
+      "rank": 1,
+      "top": "rust/src/jwt/claims_validation.rs"
+    },
+    {
+      "id": "identity-model-d16",
+      "class": "describe",
+      "text": "Where does the JWT payload parser reject a body that repeats the same top-level key?",
+      "rank": 2,
+      "top": "py/src/py_identity_model/core/parsers.py"
+    },
+    {
+      "id": "identity-model-d17",
+      "class": "describe",
+      "text": "How do we verify the truncated hash that a login assertion carries for the access credential?",
+      "rank": 1,
+      "top": "rust/src/jwt/id_token.rs"
+    },
+    {
+      "id": "identity-model-d18",
+      "class": "describe",
+      "text": "Where is a sign-out notification pushed by the provider checked to be genuine?",
+      "rank": null,
+      "top": ".github/workflows/claude.yml"
+    },
+    {
+      "id": "identity-model-d19",
+      "class": "describe",
+      "text": "How is a signed authorization response wrapper from the provider unpacked and verified?",
+      "rank": 1,
+      "top": "py/src/py_identity_model/core/jarm.py"
+    },
+    {
+      "id": "identity-model-d20",
+      "class": "describe",
+      "text": "How do we send the authorization parameters as one signed JWT instead of plain query fields, and which signing algorithms are allowed?",
+      "rank": 1,
+      "top": "py/src/py_identity_model/core/jwt_signing.py"
+    },
+    {
+      "id": "identity-model-d21",
+      "class": "describe",
+      "text": "How does a client prove who it is with a signed JWT instead of a shared password?",
+      "rank": 5,
+      "top": "infra/node-oidc-provider/provider.js"
+    },
+    {
+      "id": "identity-model-d22",
+      "class": "describe",
+      "text": "Where is the last-modified timestamp of a person's profile accepted whether it arrives as an integer, a float or a quoted number?",
+      "rank": 1,
+      "top": "go/pkg/userinfo/response.go"
+    },
+    {
+      "id": "identity-model-d23",
+      "class": "describe",
+      "text": "How do we check that a configuration meets the financial-grade security profile?",
+      "rank": 1,
+      "top": "py/src/py_identity_model/core/fapi.py"
+    },
+    {
+      "id": "identity-model-d24",
+      "class": "describe",
+      "text": "How does a device-flow app keep polling the token endpoint while the user approves on another device, slowing down when told to?",
+      "rank": 3,
+      "top": "py/src/py_identity_model/sync/device_auth.py"
+    },
+    {
+      "id": "identity-model-d25",
+      "class": "describe",
+      "text": "How do we implement the RFC 8693 flow that swaps one credential for another meant for a downstream service?",
+      "rank": 1,
+      "top": "go/pkg/token/token.go"
+    },
+    {
+      "id": "identity-model-d26",
+      "class": "describe",
+      "text": "How can an app register itself as a client with the provider at runtime and later update or delete that registration?",
+      "rank": 5,
+      "top": "docs/api/dcr.md"
+    },
+    {
+      "id": "identity-model-d27",
+      "class": "describe",
+      "text": "Which code lets a client push the authorization request details to the server first and get back a short reference handle (RFC 9126)?",
+      "rank": 7,
+      "top": "py/src/py_identity_model/sync/par.py"
+    },
+    {
+      "id": "identity-model-d28",
+      "class": "describe",
+      "text": "How is the authorization URL that sends the user to log in assembled, with its required and optional parameters?",
+      "rank": 1,
+      "top": "py/src/py_identity_model/core/authorize_url.py"
+    },
+    {
+      "id": "identity-model-d29",
+      "class": "describe",
+      "text": "How is the callback URL the user returns to parsed, whether the answer is in the query string or the fragment?",
+      "rank": 2,
+      "top": "py/src/py_identity_model/core/jarm.py"
+    },
+    {
+      "id": "identity-model-d30",
+      "class": "describe",
+      "text": "How do we reject a signed assertion whose algorithm doesn't suit the signing material it is supposed to be checked with?",
+      "rank": 1,
+      "top": "rust/src/jwt/mod.rs"
+    },
+    {
+      "id": "identity-model-d31",
+      "class": "describe",
+      "text": "Where are exceptions from HTTP calls turned into error response objects returned to the caller instead of being raised?",
+      "rank": 5,
+      "top": "py/src/py_identity_model/sync/http_client.py"
+    },
+    {
+      "id": "identity-model-d32",
+      "class": "describe",
+      "text": "How are access tokens and passwords redacted before anything is written to a log?",
+      "rank": 1,
+      "top": "py/src/py_identity_model/logging_utils.py"
+    },
+    {
+      "id": "identity-model-d33",
+      "class": "describe",
+      "text": "How is the CA bundle for the library's own HTTPS requests chosen from environment variables without changing the rest of the process?",
+      "rank": 2,
+      "top": "docs/migration-guide.md"
+    },
+    {
+      "id": "identity-model-d34",
+      "class": "describe",
+      "text": "How are incoming requests checked for a valid bearer token while health checks and docs paths are let through?",
+      "rank": 3,
+      "top": "rust/src/token/mod.rs"
+    },
+    {
+      "id": "identity-model-d35",
+      "class": "describe",
+      "text": "How can long-lived socket connections be authenticated when the browser can't set an Authorization header on the handshake?",
+      "rank": 1,
+      "top": "py/packages/fastapi-identity-model/fastapi_identity_model/ws.py"
+    },
+    {
+      "id": "identity-model-d36",
+      "class": "describe",
+      "text": "Which code provides ready-made sign-in and sign-out routes that keep the user in a cookie session?",
+      "rank": 1,
+      "top": "py/packages/fastapi-identity-model/fastapi_identity_model/rp.py"
+    },
+    {
+      "id": "identity-model-d37",
+      "class": "describe",
+      "text": "How does the app keep a person's token fresh by renewing it shortly before it expires?",
+      "rank": 1,
+      "top": "py/packages/fastapi-identity-model/fastapi_identity_model/token_manager.py"
+    },
+    {
+      "id": "identity-model-d38",
+      "class": "describe",
+      "text": "How does the maintenance script drive a real browser to create a new API token for the conformance suite and store it as a repository secret on the code host?",
+      "rank": 1,
+      "top": "conformance/scripts/rotate_conformance_token.py"
+    },
+    {
+      "id": "identity-model-d39",
+      "class": "describe",
+      "text": "Where are deliberately invalid tokens forged, such as one with a tampered signature or one that claims to be unsigned?",
+      "rank": null,
+      "top": "rust/src/jwt/mod.rs"
+    },
+    {
+      "id": "identity-model-d40",
+      "class": "describe",
+      "text": "What is the throwaway OIDC IdP used in local tests, with its clients and keys held in memory?",
+      "rank": 5,
+      "top": "conformance/run_tests.py"
+    }
+  ]
+}

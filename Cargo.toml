@@ -55,6 +55,7 @@ tree-sitter-c-sharp = "0.24"
 tree-sitter-java = "0.23"
 streaming-iterator = "0.1"
 tempfile = "3"
+unicode-normalization = "0.1"
 scraper = { version = "0.29", default-features = false }
 pulldown-cmark = { version = "0.13", default-features = false }
 ego-tree = "0.11"

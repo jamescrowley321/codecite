@@ -1,0 +1,292 @@
+{
+  "engine": "semble",
+  "version": "0.9.0",
+  "date": "2026-12-12",
+  "benchmark": "history",
+  "repo": "blind-peer-review",
+  "commit": "39e9e62aacec63b9df3416cb355ca40408a31dce",
+  "queries_sha256": "2e2e7808e4716b65a299e2b6cef1dc3e297821037f1f600d523e3b143bb22f0f",
+  "failures": 0,
+  "classes": {
+    "history-issue": {
+      "queries": 4,
+      "recall_at_1": 0.5,
+      "recall_at_10": 1.0,
+      "mrr": 0.6607142857142857
+    },
+    "history-title": {
+      "queries": 32,
+      "recall_at_1": 0.5,
+      "recall_at_10": 0.8125,
+      "mrr": 0.5890625
+    }
+  },
+  "groups": {
+    "history": {
+      "queries": 36,
+      "recall_at_1": 0.5,
+      "recall_at_10": 0.8333333333333334,
+      "mrr": 0.5970238095238095
+    }
+  },
+  "all": {
+    "queries": 36,
+    "recall_at_1": 0.5,
+    "recall_at_10": 0.8333333333333334,
+    "mrr": 0.5970238095238095
+  },
+  "outcomes": [
+    {
+      "id": "blind-peer-review-pr184-title",
+      "class": "history-title",
+      "text": "ci: skip paid self-review on PR edits and release PRs",
+      "rank": 1,
+      "top": ".github/workflows/self-review.yml"
+    },
+    {
+      "id": "blind-peer-review-pr182-title",
+      "class": "history-title",
+      "text": "fix(post): stop posting the \"See the review summary.\" placeholder thread",
+      "rank": 1,
+      "top": "scripts/parse-and-post.cjs"
+    },
+    {
+      "id": "blind-peer-review-pr164-title",
+      "class": "history-title",
+      "text": "feat(plugin): configurable reviewer instead of auto-dispatching to codex",
+      "rank": 1,
+      "top": "adapters/README.md"
+    },
+    {
+      "id": "blind-peer-review-pr145-title",
+      "class": "history-title",
+      "text": "feat(evals): persist arm-labelled provider usage telemetry",
+      "rank": 2,
+      "top": ".github/workflows/evals.yml"
+    },
+    {
+      "id": "blind-peer-review-pr144-title",
+      "class": "history-title",
+      "text": "fix(acceptance): distinguish required tests from optional coverage",
+      "rank": 8,
+      "top": "evals/results/2026-09-14-ceiling-24000/anthropic__claude-sonnet-5.34803000910.md"
+    },
+    {
+      "id": "blind-peer-review-pr140-title",
+      "class": "history-title",
+      "text": "test(evals): record round six, nine models on the current prompts",
+      "rank": 5,
+      "top": "evals/contract.test.mjs"
+    },
+    {
+      "id": "blind-peer-review-pr154-title",
+      "class": "history-title",
+      "text": "docs: remove references to a private downstream repository",
+      "rank": 6,
+      "top": "docs/upstream-issues.md"
+    },
+    {
+      "id": "blind-peer-review-pr138-title",
+      "class": "history-title",
+      "text": "fix(security): pin the Claude adapter's actions and drop two dynamic regexes",
+      "rank": null,
+      "top": "evals/results/2026-09-14-ceiling-24000/anthropic__claude-sonnet-5.34803000910.md"
+    },
+    {
+      "id": "blind-peer-review-pr136-title",
+      "class": "history-title",
+      "text": "fix(evals): run dispatched evals at the push ceiling, not 8000",
+      "rank": 1,
+      "top": ".github/workflows/evals.yml"
+    },
+    {
+      "id": "blind-peer-review-pr134-title",
+      "class": "history-title",
+      "text": "fix(lenses): make the acceptance PARTIAL severity rule mechanical",
+      "rank": 1,
+      "top": "lenses/acceptance.md"
+    },
+    {
+      "id": "blind-peer-review-pr126-title",
+      "class": "history-title",
+      "text": "fix(lenses): align personas with the CI tool contract and the manifest",
+      "rank": 2,
+      "top": "evals/lib/lenses.mjs"
+    },
+    {
+      "id": "blind-peer-review-pr126-issue",
+      "class": "history-issue",
+      "text": "Lenses instruct CI to read code outside the diff that its tools cannot reach\n\n`security`, `edge_case` and `red_team` tell the model to read surrounding code (auth stack, codebase). In CI the only tools are `get_pr_diff` and `get_issue_or_pr_thread`, and `shared_instructions.md` says the model cannot read files outside the diff. An instruction to verify what it cannot see invites invented",
+      "rank": 7,
+      "top": "lenses/shared_instructions.md"
+    },
+    {
+      "id": "blind-peer-review-pr127-title",
+      "class": "history-title",
+      "text": "test(evals): fail fabricated citations and assert OWASP 2025/2026 categories",
+      "rank": null,
+      "top": "evals/contract.test.mjs"
+    },
+    {
+      "id": "blind-peer-review-pr123-title",
+      "class": "history-title",
+      "text": "feat(citations): resolve finding citations against pinned OWASP and CWE catalogues",
+      "rank": 1,
+      "top": "agents/owasp_web.md"
+    },
+    {
+      "id": "blind-peer-review-pr123-issue",
+      "class": "history-issue",
+      "text": "Lens citations: pinned OWASP citation catalogue (web 2025, LLM 2026, ASI 2026)\n\nLens findings name OWASP categories but cite nothing a reader can check. The model cannot fetch sources, so any URL it writes is a guess. Citations must resolve against a pinned, versioned catalogue the project ships.",
+      "rank": 1,
+      "top": "docs/security-hardening.md"
+    },
+    {
+      "id": "blind-peer-review-pr130-title",
+      "class": "history-title",
+      "text": "feat(report): group cross-lens findings that cite the same CWE at one location",
+      "rank": null,
+      "top": "evals/contract.test.mjs"
+    },
+    {
+      "id": "blind-peer-review-pr131-title",
+      "class": "history-title",
+      "text": "test(evals): fix the two fixtures that failed on every rep",
+      "rank": null,
+      "top": "evals/contract.test.mjs"
+    },
+    {
+      "id": "blind-peer-review-pr124-title",
+      "class": "history-title",
+      "text": "feat(lenses): cite OWASP Top 10:2025 and LLM/Agentic 2026 entries by year-qualified ID",
+      "rank": 1,
+      "top": "lenses/owasp_llm.md"
+    },
+    {
+      "id": "blind-peer-review-pr106-title",
+      "class": "history-title",
+      "text": "feat: harden local review and report combined findings",
+      "rank": 2,
+      "top": "contracts/shared_review_contract.md"
+    },
+    {
+      "id": "blind-peer-review-pr105-title",
+      "class": "history-title",
+      "text": "feat: load trusted CI lens overrides from immutable PR base",
+      "rank": 1,
+      "top": "lenses/README.md"
+    },
+    {
+      "id": "blind-peer-review-pr104-title",
+      "class": "history-title",
+      "text": "docs: refresh contributor guidance and historical backlog",
+      "rank": 1,
+      "top": "docs/market-analysis-and-roadmap.md"
+    },
+    {
+      "id": "blind-peer-review-pr107-title",
+      "class": "history-title",
+      "text": "fix: preflight the lens budget and distinguish provider limits",
+      "rank": 8,
+      "top": "README.md"
+    },
+    {
+      "id": "blind-peer-review-pr107-issue",
+      "class": "history-issue",
+      "text": "provider-check probes with max_tokens:1, so a key spending limit slips through and every lens dies on 402\n\n`scripts/provider-check.mjs` exists to turn \"out of credit / revoked key / bad model id\" into a fast, accurate failure before the agent spends anything. Its own header states the failure it prevents:",
+      "rank": 2,
+      "top": "action.yml"
+    },
+    {
+      "id": "blind-peer-review-pr99-title",
+      "class": "history-title",
+      "text": "feat(lenses): run all eight lenses by default, not five",
+      "rank": 1,
+      "top": "action.yml"
+    },
+    {
+      "id": "blind-peer-review-pr98-title",
+      "class": "history-title",
+      "text": "fix(ci): the release auto-merge failed because gh had no repo, not a race",
+      "rank": 1,
+      "top": ".github/workflows/release-please.yml"
+    },
+    {
+      "id": "blind-peer-review-pr96-title",
+      "class": "history-title",
+      "text": "fix(ci): releases needed a manual merge because the auto-merge arm always raced",
+      "rank": 1,
+      "top": ".github/workflows/release-please.yml"
+    },
+    {
+      "id": "blind-peer-review-pr92-title",
+      "class": "history-title",
+      "text": "feat(plugin): dispatch the lenses to codex, one process per lens",
+      "rank": 5,
+      "top": "lenses/README.md"
+    },
+    {
+      "id": "blind-peer-review-pr94-title",
+      "class": "history-title",
+      "text": "feat(adapters): adversarial review on GitHub via the Claude App, one lens per job",
+      "rank": null,
+      "top": "CHANGELOG.md"
+    },
+    {
+      "id": "blind-peer-review-pr93-title",
+      "class": "history-title",
+      "text": "feat(evals): run them locally for free, and stop shipping a ceiling we measured as too low",
+      "rank": 1,
+      "top": "evals/run.mjs"
+    },
+    {
+      "id": "blind-peer-review-pr91-title",
+      "class": "history-title",
+      "text": "fix(adapters): one lens per session \u2014 batching them loses findings",
+      "rank": 5,
+      "top": "lenses/shared_instructions.md"
+    },
+    {
+      "id": "blind-peer-review-pr85-title",
+      "class": "history-title",
+      "text": "fix: resolve the PR head SHA so the workflow_dispatch path can actually run",
+      "rank": 3,
+      "top": ".github/workflows/evals.yml"
+    },
+    {
+      "id": "blind-peer-review-pr88-title",
+      "class": "history-title",
+      "text": "fix: a dropped compliance floor fails the step, and lens identity is now tested",
+      "rank": null,
+      "top": "evals/contract.test.mjs"
+    },
+    {
+      "id": "blind-peer-review-pr88-issue",
+      "class": "history-issue",
+      "text": "models_config: a compliance floor that applies to no model the lens runs is only a warning\n\nRaised by the **Red Team** lens on #71 as a MUST FIX. The finding is about the action's behaviour, not about that PR (which documents the behaviour accurately), so it belongs here.",
+      "rank": 1,
+      "top": "action.yml"
+    },
+    {
+      "id": "blind-peer-review-pr89-title",
+      "class": "history-title",
+      "text": "chore(deps): bump the pi engine to v2.28.0 \u2014 all three upstream defects survive",
+      "rank": 1,
+      "top": "docs/upstream-issues.md"
+    },
+    {
+      "id": "blind-peer-review-pr86-title",
+      "class": "history-title",
+      "text": "fix(adapters): the Cursor rule pointed at paths no consumer has",
+      "rank": 1,
+      "top": "adapters/README.md"
+    },
+    {
+      "id": "blind-peer-review-pr84-title",
+      "class": "history-title",
+      "text": "fix(vendor): the vendored manifest pointed at a file it never shipped",
+      "rank": 1,
+      "top": "scripts/vendor.mjs"
+    }
+  ]
+}
