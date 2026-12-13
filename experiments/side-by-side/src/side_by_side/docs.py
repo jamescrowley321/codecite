@@ -52,7 +52,8 @@ def section(out):
     sets = [s for s in qs.SETS if any(r['set'] == s for r in card)]
     tools_ = [t for t in score.ORDER if any(r['tool'] == t for r in card)]
     cell = {(r['set'], r['tool']): r for r in card}
-    dates = sorted(m['measured_at'][:10] for m in meta.values())
+    dates = sorted({d[:10] for m in meta.values()
+                    for d in [m['measured_at']] + [r['measured_at'] for r in m.get('runs', [])]})
     when = dates[0] if dates[0] == dates[-1] else f'{dates[0]} to {dates[-1]}'
     repos = sorted(meta)
     quiet = all((m.get('quiet') or {}).get('quiet') for m in meta.values())
@@ -111,11 +112,14 @@ def section(out):
         lines += ['**Failures**, calls that crashed, timed out or exited with an error, '
                   'scored as misses: ' + '; '.join(failures) + '.', '']
     down = sorted({f'`{t}` ({why.split(":")[0]})' for m in meta.values()
-                   for t, why in (m.get('tools') or {}).items() if why})
+                   for t, why in (m.get('tools') or {}).items() if why}
+                  | {f'`{t}` (not scored on {repo}: {why})'
+                     for (repo, t), why in score.unscored(rows).items()})
     if down:
         lines += ['**Did not run** on some repositories: ' + ', '.join(down)
                   + '; `scorecard.md` says where.', '']
-    parts, _ = transcripts.build(rows, questions, lines=TRANSCRIPT_LINES, level='####')
+    parts, _ = transcripts.build(rows, questions, lines=TRANSCRIPT_LINES, level='####',
+                                 every_repo=False)
     if parts:
         lines += [f'**Transcripts.** Each tool\'s exact command and the first '
                   f'{TRANSCRIPT_LINES} lines it printed; all of them are in '

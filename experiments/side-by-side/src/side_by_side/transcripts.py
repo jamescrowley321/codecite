@@ -8,8 +8,14 @@ The questions are picked by rule, from round 0's calls, unless named:
    answered in its ten while at least half the other tools that took it did not.
 3. One where codecite loses: the describe or generic-plain question where codecite search
    has no answer in its ten and the most other tools do (ties by id).
+4. Then one for every repository not yet shown: the question on which the tools that took it
+   split most evenly between an answer in their ten and none (ties by id).
+
+Paths in the tree that a tool printed in full are shown relative to it, as an agent at the
+tree's root would read them.
 """
 
+import re
 from pathlib import Path
 
 from side_by_side import score, tools
@@ -33,8 +39,9 @@ def ranks(calls, q):
             for tool, row in calls.items()}
 
 
-def pick(rows, questions):
-    """[(label, id)] by the rule in the module docstring."""
+def pick(rows, questions, every_repo=True):
+    """[(label, id)] by the rule in the module docstring; rules 1 to 3 only unless
+    `every_repo`."""
     by_id = round0(rows)
     picked = []
 
@@ -63,7 +70,29 @@ def pick(rows, questions):
             best = (hits, q.id)
     if best:
         picked.append(('Where codecite loses', best[1]))
+    if not every_repo:
+        return picked
+    shown = {questions[i].repo for _label, i in picked}
+    split = {}
+    for qid in sorted(by_id):
+        q = questions.get(qid)
+        if q is None or q.repo in shown:
+            continue
+        r = ranks(by_id[qid], q)
+        found = sum(1 for v in r.values() if v)
+        evenness = min(found, len(r) - found)
+        if q.repo not in split or evenness > split[q.repo][0]:
+            split[q.repo] = (evenness, qid)
+    picked += [(f'From {repo}', split[repo][1]) for repo in sorted(split)]
     return picked
+
+
+# A tree path as a run recorded it: under $RUN, or under any user's run directory.
+TREE_PATH = r'(?:\$RUN|/[^\s"\']*?/side-by-side)/trees/{repo}/'
+
+
+def relative_paths(line, repo):
+    return re.sub(TREE_PATH.format(repo=re.escape(repo)), '', line)
 
 
 def verdict(row, q):
@@ -99,16 +128,16 @@ def render(label, q, calls, lines=LINES, level='###'):
         out += [f'**{tool}**: {verdict(row, q)}, {row.get("bytes", 0):,} bytes', '',
                 '```console', f'$ {row.get("command", "")}']
         head = row.get('head') or []
-        out += [clip(line) for line in head[:lines]]
+        out += [clip(relative_paths(line, q.repo)) for line in head[:lines]]
         if len(head) > lines or row.get('bytes', 0) > sum(len(x) + 1 for x in head[:lines]):
             out.append('…')
         out += ['```', '']
     return '\n'.join(out)
 
 
-def build(rows, questions, ids=None, lines=LINES, level='###'):
+def build(rows, questions, ids=None, lines=LINES, level='###', every_repo=True):
     by_id = round0(rows)
-    chosen = [('Question', i) for i in ids] if ids else pick(rows, questions)
+    chosen = [('Question', i) for i in ids] if ids else pick(rows, questions, every_repo)
     parts = []
     for label, qid in chosen:
         if qid in by_id and qid in questions:

@@ -125,7 +125,7 @@ def test_docs_section_and_splice(tmp_path, monkeypatch):
     assert "describe (plain English): codecite's best 0.50 against `zoekt` 1.00" in text
     assert '`semble` 1 of 2' in text
     assert '`ck` (not installed)' in text
-    assert '#### Where codecite loses' in text
+    assert '#### Where codecite loses' in text and '#### From ' not in text
     page = f'intro\n{docs.BEGIN}\nold\n{docs.END}\nrest\n'
     new = docs.splice(page, text)
     assert new.startswith('intro\n') and new.endswith(f'{docs.END}\nrest\n')
@@ -148,18 +148,19 @@ def test_verdict_names_the_memory_cap():
 
 def test_cost_table_joins_index_and_calls():
     rows = [dict(fixture()[0], cpu_ms=5.0, rss_kb=2048), dict(fixture()[11], cpu_ms=1.0,
-                                                               rss_kb=1024)]
+                                                               rss_kb=1024),
+            dict(repo='g', set='generic-plain', id='s1', tool='probe', round=0,
+                 error='timed out after 30 s')]
     index = {'r': {'codecite-search': dict(seconds=2.0, cpu_seconds=3.0, peak_rss_kb=51200,
                                            bytes=1 << 20)},
              'g': {'ck': dict(error='did not finish in 10 s', seconds=10.0)}}
     got = {(c['repo'], c['tool']): c for c in score.cost(rows, index)}
     cs = got[('r', 'codecite-search')]
     assert cs['call_cpu_ms'] == 5.0 and cs['call_rss_kb'] == 2048
-    assert score.index_cell(cs) == '2.0 s, 3.0 s CPU, 50 MB RSS, 1.0 MB'
-    assert score.index_cell(got[('g', 'codecite-def')]) == "`codecite-search`'s"
-    assert score.index_cell(got[('g', 'ck')]) == 'failed: did not finish in 10 s'
     text = score.markdown(rows, {}, QS, index)
     assert '## Cost per repository' in text
+    assert '| g | probe | no index |  |  |  | every call failed |  |' in text
+    assert not hasattr(score, 'index_cell')
 
 
 def test_by_size_pools_small_repositories_and_orders_by_size():
@@ -179,7 +180,7 @@ def test_by_size_pools_small_repositories_and_orders_by_size():
     assert got[('linux', 'rg-l')]['ms'] == 90.0 and got[('keycloak', 'rg-l')]['ms'] is None
     text = '\n'.join(score.size_tables(rows, qs_))
     assert '| tool | five small (2) | keycloak (1) | linux (1) |' in text
-    assert 'Linux has only 16 questions' in text
+    assert 'Linux has only 1 question,' in text
 
 
 def test_usable_names_index_cost_or_why_not():
@@ -198,3 +199,71 @@ def test_usable_names_index_cost_or_why_not():
     assert cells['ck']['linux'] == 'did not finish in 10 min'
     assert cells['probe']['linux'] == 'failed: every call errored (timed out after 30 s)'
     assert cells['rg-l']['keycloak'] == 'no index'
+
+
+def test_a_tool_whose_every_call_failed_is_not_scored_there_like_a_failed_index():
+    qs_ = {
+        'l1': Question('generic-plain', 'linux', 'l1', 'behaviour', 'q', ('l.c',)),
+        'l2': Question('generic-plain', 'linux', 'l2', 'behaviour', 'q', ('m.c',)),
+        'k1': Question('generic-plain', 'keycloak', 'k1', 'behaviour', 'q', ('k.java',)),
+    }
+
+    def r(qid, tool, files=(), error=None):
+        return dict(repo=qs_[qid].repo, set='generic-plain', id=qid, tool=tool, round=0,
+                    ms=1.0, bytes=1, files=list(files), error=error)
+    rows = [r('l1', 'probe', error='timed out after 30 s'),
+            r('l2', 'probe', error='timed out after 30 s'),
+            r('k1', 'probe', ['k.java']),
+            r('l1', 'rg-l', ['l.c']), r('l2', 'rg-l', error='exit 2: boom'),
+            r('k1', 'rg-l', ['x'])]
+    assert score.unscored(rows) == {('linux', 'probe'): 'every call failed'}
+    sized = {(x['group'], x['tool']): x for x in score.by_size(rows, qs_)}
+    assert ('linux', 'probe') not in sized and sized[('keycloak', 'probe')]['r10'] == 1.0
+    assert sized[('linux', 'rg-l')]['n'] == 2 and sized[('linux', 'rg-l')]['r10'] == 0.5
+    card = {(x['set'], x['tool']): x for x in score.scorecard(rows, qs_)}
+    assert card[('generic-plain', 'probe')]['n'] == 1
+    text = score.markdown(rows, {}, qs_, {})
+    assert '- probe, linux: not scored, every call failed' in text
+
+
+def test_usable_cells_are_one_escaped_line_and_shared_tools_show_their_base_failing():
+    rows = [dict(repo='linux', tool='probe', round=0, id='x',
+                 error='exit 2: a | b\nsecond line'),
+            dict(repo='linux', tool='codegraph-explore', round=0, id='x', error='exit 1: x')]
+    index = {'linux': {'codegraph-query': dict(error='exit 1: bad | worse\nmore',
+                                               seconds=1.0)}}
+    _repos, table = score.usable(rows, index)
+    cells = {r['tool']: r['cells']['linux'] for r in table}
+    assert cells['probe'] == 'failed: every call errored (exit 2: a \\| b)'
+    assert cells['codegraph-query'] == 'exit 1: bad \\| worse'
+    assert cells['codegraph-explore'] == "`codegraph-query`'s index: exit 1: bad \\| worse"
+    assert all('\n' not in c for c in cells.values())
+
+
+def test_transcripts_cover_every_repository_with_tree_paths_made_relative():
+    qs_ = {
+        'a': Question('describe', 'django', 'a', 'describe', 'q', ('a.py',)),
+        'b': Question('describe', 'linux', 'b', 'describe', 'q', ('b.c',)),
+    }
+    rows = [dict(repo='django', set='describe', id='a', tool='ck', round=0, bytes=10,
+                 files=['a.py'], command='ck q .',
+                 head=['{"path":"$RUN/trees/django/a.py"}',
+                       '{"path":"/home/someone/.cache/side-by-side/trees/django/a.py"}']),
+            dict(repo='linux', set='describe', id='b', tool='rg-l', round=0, bytes=4,
+                 files=['b.c'], command='rg -l b', head=['b.c'])]
+    picked = transcripts.pick(rows, qs_)
+    assert {qs_[i].repo for _label, i in picked} == {'django', 'linux'}
+    text = transcripts.render('Q', qs_['a'], {'ck': rows[0]})
+    assert '{"path":"a.py"}' in text and 'trees/django' not in text
+
+
+def test_docs_name_unscored_tools_and_date_every_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(score, 'answers_by_id', lambda: QS)
+    probe = [row('d1', 'probe', error='timed out after 30 s'),
+             row('d2', 'probe', error='timed out after 30 s')]
+    meta = {'r': dict(measured_at='2026-12-12T00:00:00+00:00', machine=MACHINE,
+                      quiet=dict(quiet=True), tools={},
+                      runs=[dict(measured_at='2026-12-10T00:00:00+00:00')])}
+    text = docs.section(write_results(tmp_path / 'results', meta, extra=probe))
+    assert '`probe` (not scored on r: every call failed)' in text
+    assert 'Measured 2026-12-10 to 2026-12-12' in text

@@ -83,13 +83,15 @@ def detach_process(log_path):
               help='A tool (repeatable; default all).')
 @click.option('--set', 'sets', multiple=True, type=click.Choice(qs.SETS),
               help='A question set (repeatable; default all).')
-@click.option('--rounds', default=2, show_default=True, help='Timed warm rounds.')
-@click.option('--timed-questions', default=20, show_default=True,
+@click.option('--rounds', type=click.IntRange(min=0), default=2, show_default=True,
+              help='Timed warm rounds.')
+@click.option('--timed-questions', type=click.IntRange(min=0), default=20,
+              show_default=True,
               help='Questions per set and repository that are timed; 0 times all.')
-@click.option('--index-timeout', type=int, default=None,
+@click.option('--index-timeout', type=click.IntRange(min=1), default=None,
               help='Seconds one tool may take to index one repository; past it the tool is '
               'recorded as not run there. Default: no cap, every tool runs to completion.')
-@click.option('--call-timeout', type=int, default=None,
+@click.option('--call-timeout', type=click.IntRange(min=1), default=None,
               help='Seconds one call may take before it is killed and scored as a failure. '
               'Default: no cap.')
 @click.option('--fresh/--reuse', default=True, show_default=True,

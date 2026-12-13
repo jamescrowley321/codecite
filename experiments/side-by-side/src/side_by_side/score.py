@@ -4,7 +4,9 @@ tool split.
 
 A question's rank is the position, from 1, of the first file in the tool's ten that is an
 answer (for history, any file the PR changed). A call that failed scores as a miss and is
-counted under failures. Every tool is scored on the files it printed, in its order, capped at
+counted under failures, unless every call of that tool on that repository failed: then, like a
+tool whose index failed there, it is not scored on that repository at all, and the scorecard
+says so. Every tool is scored on the files it printed, in its order, capped at
 ten: for `rg -l` and `git grep -l`, which do not rank, that order is theirs, and `listed`
 shows how often an answer was anywhere in their whole list.
 """
@@ -54,11 +56,24 @@ def p50(values):
     return statistics.median(values) if values else None
 
 
+def unscored(rows):
+    """{(repo, tool): why} for the tools not scored on a repository because every one of
+    their scored calls there failed, the same as a tool whose index failed there."""
+    calls = {}
+    for row in rows:
+        if row.get('round') == 0:
+            calls.setdefault((row['repo'], row['tool']), []).append(bool(row.get('error')))
+    return {key: 'every call failed' for key, failed in sorted(calls.items()) if all(failed)}
+
+
 def outcomes(rows, questions):
-    """{(set, tool): [(question, rank, listed, error)]} from each call's round 0."""
-    found = {}
+    """{(set, tool): [(question, rank, listed, error)]} from each call's round 0, without
+    the (repository, tool) pairs in `unscored`."""
+    found, skip = {}, unscored(rows)
     for row in rows:
         if row.get('round') != 0 or row['id'] not in questions:
+            continue
+        if (row['repo'], row['tool']) in skip:
             continue
         q = questions[row['id']]
         files = row.get('files') or []
@@ -75,9 +90,10 @@ def scorecard(rows, questions=None):
     questions = questions or answers_by_id()
     scored = outcomes(rows, questions)
     timed, sizes, listed_counts = {}, {}, {}
+    skip = unscored(rows)
     for row in rows:
         q = questions.get(row['id'])
-        if q is None:
+        if q is None or (row['repo'], row['tool']) in skip:
             continue
         key = (q.set, row['tool'])
         if row.get('round', 0) > 0 and not row.get('error'):
@@ -179,6 +195,12 @@ def group_label(group, rows_):
     return f'{group} ({n})'
 
 
+def one_line(text):
+    """An error as one Markdown table cell: its first line, with `|` escaped."""
+    lines = str(text).strip().splitlines()
+    return (lines[0].strip() if lines else '').replace('|', '\\|')
+
+
 def timeout_text(error):
     """'did not finish in 600 s' reads as 'did not finish in 10 min'."""
     words = error.split()
@@ -208,10 +230,14 @@ def usable(rows, index, repos=AT_SCALE):
         cells = {}
         for rp in repos:
             built = (index.get(rp) or {}).get(tool)
+            base = (index.get(rp) or {}).get(SHARED.get(tool)) or {}
             got = calls.get((rp, tool), [])
-            errors = [r['error'] for r in got if r.get('error')]
+            errors = [one_line(r['error']) for r in got if r.get('error')]
             if built and built.get('error'):
-                cells[rp] = timeout_text(built['error'])
+                cells[rp] = one_line(timeout_text(built['error']))
+            elif base.get('error'):
+                cells[rp] = (f"`{SHARED[tool]}`'s index: "
+                             + one_line(timeout_text(base['error'])))
             elif got and len(errors) == len(got):
                 why = errors[0] if len(set(errors)) == 1 else 'errors'
                 cells[rp] = f'failed: every call errored ({why})'
@@ -237,12 +263,14 @@ def size_tables(rows, questions, level='##'):
     tools_ = [t for t in ORDER if any((g, t) in cell for g in groups)]
     header = '| tool | ' + ' | '.join(group_label(g, sized) for g in groups) + ' |'
     rule = '| --- |' + ' ---: |' * len(groups)
+    linux = max((r['n'] for r in sized if r['group'] == 'linux'), default=0)
     lines = [f'{level} Correctness by repository size', '',
              'Recall@10, and Recall@1 in brackets, over every question on those '
              'repositories, smallest first; the question count is in brackets in each '
-             'heading. `codecite-def` takes only symbol questions.'
-             + (' Linux has only 16 questions, so its column is indicative.'
-                if 'linux' in groups else ''), '', header, rule]
+             'heading. `codecite-def` takes only symbol questions. A tool whose index or '
+             'every call failed on a repository has no score there (—).'
+             + (f' Linux has only {linux} question{"s" if linux != 1 else ""}, so its column '
+                'is indicative.' if linux else ''), '', header, rule]
     for t in tools_:
         lines.append(f'| `{t}` | ' + ' | '.join(
             f"{cell[(g, t)]['r10']:.2f} ({cell[(g, t)]['r1']:.2f})" if (g, t) in cell
@@ -271,6 +299,8 @@ def usable_table(rows, index, level='##'):
     return lines + ['']
 
 
+# Tools with no index of their own to build.
+NO_INDEX = ('rg-l', 'git-grep-l', 'probe')
 # Tools that read another tool's index: their index cost is counted there.
 SHARED = {'codecite-def': 'codecite-search', 'codegraph-explore': 'codegraph-query'}
 
@@ -279,7 +309,7 @@ def cost(rows, index):
     """One dict per (repo, tool) that ran: its index's wall seconds, CPU seconds, peak RSS
     and bytes on disk, and per call the p50 CPU ms and p50 peak RSS (every call that
     finished)."""
-    calls = {}
+    calls, skip = {}, unscored(rows)
     for row in rows:
         if row.get('error') or row.get('cpu_ms') is None:
             continue
@@ -295,7 +325,7 @@ def cost(rows, index):
             repo=repo, tool=tool, shared=SHARED.get(tool),
             index_s=built.get('seconds'), index_cpu_s=built.get('cpu_seconds'),
             index_rss_kb=built.get('peak_rss_kb'), index_bytes=built.get('bytes'),
-            index_error=built.get('error'),
+            index_error=built.get('error'), every_call_failed=(repo, tool) in skip,
             call_cpu_ms=p50([r['cpu_ms'] for r in got]),
             call_rss_kb=p50([r['rss_kb'] for r in got])))
     return table
@@ -318,20 +348,6 @@ def secs(value):
     if value >= 100:
         return f'{value / 60:,.1f} min'
     return f'{value:,.1f} s'
-
-
-def index_cell(r):
-    """An index's cost in a few words, for tables."""
-    if r['tool'] in ('rg-l', 'git-grep-l', 'probe'):
-        return 'no index'
-    if r['shared']:
-        return f"`{r['shared']}`'s"
-    if r['index_error']:
-        return 'failed: ' + r['index_error'].split(':')[0]
-    if r['index_s'] is None:
-        return '—'
-    return (f"{secs(r['index_s'])}, {secs(r['index_cpu_s'])} CPU, "
-            f"{mb(r['index_rss_kb'])} RSS, {mb(r['index_bytes'], 'bytes')}")
 
 
 def fmt(value, digits=2):
@@ -414,7 +430,9 @@ def markdown(rows, meta, questions=None, index=None):
                   'Index: a full build from scratch, wall time, CPU time (user plus system, '
                   'every process it waited for), peak RSS of its largest process, and the '
                   'index on disk. Per call: p50 CPU ms and p50 peak RSS over every call that '
-                  'finished. Probe, rg and git grep have no index.', '',
+                  'finished. Probe, rg and git grep have no index. A tool that took no '
+                  'question on a repository (codecite def on one with no symbol questions) '
+                  'has no row there.', '',
                   '| repository | tool | index s | index CPU s | index peak RSS | index on disk '
                   '| call CPU ms | call peak RSS |',
                   '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |']
@@ -423,17 +441,23 @@ def markdown(rows, meta, questions=None, index=None):
                 index_cols = [f"`{r['shared']}`'s"] + [''] * 3
             elif r['index_error']:
                 index_cols = ['failed'] + [''] * 3
+            elif r['tool'] in NO_INDEX and r['index_s'] is None:
+                index_cols = ['no index'] + [''] * 3
             else:
                 index_cols = [secs(r['index_s']), secs(r['index_cpu_s']),
                               mb(r['index_rss_kb']), mb(r['index_bytes'], 'bytes')]
-            lines.append(f"| {r['repo']} | {r['tool']} | " + ' | '.join(index_cols)
-                         + f" | {fmt(r['call_cpu_ms'], 0)} | {mb(r['call_rss_kb'])} |")
+            call_cols = ['every call failed', ''] if r['every_call_failed'] else \
+                [fmt(r['call_cpu_ms'], 0), mb(r['call_rss_kb'])]
+            lines.append(f"| {r['repo']} | {r['tool']} | " + ' | '.join(index_cols + call_cols)
+                         + ' |')
         lines.append('')
     status = {}
     for repo, m in sorted(meta.items()):
         for tool, why in (m.get('tools') or {}).items():
             if why:
                 status.setdefault(tool, []).append(f'{repo}: {why}')
+    for (repo, tool), why in unscored(rows).items():
+        status.setdefault(tool, []).append(f'{repo}: not scored, {why}')
     if status:
         lines += ['## Tools that did not run', '']
         for tool in ORDER:
