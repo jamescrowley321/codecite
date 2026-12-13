@@ -84,7 +84,9 @@ agent that shells out pays it on every call.
   it and every file of the npm package, its vendored Node runtime and modules
   included (1,124 files). A Python tool (Semble) loses its launcher and
   interpreter, not its installed packages. Shared system libraries such as
-  libc are not evicted. 5 timed rounds (3 on Linux) after an untimed one.
+  libc are not evicted, nor are the embedding tools' models (Semble's in
+  `HF_HOME`, Codanna's and ck's `.fastembed_cache/`), so cold is fully cold
+  only for the tools without a model; the docs section says so. 5 timed rounds (3 on Linux) after an untimed one.
 - **Warm:** a new process per call with the page cache loaded: one untimed
   sweep, then 10 timed rounds.
 - **Hot:** one long-lived server per repository, started once, its
@@ -118,7 +120,8 @@ agent that shells out pays it on every call.
   that server, so a hung one can't stall the run: its remaining calls are
   recorded as failed. If one of those servers fails to start, its tools' hot
   calls are skipped and named in the metadata. A failed index of codecite
-  stops `measure` too. Probe runs in its own systemd scope as in side-by-side, so its
+  stops `measure` too. Probe runs in its own systemd scope as in side-by-side
+  (skipped and named in the metadata when no user scope starts), so its
   times include `systemd-run`'s start and its `rss_kb` is `systemd-run`'s.
 - **A quiet machine.** Before each repository `measure` waits until no
   `rustc` or `cargo` process runs and the 1-minute load stays under 3 for 3

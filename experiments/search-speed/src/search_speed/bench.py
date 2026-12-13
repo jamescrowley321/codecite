@@ -168,10 +168,14 @@ def hot_error(tool, cls, response):
     if tool == 'zoekt':
         if 'Error' in response or response.get('status', 200) != 200:
             return f"zoekt-webserver error: {response.get('Error', response.get('status'))}"
+        if not isinstance(response.get('Result'), dict):
+            return f'reply has no Result object: {response!r:.100}'
         return None
     if 'error' in response:
         return f"JSON-RPC error: {response['error']}"
-    result = response.get('result', {})
+    result = response.get('result')
+    if not isinstance(result, dict):
+        return f'reply has no result object: {response!r:.100}'
     if not result.get('isError'):
         return None
     error = (result.get('structuredContent') or {}).get('error', {})
@@ -692,11 +696,17 @@ def measure_state(repo, state, rounds, work, ctx, run, emit, answers=None, skipp
                             sessions[server], tool, q, name, arguments, tree)
                         exited = sessions[server].proc.poll() is not None
                         if (broken or exited) and tool not in adapters.STRICT:
-                            gone[server] = f'{server} server retired: {error}'
+                            if exited:
+                                code = sessions[server].proc.returncode
+                                gone[server] = f'{server} server exited {code}' + (
+                                    f': {error}' if error else '')
+                            else:
+                                gone[server] = f'{server} server retired: {error}'
                             memory[server] = peak_rss_kb(sessions[server].proc.pid)
                             sessions.pop(server).close()
                     error = strict_or_record(tool, where, error)
-                    is_error = bool((response.get('result') or {}).get('isError'))
+                    result = response.get('result')
+                    is_error = isinstance(result, dict) and bool(result.get('isError'))
                     row.update(ms=None if ms is None else round(ms, 3), bytes=size, lines=None,
                                exit=None, is_error=is_error)
                 else:
@@ -778,6 +788,10 @@ def measure(run, data, repos, programs, rounds, states, out=RESULTS, wait=None,
         skipped.update(failed)
         if 'hot' in states and 'zoekt' in names and 'zoekt-webserver' not in programs:
             skipped['zoekt (hot)'] = 'not installed: zoekt-webserver'
+        # A tool with a memory cap is not run without a scope to hold it (side-by-side's
+        # `uncappable`): uncapped, Probe has taken 24 GB.
+        skipped.update(side_run.uncappable([t for t in names if t not in skipped
+                                            and t in tools.ADAPTERS]))
         live = [t for t in names if t not in skipped]
         questions = repo_questions(data, repo, table, load)
         answers = resolve_answers(questions, tree)

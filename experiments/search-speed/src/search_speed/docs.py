@@ -102,7 +102,10 @@ def provenance(repos, meta):
             f"repository after a quiet wait, against {' and '.join(versions)}. Each number is "
             'the p50 of the timed rounds: cold evicts the tree, the index and the tool from '
             'the page cache before every call, warm runs a new process with the cache loaded, '
-            'and hot is a call to a running `codecite mcp`. To reproduce it, '
+            'and hot is a call to a running server (`codecite mcp`, `codegraph serve` or '
+            '`zoekt-webserver`). Cold leaves the embedding tools\' models and Python '
+            'libraries cached, so it is fully cold only for the tools without one. '
+            'To reproduce it, '
             f'`{COMMAND}`; every table per question class is in '
             '`experiments/search-speed/results/summary.md`.')
 

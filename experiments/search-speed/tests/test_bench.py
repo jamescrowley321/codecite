@@ -576,12 +576,15 @@ def test_a_non_strict_server_that_fails_to_start_is_skipped(monkeypatch, tmp_pat
     http.client.IncompleteRead(b'{"Res'),
     None,
     {'Result': {'Files': [{'Name': 'no FileName'}]}},
+    {'result': 'a string, not an object'},
+    {'result': ['a', 'list']},
 ])
 def test_a_non_strict_hot_call_failure_is_recorded(monkeypatch, tmp_path, reply):
-    fake_servers(monkeypatch, {'search': reply})
+    fake_servers(monkeypatch, {'search': reply, 'codegraph_explore': reply})
     rows = []
-    bench.measure_state('fx', 'hot', 1, [(labelled(), 'zoekt')], CTX, tmp_path, rows.append)
-    assert len(rows) == 2
+    work = [(labelled(), 'zoekt'), (labelled(), 'codegraph-explore')]
+    bench.measure_state('fx', 'hot', 1, work, CTX, tmp_path, rows.append)
+    assert len(rows) == 4
     assert all(r['error'] and r['right'] is False for r in rows)
 
 
@@ -616,6 +619,7 @@ def test_a_tool_subset_must_match_the_rounds_already_measured(monkeypatch, tmp_p
     data = {'repos': {'fx': {'source': 'local', 'commit': 'c', 'questions': [q('exact-symbol')]}}}
     table = {'q': {'rule': 'definition', 'answers': ['lib.rs']}}
     monkeypatch.setattr(bench, 'versions', lambda programs: {})
+    monkeypatch.setattr(bench.side_run, 'can_cap', lambda: True)
     args = dict(out=out, table=table, load=lambda **kwargs: [])
     bench.measure(run, data, ['fx'], PROGRAMS, {'fx': dict(hot=2)}, ['hot'],
                   tool_names=['codecite-search'], **args)
@@ -855,3 +859,32 @@ def test_a_hung_non_strict_server_is_retired_after_its_first_failure(monkeypatch
                         rows.append)
     assert calls == ['codegraph_explore'] and closed == ['codegraph']
     assert len(rows) == 3 and all('no reply within 600 s' in r['error'] for r in rows)
+
+
+def test_a_server_that_exits_after_a_good_reply_says_so(monkeypatch, tmp_path):
+    class Exits(FakeSession):
+        def call_tool(self, name, arguments):
+            self.proc.poll = lambda: 3
+            self.proc.returncode = 3
+            return {'result': {'content': []}}, 10, 1.0
+
+    monkeypatch.setattr(bench, 'start_server', lambda server, ctx, run, repo: Exits(server, {}))
+    rows = []
+    bench.measure_state('fx', 'hot', 2, [(labelled(), 'codegraph-explore')], CTX, tmp_path,
+                        rows.append)
+    assert rows[0].get('error') is None
+    assert [r['error'] for r in rows[1:]] == ['codegraph server exited 3'] * 2
+
+
+def test_a_capped_tool_with_no_scope_is_skipped(monkeypatch, tmp_path):
+    run, out = tmp_path / 'run', tmp_path / 'out'
+    bench.tree_dir(run, 'fx').mkdir(parents=True)
+    data = {'repos': {'fx': {'source': 'local', 'commit': 'c', 'questions': [q('exact-symbol')]}}}
+    monkeypatch.setattr(bench, 'versions', lambda programs: {})
+    monkeypatch.setattr(bench.side_run, 'can_cap', lambda: False)
+    monkeypatch.setattr(bench, 'run_call', lambda *args, **kwargs: pytest.fail('probe ran'))
+    bench.measure(run, data, ['fx'], PROGRAMS, {'fx': dict(warm=1)}, ['warm'], out=out,
+                  tool_names=['probe'], table={'q': {'rule': 'definition', 'answers': []}},
+                  load=lambda **kwargs: [])
+    meta = json.loads((out / 'metadata.json').read_text())['repos']['fx']
+    assert meta['skipped'] == {'probe': 'not run: no systemd user scope to hold its memory cap'}
