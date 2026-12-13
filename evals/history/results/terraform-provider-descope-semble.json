@@ -1,0 +1,264 @@
+{
+  "engine": "semble",
+  "version": "0.9.0",
+  "date": "2026-12-12",
+  "benchmark": "history",
+  "repo": "terraform-provider-descope",
+  "commit": "ccebf75b4eb513db9681453ebbcdbcfe68a52fed",
+  "queries_sha256": "d381950059722409bb759ef56f74885bb22b6c34e99bf5d3bd2e1ca3f1ba35b5",
+  "failures": 0,
+  "classes": {
+    "history-issue": {
+      "queries": 1,
+      "recall_at_1": 0.0,
+      "recall_at_10": 1.0,
+      "mrr": 0.2
+    },
+    "history-title": {
+      "queries": 31,
+      "recall_at_1": 0.3870967741935484,
+      "recall_at_10": 0.8064516129032258,
+      "mrr": 0.5460061443932412
+    }
+  },
+  "groups": {
+    "history": {
+      "queries": 32,
+      "recall_at_1": 0.375,
+      "recall_at_10": 0.8125,
+      "mrr": 0.5351934523809524
+    }
+  },
+  "all": {
+    "queries": 32,
+    "recall_at_1": 0.375,
+    "recall_at_10": 0.8125,
+    "mrr": 0.5351934523809524
+  },
+  "outcomes": [
+    {
+      "id": "terraform-provider-descope-pr235-title",
+      "class": "history-title",
+      "text": "fix(deps): bump Go to 1.26.10 and golang.org/x/net to v0.60.0",
+      "rank": 1,
+      "top": "go.mod"
+    },
+    {
+      "id": "terraform-provider-descope-pr227-title",
+      "class": "history-title",
+      "text": "build(deps): consolidate dependabot updates (github-actions group, go-uuid 1.0.4)",
+      "rank": 2,
+      "top": "docs/testing.md"
+    },
+    {
+      "id": "terraform-provider-descope-pr221-title",
+      "class": "history-title",
+      "text": "ci(claude): scope the review workflow's tool grant and pin the lens plugin",
+      "rank": null,
+      "top": ".github/workflows/ci.yml"
+    },
+    {
+      "id": "terraform-provider-descope-pr210-title",
+      "class": "history-title",
+      "text": "chore(testcleanup): delete leftover testacc- tenants",
+      "rank": 1,
+      "top": "tools/testcleanup/main.go"
+    },
+    {
+      "id": "terraform-provider-descope-pr218-title",
+      "class": "history-title",
+      "text": "test(integration): run the FGA schema test against its own project",
+      "rank": null,
+      "top": "docs/testing.md"
+    },
+    {
+      "id": "terraform-provider-descope-pr218-issue",
+      "class": "history-issue",
+      "text": "Integration tests destroy the shared project's FGA schema, breaking identity-stack's E2E gate\n\n`TestFGASchemaCRUD` overwrites the FGA schema of whatever project `DESCOPE_PROJECT_ID` points at. That project is shared with **identity-stack**, whose authorization model this silently deletes \u2014 turning its required `E2E Tests` check red with 23 failures and blocking every open PR in that repo until",
+      "rank": 5,
+      "top": "docs/testing.md"
+    },
+    {
+      "id": "terraform-provider-descope-pr217-title",
+      "class": "history-title",
+      "text": "ci: let @claude run the blind-peer-review lenses on demand",
+      "rank": 2,
+      "top": ".github/workflows/ci.yml"
+    },
+    {
+      "id": "terraform-provider-descope-pr203-title",
+      "class": "history-title",
+      "text": "test(references): explicit return after t.Fatal nil-guards (staticcheck SA5011)",
+      "rank": 3,
+      "top": "tools/testacc/resource.go"
+    },
+    {
+      "id": "terraform-provider-descope-pr196-title",
+      "class": "history-title",
+      "text": "fix: bump Go toolchain to 1.26.6 to patch stdlib vulnerabilities",
+      "rank": 7,
+      "top": "docs/testing.md"
+    },
+    {
+      "id": "terraform-provider-descope-pr194-title",
+      "class": "history-title",
+      "text": "docs: correct provider scope in index \u2014 tenants are managed, not excluded",
+      "rank": 1,
+      "top": "docs/index.md"
+    },
+    {
+      "id": "terraform-provider-descope-pr189-title",
+      "class": "history-title",
+      "text": "ci(release): generate SPDX SBOMs for provider release archives",
+      "rank": 1,
+      "top": ".github/workflows/release.yml"
+    },
+    {
+      "id": "terraform-provider-descope-pr185-title",
+      "class": "history-title",
+      "text": "fix(deps): bump grpc to v1.82.1 (GO-2026-6061)",
+      "rank": 1,
+      "top": "go.mod"
+    },
+    {
+      "id": "terraform-provider-descope-pr181-title",
+      "class": "history-title",
+      "text": "chore: tpd CI/security maintenance \u2014 deps, govulncheck fix, remove Snyk + Sonar",
+      "rank": 1,
+      "top": ".github/workflows/security.yml"
+    },
+    {
+      "id": "terraform-provider-descope-pr178-title",
+      "class": "history-title",
+      "text": "chore(deps): consolidate go-sdk + actions bumps, fix govulncheck (crypto/tls GO-2026-5856)",
+      "rank": 2,
+      "top": "docs/testing.md"
+    },
+    {
+      "id": "terraform-provider-descope-pr171-title",
+      "class": "history-title",
+      "text": "chore(deps): consolidate dependency updates (go-sdk v1.26 + GitHub Actions)",
+      "rank": 2,
+      "top": "docs/testing.md"
+    },
+    {
+      "id": "terraform-provider-descope-pr170-title",
+      "class": "history-title",
+      "text": "ci(release): replace broken SLSA generator with native build provenance",
+      "rank": 1,
+      "top": ".github/workflows/release.yml"
+    },
+    {
+      "id": "terraform-provider-descope-pr156-title",
+      "class": "history-title",
+      "text": "Align with upstream: rename inbound_app + deprecate provider project_id",
+      "rank": 1,
+      "top": "docs/resources/inbound_application.md"
+    },
+    {
+      "id": "terraform-provider-descope-pr155-title",
+      "class": "history-title",
+      "text": "chore: sync from upstream + Go deps + CI security hardening",
+      "rank": 1,
+      "top": ".github/workflows/security.yml"
+    },
+    {
+      "id": "terraform-provider-descope-pr151-title",
+      "class": "history-title",
+      "text": "chore: sync upstream, update deps, fix code scanning alerts",
+      "rank": 4,
+      "top": "SECURITY.md"
+    },
+    {
+      "id": "terraform-provider-descope-pr142-title",
+      "class": "history-title",
+      "text": "ci: consolidate dependabot into grouped daily PRs + auto-merge",
+      "rank": 2,
+      "top": "docs/testing.md"
+    },
+    {
+      "id": "terraform-provider-descope-pr141-title",
+      "class": "history-title",
+      "text": "chore: sync upstream (CI action bumps)",
+      "rank": 4,
+      "top": ".github/workflows/ci.yml"
+    },
+    {
+      "id": "terraform-provider-descope-pr140-title",
+      "class": "history-title",
+      "text": "chore: sync upstream and update Go dependencies",
+      "rank": null,
+      "top": "docs/testing.md"
+    },
+    {
+      "id": "terraform-provider-descope-pr139-title",
+      "class": "history-title",
+      "text": "chore(deps): bump actions/setup-go to v6.4.0 and github/codeql-action to v4.35.1",
+      "rank": 2,
+      "top": ".github/actions/ci/setup/action.yml"
+    },
+    {
+      "id": "terraform-provider-descope-pr136-title",
+      "class": "history-title",
+      "text": "fix: add ralph/claude runtime state to gitignore",
+      "rank": null,
+      "top": "CLAUDE.md"
+    },
+    {
+      "id": "terraform-provider-descope-pr129-title",
+      "class": "history-title",
+      "text": "fix(test): tolerate last-project deletion error in Destroy",
+      "rank": null,
+      "top": "internal/resources/project.go"
+    },
+    {
+      "id": "terraform-provider-descope-pr127-title",
+      "class": "history-title",
+      "text": "fix(ci): add actions:write permission for workflow dispatch",
+      "rank": 4,
+      "top": ".github/workflows/ci.yml"
+    },
+    {
+      "id": "terraform-provider-descope-pr125-title",
+      "class": "history-title",
+      "text": "fix(ci): add --repo flag to gh workflow dispatch in release-please",
+      "rank": 1,
+      "top": ".github/workflows/release-please.yml"
+    },
+    {
+      "id": "terraform-provider-descope-pr124-title",
+      "class": "history-title",
+      "text": "fix(ci): use tag ref for SLSA provenance generator",
+      "rank": 2,
+      "top": "docs/testing.md"
+    },
+    {
+      "id": "terraform-provider-descope-pr122-title",
+      "class": "history-title",
+      "text": "fix(ci): trigger goreleaser via workflow_dispatch from release-please",
+      "rank": 1,
+      "top": ".github/workflows/release.yml"
+    },
+    {
+      "id": "terraform-provider-descope-pr120-title",
+      "class": "history-title",
+      "text": "feat(docs): comprehensive registry docs audit",
+      "rank": null,
+      "top": "internal/docs/docs.go"
+    },
+    {
+      "id": "terraform-provider-descope-pr119-title",
+      "class": "history-title",
+      "text": "docs: add missing docs and update index for v1.0.0",
+      "rank": 5,
+      "top": "internal/docs/models.go"
+    },
+    {
+      "id": "terraform-provider-descope-pr117-title",
+      "class": "history-title",
+      "text": "fix(release): remove SBOMs from checksums and drop broken Cosign step",
+      "rank": 1,
+      "top": ".github/workflows/release.yml"
+    }
+  ]
+}

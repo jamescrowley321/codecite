@@ -90,7 +90,7 @@ pub fn grep_rank(
 
 /// Refuses anything but a commit hash. The commit is git's last argument,
 /// so anything else could be read as an option.
-fn check_commit(commit: &str) -> anyhow::Result<()> {
+pub(crate) fn check_commit(commit: &str) -> anyhow::Result<()> {
     if !(7..=64).contains(&commit.len()) || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
         bail!("`{commit}` is not a commit hash");
     }
