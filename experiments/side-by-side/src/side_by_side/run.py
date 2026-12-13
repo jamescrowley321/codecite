@@ -315,6 +315,13 @@ def answer_at(files, answers):
     return next((i for i, f in enumerate(files, 1) if f in answers), None)
 
 
+def local_paths(text, ctx):
+    """A tool's output with the local paths out: paths in the tree made relative to it, as
+    an agent at the tree's root sees them, and any other path under the run directory shown
+    as $RUN, as in the command."""
+    return text.replace(f'{ctx.tree}/', '').replace(str(ctx.run), '$RUN')
+
+
 def call(adapter, q, ctx, timeout=CALL_TIMEOUT, keep=False):
     """One call: wall ms around the whole process, its output's size, and on a kept call the
     files it returned and its first lines."""
@@ -325,9 +332,8 @@ def call(adapter, q, ctx, timeout=CALL_TIMEOUT, keep=False):
     except OSError as error:
         row.update(ms=None, bytes=0, exit=None, error=str(error))
         return row
-    # The run directory is a local home path: shown as $RUN, as in the command.
-    out = got.stdout.decode(errors='replace').replace(str(ctx.run), '$RUN')
-    err = got.stderr.decode(errors='replace').replace(str(ctx.run), '$RUN')
+    out = local_paths(got.stdout.decode(errors='replace'), ctx)
+    err = local_paths(got.stderr.decode(errors='replace'), ctx)
     row.update(ms=got.ms, cpu_ms=got.cpu_ms, rss_kb=got.rss_kb, bytes=len(got.stdout),
                exit=got.returncode, error=None)
     if got.timed_out:
@@ -357,6 +363,19 @@ def quick(cmd):
         return subprocess.run(cmd, capture_output=True, text=True, timeout=VERSION_TIMEOUT)
     except (OSError, subprocess.SubprocessError):
         return None
+
+
+def models(ctx, names):
+    """{tool: its embedding model and weight revisions} for the tools that report one."""
+    found = {}
+    for name in names:
+        try:
+            got = tools.ADAPTERS[name].model(ctx)
+        except (OSError, ValueError) as error:
+            got = dict(error=str(error)[:200])
+        if got:
+            found[name] = got
+    return found
 
 
 def versions(programs):
@@ -432,7 +451,7 @@ def timed_subset(questions, per_set):
 
 
 def measure_repo(ctx, questions, names, rounds, status, out, wait=None, timed_questions=None,
-                 timeout=CALL_TIMEOUT):
+                 timeout=CALL_TIMEOUT, models=None):
     """Round 0 (scored, untimed) of every (question, tool), then `rounds` timed warm rounds of
     the timed questions."""
     quiet_record = wait() if wait else None
@@ -459,23 +478,30 @@ def measure_repo(ctx, questions, names, rounds, status, out, wait=None, timed_qu
             row['round'] = rnd
             rows.append(row)
     path = Path(out) / f'calls-{ctx.corpus}.jsonl'
-    # The tools run now replace their own rows for the sets run now; every other row stays.
+    # The tools that ran now replace their own rows for the sets run now; every other row
+    # stays, including those of a tool skipped this time (not installed, index failed).
     kept = [json.loads(line) for line in path.read_text().splitlines() if line.strip()] \
         if path.exists() else []
     ran = {q.set for q in questions}
-    kept = [r for r in kept if not (r['tool'] in names and r.get('set') in ran)]
+    ran_tools = {n for n in names if not status.get(n)}
+    kept = [r for r in kept if not (r['tool'] in ran_tools and r.get('set') in ran)]
     path.write_text(''.join(json.dumps(r, sort_keys=True) + '\n' for r in kept + rows))
+    # The top-level fields are the latest run's; `runs` lists every run, the first included,
+    # with what it ran and where, so a partial rerun never hides when the rest was measured.
     meta = dict(measured_at=datetime.now(UTC).isoformat(timespec='seconds'),
                 load_before=list(load_before), load_after=list(os.getloadavg()),
                 rounds=rounds, timed_questions=sorted(timed), quiet=quiet_record,
                 machine=machine(),
                 tools={n: status.get(n) for n in names})
+    this_run = dict(tools=sorted(names), sets=sorted(ran), measured_at=meta['measured_at'],
+                    machine=meta['machine'])
     previous = json.loads((Path(out) / 'metadata.json').read_text()).get(ctx.corpus) \
         if (Path(out) / 'metadata.json').exists() else None
-    if previous:
-        meta['tools'] = {**(previous.get('tools') or {}), **meta['tools']}
-        meta['runs'] = previous.get('runs', []) + [dict(tools=sorted(names),
-                                                        measured_at=meta['measured_at'])]
+    previous = previous or {}
+    meta['tools'] = {**(previous.get('tools') or {}), **meta['tools']}
+    meta['runs'] = previous.get('runs', []) + [this_run]
+    if models or previous.get('models'):
+        meta['models'] = {**(previous.get('models') or {}), **(models or {})}
     merge_json(Path(out) / 'metadata.json', ctx.corpus, meta)
     return rows
 
@@ -509,7 +535,8 @@ def run(run_dir, repo_names, tool_names, rounds, out=RESULTS, programs=None, wai
         questions = qs.load(sets=sets, repos_=[name])
         log(f'{name}: {len(questions)} questions, tools {", ".join(tool_names)}')
         measure_repo(ctx, questions, tool_names, rounds, status, out, wait=wait,
-                     timed_questions=timed_questions, timeout=call_timeout)
+                     timed_questions=timed_questions, timeout=call_timeout,
+                     models=models(ctx, [t for t in tool_names if not status.get(t)]))
         log(f'{name}: done')
 
 

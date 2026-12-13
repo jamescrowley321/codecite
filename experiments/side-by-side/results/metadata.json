@@ -17,6 +17,28 @@
    "threads": 22
   },
   "measured_at": "2026-12-12T08:05:25+00:00",
+  "models": {
+   "ck": {
+    "model": "BAAI/bge-small-en-v1.5",
+    "revisions": {
+     "Xenova/bge-small-en-v1.5": "ea104dacec62c0de699686887e3f920caeb4f3e3"
+    }
+   },
+   "codanna": {
+    "model": "AllMiniLML6V2",
+    "revisions": {
+     "Qdrant/all-MiniLM-L6-v2-onnx": "d13954661f83248295ba75c1ed411eef3b7b936e"
+    }
+   },
+   "semble": {
+    "model": "minishlab/blink-code-16M-int8",
+    "revisions": {
+     "minishlab/blink-code-16M-int8": "fab6ed20c9564d7c2b285cabcb977b21544bcd2c",
+     "minishlab/shimmer": "5340bba846fb05cd1f1b8f027f2659f5fdbf2f06"
+    },
+    "sparse_model": "minishlab/shimmer"
+   }
+  },
   "quiet": {
    "load_at_start": [
     1.2890625,
@@ -127,6 +149,28 @@
    "threads": 22
   },
   "measured_at": "2026-12-12T08:28:13+00:00",
+  "models": {
+   "ck": {
+    "model": "BAAI/bge-small-en-v1.5",
+    "revisions": {
+     "Xenova/bge-small-en-v1.5": "ea104dacec62c0de699686887e3f920caeb4f3e3"
+    }
+   },
+   "codanna": {
+    "model": "AllMiniLML6V2",
+    "revisions": {
+     "Qdrant/all-MiniLM-L6-v2-onnx": "d13954661f83248295ba75c1ed411eef3b7b936e"
+    }
+   },
+   "semble": {
+    "model": "minishlab/blink-code-16M-int8",
+    "revisions": {
+     "minishlab/blink-code-16M-int8": "fab6ed20c9564d7c2b285cabcb977b21544bcd2c",
+     "minishlab/shimmer": "5340bba846fb05cd1f1b8f027f2659f5fdbf2f06"
+    },
+    "sparse_model": "minishlab/shimmer"
+   }
+  },
   "quiet": {
    "load_at_start": [
     1.27978515625,
@@ -237,6 +281,28 @@
    "threads": 22
   },
   "measured_at": "2026-12-12T10:34:08+00:00",
+  "models": {
+   "ck": {
+    "model": "BAAI/bge-small-en-v1.5",
+    "revisions": {
+     "Xenova/bge-small-en-v1.5": "ea104dacec62c0de699686887e3f920caeb4f3e3"
+    }
+   },
+   "codanna": {
+    "model": "AllMiniLML6V2",
+    "revisions": {
+     "Qdrant/all-MiniLM-L6-v2-onnx": "d13954661f83248295ba75c1ed411eef3b7b936e"
+    }
+   },
+   "semble": {
+    "model": "minishlab/blink-code-16M-int8",
+    "revisions": {
+     "minishlab/blink-code-16M-int8": "fab6ed20c9564d7c2b285cabcb977b21544bcd2c",
+     "minishlab/shimmer": "5340bba846fb05cd1f1b8f027f2659f5fdbf2f06"
+    },
+    "sparse_model": "minishlab/shimmer"
+   }
+  },
   "quiet": {
    "load_at_start": [
     1.10791015625,
@@ -297,6 +363,28 @@
    "threads": 22
   },
   "measured_at": "2026-12-12T11:06:58+00:00",
+  "models": {
+   "ck": {
+    "model": "BAAI/bge-small-en-v1.5",
+    "revisions": {
+     "Xenova/bge-small-en-v1.5": "ea104dacec62c0de699686887e3f920caeb4f3e3"
+    }
+   },
+   "codanna": {
+    "model": "AllMiniLML6V2",
+    "revisions": {
+     "Qdrant/all-MiniLM-L6-v2-onnx": "d13954661f83248295ba75c1ed411eef3b7b936e"
+    }
+   },
+   "semble": {
+    "model": "minishlab/blink-code-16M-int8",
+    "revisions": {
+     "minishlab/blink-code-16M-int8": "fab6ed20c9564d7c2b285cabcb977b21544bcd2c",
+     "minishlab/shimmer": "5340bba846fb05cd1f1b8f027f2659f5fdbf2f06"
+    },
+    "sparse_model": "minishlab/shimmer"
+   }
+  },
   "quiet": {
    "load_at_start": [
     1.33984375,
@@ -357,6 +445,28 @@
    "threads": 22
   },
   "measured_at": "2026-12-12T08:54:46+00:00",
+  "models": {
+   "ck": {
+    "model": "BAAI/bge-small-en-v1.5",
+    "revisions": {
+     "Xenova/bge-small-en-v1.5": "ea104dacec62c0de699686887e3f920caeb4f3e3"
+    }
+   },
+   "codanna": {
+    "model": "AllMiniLML6V2",
+    "revisions": {
+     "Qdrant/all-MiniLM-L6-v2-onnx": "d13954661f83248295ba75c1ed411eef3b7b936e"
+    }
+   },
+   "semble": {
+    "model": "minishlab/blink-code-16M-int8",
+    "revisions": {
+     "minishlab/blink-code-16M-int8": "fab6ed20c9564d7c2b285cabcb977b21544bcd2c",
+     "minishlab/shimmer": "5340bba846fb05cd1f1b8f027f2659f5fdbf2f06"
+    },
+    "sparse_model": "minishlab/shimmer"
+   }
+  },
   "quiet": {
    "load_at_start": [
     1.2958984375,
@@ -467,6 +577,28 @@
    "threads": 22
   },
   "measured_at": "2026-12-12T09:13:20+00:00",
+  "models": {
+   "ck": {
+    "model": "BAAI/bge-small-en-v1.5",
+    "revisions": {
+     "Xenova/bge-small-en-v1.5": "ea104dacec62c0de699686887e3f920caeb4f3e3"
+    }
+   },
+   "codanna": {
+    "model": "AllMiniLML6V2",
+    "revisions": {
+     "Qdrant/all-MiniLM-L6-v2-onnx": "d13954661f83248295ba75c1ed411eef3b7b936e"
+    }
+   },
+   "semble": {
+    "model": "minishlab/blink-code-16M-int8",
+    "revisions": {
+     "minishlab/blink-code-16M-int8": "fab6ed20c9564d7c2b285cabcb977b21544bcd2c",
+     "minishlab/shimmer": "5340bba846fb05cd1f1b8f027f2659f5fdbf2f06"
+    },
+    "sparse_model": "minishlab/shimmer"
+   }
+  },
   "quiet": {
    "load_at_start": [
     1.2578125,
@@ -577,6 +709,28 @@
    "threads": 22
   },
   "measured_at": "2026-12-12T12:55:23+00:00",
+  "models": {
+   "ck": {
+    "model": "BAAI/bge-small-en-v1.5",
+    "revisions": {
+     "Xenova/bge-small-en-v1.5": "ea104dacec62c0de699686887e3f920caeb4f3e3"
+    }
+   },
+   "codanna": {
+    "model": "AllMiniLML6V2",
+    "revisions": {
+     "Qdrant/all-MiniLM-L6-v2-onnx": "d13954661f83248295ba75c1ed411eef3b7b936e"
+    }
+   },
+   "semble": {
+    "model": "minishlab/blink-code-16M-int8",
+    "revisions": {
+     "minishlab/blink-code-16M-int8": "fab6ed20c9564d7c2b285cabcb977b21544bcd2c",
+     "minishlab/shimmer": "5340bba846fb05cd1f1b8f027f2659f5fdbf2f06"
+    },
+    "sparse_model": "minishlab/shimmer"
+   }
+  },
   "quiet": {
    "load_at_start": [
     1.47412109375,
@@ -636,6 +790,16 @@
    "threads": 22
   },
   "measured_at": "2026-12-12T21:38:50+00:00",
+  "models": {
+   "semble": {
+    "model": "minishlab/blink-code-16M-int8",
+    "revisions": {
+     "minishlab/blink-code-16M-int8": "fab6ed20c9564d7c2b285cabcb977b21544bcd2c",
+     "minishlab/shimmer": "5340bba846fb05cd1f1b8f027f2659f5fdbf2f06"
+    },
+    "sparse_model": "minishlab/shimmer"
+   }
+  },
   "quiet": {
    "load_at_start": [
     0.154296875,
@@ -698,6 +862,28 @@
    "threads": 22
   },
   "measured_at": "2026-12-12T10:48:07+00:00",
+  "models": {
+   "ck": {
+    "model": "BAAI/bge-small-en-v1.5",
+    "revisions": {
+     "Xenova/bge-small-en-v1.5": "ea104dacec62c0de699686887e3f920caeb4f3e3"
+    }
+   },
+   "codanna": {
+    "model": "AllMiniLML6V2",
+    "revisions": {
+     "Qdrant/all-MiniLM-L6-v2-onnx": "d13954661f83248295ba75c1ed411eef3b7b936e"
+    }
+   },
+   "semble": {
+    "model": "minishlab/blink-code-16M-int8",
+    "revisions": {
+     "minishlab/blink-code-16M-int8": "fab6ed20c9564d7c2b285cabcb977b21544bcd2c",
+     "minishlab/shimmer": "5340bba846fb05cd1f1b8f027f2659f5fdbf2f06"
+    },
+    "sparse_model": "minishlab/shimmer"
+   }
+  },
   "quiet": {
    "load_at_start": [
     1.25830078125,
@@ -758,6 +944,28 @@
    "threads": 22
   },
   "measured_at": "2026-12-12T09:28:47+00:00",
+  "models": {
+   "ck": {
+    "model": "BAAI/bge-small-en-v1.5",
+    "revisions": {
+     "Xenova/bge-small-en-v1.5": "ea104dacec62c0de699686887e3f920caeb4f3e3"
+    }
+   },
+   "codanna": {
+    "model": "AllMiniLML6V2",
+    "revisions": {
+     "Qdrant/all-MiniLM-L6-v2-onnx": "d13954661f83248295ba75c1ed411eef3b7b936e"
+    }
+   },
+   "semble": {
+    "model": "minishlab/blink-code-16M-int8",
+    "revisions": {
+     "minishlab/blink-code-16M-int8": "fab6ed20c9564d7c2b285cabcb977b21544bcd2c",
+     "minishlab/shimmer": "5340bba846fb05cd1f1b8f027f2659f5fdbf2f06"
+    },
+    "sparse_model": "minishlab/shimmer"
+   }
+  },
   "quiet": {
    "load_at_start": [
     1.2060546875,
