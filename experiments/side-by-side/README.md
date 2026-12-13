@@ -8,8 +8,10 @@ it. It answers gaps 1 and 2 of the benchmark audit
 against `rg` on speed and a word-count `git grep` on quality.
 
 Two products: `results/scorecard.md`, the numbers, and
-`results/transcripts.md`, a few questions with each tool's exact command and
-the first lines it printed. `docs` puts both, shortened, into
+`results/transcripts.md`, three questions picked by rule and then one from
+every other repository, with each tool's exact command and the first lines it
+printed (tree paths shown relative to the tree). `docs` puts both, shortened
+and with the first three transcripts only, into
 `docs/how-it-works.md`.
 
 ## Questions
@@ -40,8 +42,8 @@ capped at ten results where it has a cap (`src/side_by_side/tools.py`):
 | `rg-l` | `rg -l -i -F -e <kw> ...` (`-w`, case-sensitive, for a symbol) | keywords |
 | `git-grep-l` | `git grep -l -i -F -e <kw> ...` (likewise) | keywords |
 | `zoekt` | `zoekt -index_dir <dir> -l 'case:no ("kw" or ...)'` (no cap: first ten scored) | keywords |
-| `codegraph-query` | `codegraph query "<question>" -p . -l 10` | the question |
-| `codegraph-explore` | `codegraph explore "<question>" -p . --max-files 10` | the question |
+| `codegraph-query` | `codegraph query -p . -l 10 -- "<question>"` | the question |
+| `codegraph-explore` | `codegraph explore -p . --max-files 10 -- "<question>"` | the question |
 | `semble` | `semble search -k 10 --content all -- "<question>" .` | the question |
 | `codanna` | `codanna mcp semantic_search_with_context --args '{"query": ..., "limit": 10}'` | the question |
 | `probe` | `probe search --max-results 10 -- "<question>" .` | the question |
@@ -62,7 +64,9 @@ ten are the first ten they print (rg's order varies run to run, git grep's is
 path order), and `listed` in the scorecard says how often an answer was
 anywhere in their whole list.
 
-Versions are in `results/versions.json`. Installed for this run, user-local:
+Versions are in `results/versions.json`; the embedding model each of
+Semble, Codanna and ck indexed with, and the Hugging Face revision of its
+weights, are under `models` in `results/metadata.json`. Installed for this run, user-local:
 zoekt with `go install github.com/sourcegraph/zoekt/cmd/{zoekt,zoekt-index}@latest`
 (the module version is recorded, no ctags), Probe 0.6.0 with
 `cargo install --locked probe-code@0.6.0` (it needs the system OpenSSL, so
@@ -107,7 +111,10 @@ A question's rank is the position, from 1, of the first answer file in the
 first ten distinct files a tool printed. Recall@1, Recall@10 and MRR are
 over every question the tool took. A call that crashed or exited with an
 error scores as a miss and counts as a failure;
-a tool that can't be installed or can't index is listed as not run.
+a tool that can't be installed or can't index is listed as not run. A tool
+whose every call on a repository failed is treated like one whose index
+failed there: it has no score on that repository (—), and the scorecard
+lists it under "Tools that did not run".
 
 Every (question, tool) runs once, untimed, as round 0: that call is scored
 and keeps its command, its files and its first lines. Then a fixed-seed
@@ -194,3 +201,10 @@ Notes on the recorded run (2026-12-12):
 - Linux has only 16 questions, so its accuracy column is indicative.
 - Linux's Semble and Codanna index timings may be inflated: an overlapping ck
   build ran from 14:16 to 14:19 on 2026-12-12.
+- The CodeGraph commands recorded in `calls-*.jsonl` put the question before
+  `-p`; the adapter now puts it after `--` (as above), so a question that
+  starts with `-` can't be read as an option. No recorded question starts with
+  one, so the results stand.
+- The embedding models under `models` in `metadata.json` were read from the
+  run's indexes and caches on 2026-12-13, after the run; the harness now
+  records them at run time.

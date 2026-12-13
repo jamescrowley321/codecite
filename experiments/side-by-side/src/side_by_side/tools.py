@@ -139,6 +139,11 @@ class Adapter:
     def version_argv(self, ctx):
         return [ctx.program(self.program), '--version']
 
+    def model(self, ctx):
+        """The embedding model its index was built with, and the Hugging Face revisions of
+        the weights it loaded, read from its own files after indexing; None if it has none."""
+        return None
+
     def clean(self, exit_code, stderr):
         """Whether the call answered (a result or a clean miss), from its exit and stderr."""
         return exit_code in self.clean_exits
@@ -260,7 +265,7 @@ class CodegraphQuery(Adapter):
     LOCATION = re.compile(r'^  (?P<path>\S[^\n]*?):(?P<start>\d+)$', re.M)
 
     def argv(self, query, ctx):
-        return [ctx.program('codegraph'), 'query', query.text, '-p', '.', '-l', str(TOP)]
+        return [ctx.program('codegraph'), 'query', '-p', '.', '-l', str(TOP), '--', query.text]
 
     def parse(self, out, tree):
         return _matches(self.LOCATION, out, tree)
@@ -288,8 +293,8 @@ class CodegraphExplore(CodegraphQuery):
     LINE = re.compile(r'^(\d+)\t')
 
     def argv(self, query, ctx):
-        return [ctx.program('codegraph'), 'explore', query.text, '-p', '.', '--max-files',
-                str(TOP)]
+        return [ctx.program('codegraph'), 'explore', '-p', '.', '--max-files', str(TOP), '--',
+                query.text]
 
     def parse(self, out, tree):
         hits, current, numbers = [], None, []
@@ -329,22 +334,44 @@ class Semble(Adapter):
                 query.text, '.']
 
     def parse(self, out, tree):
-        start = out.find('{')
+        # The JSON is the first object that decodes and has `results`; a warning line before
+        # it may hold a brace too.
+        decoder, start = json.JSONDecoder(), out.find('{')
         if start < 0:
             return []
-        data = json.loads(out[start:])
-        return [Hit(relative(r['file_path'], tree), r.get('start_line'), r.get('end_line'))
-                for r in data.get('results', [])]
+        while start >= 0:
+            try:
+                data, _end = decoder.raw_decode(out, start)
+            except json.JSONDecodeError:
+                data = None
+            if isinstance(data, dict) and 'results' in data:
+                return [Hit(relative(r['file_path'], tree), r.get('start_line'),
+                            r.get('end_line')) for r in data['results']]
+            start = out.find('{', start + 1)
+        raise ValueError('no JSON results object in its output')
 
     @staticmethod
     def cache(ctx):
         return Path(ctx.run) / 'semble' / Path(ctx.tree).name
 
+    @staticmethod
+    def hf_home():
+        return os.environ.get('HF_HOME') or str(Path.home() / '.cache' / 'huggingface')
+
     def env(self, ctx):
         # Its index cache per repository, so it can be sized; the model stays in the user's
         # Hugging Face cache, so it isn't downloaded again per repository.
-        hf = os.environ.get('HF_HOME') or str(Path.home() / '.cache' / 'huggingface')
-        return dict(os.environ, XDG_CACHE_HOME=str(self.cache(ctx)), HF_HOME=hf)
+        return dict(os.environ, XDG_CACHE_HOME=str(self.cache(ctx)), HF_HOME=self.hf_home())
+
+    def model(self, ctx):
+        found = sorted((self.cache(ctx) / 'semble').glob('*/index-*/metadata.json'))
+        if not found:
+            return None
+        meta = json.loads(found[-1].read_text())
+        dense, sparse = meta.get('model_path'), meta.get('sparse_model_path')
+        refs = hf_revisions(Path(self.hf_home()) / 'hub')
+        return dict(model=dense, sparse_model=sparse,
+                    revisions={m: refs[m] for m in (dense, sparse) if m in refs})
 
     def index_paths(self, ctx):
         return [self.cache(ctx) / 'semble']
@@ -379,6 +406,14 @@ class Codanna(Adapter):
     def index_paths(self, ctx):
         # Its index; the embedding model it downloads into .fastembed_cache is not counted.
         return [Path(ctx.tree) / '.codanna' / 'index']
+
+    def model(self, ctx):
+        settings = Path(ctx.tree) / '.codanna' / 'settings.toml'
+        if not settings.exists():
+            return None
+        found = re.search(r'^model\s*=\s*"([^"]+)"', settings.read_text(), re.M)
+        return dict(model=found[1] if found else None,
+                    revisions=hf_revisions(Path(ctx.tree) / '.fastembed_cache'))
 
 
 class Probe(Adapter):
@@ -425,6 +460,24 @@ class Ck(Adapter):
 
     def index_paths(self, ctx):
         return [Path(ctx.tree) / '.ck']
+
+    def model(self, ctx):
+        manifest = Path(ctx.tree) / '.ck' / 'manifest.json'
+        if not manifest.exists():
+            return None
+        name = json.loads(manifest.read_text()).get('embedding_model')
+        return dict(model=name,
+                    revisions=hf_revisions(Path.home() / '.cache' / 'ck' / 'models'))
+
+
+def hf_revisions(cache):
+    """{repo id: revision} for every model in a Hugging Face-layout cache directory
+    (`models--<org>--<name>/refs/main`)."""
+    found = {}
+    for ref in sorted(Path(cache).glob('models--*/refs/main')):
+        repo = ref.parent.parent.name.removeprefix('models--').replace('--', '/')
+        found[repo] = ref.read_text().strip()
+    return found
 
 
 ADAPTERS = {a.name: a for a in (CodeciteSearch(), CodeciteDef(), RgFiles(), GitGrepFiles(),
