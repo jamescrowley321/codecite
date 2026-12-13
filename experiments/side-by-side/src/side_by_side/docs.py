@@ -45,7 +45,7 @@ def section(out):
     rows, meta = score.read_calls(out), score.read_meta(out)
     if not rows or not meta:
         raise DocsError(f'no results in {out}; run `uv run side-by-side run` first')
-    versions = json.loads((out / 'versions.json').read_text())['versions'] \
+    versions = json.loads((out / 'versions.json').read_text(encoding='utf-8'))['versions'] \
         if (out / 'versions.json').exists() else {}
     questions = score.answers_by_id()
     card = score.scorecard(rows, questions)

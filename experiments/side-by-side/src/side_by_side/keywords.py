@@ -117,7 +117,9 @@ def extract(text, symbol=None, limit=LIMIT):
     spans = []
     for b in BACKTICK.finditer(text):
         spans.append((b.start(), b[1]))
-    rest = BACKTICK.sub(' ', text)
+    # Each span blanked to as many spaces, so `rest`'s offsets are `text`'s and the two
+    # kinds of token sort by where they appear.
+    rest = BACKTICK.sub(lambda b: ' ' * len(b[0]), text)
     for t in TOKEN.finditer(rest):
         if code_like(t[0]):
             spans.append((t.start() + 0.5, t[0]))

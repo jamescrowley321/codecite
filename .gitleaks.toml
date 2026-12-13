@@ -16,6 +16,17 @@ paths = ['''^(evals/retrieval/embeddings-spike|experiments/spec-retrieval)/model
 regexTarget = "secret"
 regexes = ['''^[0-9a-f]{64}$''']
 
+# Question IDs keyed by the corpus name keycloak (`keycloak-qualified-0`,
+# `keycloak-f255-keycloak-rare-frozen`) in the side-by-side run metadata, which
+# generic-api-key reads as keycloak-keyed secrets. A path and the ID shape, not
+# fingerprints, so it holds as the file's lines move and after the squash merge.
+[[rules.allowlists]]
+description = "question IDs in the side-by-side run metadata"
+condition = "AND"
+paths = ['''^experiments/side-by-side/results/metadata\.json$''']
+regexTarget = "secret"
+regexes = ['''^keycloak-[a-z0-9]+(-[a-z0-9]+)*$''']
+
 # RFC 6749's published example credentials (`client_secret=7Fjfp0ZBr1KtDRbnfVdmIw`,
 # `"access_token":"2YotnFZFEjr1zCsicMWpAA"`) in its pinned page, kept unmodified
 # as a test fixture. A path, not commit fingerprints, so it holds after the squash

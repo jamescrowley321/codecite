@@ -68,3 +68,10 @@ def test_committed_keywords_follow_the_rule():
     committed = json.loads(qs.KEYWORDS.read_text())
     assert committed == qs.extract_keywords(qs.raw_questions())
     assert all(v['keywords'] for v in committed.values())
+
+
+def test_backticked_and_bare_code_tokens_keep_their_order_in_the_text():
+    text = 'Why does `first_long_span_name` call `second_span_name` before third_token_name?'
+    words, _ = kw.extract(text, symbol=False)
+    assert words[:3] == [kw.shorten('first_long_span_name'), kw.shorten('second_span_name'),
+                         kw.shorten('third_token_name')]

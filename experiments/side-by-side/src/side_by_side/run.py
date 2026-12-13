@@ -79,10 +79,10 @@ def exclude(tree, entries):
     """Keep every tool's in-tree index out of git's view, and so out of rg's and codecite's."""
     path = Path(tree) / '.git' / 'info' / 'exclude'
     path.parent.mkdir(parents=True, exist_ok=True)
-    have = path.read_text().splitlines() if path.exists() else []
+    have = path.read_text(encoding='utf-8').splitlines() if path.exists() else []
     missing = [e for e in entries if e not in have]
     if missing:
-        with path.open('a') as stream:
+        with path.open('a', encoding='utf-8') as stream:
             stream.write(''.join(f'{e}\n' for e in missing))
 
 
@@ -114,9 +114,9 @@ def context(run, repo, programs):
 
 def merge_json(path, key, value):
     path = Path(path)
-    data = json.loads(path.read_text()) if path.exists() else {}
+    data = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
     data[key] = value
-    path.write_text(json.dumps(data, indent=1, sort_keys=True) + '\n')
+    path.write_text(json.dumps(data, indent=1, sort_keys=True) + '\n', encoding='utf-8')
 
 
 class Measured:
@@ -244,9 +244,9 @@ def index_repo(ctx, names, out, timeout=INDEX_TIMEOUT, fresh=True):
     status = {n: why for n, why in status.items() if n in names}
     if record:
         path = Path(out) / 'index.json'
-        data = json.loads(path.read_text()) if path.exists() else {}
+        data = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
         data.setdefault(ctx.corpus, {}).update(record)
-        path.write_text(json.dumps(data, indent=1, sort_keys=True) + '\n')
+        path.write_text(json.dumps(data, indent=1, sort_keys=True) + '\n', encoding='utf-8')
     return status
 
 
@@ -344,9 +344,9 @@ def call(adapter, q, ctx, timeout=CALL_TIMEOUT, keep=False):
     if keep:
         try:
             hits = adapter.parse(out, ctx.tree) if row['error'] is None else []
-        except (ValueError, KeyError) as error:
+        except Exception as error:  # noqa: BLE001 - any parser error is the tool's failure
             hits = []
-            row['error'] = f'unparsable output: {error}'
+            row['error'] = f'unparsable output: {type(error).__name__}: {error}'
         found = tools.files(hits)
         # The first KEEP_FILES files, their count, and where the first answer sits in the
         # whole list, so a grep that lists thousands of Linux files stays a small row.
@@ -378,12 +378,23 @@ def models(ctx, names):
     return found
 
 
-def versions(programs):
-    """Each installed program's version line, by its adapter's `version_argv`; a program
-    that cannot say is recorded as such and never stops the run."""
+def record_versions(out, programs, tool_names):
+    """Merge into out/versions.json the versions of the programs these tools run, keeping
+    the others: a partial rerun leaves the other tools' rows, and their versions, alone."""
+    path = Path(out) / 'versions.json'
+    data = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+    only = sorted({tools.ADAPTERS[t].program for t in tool_names})
+    data['versions'] = {**data.get('versions', {}), **versions(programs, only=only)}
+    path.write_text(json.dumps(data, indent=1, sort_keys=True) + '\n', encoding='utf-8')
+
+
+def versions(programs, only=None):
+    """Each installed program's version line (of `only`, or every program), by its
+    adapter's `version_argv`; a program that cannot say is recorded as such and never stops
+    the run."""
     ctx = tools.Context(tree=None, corpus='', run=None, programs=programs)
     found = {}
-    for name in sorted(set(tools.PROGRAMS) - {'zoekt-index'}):
+    for name in sorted(set(only or tools.PROGRAMS) - {'zoekt-index'}):
         path = programs.get(name)
         if not path:
             found[name] = None
@@ -409,11 +420,11 @@ def versions(programs):
 def machine():
     cpu, memory_gb = platform.processor() or platform.machine(), None
     try:
-        for line in Path('/proc/cpuinfo').read_text().splitlines():
+        for line in Path('/proc/cpuinfo').read_text(encoding='utf-8').splitlines():
             if line.startswith('model name'):
                 cpu = line.split(':', 1)[1].strip()
                 break
-        for line in Path('/proc/meminfo').read_text().splitlines():
+        for line in Path('/proc/meminfo').read_text(encoding='utf-8').splitlines():
             if line.startswith('MemTotal:'):
                 memory_gb = round(int(line.split()[1]) / 1024 / 1024)
                 break
@@ -478,14 +489,17 @@ def measure_repo(ctx, questions, names, rounds, status, out, wait=None, timed_qu
             row['round'] = rnd
             rows.append(row)
     path = Path(out) / f'calls-{ctx.corpus}.jsonl'
-    # The tools that ran now replace their own rows for the sets run now; every other row
-    # stays, including those of a tool skipped this time (not installed, index failed).
-    kept = [json.loads(line) for line in path.read_text().splitlines() if line.strip()] \
-        if path.exists() else []
+    # The tools that ran now replace their own rows for the sets run now, and so does a tool
+    # whose index failed now (its old rows came from an index that is gone). A tool skipped
+    # before indexing (not installed, no scope for its cap) keeps its rows.
+    kept = [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines()
+            if line.strip()] if path.exists() else []
     ran = {q.set for q in questions}
-    ran_tools = {n for n in names if not status.get(n)}
+    ran_tools = {n for n in names
+                 if not status.get(n) or status[n].startswith('index failed')}
     kept = [r for r in kept if not (r['tool'] in ran_tools and r.get('set') in ran)]
-    path.write_text(''.join(json.dumps(r, sort_keys=True) + '\n' for r in kept + rows))
+    path.write_text(''.join(json.dumps(r, sort_keys=True) + '\n' for r in kept + rows),
+                    encoding='utf-8')
     # The top-level fields are the latest run's; `runs` lists every run, the first included,
     # with what it ran and where, so a partial rerun never hides when the rest was measured.
     meta = dict(measured_at=datetime.now(UTC).isoformat(timespec='seconds'),
@@ -495,8 +509,9 @@ def measure_repo(ctx, questions, names, rounds, status, out, wait=None, timed_qu
                 tools={n: status.get(n) for n in names})
     this_run = dict(tools=sorted(names), sets=sorted(ran), measured_at=meta['measured_at'],
                     machine=meta['machine'])
-    previous = json.loads((Path(out) / 'metadata.json').read_text()).get(ctx.corpus) \
-        if (Path(out) / 'metadata.json').exists() else None
+    meta_path = Path(out) / 'metadata.json'
+    previous = json.loads(meta_path.read_text(encoding='utf-8')).get(ctx.corpus) \
+        if meta_path.exists() else None
     previous = previous or {}
     meta['tools'] = {**(previous.get('tools') or {}), **meta['tools']}
     meta['runs'] = previous.get('runs', []) + [this_run]
@@ -513,7 +528,7 @@ def run(run_dir, repo_names, tool_names, rounds, out=RESULTS, programs=None, wai
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     programs = programs or tools.resolve_programs(extra=EXTRA_BIN)
-    merge_json(out / 'versions.json', 'versions', versions(programs))
+    record_versions(out, programs, tool_names)
     known = qs.repos()
     for name in repo_names:
         repo = known[name]
@@ -529,8 +544,9 @@ def run(run_dir, repo_names, tool_names, rounds, out=RESULTS, programs=None, wai
         if index:
             status.update(index_repo(ctx, live, out, timeout=index_timeout, fresh=fresh))
         else:
-            previous = json.loads((out / 'metadata.json').read_text()).get(name, {}) \
-                if (out / 'metadata.json').exists() else {}
+            meta_path = out / 'metadata.json'
+            previous = json.loads(meta_path.read_text(encoding='utf-8')).get(name, {}) \
+                if meta_path.exists() else {}
             status.update({k: v for k, v in previous.get('tools', {}).items() if v})
         questions = qs.load(sets=sets, repos_=[name])
         log(f'{name}: {len(questions)} questions, tools {", ".join(tool_names)}')

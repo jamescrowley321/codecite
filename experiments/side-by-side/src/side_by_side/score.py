@@ -28,18 +28,19 @@ ORDER = ('codecite-search', 'codecite-def', 'rg-l', 'git-grep-l', 'zoekt', 'code
 def read_calls(out):
     rows = []
     for path in sorted(Path(out).glob('calls-*.jsonl')):
-        rows += [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+        rows += [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines()
+                 if line.strip()]
     return rows
 
 
 def read_meta(out):
     path = Path(out) / 'metadata.json'
-    return json.loads(path.read_text()) if path.exists() else {}
+    return json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
 
 
 def read_index(out):
     path = Path(out) / 'index.json'
-    return json.loads(path.read_text()) if path.exists() else {}
+    return json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
 
 
 def answers_by_id():
@@ -470,5 +471,5 @@ def markdown(rows, meta, questions=None, index=None):
 def write(out):
     out = Path(out)
     text = markdown(read_calls(out), read_meta(out), index=read_index(out))
-    (out / 'scorecard.md').write_text(text)
+    (out / 'scorecard.md').write_text(text, encoding='utf-8')
     return out / 'scorecard.md'
