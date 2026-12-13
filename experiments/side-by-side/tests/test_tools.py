@@ -131,7 +131,7 @@ def test_zoekt_query_ors_escaped_keywords():
     assert tools.Zoekt.query(PLAIN) == 'case:no ("lens" or "review" or "chosen")'
     # zoekt's quoted string drops one level of backslashes before its regexp parser sees the
     # pattern (query/parse.go, parseStringLiteral), so a literal dot is `\\.` inside quotes.
-    assert tools.Zoekt.query(tools.Query('a.b', ('a.b',), 'a.b')) == r'case:yes ("a\\.b")'
+    assert tools.Zoekt.query(tools.Query('a.b', ('a.b',))) == r'case:no ("a\\.b")'
     assert tools.Zoekt.query(tools.Query('q', ('say"x', 'a+b'))) == \
         r'case:no ("say\"x" or "a\\+b")'
 
@@ -215,3 +215,10 @@ def test_embedding_tools_name_their_model_and_revision(tmp_path, monkeypatch):
     assert tools.ADAPTERS['ck'].model(ctx) == dict(model='BAAI/bge',
                                                     revisions={'Xenova/bge': 'x1'})
     assert tools.ADAPTERS['rg-l'].model(ctx) is None
+
+
+def test_zoekt_matches_symbols_as_whole_words_like_rg_and_git_grep():
+    q = tools.Query('Searcher', ('Searcher', 'new'), 'Searcher')
+    assert tools.Zoekt.query(q) == r'case:yes ("\\bSearcher\\b" or "\\bnew\\b")'
+    assert tools.Zoekt.query(tools.Query('x', ('a.b',), 'x')) == r'case:yes ("\\ba\\.b\\b")'
+    assert tools.Zoekt.query(tools.Query('x', ('~op',), 'x')) == r'case:yes ("~op\\b")'

@@ -211,6 +211,10 @@ Notes on the recorded run (2026-12-12):
   character. The adapter now escapes twice. This touches zoekt on 12 of the
   477 questions, which could only have matched more files; the committed
   zoekt results keep the earlier escaping rather than being rerun.
+- zoekt's recorded calls on the 50 symbol questions matched each part as a
+  case-sensitive substring, not a whole word as `rg -w` and `git grep -w`
+  do; the adapter now adds `\b` on each side. Those committed zoekt results
+  also stand as run, and can only have listed more files.
 - The embedding models under `models` in `metadata.json` were read from the
   run's indexes and caches on 2026-12-13, after the run; the harness now
   records them at run time.
