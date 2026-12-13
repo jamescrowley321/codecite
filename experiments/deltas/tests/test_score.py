@@ -99,9 +99,11 @@ def test_section_and_splice(tmp_path):
     (out / 'metadata.json').write_text(json.dumps({'r': dict(
         measured_at='2026-12-12T00:00:00+00:00', machine=machine, tools={},
         budgets=dict(index=600, update=60, call=60))}))
-    (out / 'versions.json').write_text(json.dumps({'versions': {'rg': 'ripgrep 15.1.0'}}))
+    (out / 'versions.json').write_text(json.dumps({'versions': {'rg': 'ripgrep 15.1.0',
+                                                                    'semble': '0.9.0'}}))
     text = docs.section(out, DATA)
     assert text.startswith(docs.NOTE)
+    assert 'ripgrep 15.1.0; semble 0.9.0.' in text
     assert '3 deltas, 3 questions' in text and score.HEADLINE in text
     page = f'intro\n{docs.BEGIN}\nSTALE_BLOCK\n{docs.END}\nafter\n'
     new = docs.splice(page, text)

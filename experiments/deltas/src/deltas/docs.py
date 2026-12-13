@@ -87,7 +87,8 @@ def section(out, data=None):
     lines = [NOTE, '',
              f"Measured {when} on {machine_line(meta)}, on {len(repos)} repositories "
              f"({', '.join(repos)}): {nd} deltas, {nq} questions. Versions: "
-             + '; '.join(v for _k, v in sorted(versions.items()) if v) + '. '
+             + '; '.join(v if not v[:1].isdigit() else f'{k} {v}'
+                         for k, v in sorted(versions.items()) if v) + '. '
              'Each delta is a real later commit or an uncommitted edit (add a function, '
              'rename a symbol, delete a file, move a file); each question is a symbol the '
              'delta added, removed or moved, labelled from `git grep` and per-language '
