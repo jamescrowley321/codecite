@@ -117,7 +117,7 @@ def test_kept_call_hides_the_run_directory(tmp_path, monkeypatch):
     ctx.tree.mkdir(parents=True)
     q = Question('describe', 'r', 'q', 'describe', 'text', ('a.py',))
     row = run.call(Shout(), q, ctx, keep=True)
-    assert row['head'] == ['$RUN/trees/r/a.py'] and str(tmp_path) not in json.dumps(row)
+    assert row['head'] == ['a.py'] and str(tmp_path) not in json.dumps(row)
 
 
 def test_versions_survive_a_missing_go_and_a_broken_binary(tmp_path, monkeypatch):
@@ -181,3 +181,50 @@ def test_a_capped_tool_is_not_run_without_a_working_scope(monkeypatch):
         'probe': 'not run: no systemd user scope to hold its memory cap'}
     monkeypatch.setattr(run, 'can_cap', lambda: True)
     assert run.uncappable(['probe', 'rg-l']) == {}
+
+
+def test_measure_repo_keeps_the_rows_of_a_tool_skipped_this_time(tmp_path, monkeypatch):
+    monkeypatch.setitem(tools.ADAPTERS, 'echo', Echo())
+    out = tmp_path / 'out'
+    out.mkdir()
+    old = [dict(repo='r', set='describe', id='q', tool='ck', round=0, files=['kept'])]
+    (out / 'calls-r.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in old))
+    ctx = tools.Context(tree=tmp_path, corpus='r', run=tmp_path,
+                        programs=dict(echo='/bin/echo'))
+    q = Question('describe', 'r', 'q', 'describe', 'text', ('a.py',))
+    run.measure_repo(ctx, [q], ['echo', 'ck'], 0, {'ck': 'not installed: ck'}, out)
+    rows = [json.loads(line) for line in (out / 'calls-r.jsonl').read_text().splitlines()]
+    assert [r['files'] for r in rows if r['tool'] == 'ck'] == [['kept']]
+
+
+def test_every_run_is_listed_with_its_sets_and_machine(tmp_path, monkeypatch):
+    monkeypatch.setitem(tools.ADAPTERS, 'echo', Echo())
+    out = tmp_path / 'out'
+    out.mkdir()
+    ctx = tools.Context(tree=tmp_path, corpus='r', run=tmp_path,
+                        programs=dict(echo='/bin/echo'))
+    q = Question('describe', 'r', 'q', 'describe', 'text', ('a.py',))
+    run.measure_repo(ctx, [q], ['echo'], 0, {}, out)
+    first = json.loads((out / 'metadata.json').read_text())['r']
+    assert [r['tools'] for r in first['runs']] == [['echo']]
+    assert first['runs'][0]['sets'] == ['describe'] and first['runs'][0]['machine']
+    run.measure_repo(ctx, [q], ['echo'], 0, {}, out, models={'echo': {'model': 'm'}})
+    second = json.loads((out / 'metadata.json').read_text())['r']
+    assert len(second['runs']) == 2 and second['models'] == {'echo': {'model': 'm'}}
+
+
+def test_cli_refuses_negative_counts_and_timeouts(tmp_path, monkeypatch):
+    from click.testing import CliRunner
+
+    from side_by_side import cli
+
+    def never(*_a, **_k):
+        raise AssertionError('the run started')
+    monkeypatch.setattr(cli.run, 'run', never)
+    monkeypatch.setattr(cli.run, 'own_run_dir', never)
+    for flag, value in (('--rounds', '-1'), ('--timed-questions', '-1'),
+                        ('--index-timeout', '0'), ('--call-timeout', '-5')):
+        got = CliRunner().invoke(cli.main, ['run', '--binary', '/bin/true', '--run-dir',
+                                            str(tmp_path), '--results', str(tmp_path), flag,
+                                            value])
+        assert got.exit_code == 2 and 'Invalid value' in got.output, (flag, got.output)

@@ -1,6 +1,7 @@
 """Each adapter's command line, and its parser on output captured from the real tool (the
 samples are one run each at blind-peer-review's pin, with the run directory renamed /run)."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -150,3 +151,50 @@ def test_missing_program_raises_key_error():
     ctx = tools.Context(tree=TREE, corpus='c', run=Path('/run'), programs={})
     with pytest.raises(KeyError):
         tools.ADAPTERS['ck'].argv(PLAIN, ctx)
+
+
+def test_codegraph_takes_the_question_after_a_double_dash():
+    ctx = tools.Context(tree=TREE, corpus='r', run=TREE, programs=dict(codegraph='cg'))
+    for name in ('codegraph-query', 'codegraph-explore'):
+        cmd = tools.ADAPTERS[name].argv(tools.Query(text='--help me', keywords=()), ctx)
+        assert cmd[-2:] == ['--', '--help me']
+
+
+def test_semble_skips_warning_lines_that_hold_a_brace():
+    out = 'WARNING: skipped {weird} file\n' + (SAMPLES / 'semble.txt').read_text()
+    assert tools.ADAPTERS['semble'].parse(out, TREE) == parse('semble')
+
+
+def _hf(root, repo, rev):
+    ref = root / f"models--{repo.replace('/', '--')}" / 'refs'
+    ref.mkdir(parents=True)
+    (ref / 'main').write_text(rev)
+
+
+def test_embedding_tools_name_their_model_and_revision(tmp_path, monkeypatch):
+    tree, run = tmp_path / 'trees' / 'r', tmp_path / 'run'
+    tree.mkdir(parents=True)
+    ctx = tools.Context(tree=tree, corpus='r', run=run, programs={})
+    hf = tmp_path / 'hf'
+    monkeypatch.setenv('HF_HOME', str(hf))
+    monkeypatch.setenv('HOME', str(tmp_path))
+    index = run / 'semble' / 'r' / 'semble' / 'abc' / 'index-code'
+    index.mkdir(parents=True)
+    (index / 'metadata.json').write_text(json.dumps(
+        dict(model_path='org/dense', sparse_model_path='org/sparse')))
+    _hf(hf / 'hub', 'org/dense', 'd1')
+    _hf(hf / 'hub', 'org/sparse', 's1')
+    assert tools.ADAPTERS['semble'].model(ctx) == dict(
+        model='org/dense', sparse_model='org/sparse', revisions={'org/dense': 'd1',
+                                                                 'org/sparse': 's1'})
+    (tree / '.codanna').mkdir()
+    (tree / '.codanna' / 'settings.toml').write_text('[semantic_search]\nmodel = "MiniLM"\n')
+    _hf(tree / '.fastembed_cache', 'Qdrant/mini-onnx', 'q1')
+    assert tools.ADAPTERS['codanna'].model(ctx) == dict(
+        model='MiniLM', revisions={'Qdrant/mini-onnx': 'q1'})
+    (tree / '.ck').mkdir()
+    (tree / '.ck' / 'manifest.json').write_text(json.dumps(dict(embedding_model='BAAI/bge')))
+    _hf(tmp_path / '.cache' / 'ck' / 'models', 'Xenova/bge', 'x1')
+    assert tools.ADAPTERS['ck'].model(ctx) == dict(model='BAAI/bge',
+                                                    revisions={'Xenova/bge': 'x1'})
+    assert tools.ADAPTERS['rg-l'].model(ctx) is None
