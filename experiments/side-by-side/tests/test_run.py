@@ -36,8 +36,8 @@ def test_measure_repo_replaces_only_its_tools_rows(tmp_path, monkeypatch):
     monkeypatch.setitem(tools.ADAPTERS, 'echo', Echo())
     out = tmp_path / 'out'
     out.mkdir()
-    old = [dict(repo='r', id='q', tool='other', round=0), dict(repo='r', id='q', tool='echo',
-                                                                round=0, files=['old'])]
+    old = [dict(repo='r', set='describe', id='q', tool='other', round=0),
+           dict(repo='r', set='describe', id='q', tool='echo', round=0, files=['old'])]
     (out / 'calls-r.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in old))
     ctx = tools.Context(tree=tmp_path, corpus='r', run=tmp_path,
                         programs=dict(echo='/bin/echo'))
@@ -85,3 +85,99 @@ def test_remove_index_refuses_paths_outside(tmp_path):
     except run.RunError:
         return
     raise AssertionError('removed a path outside the tree and run directory')
+
+
+def test_measure_repo_rerun_of_one_set_keeps_the_tools_other_sets(tmp_path, monkeypatch):
+    monkeypatch.setitem(tools.ADAPTERS, 'echo', Echo())
+    out = tmp_path / 'out'
+    out.mkdir()
+    old = [dict(repo='r', set='history', id='h', tool='echo', round=0, files=['old']),
+           dict(repo='r', set='describe', id='q', tool='echo', round=0, files=['old'])]
+    (out / 'calls-r.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in old))
+    ctx = tools.Context(tree=tmp_path, corpus='r', run=tmp_path,
+                        programs=dict(echo='/bin/echo'))
+    q = Question('describe', 'r', 'q', 'describe', 'text', ('a.py',))
+    run.measure_repo(ctx, [q], ['echo'], 0, {}, out)
+    rows = [json.loads(line) for line in (out / 'calls-r.jsonl').read_text().splitlines()]
+    assert {(r['set'], r['id'], tuple(r['files'])) for r in rows} == {
+        ('history', 'h', ('old',)), ('describe', 'q', ('a.py',))}
+
+
+def test_kept_call_hides_the_run_directory(tmp_path, monkeypatch):
+    class Shout(tools.Adapter):
+        name, program = 'shout', 'echo'
+
+        def argv(self, query, ctx):
+            return [ctx.program('echo'), f'{ctx.run}/trees/r/a.py']
+
+        def parse(self, out, tree):
+            return [tools.Hit('a.py')]
+    ctx = tools.Context(tree=tmp_path / 'trees' / 'r', corpus='r', run=tmp_path,
+                        programs=dict(echo='/bin/echo'))
+    ctx.tree.mkdir(parents=True)
+    q = Question('describe', 'r', 'q', 'describe', 'text', ('a.py',))
+    row = run.call(Shout(), q, ctx, keep=True)
+    assert row['head'] == ['$RUN/trees/r/a.py'] and str(tmp_path) not in json.dumps(row)
+
+
+def test_versions_survive_a_missing_go_and_a_broken_binary(tmp_path, monkeypatch):
+    monkeypatch.setattr(run.shutil, 'which', lambda _n: None)
+    bad = tmp_path / 'bad'
+    bad.write_text('not a program')
+    bad.chmod(0o755)
+    got = run.versions(dict(zoekt=str(tmp_path / 'zoekt'), rg=str(bad)))
+    assert got['zoekt'] == 'zoekt (unknown version)'
+    assert got['rg'].startswith('(no version:')
+
+
+def test_versions_use_the_adapters_version_command(monkeypatch):
+    seen = []
+
+    def fake(cmd, **kwargs):
+        seen.append(cmd)
+        assert kwargs.get('timeout')
+        return run.subprocess.CompletedProcess(cmd, 0, 'tool 1.0\n', '')
+    monkeypatch.setattr(run.subprocess, 'run', fake)
+    got = run.versions(dict(rg='/bin/rg'))
+    assert got['rg'] == 'tool 1.0' and seen == [['/bin/rg', '--version']]
+
+
+def test_index_repo_records_a_failed_removal_and_goes_on(tmp_path, monkeypatch):
+    class Bad(tools.Adapter):
+        name, program = 'bad', 'echo'
+
+        def index_argv(self, ctx):
+            return [[ctx.program('echo')]]
+
+        def index_paths(self, ctx):
+            return [tmp_path.parent]
+
+    class Good(Bad):
+        name = 'good'
+
+        def index_paths(self, ctx):
+            return []
+    monkeypatch.setitem(tools.ADAPTERS, 'bad', Bad())
+    monkeypatch.setitem(tools.ADAPTERS, 'good', Good())
+    ctx = tools.Context(tree=tmp_path, corpus='r', run=tmp_path / 'run',
+                        programs=dict(echo='/bin/echo'))
+    status = run.index_repo(ctx, ['bad', 'good'], tmp_path)
+    assert status['bad'].startswith('index failed: refusing') and not status.get('good')
+
+
+def test_index_repo_builds_a_shared_index_its_base_was_not_asked_for(tmp_path, monkeypatch):
+    built = []
+    monkeypatch.setattr(run, 'measured', lambda step, *a, **k: built.append(step) or
+                        run.Measured(0, b'', b'', 1.0, 1.0, 1, False))
+    ctx = tools.Context(tree=tmp_path, corpus='r', run=tmp_path / 'run',
+                        programs=dict(codecite='/bin/codecite', codegraph='/bin/codegraph'))
+    run.index_repo(ctx, ['codecite-def', 'codegraph-explore'], tmp_path, fresh=False)
+    assert any('/bin/codecite' in s for s in built) and any('/bin/codegraph' in s for s in built)
+
+
+def test_a_capped_tool_is_not_run_without_a_working_scope(monkeypatch):
+    monkeypatch.setattr(run, 'can_cap', lambda: False)
+    assert run.uncappable(['probe', 'rg-l']) == {
+        'probe': 'not run: no systemd user scope to hold its memory cap'}
+    monkeypatch.setattr(run, 'can_cap', lambda: True)
+    assert run.uncappable(['probe', 'rg-l']) == {}

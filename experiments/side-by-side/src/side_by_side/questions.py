@@ -116,8 +116,9 @@ def extract_keywords(questions):
 
 
 def load(path=KEYWORDS, sets=None, repos_=None):
-    """Every question with its committed keywords. A question missing from keywords.json, or
-    one whose keywords no longer match the rule, is an error: rerun `side-by-side keywords`."""
+    """Every question with its committed keywords. A question missing from keywords.json is
+    an error: rerun `side-by-side keywords`. Keywords that no longer match the rule are caught
+    by `side-by-side keywords --check` and its test, not here."""
     table = json.loads(Path(path).read_text())
     out = []
     for q in raw_questions():

@@ -20,6 +20,7 @@ import tempfile
 import threading
 import time
 from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path
 
 from side_by_side import questions as qs
@@ -37,6 +38,9 @@ KEEP_FILES = 50
 # No time cap by default: every tool runs to completion, and its cost is the result.
 CALL_TIMEOUT = None
 INDEX_TIMEOUT = None
+VERSION_TIMEOUT = 30
+# Tools that answer from another tool's index: indexing either builds the base's.
+SHARED = {'codecite-def': 'codecite-search', 'codegraph-explore': 'codegraph-query'}
 
 
 class RunError(Exception):
@@ -193,7 +197,8 @@ def index_repo(ctx, names, out, timeout=INDEX_TIMEOUT, fresh=True):
     codecite indexes last, after every other tool has written into the tree, so its freshness
     check sees the tree as it stays."""
     status, record = {}, {}
-    order = sorted(names, key=lambda n: n.startswith('codecite'))
+    build = set(names) | {SHARED[n] for n in names if n in SHARED}
+    order = sorted(build, key=lambda n: (n.startswith('codecite'), n))
     for name in order:
         adapter = tools.ADAPTERS[name]
         try:
@@ -203,11 +208,11 @@ def index_repo(ctx, names, out, timeout=INDEX_TIMEOUT, fresh=True):
             continue
         if not steps:
             continue
-        if fresh:
-            remove_index(ctx, adapter)
         log(f'{ctx.corpus}: index {name}')
         cost = dict(seconds=0.0, cpu_seconds=0.0, peak_rss_kb=0)
         try:
+            if fresh:
+                remove_index(ctx, adapter)
             for step in steps:
                 got = measured(step, ctx.tree, adapter.env(ctx), timeout)
                 cost['seconds'] += got.ms / 1000
@@ -223,16 +228,20 @@ def index_repo(ctx, names, out, timeout=INDEX_TIMEOUT, fresh=True):
             record[name] = dict(error=str(error)[:300], **rounded(cost))
             log(f'{ctx.corpus}: {name} index failed: {error}')
             continue
-        record[name] = dict(rounded(cost), bytes=disk_bytes(adapter.index_paths(ctx)),
-                            fresh=fresh)
+        try:
+            size = disk_bytes(adapter.index_paths(ctx))
+        except OSError as error:
+            log(f'{ctx.corpus}: {name} index size unknown: {error}')
+            size = None
+        record[name] = dict(rounded(cost), bytes=size, fresh=fresh)
         log(f"{ctx.corpus}: {name} indexed in {record[name]['seconds']} s, "
             f"{record[name]['cpu_seconds']} s CPU, peak RSS {cost['peak_rss_kb'] // 1024} MB, "
             f"{record[name]['bytes']} bytes")
     # Tools that share another's index fail with it.
-    shared = {'codecite-def': 'codecite-search', 'codegraph-explore': 'codegraph-query'}
-    for name, base in shared.items():
+    for name, base in SHARED.items():
         if name in names and base in status:
             status[name] = status[base]
+    status = {n: why for n, why in status.items() if n in names}
     if record:
         path = Path(out) / 'index.json'
         data = json.loads(path.read_text()) if path.exists() else {}
@@ -263,11 +272,36 @@ def display(cmd, ctx, program=None):
     return shlex.join(out)
 
 
+@cache
+def can_cap():
+    """Whether a systemd user scope starts here: systemd-run exists and a user manager
+    answers (not so over SSH without lingering, or in most containers). Tried once."""
+    runner = shutil.which('systemd-run')
+    if not runner:
+        return False
+    try:
+        got = subprocess.run([runner, '--user', '--scope', '--quiet', 'true'],
+                             capture_output=True, timeout=VERSION_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return got.returncode == 0
+
+
+def uncappable(names):
+    """{tool: why} for the tools with a memory cap when no scope can hold it: run uncapped,
+    Probe has taken 24 GB and pushed the rest of the machine out, so they are not run."""
+    capped_ = [n for n in names if tools.ADAPTERS[n].memory_limit]
+    if not capped_ or can_cap():
+        return {}
+    return {n: 'not run: no systemd user scope to hold its memory cap' for n in capped_}
+
+
 def capped(cmd, memory):
     """`cmd` run in its own systemd user scope with at most `memory` bytes of RAM and no swap,
-    or `cmd` itself when there is no cap or no systemd-run. Probe took 24 GB on one
-    plain-English question and was killed by the kernel; in the scope it is killed at the
-    cap and scored as a failure, and nothing else on the machine is pushed out."""
+    or `cmd` itself when there is no cap or no systemd-run (`uncappable` keeps a capped tool
+    from running without one). Probe took 24 GB on one plain-English question and was killed
+    by the kernel; in the scope it is killed at the cap and scored as a failure, and nothing
+    else on the machine is pushed out."""
     runner = shutil.which('systemd-run')
     if not memory or not runner:
         return cmd
@@ -291,8 +325,9 @@ def call(adapter, q, ctx, timeout=CALL_TIMEOUT, keep=False):
     except OSError as error:
         row.update(ms=None, bytes=0, exit=None, error=str(error))
         return row
-    out = got.stdout.decode(errors='replace')
-    err = got.stderr.decode(errors='replace')
+    # The run directory is a local home path: shown as $RUN, as in the command.
+    out = got.stdout.decode(errors='replace').replace(str(ctx.run), '$RUN')
+    err = got.stderr.decode(errors='replace').replace(str(ctx.run), '$RUN')
     row.update(ms=got.ms, cpu_ms=got.cpu_ms, rss_kb=got.rss_kb, bytes=len(got.stdout),
                exit=got.returncode, error=None)
     if got.timed_out:
@@ -316,19 +351,37 @@ def call(adapter, q, ctx, timeout=CALL_TIMEOUT, keep=False):
     return row
 
 
+def quick(cmd):
+    """A short command's output, or None if it cannot start or does not finish."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=VERSION_TIMEOUT)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
 def versions(programs):
+    """Each installed program's version line, by its adapter's `version_argv`; a program
+    that cannot say is recorded as such and never stops the run."""
+    ctx = tools.Context(tree=None, corpus='', run=None, programs=programs)
     found = {}
     for name in sorted(set(tools.PROGRAMS) - {'zoekt-index'}):
         path = programs.get(name)
         if not path:
             found[name] = None
             continue
-        if name == 'zoekt':
-            got = subprocess.run(['go', 'version', '-m', path], capture_output=True, text=True)
-            mod = [ln.split() for ln in got.stdout.splitlines() if ln.strip().startswith('mod')]
-            found[name] = f'zoekt {mod[0][2]}' if mod else 'zoekt (unknown version)'
+        adapter = next((a for a in tools.ADAPTERS.values() if a.program == name), None)
+        argv = adapter.version_argv(ctx) if adapter else [path, '--version']
+        if argv is None:  # zoekt: no version flag, so its Go module version
+            go = shutil.which('go')
+            got = quick([go, 'version', '-m', path]) if go else None
+            mod = [ln.split() for ln in got.stdout.splitlines()
+                   if ln.strip().startswith('mod')] if got else []
+            found[name] = f'{name} {mod[0][2]}' if mod else f'{name} (unknown version)'
             continue
-        got = subprocess.run([path, '--version'], capture_output=True, text=True)
+        got = quick(argv)
+        if got is None:
+            found[name] = '(no version: it did not start or did not finish)'
+            continue
         lines = (got.stdout or got.stderr).strip().splitlines()
         found[name] = lines[0] if lines else f'(no version output, exit {got.returncode})'
     return found
@@ -406,10 +459,11 @@ def measure_repo(ctx, questions, names, rounds, status, out, wait=None, timed_qu
             row['round'] = rnd
             rows.append(row)
     path = Path(out) / f'calls-{ctx.corpus}.jsonl'
-    # The tools run now replace their own rows; every other tool's rows stay.
+    # The tools run now replace their own rows for the sets run now; every other row stays.
     kept = [json.loads(line) for line in path.read_text().splitlines() if line.strip()] \
         if path.exists() else []
-    kept = [r for r in kept if r['tool'] not in names]
+    ran = {q.set for q in questions}
+    kept = [r for r in kept if not (r['tool'] in names and r.get('set') in ran)]
     path.write_text(''.join(json.dumps(r, sort_keys=True) + '\n' for r in kept + rows))
     meta = dict(measured_at=datetime.now(UTC).isoformat(timespec='seconds'),
                 load_before=list(load_before), load_after=list(os.getloadavg()),
@@ -444,6 +498,7 @@ def run(run_dir, repo_names, tool_names, rounds, out=RESULTS, programs=None, wai
             program = tools.ADAPTERS[t].program
             if program not in programs:
                 status[t] = f'not installed: {program}'
+        status.update(uncappable([t for t in tool_names if not status.get(t)]))
         live = [t for t in tool_names if not status.get(t)]
         if index:
             status.update(index_repo(ctx, live, out, timeout=index_timeout, fresh=fresh))
