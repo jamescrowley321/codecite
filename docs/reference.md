@@ -551,6 +551,11 @@ one line on stderr, and its `--json` output carries the same reason as
 codecite: stale: myservice (myservice: src/dpop/proof.rs changed); run codecite index
 ```
 
+A query that fails on such a corpus prints the same line before its
+error, so `codecite def` on a symbol added since the index run, or `read` of
+a file added since, tells you the index is behind instead of looking like a
+plain miss. The exit code stays 1 either way.
+
 Run `codecite index` again to clear it. An index of git or document sources
 older than `max_age_days` is refused instead, unless you pass
 `--allow-stale`.
@@ -1183,8 +1188,10 @@ character boundary, and adds no marker to it; instead a search result's
 `true`. The citation still
 names the full lines, and reading it again returns the same capped text. An unknown corpus, a stale index, a
 citation that isn't in the corpus or a symbol nothing defines is a tool error whose structured content is
-`{"error": {"kind", "message", "candidates"}}`; each tool's output schema
-admits both its result and this error. A spec `search` or `read` result from the current version of
+`{"error": {"kind", "message", "candidates", "stale_reason"}}`, with
+`stale_reason` there only when the corpus is stale, as on a result: a
+`no_such_symbol` beside it may just mean the symbol is newer than the index.
+Each tool's output schema admits both its result and this error. A spec `search` or `read` result from the current version of
 a document with older pinned versions lists them in `older_versions`, and the
 `diff` tool shows which rules changed. `diff` takes `document`, `section?`, `from?`, `to?`, `corpus?` and
 `allow_stale`. `references` takes `symbol`, `min_confidence` (0 to 3, default
