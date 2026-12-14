@@ -6,7 +6,7 @@ requires-python = ">=3.13"
 dependencies = [
     "click==8.5.1",
     # The rg the benchmark runs: the PyPI wheel puts ripgrep 15.1.0 in this project's own
-    # environment, so no shell function or PATH decides it (as experiments/cli-vs-rg).
+    # environment, so no shell function or PATH decides it (as experiments/search-speed).
     "ripgrep==15.1.0",
 ]
 

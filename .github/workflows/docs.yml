@@ -61,8 +61,8 @@ jobs:
   # scripts/docs-examples/output. The check only compares files and needs no
   # corpus, so it runs on every PR, docs-only ones included. It is its own job,
   # apart from docs-build, so the PyPI packages it installs never run where the
-  # deployed site is built. How it works's "Speed against rg" section must
-  # match what experiments/cli-vs-rg generates from its committed results.
+  # deployed site is built. How it works's "Speed per lookup" section must
+  # match what experiments/search-speed generates from its committed results.
   docs-examples:
     name: docs-examples
     runs-on: ubuntu-latest
@@ -79,11 +79,11 @@ jobs:
         run: |
           uv run --locked pytest -q
           uv run --locked docs_examples.py check
-      - name: Test the cli-vs-rg harness and check its docs section
-        working-directory: experiments/cli-vs-rg
+      - name: Test the search-speed harness and check its docs section
+        working-directory: experiments/search-speed
         run: |
           uv run --locked pytest -q
-          uv run --locked cli-vs-rg docs --check
+          uv run --locked search-speed docs --check
 
   # Deploys every push to main. Pages deploys through OIDC; there is no
   # secret.

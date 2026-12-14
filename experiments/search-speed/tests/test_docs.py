@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from cli_vs_rg import docs, results
+from search_speed import docs, results
 
 ROOT = Path(__file__).resolve().parents[3]
 RESULTS = Path(__file__).resolve().parents[1] / 'results'
@@ -54,7 +54,7 @@ def test_section_names_machine_date_versions_and_the_command():
     assert 'Test CPU 9000, 8 threads, 32 GB of memory, Linux 6.0' in text
     assert '2026-12-03' in text
     assert 'ripgrep 15.1.0' in text and 'git version 2.34.1' in text
-    assert 'uv run cli-vs-rg docs' in text
+    assert 'uv run search-speed docs' in text
 
 
 def test_definition_table_shows_large_repos_with_thousands_separators():
@@ -110,11 +110,11 @@ def test_splice_refuses_missing_or_repeated_markers(doc):
 
 
 def test_the_committed_page_matches_the_committed_results():
-    # A rerun that changes results/ without `cli-vs-rg docs` fails here.
+    # A rerun that changes results/ without `search-speed docs` fails here.
     page = (ROOT / 'docs/how-it-works.md').read_text()
     want = docs.splice(page, docs.section(results.read_calls(RESULTS),
                                           docs.read_meta(RESULTS)))
-    assert page == want, 'run `uv run cli-vs-rg docs` in experiments/cli-vs-rg'
+    assert page == want, 'run `uv run search-speed docs` in experiments/search-speed'
 
 
 def test_no_timed_calls_is_refused_rather_than_writing_empty_tables():
@@ -170,3 +170,42 @@ def test_two_machines_say_which_repository_ran_on_which():
     text = docs.section(fixture_calls(), m)
     assert 'Test CPU 9000, 8 threads, 32 GB of memory, Linux 6.0 (Linux)' in text
     assert 'Other CPU, 8 threads, 32 GB of memory, Linux 6.0 (codecite)' in text
+
+
+# Correctness beside time (#427).
+def scored_calls():
+    rows = []
+    for repo in ('linux', 'codecite'):
+        for state, ms in (('warm', 5.0), ('cold', 50.0), ('hot', 1.0)):
+            for cls, right in (('exact-symbol', True), ('natural-language', False)):
+                for tool in ('codecite-search', 'zoekt', 'rg-n'):
+                    if state == 'hot' and tool == 'rg-n':
+                        continue
+                    rows.append(dict(call(repo, tool, cls, state, ms), right=right,
+                                     answer_at=1 if right else None, files=1, error=None))
+    return rows
+
+
+def test_unscored_results_add_no_correctness_table():
+    text = docs.section(fixture_calls(), meta('linux', 'codecite'))
+    assert 'right, and how fast' not in text and 'Building the index' not in text
+
+
+def test_scored_results_show_the_share_right_beside_the_time():
+    index = {'linux': {'zoekt': dict(seconds=120.0, cpu_seconds=900.0, peak_rss_kb=1048576,
+                                     bytes=3_000_000_000)}}
+    text = docs.section(scored_calls(), meta('linux', 'codecite'), index)
+    assert '**One-token questions: right, and how fast.**' in text
+    assert '| tool | Linux | 1 small, pooled |' in text
+    assert '| `zoekt` | 100% · 5.0 | 100% · 5.0 |' in text
+    assert '**Natural-language questions: right, and how fast.**' in text
+    assert '| `codecite-search` | 0% · 5.0 | 0% · 5.0 |' in text
+    assert '| `zoekt` | 50.0 / 5.0 / 1.0 |' in text
+    assert '| `zoekt` | 120 s · 3,000 MB · 1,024 MB RSS |' in text
+
+
+def test_median_bytes_skips_calls_that_never_ran():
+    rows = [dict(repo='fx', tool='ck', state='warm', bytes=None),
+            dict(repo='fx', tool='ck', state='warm', bytes=40)]
+    assert docs.median_bytes(rows, 'fx', 'ck') == 40
+    assert docs.median_bytes(rows[:1], 'fx', 'ck') is None

@@ -47,7 +47,7 @@ against 6 to 13 ms for BM25: 20 to 40 times slower (below). Under `AGENTS.md` a
 slowdown counts as a drop, and a drop blocks the merge until James accepts it.
 That acceptance has not been given. Two facts bear on it: the index is opt-in,
 and `codecite assist`'s p90 of 260 to 330 ms is under the spec's 500 ms
-threshold. `experiments/cli-vs-rg`, the speed comparison `AGENTS.md` asks for,
+threshold. `experiments/search-speed`, the speed comparison `AGENTS.md` asks for,
 was not run.
 
 ### Index time and size
