@@ -409,7 +409,8 @@ class Codanna(Adapter):
     """Codanna's semantic search over its symbol index, ten results."""
 
     name, program = 'codanna', 'codanna'
-    writes = ('.codanna/', '.codannaignore', '.fastembed_cache/')
+    # .fastembed_cache is a symlink to ~/.codanna/models: no trailing slash, or git sees it.
+    writes = ('.codanna/', '.codannaignore', '.fastembed_cache')
     # `<n>. <name> - <Kind> at <path>:<a>[-<b>] [symbol_id:<id>]`
     RESULT = re.compile(r'^\d+\. .*? at (?P<path>\S+?):(?P<start>\d+)(?:-(?P<end>\d+))?'
                         r' \[symbol_id:', re.M)

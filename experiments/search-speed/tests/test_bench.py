@@ -464,6 +464,13 @@ def test_make_tree_refuses_a_half_made_tree(clone, tmp_path):
         bench.make_tree(clone, run, 'fx', first)
 
 
+def test_a_codanna_model_symlink_leaves_the_tree_clean(clone, tmp_path):
+    clone, first = clone
+    tree = bench.make_tree(clone, tmp_path / 'run', 'fx', first)
+    (tree / '.fastembed_cache').symlink_to(tmp_path)
+    assert bench.git('status', '--porcelain', cwd=tree) == ''
+
+
 def test_make_tree_restores_a_missing_exclude(clone, tmp_path):
     clone, first = clone
     run = tmp_path / 'run'
