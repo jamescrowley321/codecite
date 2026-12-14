@@ -1,0 +1,296 @@
+{
+ "blind-peer-review": {
+  "budgets": {
+   "call": 60,
+   "index": 600,
+   "update": 60
+  },
+  "load_after": [
+   3.7421875,
+   6.6884765625,
+   5.09619140625
+  ],
+  "load_before": [
+   11.64990234375,
+   5.19189453125,
+   3.17822265625
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T21:44:21+00:00",
+  "quiet": {
+   "load_at_start": [
+    0.43310546875,
+    1.1103515625,
+    1.76123046875
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 180
+  },
+  "rounds": 2,
+  "tools": {
+   "ck": null,
+   "codanna": null,
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ },
+ "codecite": {
+  "budgets": {
+   "call": 60,
+   "index": 600,
+   "update": 60
+  },
+  "load_after": [
+   3.421875,
+   9.0830078125,
+   9.166015625
+  ],
+  "load_before": [
+   14.39404296875,
+   11.4423828125,
+   7.53466796875
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T22:05:40+00:00",
+  "quiet": {
+   "load_at_start": [
+    0.1298828125,
+    3.41650390625,
+    4.099609375
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 200
+  },
+  "rounds": 2,
+  "tools": {
+   "ck": null,
+   "codanna": null,
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ },
+ "identity-model": {
+  "budgets": {
+   "call": 60,
+   "index": 600,
+   "update": 60
+  },
+  "load_after": [
+   2.44970703125,
+   6.673828125,
+   7.21240234375
+  ],
+  "load_before": [
+   15.41015625,
+   11.76318359375,
+   9.70751953125
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T22:38:55+00:00",
+  "quiet": {
+   "load_at_start": [
+    0.17919921875,
+    4.81298828125,
+    7.466796875
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 190
+  },
+  "rounds": 2,
+  "tools": {
+   "ck": null,
+   "codanna": null,
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ },
+ "identity-stack": {
+  "budgets": {
+   "call": 60,
+   "index": 600,
+   "update": 60
+  },
+  "load_after": [
+   4.11328125,
+   6.3857421875,
+   6.3291015625
+  ],
+  "load_before": [
+   10.841796875,
+   6.8974609375,
+   6.83984375
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T23:08:36+00:00",
+  "quiet": {
+   "load_at_start": [
+    0.1181640625,
+    3.64599609375,
+    5.93359375
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 180
+  },
+  "rounds": 2,
+  "tools": {
+   "ck": null,
+   "codanna": null,
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ },
+ "keycloak": {
+  "budgets": {
+   "call": 60,
+   "index": 600,
+   "update": 60
+  },
+  "load_after": [
+   1.11181640625,
+   1.6533203125,
+   1.85595703125
+  ],
+  "load_before": [
+   12.88671875,
+   12.35546875,
+   9.23095703125
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T23:58:55+00:00",
+  "quiet": {
+   "load_at_start": [
+    0.154296875,
+    3.08447265625,
+    4.77001953125
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 220
+  },
+  "rounds": 2,
+  "tools": {
+   "ck": "not practical at this size: first index over 600 s",
+   "codanna": null,
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ },
+ "terraform-provider-descope": {
+  "budgets": {
+   "call": 60,
+   "index": 600,
+   "update": 60
+  },
+  "load_after": [
+   5.44140625,
+   6.4033203125,
+   6.0419921875
+  ],
+  "load_before": [
+   10.61865234375,
+   6.02978515625,
+   5.90869140625
+  ],
+  "machine": {
+   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+   "memory_gb": 62,
+   "os": "Linux 6.8.0-149-generic",
+   "threads": 22
+  },
+  "measured_at": "2026-12-12T23:26:44+00:00",
+  "quiet": {
+   "load_at_start": [
+    0.25439453125,
+    3.3134765625,
+    5.11376953125
+   ],
+   "max_load": 3.0,
+   "quiet": true,
+   "quiet_seconds": 180,
+   "waited_seconds": 200
+  },
+  "rounds": 2,
+  "tools": {
+   "ck": null,
+   "codanna": null,
+   "codecite-def": null,
+   "codecite-search": null,
+   "codegraph-explore": null,
+   "codegraph-query": null,
+   "git-grep-l": null,
+   "probe": null,
+   "rg-l": null,
+   "semble": null,
+   "zoekt": null
+  }
+ }
+}

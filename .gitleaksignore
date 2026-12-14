@@ -27,3 +27,5 @@ cff20c0aaffaebc66b85dab75a63a4c2bbb0fa10:experiments/graph-reuse/corpora.toml:so
 00006ac0bf34b8404d54b83122d7dc992b91bde9:experiments/cold-cache-search/results/index-metadata-base.json:generic-api-key:13
 840428d3894d30de040c27b426aec696b18fb5eb:experiments/cold-cache-search/results/index-metadata-branch.json:generic-api-key:7
 840428d3894d30de040c27b426aec696b18fb5eb:experiments/cold-cache-search/results/index-metadata-branch.json:generic-api-key:13
+# Keycloak's pinned commit SHA in the deltas harness's PINS, keyed by the corpus name keycloak.
+d43e16fa7e274029e122841310d6f8d2cdc55d76:experiments/deltas/src/deltas/cli.py:generic-api-key:22

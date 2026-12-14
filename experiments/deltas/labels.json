@@ -1,0 +1,2706 @@
+{
+ "blind-peer-review": {
+  "deltas": [
+   {
+    "commit": "46edc596e2c9c5eee0989239be172044e7719efc",
+    "commits": 6,
+    "files_changed": 21,
+    "id": "blind-peer-review/c1",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "scripts/models-config.mjs"
+      ],
+      "id": "blind-peer-review/c1/added/complianceFloorGap",
+      "kind": "added",
+      "stale": [],
+      "symbol": "complianceFloorGap"
+     },
+     {
+      "answers": [
+       "scripts/lens-identity.test.mjs"
+      ],
+      "id": "blind-peer-review/c1/added/emissions",
+      "kind": "added",
+      "stale": [],
+      "symbol": "emissions"
+     },
+     {
+      "answers": [
+       "scripts/models-config.mjs"
+      ],
+      "id": "blind-peer-review/c1/added/floorModelIds",
+      "kind": "added",
+      "stale": [],
+      "symbol": "floorModelIds"
+     },
+     {
+      "answers": [
+       "scripts/parse-and-post.cjs"
+      ],
+      "id": "blind-peer-review/c1/added/makeLensMatcher",
+      "kind": "added",
+      "stale": [],
+      "symbol": "makeLensMatcher"
+     }
+    ],
+    "subject": "fix: a dropped compliance floor fails the step, and lens identity is now tested (#88)"
+   },
+   {
+    "commit": "c2980718714fee8be4807115d29467b3085dde72",
+    "commits": 1,
+    "files_changed": 9,
+    "id": "blind-peer-review/c2",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "scripts/head-sha.test.mjs"
+      ],
+      "id": "blind-peer-review/c2/added/githubStub",
+      "kind": "added",
+      "stale": [],
+      "symbol": "githubStub"
+     }
+    ],
+    "subject": "fix: resolve the PR head SHA so the dispatch path can actually run (#85)"
+   },
+   {
+    "commit": "14c6f39995d1b79b1694b81e2195c4eca3cbd114",
+    "commits": 3,
+    "files_changed": 17,
+    "id": "blind-peer-review/c3",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "evals/lib/codex-provider.mjs"
+      ],
+      "id": "blind-peer-review/c3/added/_resetAvailability",
+      "kind": "added",
+      "stale": [],
+      "symbol": "_resetAvailability"
+     },
+     {
+      "answers": [
+       "evals/lib/codex-provider.mjs"
+      ],
+      "id": "blind-peer-review/c3/added/codexAvailable",
+      "kind": "added",
+      "stale": [],
+      "symbol": "codexAvailable"
+     },
+     {
+      "answers": [
+       "evals/lib/codex-provider.mjs"
+      ],
+      "id": "blind-peer-review/c3/added/codexChat",
+      "kind": "added",
+      "stale": [],
+      "symbol": "codexChat"
+     },
+     {
+      "answers": [
+       "evals/lib/codex-provider.test.mjs"
+      ],
+      "id": "blind-peer-review/c3/added/fakeOk",
+      "kind": "added",
+      "stale": [],
+      "symbol": "fakeOk"
+     }
+    ],
+    "subject": "feat(evals): run them locally for free, and stop shipping a ceiling we measured as too low (#93)"
+   },
+   {
+    "commit": "135aef7623af29a078fc56a155df9a6185c82094",
+    "commits": 2,
+    "files_changed": 11,
+    "id": "blind-peer-review/c4",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "scripts/dispatch-codex.mjs"
+      ],
+      "id": "blind-peer-review/c4/added/chooseLenses",
+      "kind": "added",
+      "stale": [],
+      "symbol": "chooseLenses"
+     },
+     {
+      "answers": [
+       "scripts/dispatch-codex.mjs"
+      ],
+      "id": "blind-peer-review/c4/added/resolvePersona",
+      "kind": "added",
+      "stale": [],
+      "symbol": "resolvePersona"
+     }
+    ],
+    "subject": "feat(plugin): dispatch the lenses to codex, one process per lens (#92)"
+   },
+   {
+    "commit": "95b2e9c3a8fd73b22e68aec460e7f761352083ef",
+    "commits": 3,
+    "files_changed": 10,
+    "id": "blind-peer-review/c5",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "evals/contract.test.mjs"
+      ],
+      "id": "blind-peer-review/c5/added/jobsOf",
+      "kind": "added",
+      "stale": [],
+      "symbol": "jobsOf"
+     }
+    ],
+    "subject": "fix(ci): the release auto-merge failed because gh had no repo, not a race (#98)"
+   },
+   {
+    "commit": "0af438dd32ce0e15c9260b055382e57f1c052ede",
+    "commits": 5,
+    "files_changed": 25,
+    "id": "blind-peer-review/c6",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "evals/lib/provider-check.test.mjs"
+      ],
+      "id": "blind-peer-review/c6/added/errorResponse",
+      "kind": "added",
+      "stale": [],
+      "symbol": "errorResponse"
+     },
+     {
+      "answers": [
+       "scripts/provider-check.mjs"
+      ],
+      "id": "blind-peer-review/c6/added/errorVerdict",
+      "kind": "added",
+      "stale": [],
+      "symbol": "errorVerdict"
+     },
+     {
+      "answers": [
+       "scripts/provider-check.mjs"
+      ],
+      "id": "blind-peer-review/c6/added/requestBudget",
+      "kind": "added",
+      "stale": [],
+      "symbol": "requestBudget"
+     }
+    ],
+    "subject": "fix: preflight the lens budget and distinguish provider limits (#107)"
+   },
+   {
+    "edit": {
+     "before_last_brace": false,
+     "op": "add",
+     "path": "scripts/compose-prompt.cjs",
+     "symbol": "reconcileLedgerWatermark",
+     "text": "\n/** Added by the deltas benchmark. */\nexport function reconcileLedgerWatermark(value) {\n  return value;\n}\n"
+    },
+    "id": "blind-peer-review/e1-add",
+    "kind": "edit",
+    "questions": [
+     {
+      "answers": [
+       "scripts/compose-prompt.cjs"
+      ],
+      "id": "blind-peer-review/e1/added/reconcileLedgerWatermark",
+      "kind": "added",
+      "stale": [],
+      "symbol": "reconcileLedgerWatermark"
+     }
+    ]
+   },
+   {
+    "edit": {
+     "new": "classifyStatusRenamed",
+     "old": "classifyStatus",
+     "op": "rename",
+     "paths": [
+      "evals/contract.test.mjs",
+      "evals/lib/provider-check.test.mjs",
+      "scripts/provider-check.mjs"
+     ]
+    },
+    "id": "blind-peer-review/e2-rename",
+    "kind": "edit",
+    "questions": [
+     {
+      "answers": [
+       "scripts/provider-check.mjs"
+      ],
+      "id": "blind-peer-review/e2/added/classifyStatusRenamed",
+      "kind": "added",
+      "stale": [],
+      "symbol": "classifyStatusRenamed"
+     },
+     {
+      "answers": [],
+      "id": "blind-peer-review/e2/removed/classifyStatus",
+      "kind": "removed",
+      "stale": [],
+      "symbol": "classifyStatus"
+     }
+    ]
+   },
+   {
+    "edit": {
+     "op": "delete",
+     "path": "evals/collect.mjs"
+    },
+    "id": "blind-peer-review/e3-delete",
+    "kind": "edit",
+    "questions": [
+     {
+      "answers": [],
+      "id": "blind-peer-review/e3/removed/summarise",
+      "kind": "removed",
+      "stale": [
+       "evals/collect.mjs"
+      ],
+      "symbol": "summarise"
+     }
+    ]
+   },
+   {
+    "edit": {
+     "op": "move",
+     "path": "evals/lib/pi-diff.mjs",
+     "to": "evals/lib/moved_pi-diff.mjs"
+    },
+    "id": "blind-peer-review/e4-move",
+    "kind": "edit",
+    "questions": [
+     {
+      "answers": [
+       "evals/lib/moved_pi-diff.mjs"
+      ],
+      "id": "blind-peer-review/e4/moved/byteMarker",
+      "kind": "moved",
+      "stale": [
+       "evals/lib/pi-diff.mjs"
+      ],
+      "symbol": "byteMarker"
+     },
+     {
+      "answers": [
+       "evals/lib/moved_pi-diff.mjs"
+      ],
+      "id": "blind-peer-review/e4/moved/lineMarker",
+      "kind": "moved",
+      "stale": [
+       "evals/lib/pi-diff.mjs"
+      ],
+      "symbol": "lineMarker"
+     },
+     {
+      "answers": [
+       "evals/lib/moved_pi-diff.mjs"
+      ],
+      "id": "blind-peer-review/e4/moved/renderGetPrDiff",
+      "kind": "moved",
+      "stale": [
+       "evals/lib/pi-diff.mjs"
+      ],
+      "symbol": "renderGetPrDiff"
+     },
+     {
+      "answers": [
+       "evals/lib/moved_pi-diff.mjs"
+      ],
+      "id": "blind-peer-review/e4/moved/truncateDiffByBytes",
+      "kind": "moved",
+      "stale": [
+       "evals/lib/pi-diff.mjs"
+      ],
+      "symbol": "truncateDiffByBytes"
+     }
+    ]
+   }
+  ],
+  "pin": "39e9e62aacec63b9df3416cb355ca40408a31dce",
+  "tip": "a1222e722c479cf36bf24bc746c8b3d99499d798"
+ },
+ "codecite": {
+  "deltas": [
+   {
+    "commit": "a0f888e63d146674b3f82a999c65b921459ac811",
+    "commits": 1,
+    "files_changed": 59,
+    "id": "codecite/c1",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "evals/inspect/task.py"
+      ],
+      "id": "codecite/c1/added/fastapi_middleware",
+      "kind": "added",
+      "stale": [],
+      "symbol": "fastapi_middleware"
+     },
+     {
+      "answers": [
+       "evals/inspect/task.py"
+      ],
+      "id": "codecite/c1/added/hidden_tests_and_checks",
+      "kind": "added",
+      "stale": [],
+      "symbol": "hidden_tests_and_checks"
+     },
+     {
+      "answers": [
+       "evals/inspect/task.py"
+      ],
+      "id": "codecite/c1/added/last_turn_error",
+      "kind": "added",
+      "stale": [],
+      "symbol": "last_turn_error"
+     },
+     {
+      "answers": [
+       "evals/inspect/report.py"
+      ],
+      "id": "codecite/c1/added/median_ratio",
+      "kind": "added",
+      "stale": [],
+      "symbol": "median_ratio"
+     },
+     {
+      "answers": [],
+      "id": "codecite/c1/removed/commandNeeds",
+      "kind": "removed",
+      "stale": [
+       "evals/lib/sandbox.mjs"
+      ],
+      "symbol": "commandNeeds"
+     },
+     {
+      "answers": [],
+      "id": "codecite/c1/removed/fetchesOutside",
+      "kind": "removed",
+      "stale": [
+       "evals/lib/taint.mjs"
+      ],
+      "symbol": "fetchesOutside"
+     },
+     {
+      "answers": [],
+      "id": "codecite/c1/removed/findBwrap",
+      "kind": "removed",
+      "stale": [
+       "evals/lib/call.mjs",
+       "evals/lib/neutral.test.mjs",
+       "evals/lib/sandbox.mjs",
+       "evals/lib/sandbox.test.mjs",
+       "evals/lib/score.mjs",
+       "evals/lib/score.test.mjs",
+       "evals/lib/workspace.mjs"
+      ],
+      "symbol": "findBwrap"
+     },
+     {
+      "answers": [],
+      "id": "codecite/c1/removed/validatePlan",
+      "kind": "removed",
+      "stale": [
+       "evals/lib/plan.mjs"
+      ],
+      "symbol": "validatePlan"
+     }
+    ],
+    "subject": "feat(evals): run the A/B eval on Inspect AI and remove the hand-rolled harness (#113)"
+   },
+   {
+    "commit": "f46a027c3bd64b381365811d72e27fe252cb9837",
+    "commits": 5,
+    "files_changed": 19,
+    "id": "codecite/c2",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "evals/retrieval/embeddings-spike/models.py"
+      ],
+      "id": "codecite/c2/added/_git_blob_id",
+      "kind": "added",
+      "stale": [],
+      "symbol": "_git_blob_id"
+     },
+     {
+      "answers": [
+       "evals/retrieval/embeddings-spike/models.py"
+      ],
+      "id": "codecite/c2/added/_sha256",
+      "kind": "added",
+      "stale": [],
+      "symbol": "_sha256"
+     },
+     {
+      "answers": [
+       "evals/retrieval/embeddings-spike/bench.py"
+      ],
+      "id": "codecite/c2/added/parse_cite",
+      "kind": "added",
+      "stale": [],
+      "symbol": "parse_cite"
+     },
+     {
+      "answers": [
+       "evals/retrieval/embeddings-spike/fusion.py"
+      ],
+      "id": "codecite/c2/added/refill",
+      "kind": "added",
+      "stale": [],
+      "symbol": "refill"
+     }
+    ],
+    "subject": "chore(evals): add the embeddings spike with pinned models and its results (#112)"
+   },
+   {
+    "commit": "921b454bf261b9028cf39b86385c58597f691b7d",
+    "commits": 1,
+    "files_changed": 61,
+    "id": "codecite/c3",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "experiments/spec-retrieval/options.py"
+      ],
+      "id": "codecite/c3/added/keep_first",
+      "kind": "added",
+      "stale": [],
+      "symbol": "keep_first"
+     },
+     {
+      "answers": [
+       "experiments/spec-retrieval/sparse.py"
+      ],
+      "id": "codecite/c3/added/postings",
+      "kind": "added",
+      "stale": [],
+      "symbol": "postings"
+     },
+     {
+      "answers": [
+       "experiments/spec-retrieval/models.py"
+      ],
+      "id": "codecite/c3/moved/_source",
+      "kind": "moved",
+      "stale": [
+       "evals/retrieval/embeddings-spike/models.py"
+      ],
+      "symbol": "_source"
+     },
+     {
+      "answers": [
+       "experiments/spec-retrieval/bench.py"
+      ],
+      "id": "codecite/c3/moved/cached",
+      "kind": "moved",
+      "stale": [
+       "evals/retrieval/embeddings-spike/bench.py"
+      ],
+      "symbol": "cached"
+     },
+     {
+      "answers": [
+       "experiments/spec-retrieval/bench.py"
+      ],
+      "id": "codecite/c3/moved/header",
+      "kind": "moved",
+      "stale": [
+       "evals/retrieval/embeddings-spike/bench.py"
+      ],
+      "symbol": "header"
+     },
+     {
+      "answers": [
+       "experiments/spec-retrieval/fusion.py"
+      ],
+      "id": "codecite/c3/moved/refill",
+      "kind": "moved",
+      "stale": [
+       "evals/retrieval/embeddings-spike/fusion.py"
+      ],
+      "symbol": "refill"
+     }
+    ],
+    "subject": "docs: design hybrid retrieval for spec corpora (#116)"
+   },
+   {
+    "commit": "ff24dbd5695298de4b375d855233fd74aa1d76a8",
+    "commits": 5,
+    "files_changed": 28,
+    "id": "codecite/c4",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "crates/codecite/tests/read.rs"
+      ],
+      "id": "codecite/c4/added/a_cut_falls_on_a_character_boundary",
+      "kind": "added",
+      "stale": [],
+      "symbol": "a_cut_falls_on_a_character_boundary"
+     },
+     {
+      "answers": [
+       "crates/codecite/tests/mcp.rs"
+      ],
+      "id": "codecite/c4/added/call_matches_cli",
+      "kind": "added",
+      "stale": [],
+      "symbol": "call_matches_cli"
+     },
+     {
+      "answers": [
+       "crates/codecite/tests/read.rs"
+      ],
+      "id": "codecite/c4/added/mebibyte_line",
+      "kind": "added",
+      "stale": [],
+      "symbol": "mebibyte_line"
+     },
+     {
+      "answers": [
+       "crates/codecite-core/src/store/read.rs"
+      ],
+      "id": "codecite/c4/added/the_byte_budget_caps_a_long_line_on_a_character_boundary",
+      "kind": "added",
+      "stale": [],
+      "symbol": "the_byte_budget_caps_a_long_line_on_a_character_boundary"
+     }
+    ],
+    "subject": "fix(mcp): cap result size in bytes, not only lines (#132)"
+   },
+   {
+    "commit": "5312846495435f8f990f47e86c21b2a5a5a318ca",
+    "commits": 1,
+    "files_changed": 15,
+    "id": "codecite/c5",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "evals/tests/test_task.py"
+      ],
+      "id": "codecite/c5/added/Sandbox",
+      "kind": "added",
+      "stale": [],
+      "symbol": "Sandbox"
+     },
+     {
+      "answers": [
+       "evals/tests/test_config.py"
+      ],
+      "id": "codecite/c5/added/test_a_missing_task_says_where_it_looked",
+      "kind": "added",
+      "stale": [],
+      "symbol": "test_a_missing_task_says_where_it_looked"
+     },
+     {
+      "answers": [
+       "evals/tests/test_report.py"
+      ],
+      "id": "codecite/c5/added/test_columns_and_list_add_up_to_the_failures",
+      "kind": "added",
+      "stale": [],
+      "symbol": "test_columns_and_list_add_up_to_the_failures"
+     },
+     {
+      "answers": [
+       "evals/tests/test_config.py"
+      ],
+      "id": "codecite/c5/added/test_task_dir_is_under_the_evals_dir",
+      "kind": "added",
+      "stale": [],
+      "symbol": "test_task_dir_is_under_the_evals_dir"
+     },
+     {
+      "answers": [
+       "evals/src/codecite_evals/task.py"
+      ],
+      "id": "codecite/c5/moved/arm_to_store",
+      "kind": "moved",
+      "stale": [
+       "evals/inspect/task.py"
+      ],
+      "symbol": "arm_to_store"
+     },
+     {
+      "answers": [
+       "evals/src/codecite_evals/task.py"
+      ],
+      "id": "codecite/c5/moved/hidden_tests_and_checks",
+      "kind": "moved",
+      "stale": [
+       "evals/inspect/task.py"
+      ],
+      "symbol": "hidden_tests_and_checks"
+     },
+     {
+      "answers": [
+       "evals/src/codecite_evals/report.py"
+      ],
+      "id": "codecite/c5/moved/median_ratio",
+      "kind": "moved",
+      "stale": [
+       "evals/inspect/report.py"
+      ],
+      "symbol": "median_ratio"
+     },
+     {
+      "answers": [
+       "evals/src/codecite_evals/task.py"
+      ],
+      "id": "codecite/c5/moved/prompt",
+      "kind": "moved",
+      "stale": [
+       "evals/inspect/task.py"
+      ],
+      "symbol": "prompt"
+     }
+    ],
+    "subject": "fix(evals): label sandbox failures apart from agent timeouts (#131)"
+   },
+   {
+    "commit": "652c192f4dac28bf1ae0016537e589b2b9e16659",
+    "commits": 1,
+    "files_changed": 20,
+    "id": "codecite/c6",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "evals/src/codecite_evals/task.py"
+      ],
+      "id": "codecite/c6/added/client_auth_uri",
+      "kind": "added",
+      "stale": [],
+      "symbol": "client_auth_uri"
+     },
+     {
+      "answers": [
+       "evals/tasks/client-auth-uri/checks.py"
+      ],
+      "id": "codecite/c6/added/comment_blocks",
+      "kind": "added",
+      "stale": [],
+      "symbol": "comment_blocks"
+     },
+     {
+      "answers": [
+       "evals/tasks/client-auth-uri/project/app/main.py"
+      ],
+      "id": "codecite/c6/added/param",
+      "kind": "added",
+      "stale": [],
+      "symbol": "param"
+     },
+     {
+      "answers": [
+       "evals/tasks/client-auth-uri/hidden/test_hidden.py"
+      ],
+      "id": "codecite/c6/added/test_unknown_client_rejected",
+      "kind": "added",
+      "stale": [],
+      "symbol": "test_unknown_client_rejected"
+     }
+    ],
+    "subject": "feat(evals): add a task that fixes client authentication to RFC 6749 and cites the section (#134)"
+   },
+   {
+    "edit": {
+     "before_last_brace": false,
+     "op": "add",
+     "path": "crates/codecite-mcp/src/server.rs",
+     "symbol": "reconcile_ledger_watermark",
+     "text": "\n/// Added by the deltas benchmark.\npub fn reconcile_ledger_watermark(value: u32) -> u32 {\n    value\n}\n"
+    },
+    "id": "codecite/e1-add",
+    "kind": "edit",
+    "questions": [
+     {
+      "answers": [
+       "crates/codecite-mcp/src/server.rs"
+      ],
+      "id": "codecite/e1/added/reconcile_ledger_watermark",
+      "kind": "added",
+      "stale": [],
+      "symbol": "reconcile_ledger_watermark"
+     }
+    ]
+   },
+   {
+    "edit": {
+     "new": "ErrorCheckRenamed",
+     "old": "ErrorCheck",
+     "op": "rename",
+     "paths": [
+      "crates/codecite-core/src/citation/written.rs"
+     ]
+    },
+    "id": "codecite/e2-rename",
+    "kind": "edit",
+    "questions": [
+     {
+      "answers": [
+       "crates/codecite-core/src/citation/written.rs"
+      ],
+      "id": "codecite/e2/added/ErrorCheckRenamed",
+      "kind": "added",
+      "stale": [],
+      "symbol": "ErrorCheckRenamed"
+     },
+     {
+      "answers": [],
+      "id": "codecite/e2/removed/ErrorCheck",
+      "kind": "removed",
+      "stale": [],
+      "symbol": "ErrorCheck"
+     }
+    ]
+   },
+   {
+    "edit": {
+     "op": "delete",
+     "path": "crates/codecite-index/src/walk.rs"
+    },
+    "id": "codecite/e3-delete",
+    "kind": "edit",
+    "questions": [
+     {
+      "answers": [],
+      "id": "codecite/e3/removed/check_ancestors",
+      "kind": "removed",
+      "stale": [
+       "crates/codecite-index/src/walk.rs"
+      ],
+      "symbol": "check_ancestors"
+     },
+     {
+      "answers": [],
+      "id": "codecite/e3/removed/mark_dirty",
+      "kind": "removed",
+      "stale": [
+       "crates/codecite-index/src/walk.rs"
+      ],
+      "symbol": "mark_dirty"
+     },
+     {
+      "answers": [],
+      "id": "codecite/e3/removed/walk_marks_staged_and_reverted_files_dirty",
+      "kind": "removed",
+      "stale": [
+       "crates/codecite-index/src/walk.rs"
+      ],
+      "symbol": "walk_marks_staged_and_reverted_files_dirty"
+     },
+     {
+      "answers": [],
+      "id": "codecite/e3/removed/walk_never_runs_commands_from_the_repository_config",
+      "kind": "removed",
+      "stale": [
+       "crates/codecite-index/src/walk.rs"
+      ],
+      "symbol": "walk_never_runs_commands_from_the_repository_config"
+     }
+    ]
+   },
+   {
+    "edit": {
+     "op": "move",
+     "path": "crates/codecite-core/src/store/corpora.rs",
+     "to": "crates/codecite-core/src/store/moved_corpora.rs"
+    },
+    "id": "codecite/e4-move",
+    "kind": "edit",
+    "questions": [
+     {
+      "answers": [
+       "crates/codecite-core/src/store/moved_corpora.rs"
+      ],
+      "id": "codecite/e4/moved/Corpora",
+      "kind": "moved",
+      "stale": [
+       "crates/codecite-core/src/store/corpora.rs"
+      ],
+      "symbol": "Corpora"
+     },
+     {
+      "answers": [
+       "crates/codecite-core/src/store/moved_corpora.rs"
+      ],
+      "id": "codecite/e4/moved/CorpusInfo",
+      "kind": "moved",
+      "stale": [
+       "crates/codecite-core/src/store/corpora.rs"
+      ],
+      "symbol": "CorpusInfo"
+     },
+     {
+      "answers": [
+       "crates/codecite-core/src/store/moved_corpora.rs"
+      ],
+      "id": "codecite/e4/moved/a_corpus_that_cant_be_read_has_an_error_and_no_freshness",
+      "kind": "moved",
+      "stale": [
+       "crates/codecite-core/src/store/corpora.rs"
+      ],
+      "symbol": "a_corpus_that_cant_be_read_has_an_error_and_no_freshness"
+     },
+     {
+      "answers": [
+       "crates/codecite-core/src/store/moved_corpora.rs"
+      ],
+      "id": "codecite/e4/moved/source_count",
+      "kind": "moved",
+      "stale": [
+       "crates/codecite-core/src/store/corpora.rs"
+      ],
+      "symbol": "source_count"
+     }
+    ]
+   }
+  ],
+  "pin": "f7209b41a00bdb8e93ff280c10609278631c8624",
+  "tip": "cc6f41218844a3b42b0c5fa2954ee05c652d346e"
+ },
+ "identity-model": {
+  "deltas": [
+   {
+    "commit": "6f7d34081801e3251bf2ada9268704343e2b499f",
+    "commits": 1,
+    "files_changed": 2,
+    "id": "identity-model/c1",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "go/pkg/dpop/dpop_test.go"
+      ],
+      "id": "identity-model/c1/added/TestVerifyProof_RejectsPrivateEmbeddedJWK",
+      "kind": "added",
+      "stale": [],
+      "symbol": "TestVerifyProof_RejectsPrivateEmbeddedJWK"
+     },
+     {
+      "answers": [
+       "go/pkg/dpop/verify.go"
+      ],
+      "id": "identity-model/c1/added/asymmetricProofWithPrivateJWK",
+      "kind": "added",
+      "stale": [],
+      "symbol": "asymmetricProofWithPrivateJWK"
+     }
+    ],
+    "subject": "fix(go): report a private embedded jwk in a DPoP proof against jwk, not alg (#818)"
+   },
+   {
+    "commit": "28343afcfe346b8b04ac408aeb05243f90c1e7b3",
+    "commits": 1,
+    "files_changed": 11,
+    "id": "identity-model/c2",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "infra/node-oidc-provider/vectors.test.js"
+      ],
+      "id": "identity-model/c2/added/beginRequest",
+      "kind": "added",
+      "stale": [],
+      "symbol": "beginRequest"
+     },
+     {
+      "answers": [
+       "infra/node-oidc-provider/vectors.js"
+      ],
+      "id": "identity-model/c2/added/checkRequest",
+      "kind": "added",
+      "stale": [],
+      "symbol": "checkRequest"
+     },
+     {
+      "answers": [
+       "infra/node-oidc-provider/vectors.test.js"
+      ],
+      "id": "identity-model/c2/added/finishRequest",
+      "kind": "added",
+      "stale": [],
+      "symbol": "finishRequest"
+     },
+     {
+      "answers": [
+       "infra/node-oidc-provider/vectors.js"
+      ],
+      "id": "identity-model/c2/added/vectorRoutes",
+      "kind": "added",
+      "stale": [],
+      "symbol": "vectorRoutes"
+     }
+    ],
+    "subject": "test(infra): serve spec HTTP vectors from the node-oidc fixture (#814)"
+   },
+   {
+    "commit": "b48619043368ced717ffff8dd92bb5fca430152a",
+    "commits": 1,
+    "files_changed": 9,
+    "id": "identity-model/c3",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "py/src/tests/spec_vectors/test_spec_http_vectors.py"
+      ],
+      "id": "identity-model/c3/added/_is_http",
+      "kind": "added",
+      "stale": [],
+      "symbol": "_is_http"
+     },
+     {
+      "answers": [
+       "py/src/tests/spec_vectors/test_spec_http_vectors.py"
+      ],
+      "id": "identity-model/c3/added/_revocation_call",
+      "kind": "added",
+      "stale": [],
+      "symbol": "_revocation_call"
+     },
+     {
+      "answers": [
+       "py/src/tests/spec_vectors/test_spec_http_vectors.py"
+      ],
+      "id": "identity-model/c3/added/_userinfo_call",
+      "kind": "added",
+      "stale": [],
+      "symbol": "_userinfo_call"
+     },
+     {
+      "answers": [
+       "py/src/tests/spec_vectors/test_spec_http_vectors.py"
+      ],
+      "id": "identity-model/c3/added/_vector_op",
+      "kind": "added",
+      "stale": [],
+      "symbol": "_vector_op"
+     },
+     {
+      "answers": [],
+      "id": "identity-model/c3/removed/_endpoint",
+      "kind": "removed",
+      "stale": [
+       "py/src/tests/unit/test_spec_revocation_conformance.py"
+      ],
+      "symbol": "_endpoint"
+     },
+     {
+      "answers": [],
+      "id": "identity-model/c3/removed/_run_steps",
+      "kind": "removed",
+      "stale": [
+       "py/src/tests/unit/test_spec_jwks_conformance.py"
+      ],
+      "symbol": "_run_steps"
+     },
+     {
+      "answers": [],
+      "id": "identity-model/c3/removed/test_revocation_vector",
+      "kind": "removed",
+      "stale": [
+       "py/src/tests/unit/test_spec_revocation_conformance.py"
+      ],
+      "symbol": "test_revocation_vector"
+     },
+     {
+      "answers": [],
+      "id": "identity-model/c3/removed/test_userinfo_vector",
+      "kind": "removed",
+      "stale": [
+       "py/src/tests/unit/test_spec_userinfo_conformance.py"
+      ],
+      "symbol": "test_userinfo_vector"
+     }
+    ],
+    "subject": "test(spec): one Python runner for HTTP vectors, served by the node-oidc fixture (#815)"
+   },
+   {
+    "commit": "db26e5fd18a52c45e2f362e0713ed3e6de21ce72",
+    "commits": 1,
+    "files_changed": 5,
+    "id": "identity-model/c4",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "go/internal/conformance/httpvector_test.go"
+      ],
+      "id": "identity-model/c4/added/checkRequests",
+      "kind": "added",
+      "stale": [],
+      "symbol": "checkRequests"
+     },
+     {
+      "answers": [
+       "go/internal/conformance/httpvector_test.go"
+      ],
+      "id": "identity-model/c4/added/httpAdapter",
+      "kind": "added",
+      "stale": [],
+      "symbol": "httpAdapter"
+     },
+     {
+      "answers": [
+       "go/internal/conformance/httpvector_test.go"
+      ],
+      "id": "identity-model/c4/added/loadHTTPCases",
+      "kind": "added",
+      "stale": [],
+      "symbol": "loadHTTPCases"
+     },
+     {
+      "answers": [
+       "go/internal/conformance/httpvector_test.go"
+      ],
+      "id": "identity-model/c4/added/randomToken",
+      "kind": "added",
+      "stale": [],
+      "symbol": "randomToken"
+     },
+     {
+      "answers": [],
+      "id": "identity-model/c4/removed/HTTPCapability",
+      "kind": "removed",
+      "stale": [],
+      "symbol": "HTTPCapability"
+     },
+     {
+      "answers": [],
+      "id": "identity-model/c4/removed/HTTPCase",
+      "kind": "removed",
+      "stale": [],
+      "symbol": "HTTPCase"
+     },
+     {
+      "answers": [],
+      "id": "identity-model/c4/removed/TestUserInfoConformance",
+      "kind": "removed",
+      "stale": [],
+      "symbol": "TestUserInfoConformance"
+     },
+     {
+      "answers": [],
+      "id": "identity-model/c4/removed/assertCalls",
+      "kind": "removed",
+      "stale": [],
+      "symbol": "assertCalls"
+     }
+    ],
+    "subject": "test(spec): one Go runner for HTTP vectors, served by the node-oidc fixture (#816)"
+   },
+   {
+    "commit": "db45a45cf27569afb531f171302f47a392932044",
+    "commits": 1,
+    "files_changed": 5,
+    "id": "identity-model/c5",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "rust/tests/spec_http_vectors.rs"
+      ],
+      "id": "identity-model/c5/added/fixture_client",
+      "kind": "added",
+      "stale": [],
+      "symbol": "fixture_client"
+     },
+     {
+      "answers": [
+       "rust/tests/spec_http_vectors.rs"
+      ],
+      "id": "identity-model/c5/added/jwks_call",
+      "kind": "added",
+      "stale": [],
+      "symbol": "jwks_call"
+     },
+     {
+      "answers": [
+       "rust/tests/spec_http_vectors.rs"
+      ],
+      "id": "identity-model/c5/added/revocation_expect",
+      "kind": "added",
+      "stale": [],
+      "symbol": "revocation_expect"
+     },
+     {
+      "answers": [
+       "rust/tests/spec_http_vectors.rs"
+      ],
+      "id": "identity-model/c5/added/userinfo_call",
+      "kind": "added",
+      "stale": [],
+      "symbol": "userinfo_call"
+     },
+     {
+      "answers": [],
+      "id": "identity-model/c5/removed/HttpResponse",
+      "kind": "removed",
+      "stale": [
+       "rust/tests/spec_conformance_jwks.rs",
+       "rust/tests/spec_conformance_revocation.rs",
+       "rust/tests/spec_conformance_userinfo.rs"
+      ],
+      "symbol": "HttpResponse"
+     },
+     {
+      "answers": [],
+      "id": "identity-model/c5/removed/assert_request",
+      "kind": "removed",
+      "stale": [
+       "rust/tests/spec_conformance_revocation.rs",
+       "rust/tests/spec_conformance_userinfo.rs"
+      ],
+      "symbol": "assert_request"
+     },
+     {
+      "answers": [],
+      "id": "identity-model/c5/removed/run_steps",
+      "kind": "removed",
+      "stale": [
+       "rust/tests/spec_conformance_jwks.rs"
+      ],
+      "symbol": "run_steps"
+     },
+     {
+      "answers": [],
+      "id": "identity-model/c5/removed/spec_revocation_conformance",
+      "kind": "removed",
+      "stale": [
+       "rust/tests/spec_conformance_revocation.rs"
+      ],
+      "symbol": "spec_revocation_conformance"
+     }
+    ],
+    "subject": "test(spec): one Rust runner for HTTP vectors, served by the node-oidc fixture (#817)"
+   },
+   {
+    "commit": "53585bde83e6766f64e3e551ea56763c92d9e7dd",
+    "commits": 9,
+    "files_changed": 6,
+    "id": "identity-model/c6",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "tools/tests/test_release_tooling_pins.py"
+      ],
+      "id": "identity-model/c6/added/_is_shell_expanded",
+      "kind": "added",
+      "stale": [],
+      "symbol": "_is_shell_expanded"
+     },
+     {
+      "answers": [
+       "tools/tests/test_release_tooling_pins.py"
+      ],
+      "id": "identity-model/c6/added/test_a_matching_bound_is_not_drift",
+      "kind": "added",
+      "stale": [],
+      "symbol": "test_a_matching_bound_is_not_drift"
+     },
+     {
+      "answers": [
+       "tools/tests/test_release_tooling_pins.py"
+      ],
+      "id": "identity-model/c6/added/test_a_mention_is_accounted_for_under_every_spelling",
+      "kind": "added",
+      "stale": [],
+      "symbol": "test_a_mention_is_accounted_for_under_every_spelling"
+     },
+     {
+      "answers": [
+       "tools/tests/test_release_tooling_pins.py"
+      ],
+      "id": "identity-model/c6/added/test_every_gitpython_comment_matches_the_makefile",
+      "kind": "added",
+      "stale": [],
+      "symbol": "test_every_gitpython_comment_matches_the_makefile"
+     },
+     {
+      "answers": [],
+      "id": "identity-model/c6/removed/TestTheRunBlockReader",
+      "kind": "removed",
+      "stale": [],
+      "symbol": "TestTheRunBlockReader"
+     },
+     {
+      "answers": [],
+      "id": "identity-model/c6/removed/_specifier",
+      "kind": "removed",
+      "stale": [],
+      "symbol": "_specifier"
+     },
+     {
+      "answers": [],
+      "id": "identity-model/c6/removed/test_a_commented_line_is_not_a_command",
+      "kind": "removed",
+      "stale": [],
+      "symbol": "test_a_commented_line_is_not_a_command"
+     },
+     {
+      "answers": [],
+      "id": "identity-model/c6/removed/test_every_psr_invocation_is_accounted_for",
+      "kind": "removed",
+      "stale": [],
+      "symbol": "test_every_psr_invocation_is_accounted_for"
+     }
+    ],
+    "subject": "test(tools): read the release commands instead of scanning their text (#736)"
+   },
+   {
+    "edit": {
+     "before_last_brace": false,
+     "op": "add",
+     "path": "py/examples/http_client_di_example.py",
+     "symbol": "reconcile_ledger_watermark",
+     "text": "\n\ndef reconcile_ledger_watermark(value):\n    \"\"\"Added by the deltas benchmark.\"\"\"\n    return value\n"
+    },
+    "id": "identity-model/e1-add",
+    "kind": "edit",
+    "questions": [
+     {
+      "answers": [
+       "py/examples/http_client_di_example.py"
+      ],
+      "id": "identity-model/e1/added/reconcile_ledger_watermark",
+      "kind": "added",
+      "stale": [],
+      "symbol": "reconcile_ledger_watermark"
+     }
+    ]
+   },
+   {
+    "edit": {
+     "new": "_get_ssl_verify_renamed",
+     "old": "_get_ssl_verify",
+     "op": "rename",
+     "paths": [
+      "py/examples/fastapi/test_integration.py"
+     ]
+    },
+    "id": "identity-model/e2-rename",
+    "kind": "edit",
+    "questions": [
+     {
+      "answers": [
+       "py/examples/fastapi/test_integration.py"
+      ],
+      "id": "identity-model/e2/added/_get_ssl_verify_renamed",
+      "kind": "added",
+      "stale": [],
+      "symbol": "_get_ssl_verify_renamed"
+     },
+     {
+      "answers": [],
+      "id": "identity-model/e2/removed/_get_ssl_verify",
+      "kind": "removed",
+      "stale": [],
+      "symbol": "_get_ssl_verify"
+     }
+    ]
+   },
+   {
+    "edit": {
+     "op": "delete",
+     "path": "py/src/py_identity_model/core/models.py"
+    },
+    "id": "identity-model/e3-delete",
+    "kind": "edit",
+    "questions": [
+     {
+      "answers": [],
+      "id": "identity-model/e3/removed/_validate_ec_key",
+      "kind": "removed",
+      "stale": [
+       "py/src/py_identity_model/core/models.py"
+      ],
+      "symbol": "_validate_ec_key"
+     },
+     {
+      "answers": [],
+      "id": "identity-model/e3/removed/_validate_key_parameters",
+      "kind": "removed",
+      "stale": [
+       "py/src/py_identity_model/core/models.py"
+      ],
+      "symbol": "_validate_key_parameters"
+     },
+     {
+      "answers": [],
+      "id": "identity-model/e3/removed/_validate_rsa_key",
+      "kind": "removed",
+      "stale": [
+       "py/src/py_identity_model/core/models.py"
+      ],
+      "symbol": "_validate_rsa_key"
+     },
+     {
+      "answers": [],
+      "id": "identity-model/e3/removed/_validate_symmetric_key",
+      "kind": "removed",
+      "stale": [
+       "py/src/py_identity_model/core/models.py"
+      ],
+      "symbol": "_validate_symmetric_key"
+     }
+    ]
+   },
+   {
+    "edit": {
+     "op": "move",
+     "path": "py/src/tests/unit/test_discovery_iss_parameter.py",
+     "to": "py/src/tests/unit/moved_test_discovery_iss_parameter.py"
+    },
+    "id": "identity-model/e4-move",
+    "kind": "edit",
+    "questions": [
+     {
+      "answers": [
+       "py/src/tests/unit/moved_test_discovery_iss_parameter.py"
+      ],
+      "id": "identity-model/e4/moved/TestIssParameterDiscoveryField",
+      "kind": "moved",
+      "stale": [
+       "py/src/tests/unit/test_discovery_iss_parameter.py"
+      ],
+      "symbol": "TestIssParameterDiscoveryField"
+     },
+     {
+      "answers": [
+       "py/src/tests/unit/moved_test_discovery_iss_parameter.py"
+      ],
+      "id": "identity-model/e4/moved/test_iss_parameter_supported_absent_defaults_none",
+      "kind": "moved",
+      "stale": [
+       "py/src/tests/unit/test_discovery_iss_parameter.py"
+      ],
+      "symbol": "test_iss_parameter_supported_absent_defaults_none"
+     },
+     {
+      "answers": [
+       "py/src/tests/unit/moved_test_discovery_iss_parameter.py"
+      ],
+      "id": "identity-model/e4/moved/test_iss_parameter_supported_false",
+      "kind": "moved",
+      "stale": [
+       "py/src/tests/unit/test_discovery_iss_parameter.py"
+      ],
+      "symbol": "test_iss_parameter_supported_false"
+     },
+     {
+      "answers": [
+       "py/src/tests/unit/moved_test_discovery_iss_parameter.py"
+      ],
+      "id": "identity-model/e4/moved/test_iss_parameter_supported_true",
+      "kind": "moved",
+      "stale": [
+       "py/src/tests/unit/test_discovery_iss_parameter.py"
+      ],
+      "symbol": "test_iss_parameter_supported_true"
+     }
+    ]
+   }
+  ],
+  "pin": "f1456691dd86029efaa4424d6080508b93d940df",
+  "tip": "1a94a6f84cbe716c7258e0f99fdaa3e1fca5e476"
+ },
+ "identity-stack": {
+  "deltas": [
+   {
+    "commit": "40918f01eed9185fef56c4ae317166764a753137",
+    "commits": 1,
+    "files_changed": 8,
+    "id": "identity-stack/c1",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "backend/tests/unit/test_gateway_claims_middleware.py",
+       "backend/tests/unit/test_middleware_ory.py"
+      ],
+      "id": "identity-stack/c1/added/TestOryProvider",
+      "kind": "added",
+      "stale": [],
+      "symbol": "TestOryProvider"
+     },
+     {
+      "answers": [
+       "backend/tests/unit/test_providers.py"
+      ],
+      "id": "identity-stack/c1/added/TestUnverifiedIssuer",
+      "kind": "added",
+      "stale": [],
+      "symbol": "TestUnverifiedIssuer"
+     },
+     {
+      "answers": [
+       "backend/tests/unit/test_gateway_claims_middleware.py"
+      ],
+      "id": "identity-stack/c1/added/test_ory_does_not_infer_dct",
+      "kind": "added",
+      "stale": [],
+      "symbol": "test_ory_does_not_infer_dct"
+     },
+     {
+      "answers": [
+       "backend/tests/unit/test_providers.py"
+      ],
+      "id": "identity-stack/c1/added/test_unknown_hint_without_config_returns_all",
+      "kind": "added",
+      "stale": [],
+      "symbol": "test_unknown_hint_without_config_returns_all"
+     }
+    ],
+    "subject": "Make backend token validation provider-driven; add Ory as a configured OIDC provider"
+   },
+   {
+    "commit": "cd93f2bd5065ba74318e5b504f342a97be37e792",
+    "commits": 1,
+    "files_changed": 8,
+    "id": "identity-stack/c2",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "backend/tests/unit/test_providers.py"
+      ],
+      "id": "identity-stack/c2/added/test_build_ory_without_audience_raises",
+      "kind": "added",
+      "stale": [],
+      "symbol": "test_build_ory_without_audience_raises"
+     },
+     {
+      "answers": [
+       "backend/tests/unit/test_providers.py"
+      ],
+      "id": "identity-stack/c2/added/test_non_require_descope_skips_absent_aud",
+      "kind": "added",
+      "stale": [],
+      "symbol": "test_non_require_descope_skips_absent_aud"
+     },
+     {
+      "answers": [
+       "backend/tests/unit/test_providers.py"
+      ],
+      "id": "identity-stack/c2/added/test_require_audience_accepts_matching_aud",
+      "kind": "added",
+      "stale": [],
+      "symbol": "test_require_audience_accepts_matching_aud"
+     },
+     {
+      "answers": [
+       "backend/tests/unit/test_providers.py"
+      ],
+      "id": "identity-stack/c2/added/test_require_audience_rejects_missing_aud",
+      "kind": "added",
+      "stale": [],
+      "symbol": "test_require_audience_rejects_missing_aud"
+     }
+    ],
+    "subject": "Fail closed on Ory access-token audience (adversarial review fix)"
+   },
+   {
+    "commit": "0493da5f77d790f5c4b6f9cd225e451cb94d5e09",
+    "commits": 2,
+    "files_changed": 6,
+    "id": "identity-stack/c3",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "backend/scripts/seed_ory.py"
+      ],
+      "id": "identity-stack/c3/added/ensure_ory_provider",
+      "kind": "added",
+      "stale": [],
+      "symbol": "ensure_ory_provider"
+     },
+     {
+      "answers": [
+       "backend/tests/unit/test_ory_adapter.py"
+      ],
+      "id": "identity-stack/c3/added/test_enabled_client_failure_returns_syncerror",
+      "kind": "added",
+      "stale": [],
+      "symbol": "test_enabled_client_failure_returns_syncerror"
+     },
+     {
+      "answers": [
+       "backend/tests/unit/test_ory_adapter.py"
+      ],
+      "id": "identity-stack/c3/added/test_implements_adapter_interface",
+      "kind": "added",
+      "stale": [],
+      "symbol": "test_implements_adapter_interface"
+     },
+     {
+      "answers": [
+       "backend/tests/unit/test_ory_adapter.py"
+      ],
+      "id": "identity-stack/c3/added/test_omits_empty_optional_traits",
+      "kind": "added",
+      "stale": [],
+      "symbol": "test_omits_empty_optional_traits"
+     }
+    ],
+    "subject": "Add Ory canonical wiring: tenants.external_org_id migration, ory provider seed, OrySyncAdapter"
+   },
+   {
+    "commit": "4ba043508d28c2861170b9c272c0ddb4a6780c4a",
+    "commits": 1,
+    "files_changed": 5,
+    "id": "identity-stack/c4",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "backend/tests/integration/test_canonical_identity_endpoint.py"
+      ],
+      "id": "identity-stack/c4/added/_inject_principal",
+      "kind": "added",
+      "stale": [],
+      "symbol": "_inject_principal"
+     },
+     {
+      "answers": [
+       "backend/tests/integration/test_identity_provisioning.py"
+      ],
+      "id": "identity-stack/c4/added/_service",
+      "kind": "added",
+      "stale": [],
+      "symbol": "_service"
+     },
+     {
+      "answers": [
+       "backend/app/routers/protected.py"
+      ],
+      "id": "identity-stack/c4/added/canonical_identity",
+      "kind": "added",
+      "stale": [],
+      "symbol": "canonical_identity"
+     },
+     {
+      "answers": [
+       "backend/tests/integration/test_canonical_identity_endpoint.py"
+      ],
+      "id": "identity-stack/c4/added/test_non_jit_provider_without_link_returns_404",
+      "kind": "added",
+      "stale": [],
+      "symbol": "test_non_jit_provider_without_link_returns_404"
+     }
+    ],
+    "subject": "Add JIT provisioning + canonical /api/identity endpoint (Epic 3 FR-7/8)"
+   },
+   {
+    "commit": "27e8c8766b685f6f865324b088c6fffeffd391be",
+    "commits": 1,
+    "files_changed": 4,
+    "id": "identity-stack/c5",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "backend/tests/integration/test_identity_provisioning.py"
+      ],
+      "id": "identity-stack/c5/added/test_unverified_email_cannot_hijack_existing_user",
+      "kind": "added",
+      "stale": [],
+      "symbol": "test_unverified_email_cannot_hijack_existing_user"
+     },
+     {
+      "answers": [
+       "backend/tests/integration/test_canonical_identity_endpoint.py"
+      ],
+      "id": "identity-stack/c5/added/test_unverified_email_cannot_take_over_existing_user_via_endpoint",
+      "kind": "added",
+      "stale": [],
+      "symbol": "test_unverified_email_cannot_take_over_existing_user_via_endpoint"
+     },
+     {
+      "answers": [
+       "backend/tests/integration/test_identity_provisioning.py"
+      ],
+      "id": "identity-stack/c5/added/test_unverified_email_is_rejected_and_creates_nothing",
+      "kind": "added",
+      "stale": [],
+      "symbol": "test_unverified_email_is_rejected_and_creates_nothing"
+     },
+     {
+      "answers": [
+       "backend/tests/integration/test_identity_provisioning.py"
+      ],
+      "id": "identity-stack/c5/added/test_verified_email_links_new_provider_to_existing_user",
+      "kind": "added",
+      "stale": [],
+      "symbol": "test_verified_email_links_new_provider_to_existing_user"
+     }
+    ],
+    "subject": "Harden JIT provisioning after adversarial review (account-takeover + race fixes)"
+   },
+   {
+    "commit": "079192037f8dc4d154ce7fec89e1d86b92c01226",
+    "commits": 12,
+    "files_changed": 17,
+    "id": "identity-stack/c6",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "frontend/src/config/oidc.ts"
+      ],
+      "id": "identity-stack/c6/added/OidcConfig",
+      "kind": "added",
+      "stale": [],
+      "symbol": "OidcConfig"
+     },
+     {
+      "answers": [
+       "frontend/src/config/oidc.ts"
+      ],
+      "id": "identity-stack/c6/added/OidcEnv",
+      "kind": "added",
+      "stale": [],
+      "symbol": "OidcEnv"
+     },
+     {
+      "answers": [
+       "frontend/src/config/oidc.ts"
+      ],
+      "id": "identity-stack/c6/added/buildOidcConfig",
+      "kind": "added",
+      "stale": [],
+      "symbol": "buildOidcConfig"
+     }
+    ],
+    "subject": "feat(frontend): provider-driven oidcConfig via VITE_OIDC_* with VITE_DESCOPE_* fallback (ORY-4.2)"
+   },
+   {
+    "edit": {
+     "before_last_brace": false,
+     "op": "add",
+     "path": "backend/app/services/descope.py",
+     "symbol": "reconcile_ledger_watermark",
+     "text": "\n\ndef reconcile_ledger_watermark(value):\n    \"\"\"Added by the deltas benchmark.\"\"\"\n    return value\n"
+    },
+    "id": "identity-stack/e1-add",
+    "kind": "edit",
+    "questions": [
+     {
+      "answers": [
+       "backend/app/services/descope.py"
+      ],
+      "id": "identity-stack/e1/added/reconcile_ledger_watermark",
+      "kind": "added",
+      "stale": [],
+      "symbol": "reconcile_ledger_watermark"
+     }
+    ]
+   },
+   {
+    "edit": {
+     "new": "mock_user_service_renamed",
+     "old": "mock_user_service",
+     "op": "rename",
+     "paths": [
+      "backend/tests/unit/test_canonical_users_router.py"
+     ]
+    },
+    "id": "identity-stack/e2-rename",
+    "kind": "edit",
+    "questions": [
+     {
+      "answers": [
+       "backend/tests/unit/test_canonical_users_router.py"
+      ],
+      "id": "identity-stack/e2/added/mock_user_service_renamed",
+      "kind": "added",
+      "stale": [],
+      "symbol": "mock_user_service_renamed"
+     },
+     {
+      "answers": [],
+      "id": "identity-stack/e2/removed/mock_user_service",
+      "kind": "removed",
+      "stale": [],
+      "symbol": "mock_user_service"
+     }
+    ]
+   },
+   {
+    "edit": {
+     "op": "delete",
+     "path": "backend/app/services/identity_provisioning.py"
+    },
+    "id": "identity-stack/e3-delete",
+    "kind": "edit",
+    "questions": [
+     {
+      "answers": [],
+      "id": "identity-stack/e3/removed/_get_or_create_role",
+      "kind": "removed",
+      "stale": [
+       "backend/app/services/identity_provisioning.py"
+      ],
+      "symbol": "_get_or_create_role"
+     },
+     {
+      "answers": [],
+      "id": "identity-stack/e3/removed/_get_or_create_tenant",
+      "kind": "removed",
+      "stale": [
+       "backend/app/services/identity_provisioning.py"
+      ],
+      "symbol": "_get_or_create_tenant"
+     }
+    ]
+   },
+   {
+    "edit": {
+     "op": "move",
+     "path": "backend/tests/unit/test_role_service.py",
+     "to": "backend/tests/unit/moved_test_role_service.py"
+    },
+    "id": "identity-stack/e4-move",
+    "kind": "edit",
+    "questions": [
+     {
+      "answers": [
+       "backend/tests/unit/moved_test_role_service.py"
+      ],
+      "id": "identity-stack/e4/moved/test_create_role_duplicate_name_returns_conflict",
+      "kind": "moved",
+      "stale": [
+       "backend/tests/unit/test_role_service.py"
+      ],
+      "symbol": "test_create_role_duplicate_name_returns_conflict"
+     },
+     {
+      "answers": [
+       "backend/tests/unit/moved_test_role_service.py"
+      ],
+      "id": "identity-stack/e4/moved/test_create_role_with_tenant",
+      "kind": "moved",
+      "stale": [
+       "backend/tests/unit/test_role_service.py"
+      ],
+      "symbol": "test_create_role_with_tenant"
+     },
+     {
+      "answers": [
+       "backend/tests/unit/moved_test_role_service.py"
+      ],
+      "id": "identity-stack/e4/moved/test_delete_role_sync_failure_still_ok",
+      "kind": "moved",
+      "stale": [
+       "backend/tests/unit/test_role_service.py"
+      ],
+      "symbol": "test_delete_role_sync_failure_still_ok"
+     },
+     {
+      "answers": [
+       "backend/tests/unit/moved_test_role_service.py"
+      ],
+      "id": "identity-stack/e4/moved/test_update_role_integrity_error",
+      "kind": "moved",
+      "stale": [
+       "backend/tests/unit/test_role_service.py"
+      ],
+      "symbol": "test_update_role_integrity_error"
+     }
+    ]
+   }
+  ],
+  "pin": "bacc362abbf527134278c1fc1f793ed59ea4712e",
+  "tip": "549732f40c40b1b48a9a2aa8a4f5162dff9606a1"
+ },
+ "keycloak": {
+  "deltas": [
+   {
+    "commit": "b94c5114455ed5a263d6c54135677dc0c304d058",
+    "commits": 1,
+    "files_changed": 11,
+    "id": "keycloak/c1",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "tests/base/src/test/java/org/keycloak/tests/oidc/OIDCAdvancedRequestParamsTest.java"
+      ],
+      "id": "keycloak/c1/added/OIDCAdvancedRequestParamsClientApplicationProviderConfig",
+      "kind": "added",
+      "stale": [],
+      "symbol": "OIDCAdvancedRequestParamsClientApplicationProviderConfig"
+     },
+     {
+      "answers": [
+       "tests/base/src/test/java/org/keycloak/tests/oidc/OIDCAdvancedRequestParamsTest.java"
+      ],
+      "id": "keycloak/c1/added/createUnsignedClaimsRequest",
+      "kind": "added",
+      "stale": [],
+      "symbol": "createUnsignedClaimsRequest"
+     },
+     {
+      "answers": [
+       "tests/base/src/test/java/org/keycloak/tests/oidc/OIDCAdvancedRequestParamsTest.java"
+      ],
+      "id": "keycloak/c1/added/requireConsent",
+      "kind": "added",
+      "stale": [],
+      "symbol": "requireConsent"
+     },
+     {
+      "answers": [
+       "test-framework/tests/src/test/java/org/keycloak/testframework/tests/OIDCClientApplicationProviderTest.java"
+      ],
+      "id": "keycloak/c1/added/testInitialSigningKey",
+      "kind": "added",
+      "stale": [],
+      "symbol": "testInitialSigningKey"
+     },
+     {
+      "answers": [],
+      "id": "keycloak/c1/removed/setKeyActive",
+      "kind": "removed",
+      "stale": [
+       "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/oidc/OIDCAdvancedRequestParamsTest.java"
+      ],
+      "symbol": "setKeyActive"
+     }
+    ],
+    "subject": "Migrate OIDCAdvancedRequestParamsTest.java to the new test framework"
+   },
+   {
+    "commit": "0e10dba580bae74b2c08458894912447d9bb109b",
+    "commits": 1,
+    "files_changed": 14,
+    "id": "keycloak/c2",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "tests/base/src/test/java/org/keycloak/tests/client/ClientRegistrationTest.java"
+      ],
+      "id": "keycloak/c2/added/installProviderIsRemoved",
+      "kind": "added",
+      "stale": [],
+      "symbol": "installProviderIsRemoved"
+     },
+     {
+      "answers": [],
+      "id": "keycloak/c2/removed/AdapterInstallationClientRegistrationProviderFactory",
+      "kind": "removed",
+      "stale": [
+       "services/src/main/java/org/keycloak/services/clientregistration/AdapterInstallationClientRegistrationProviderFactory.java"
+      ],
+      "symbol": "AdapterInstallationClientRegistrationProviderFactory"
+     },
+     {
+      "answers": [],
+      "id": "keycloak/c2/removed/assertInstallationSecret",
+      "kind": "removed",
+      "stale": [
+       "tests/base/src/test/java/org/keycloak/tests/client/AdapterInstallationConfigTest.java"
+      ],
+      "symbol": "assertInstallationSecret"
+     },
+     {
+      "answers": [],
+      "id": "keycloak/c2/removed/getConfigPublicClient",
+      "kind": "removed",
+      "stale": [
+       "tests/base/src/test/java/org/keycloak/tests/client/AdapterInstallationConfigTest.java"
+      ],
+      "symbol": "getConfigPublicClient"
+     },
+     {
+      "answers": [],
+      "id": "keycloak/c2/removed/getConfigWrongClient",
+      "kind": "removed",
+      "stale": [
+       "tests/base/src/test/java/org/keycloak/tests/client/AdapterInstallationConfigTest.java"
+      ],
+      "symbol": "getConfigWrongClient"
+     }
+    ],
+    "subject": "Removing deprecated AdapterInstallationClientRegistrationProvider Client Registration Provider"
+   },
+   {
+    "commit": "debb46e2a6f9353817ee4b9cbe5198023c2bcc72",
+    "commits": 1,
+    "files_changed": 6,
+    "id": "keycloak/c3",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "services/src/test/java/org/keycloak/protocol/oauth2/cimd/clientpolicy/executor/ClientIdMetadataDocumentExecutorTest.java"
+      ],
+      "id": "keycloak/c3/added/ClientIdMetadataDocumentExecutorTest",
+      "kind": "added",
+      "stale": [],
+      "symbol": "ClientIdMetadataDocumentExecutorTest"
+     },
+     {
+      "answers": [
+       "services/src/test/java/org/keycloak/protocol/oauth2/cimd/clientpolicy/executor/ClientIdMetadataDocumentExecutorTest.java"
+      ],
+      "id": "keycloak/c3/added/backchannelClientNotificationEndpointIsVerifiedAsServerRequestedUrl",
+      "kind": "added",
+      "stale": [],
+      "symbol": "backchannelClientNotificationEndpointIsVerifiedAsServerRequestedUrl"
+     },
+     {
+      "answers": [
+       "services/src/test/java/org/keycloak/protocol/oauth2/cimd/clientpolicy/executor/ClientIdMetadataDocumentExecutorTest.java"
+      ],
+      "id": "keycloak/c3/added/backchannelLogoutUriIsVerifiedAsServerRequestedUrl",
+      "kind": "added",
+      "stale": [],
+      "symbol": "backchannelLogoutUriIsVerifiedAsServerRequestedUrl"
+     },
+     {
+      "answers": [
+       "tests/base/src/test/java/org/keycloak/tests/client/policies/ClientIdMetadataDocumentTest.java"
+      ],
+      "id": "keycloak/c3/added/testClientIdMetadataDocumentExecutorValidatePersistedBackchannelUrisRestrictSameDomain",
+      "kind": "added",
+      "stale": [],
+      "symbol": "testClientIdMetadataDocumentExecutorValidatePersistedBackchannelUrisRestrictSameDomain"
+     }
+    ],
+    "subject": "Keycloak 26.8.2 CIMD backchannel_logout_uri causes POST to loopback address"
+   },
+   {
+    "commit": "cf922fc48e5dab04bce84da818a55a9aeec696f0",
+    "commits": 1,
+    "files_changed": 10,
+    "id": "keycloak/c4",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "tests/base/src/test/java/org/keycloak/tests/admin/PermissionsTest.java"
+      ],
+      "id": "keycloak/c4/added/federatedIdentityLinksPermissions",
+      "kind": "added",
+      "stale": [],
+      "symbol": "federatedIdentityLinksPermissions"
+     },
+     {
+      "answers": [
+       "tests/base/src/test/java/org/keycloak/tests/admin/user/UserFedarationTest.java"
+      ],
+      "id": "keycloak/c4/added/federatedIdentityLinksResolveBeyondDefaultPageSize",
+      "kind": "added",
+      "stale": [],
+      "symbol": "federatedIdentityLinksResolveBeyondDefaultPageSize"
+     },
+     {
+      "answers": [
+       "services/src/main/java/org/keycloak/services/resources/admin/UserResource.java"
+      ],
+      "id": "keycloak/c4/added/matchesSearch",
+      "kind": "added",
+      "stale": [],
+      "symbol": "matchesSearch"
+     },
+     {
+      "answers": [
+       "services/src/main/java/org/keycloak/services/resources/admin/UserResource.java"
+      ],
+      "id": "keycloak/c4/added/toFederatedIdentityLink",
+      "kind": "added",
+      "stale": [],
+      "symbol": "toFederatedIdentityLink"
+     },
+     {
+      "answers": [],
+      "id": "keycloak/c4/removed/WithProviderId",
+      "kind": "removed",
+      "stale": [],
+      "symbol": "WithProviderId"
+     },
+     {
+      "answers": [],
+      "id": "keycloak/c4/removed/badgeRenderer1",
+      "kind": "removed",
+      "stale": [],
+      "symbol": "badgeRenderer1"
+     },
+     {
+      "answers": [],
+      "id": "keycloak/c4/removed/badgeRenderer2",
+      "kind": "removed",
+      "stale": [],
+      "symbol": "badgeRenderer2"
+     }
+    ],
+    "subject": "Add admin REST endpoint to safely list a user's identity provider links"
+   },
+   {
+    "commit": "4a1008a0d03e2034f4a32978f5a8cc3341ab84c4",
+    "commits": 1,
+    "files_changed": 5,
+    "id": "keycloak/c5",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "authzen/tests/base/src/test/java/org/keycloak/tests/authzen/AuthZenEvaluationTest.java"
+      ],
+      "id": "keycloak/c5/added/testClientPolicyMatchesAuthenticatedClient",
+      "kind": "added",
+      "stale": [],
+      "symbol": "testClientPolicyMatchesAuthenticatedClient"
+     },
+     {
+      "answers": [
+       "authzen/tests/base/src/test/java/org/keycloak/tests/authzen/AuthZenEvaluationTest.java"
+      ],
+      "id": "keycloak/c5/added/testEvaluationsContextCannotOverrideClientId",
+      "kind": "added",
+      "stale": [],
+      "symbol": "testEvaluationsContextCannotOverrideClientId"
+     },
+     {
+      "answers": [
+       "authzen/tests/base/src/test/java/org/keycloak/tests/authzen/AuthZenEvaluationTest.java"
+      ],
+      "id": "keycloak/c5/added/testResourcePropertiesCannotSupplyReservedAttribute",
+      "kind": "added",
+      "stale": [],
+      "symbol": "testResourcePropertiesCannotSupplyReservedAttribute"
+     },
+     {
+      "answers": [
+       "authzen/services/src/main/java/org/keycloak/authorization/authzen/AuthZenResource.java"
+      ],
+      "id": "keycloak/c5/added/withoutReservedAttributes",
+      "kind": "added",
+      "stale": [],
+      "symbol": "withoutReservedAttributes"
+     }
+    ],
+    "subject": "Ignore request-supplied kc.* attributes in AuthZen evaluation"
+   },
+   {
+    "commit": "cb92995983ca912df0fa0255446eea78452d974d",
+    "commits": 1,
+    "files_changed": 7,
+    "id": "keycloak/c6",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "js/apps/admin-ui/test/clients/details.ts"
+      ],
+      "id": "keycloak/c6/added/assertJwtAlgorithmOptions",
+      "kind": "added",
+      "stale": [],
+      "symbol": "assertJwtAlgorithmOptions"
+     },
+     {
+      "answers": [
+       "js/apps/admin-ui/test/clients/details.ts"
+      ],
+      "id": "keycloak/c6/added/getClientAuthenticatorInput",
+      "kind": "added",
+      "stale": [],
+      "symbol": "getClientAuthenticatorInput"
+     },
+     {
+      "answers": [
+       "js/apps/admin-ui/test/clients/details.ts"
+      ],
+      "id": "keycloak/c6/added/getJwtAlgorithmInput",
+      "kind": "added",
+      "stale": [],
+      "symbol": "getJwtAlgorithmInput"
+     },
+     {
+      "answers": [
+       "js/apps/admin-ui/test/clients/details.ts"
+      ],
+      "id": "keycloak/c6/added/selectClientAuthenticator",
+      "kind": "added",
+      "stale": [],
+      "symbol": "selectClientAuthenticator"
+     }
+    ],
+    "subject": "Use MAC terminology for client secret JWT algorithms (#54482)"
+   },
+   {
+    "edit": {
+     "before_last_brace": true,
+     "op": "add",
+     "path": "rest/admin-v2/tests/src/test/java/org/keycloak/tests/admin/mapper/ClientRepresentationComparator.java",
+     "symbol": "reconcileLedgerWatermark",
+     "text": "\n    /** Added by the deltas benchmark. */\n    static int reconcileLedgerWatermark(int value) {\n        return value;\n    }\n"
+    },
+    "id": "keycloak/e1-add",
+    "kind": "edit",
+    "questions": [
+     {
+      "answers": [
+       "rest/admin-v2/tests/src/test/java/org/keycloak/tests/admin/mapper/ClientRepresentationComparator.java"
+      ],
+      "id": "keycloak/e1/added/reconcileLedgerWatermark",
+      "kind": "added",
+      "stale": [],
+      "symbol": "reconcileLedgerWatermark"
+     }
+    ]
+   },
+   {
+    "edit": {
+     "new": "ConcurrentAuthzTestRenamed",
+     "old": "ConcurrentAuthzTest",
+     "op": "rename",
+     "paths": [
+      "testsuite/model/src/test/java/org/keycloak/testsuite/model/authz/ConcurrentAuthzTest.java"
+     ]
+    },
+    "id": "keycloak/e2-rename",
+    "kind": "edit",
+    "questions": [
+     {
+      "answers": [
+       "testsuite/model/src/test/java/org/keycloak/testsuite/model/authz/ConcurrentAuthzTest.java"
+      ],
+      "id": "keycloak/e2/added/ConcurrentAuthzTestRenamed",
+      "kind": "added",
+      "stale": [],
+      "symbol": "ConcurrentAuthzTestRenamed"
+     },
+     {
+      "answers": [],
+      "id": "keycloak/e2/removed/ConcurrentAuthzTest",
+      "kind": "removed",
+      "stale": [],
+      "symbol": "ConcurrentAuthzTest"
+     }
+    ]
+   },
+   {
+    "edit": {
+     "op": "delete",
+     "path": "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/client/policies/SamlClientPoliciesExecutorTest.java"
+    },
+    "id": "keycloak/e3-delete",
+    "kind": "edit",
+    "questions": [
+     {
+      "answers": [],
+      "id": "keycloak/e3/removed/testAuthenticationRedirectPostSuccess",
+      "kind": "removed",
+      "stale": [
+       "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/client/policies/SamlClientPoliciesExecutorTest.java"
+      ],
+      "symbol": "testAuthenticationRedirectPostSuccess"
+     },
+     {
+      "answers": [],
+      "id": "keycloak/e3/removed/testClientOperation",
+      "kind": "removed",
+      "stale": [
+       "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/client/policies/SamlClientPoliciesExecutorTest.java"
+      ],
+      "symbol": "testClientOperation"
+     },
+     {
+      "answers": [],
+      "id": "keycloak/e3/removed/testSamlSecureClientAttribute",
+      "kind": "removed",
+      "stale": [
+       "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/client/policies/SamlClientPoliciesExecutorTest.java"
+      ],
+      "symbol": "testSamlSecureClientAttribute"
+     },
+     {
+      "answers": [],
+      "id": "keycloak/e3/removed/testSamlSignatureEnforcerExecutor",
+      "kind": "removed",
+      "stale": [
+       "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/client/policies/SamlClientPoliciesExecutorTest.java"
+      ],
+      "symbol": "testSamlSignatureEnforcerExecutor"
+     }
+    ]
+   },
+   {
+    "edit": {
+     "op": "move",
+     "path": "tests/utils-shared/src/main/java/org/keycloak/testsuite/util/oauth/device/DeviceClient.java",
+     "to": "tests/utils-shared/src/main/java/org/keycloak/testsuite/util/oauth/device/moved_DeviceClient.java"
+    },
+    "id": "keycloak/e4-move",
+    "kind": "edit",
+    "questions": [
+     {
+      "answers": [
+       "tests/utils-shared/src/main/java/org/keycloak/testsuite/util/oauth/device/moved_DeviceClient.java"
+      ],
+      "id": "keycloak/e4/moved/DeviceClient",
+      "kind": "moved",
+      "stale": [
+       "tests/utils-shared/src/main/java/org/keycloak/testsuite/util/oauth/device/DeviceClient.java"
+      ],
+      "symbol": "DeviceClient"
+     },
+     {
+      "answers": [
+       "tests/utils-shared/src/main/java/org/keycloak/testsuite/util/oauth/device/moved_DeviceClient.java"
+      ],
+      "id": "keycloak/e4/moved/deviceTokenRequest",
+      "kind": "moved",
+      "stale": [
+       "tests/utils-shared/src/main/java/org/keycloak/testsuite/util/oauth/device/DeviceClient.java"
+      ],
+      "symbol": "deviceTokenRequest"
+     },
+     {
+      "answers": [
+       "tests/utils-shared/src/main/java/org/keycloak/testsuite/util/oauth/device/moved_DeviceClient.java"
+      ],
+      "id": "keycloak/e4/moved/doDeviceAuthorizationRequest",
+      "kind": "moved",
+      "stale": [
+       "tests/utils-shared/src/main/java/org/keycloak/testsuite/util/oauth/device/DeviceClient.java"
+      ],
+      "symbol": "doDeviceAuthorizationRequest"
+     },
+     {
+      "answers": [
+       "tests/utils-shared/src/main/java/org/keycloak/testsuite/util/oauth/device/moved_DeviceClient.java"
+      ],
+      "id": "keycloak/e4/moved/doDeviceTokenRequest",
+      "kind": "moved",
+      "stale": [
+       "tests/utils-shared/src/main/java/org/keycloak/testsuite/util/oauth/device/DeviceClient.java"
+      ],
+      "symbol": "doDeviceTokenRequest"
+     }
+    ]
+   }
+  ],
+  "pin": "d0284ffeb094f3b1e8b2c5a528d2d1c6314a33b1",
+  "tip": "8e7f0ca5fe7ff65e724d0ac5ce2cd1a0d2ecefdc"
+ },
+ "terraform-provider-descope": {
+  "deltas": [
+   {
+    "commit": "10291ad6d4da4fc9bf4d2a7e5f64ca88da0338b4",
+    "commits": 13,
+    "files_changed": 25,
+    "id": "terraform-provider-descope/c1",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "tests/integration/harness.go"
+      ],
+      "id": "terraform-provider-descope/c1/added/clearState",
+      "kind": "added",
+      "stale": [],
+      "symbol": "clearState"
+     },
+     {
+      "answers": [
+       "tests/integration/harness.go"
+      ],
+      "id": "terraform-provider-descope/c1/added/tryTerraformRetry",
+      "kind": "added",
+      "stale": [],
+      "symbol": "tryTerraformRetry"
+     }
+    ],
+    "subject": "fix(test): tolerate last-project deletion error in Destroy (#129)"
+   },
+   {
+    "commit": "c4326fcee81b14744492734caaf95ef7810ab302",
+    "commits": 14,
+    "files_changed": 28,
+    "id": "terraform-provider-descope/c2",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "internal/models/attrs/stringattr/string.go"
+      ],
+      "id": "terraform-provider-descope/c2/added/GetOption",
+      "kind": "added",
+      "stale": [],
+      "symbol": "GetOption"
+     }
+    ],
+    "subject": "Merge pull request #151 from jamescrowley321/chore/upstream-sync-deps-security"
+   },
+   {
+    "commit": "dbd71f874aad7a852c6ba5194cfbc77864dbed4f",
+    "commits": 1,
+    "files_changed": 19,
+    "id": "terraform-provider-descope/c3",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "internal/models/project/applications/wsfed.go"
+      ],
+      "id": "terraform-provider-descope/c3/added/GroupsMappingModel",
+      "kind": "added",
+      "stale": [],
+      "symbol": "GroupsMappingModel"
+     },
+     {
+      "answers": [
+       "internal/models/project/applications/wsfed.go"
+      ],
+      "id": "terraform-provider-descope/c3/added/RoleGroupMappingModel",
+      "kind": "added",
+      "stale": [],
+      "symbol": "RoleGroupMappingModel"
+     },
+     {
+      "answers": [
+       "internal/models/project/applications/wsfed.go"
+      ],
+      "id": "terraform-provider-descope/c3/added/WSFedModel",
+      "kind": "added",
+      "stale": [],
+      "symbol": "WSFedModel"
+     }
+    ],
+    "subject": "chore: sync from upstream + Go deps + CI security hardening (#155)"
+   },
+   {
+    "commit": "cd3397dda9e0b3c9ce17b7fb9ad82fcc102cdeb8",
+    "commits": 1,
+    "files_changed": 17,
+    "id": "terraform-provider-descope/c4",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "internal/resources/outboundapp.go"
+      ],
+      "id": "terraform-provider-descope/c4/moved/NewOutboundAppResource",
+      "kind": "moved",
+      "stale": [
+       "internal/resources/outbound_application.go"
+      ],
+      "symbol": "NewOutboundAppResource"
+     },
+     {
+      "answers": [
+       "internal/datasources/passwordsettings.go"
+      ],
+      "id": "terraform-provider-descope/c4/moved/NewPasswordSettingsDataSource",
+      "kind": "moved",
+      "stale": [
+       "internal/datasources/password_settings.go"
+      ],
+      "symbol": "NewPasswordSettingsDataSource"
+     },
+     {
+      "answers": [
+       "internal/resources/passwordsettings.go"
+      ],
+      "id": "terraform-provider-descope/c4/moved/applySettings",
+      "kind": "moved",
+      "stale": [
+       "internal/resources/password_settings.go"
+      ],
+      "symbol": "applySettings"
+     },
+     {
+      "answers": [
+       "internal/resources/passwordsettings.go"
+      ],
+      "id": "terraform-provider-descope/c4/moved/passwordSettingsResource",
+      "kind": "moved",
+      "stale": [
+       "internal/resources/password_settings.go"
+      ],
+      "symbol": "passwordSettingsResource"
+     }
+    ],
+    "subject": "Merge pull request #156 from jamescrowley321/feat/align-inbound-app-name-with-upstream"
+   },
+   {
+    "commit": "da53dd92f02dbdbe0a351340a9db3f880172a9f1",
+    "commits": 1,
+    "files_changed": 69,
+    "id": "terraform-provider-descope/c5",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "internal/models/accesskey/accesskeytenant.go"
+      ],
+      "id": "terraform-provider-descope/c5/added/AccessKeyTenantModel",
+      "kind": "added",
+      "stale": [],
+      "symbol": "AccessKeyTenantModel"
+     },
+     {
+      "answers": [
+       "internal/resources/base.go"
+      ],
+      "id": "terraform-provider-descope/c5/added/baseResource",
+      "kind": "added",
+      "stale": [],
+      "symbol": "baseResource"
+     },
+     {
+      "answers": [
+       "internal/models/project/applications/ssoroles.go"
+      ],
+      "id": "terraform-provider-descope/c5/added/emitSSOAppRoles",
+      "kind": "added",
+      "stale": [],
+      "symbol": "emitSSOAppRoles"
+     },
+     {
+      "answers": [
+       "internal/models/accesskey/accesskey.go"
+      ],
+      "id": "terraform-provider-descope/c5/added/getJSONField",
+      "kind": "added",
+      "stale": [],
+      "symbol": "getJSONField"
+     },
+     {
+      "answers": [],
+      "id": "terraform-provider-descope/c5/removed/NewInboundAppEntity",
+      "kind": "removed",
+      "stale": [
+       "internal/entities/inboundapp.go",
+       "internal/resources/inboundapp.go"
+      ],
+      "symbol": "NewInboundAppEntity"
+     },
+     {
+      "answers": [],
+      "id": "terraform-provider-descope/c5/removed/StringListToSlice",
+      "kind": "removed",
+      "stale": [
+       "internal/models/accesskey/convert.go",
+       "internal/models/accesskey/convert_test.go",
+       "internal/resources/accesskey.go"
+      ],
+      "symbol": "StringListToSlice"
+     },
+     {
+      "answers": [],
+      "id": "terraform-provider-descope/c5/removed/TestTenantsToSDK",
+      "kind": "removed",
+      "stale": [
+       "internal/models/accesskey/convert_test.go"
+      ],
+      "symbol": "TestTenantsToSDK"
+     },
+     {
+      "answers": [],
+      "id": "terraform-provider-descope/c5/removed/setAccessKeyStatus",
+      "kind": "removed",
+      "stale": [
+       "internal/resources/accesskey.go"
+      ],
+      "symbol": "setAccessKeyStatus"
+     }
+    ],
+    "subject": "Merge pull request #168 from jamescrowley321/chore/upstream-sync-2026-06"
+   },
+   {
+    "commit": "87d4196d381ab145c61b16f12b3fc32969d00f77",
+    "commits": 20,
+    "files_changed": 93,
+    "id": "terraform-provider-descope/c6",
+    "kind": "commit",
+    "questions": [
+     {
+      "answers": [
+       "tools/terragen/conngen/connector.go"
+      ],
+      "id": "terraform-provider-descope/c6/added/SupportsEngine",
+      "kind": "added",
+      "stale": [],
+      "symbol": "SupportsEngine"
+     },
+     {
+      "answers": [
+       "internal/models/engine/engine_test.go"
+      ],
+      "id": "terraform-provider-descope/c6/added/TestEngine",
+      "kind": "added",
+      "stale": [],
+      "symbol": "TestEngine"
+     },
+     {
+      "answers": [
+       "internal/models/project/connectors/shared.go"
+      ],
+      "id": "terraform-provider-descope/c6/added/getConnectorEngine",
+      "kind": "added",
+      "stale": [],
+      "symbol": "getConnectorEngine"
+     },
+     {
+      "answers": [
+       "internal/models/project/connectors/shared.go"
+      ],
+      "id": "terraform-provider-descope/c6/added/setConnectorEngine",
+      "kind": "added",
+      "stale": [],
+      "symbol": "setConnectorEngine"
+     },
+     {
+      "answers": [],
+      "id": "terraform-provider-descope/c6/removed/TestConnectorsBatch1",
+      "kind": "removed",
+      "stale": [],
+      "symbol": "TestConnectorsBatch1"
+     },
+     {
+      "answers": [],
+      "id": "terraform-provider-descope/c6/removed/TestConnectorsBatch2",
+      "kind": "removed",
+      "stale": [],
+      "symbol": "TestConnectorsBatch2"
+     },
+     {
+      "answers": [],
+      "id": "terraform-provider-descope/c6/removed/TestConnectorsBatch3",
+      "kind": "removed",
+      "stale": [],
+      "symbol": "TestConnectorsBatch3"
+     },
+     {
+      "answers": [],
+      "id": "terraform-provider-descope/c6/removed/TestConnectorsBatch4",
+      "kind": "removed",
+      "stale": [],
+      "symbol": "TestConnectorsBatch4"
+     }
+    ],
+    "subject": "Merge pull request #201 from jamescrowley321/chore/sync-upstream-2026-09"
+   },
+   {
+    "edit": {
+     "before_last_brace": false,
+     "op": "add",
+     "path": "internal/models/attrs/types/valuesettype/value.go",
+     "symbol": "ReconcileLedgerWatermark",
+     "text": "\n// ReconcileLedgerWatermark was added by the deltas benchmark.\nfunc ReconcileLedgerWatermark(value int) int {\n\treturn value\n}\n"
+    },
+    "id": "terraform-provider-descope/e1-add",
+    "kind": "edit",
+    "questions": [
+     {
+      "answers": [
+       "internal/models/attrs/types/valuesettype/value.go"
+      ],
+      "id": "terraform-provider-descope/e1/added/ReconcileLedgerWatermark",
+      "kind": "added",
+      "stale": [],
+      "symbol": "ReconcileLedgerWatermark"
+     }
+    ]
+   },
+   {
+    "edit": {
+     "new": "LDAPModelRenamed",
+     "old": "LDAPModel",
+     "op": "rename",
+     "paths": [
+      "internal/models/project/connectors/connectors.go",
+      "internal/models/project/connectors/ldap.go"
+     ]
+    },
+    "id": "terraform-provider-descope/e2-rename",
+    "kind": "edit",
+    "questions": [
+     {
+      "answers": [
+       "internal/models/project/connectors/ldap.go"
+      ],
+      "id": "terraform-provider-descope/e2/added/LDAPModelRenamed",
+      "kind": "added",
+      "stale": [],
+      "symbol": "LDAPModelRenamed"
+     },
+     {
+      "answers": [],
+      "id": "terraform-provider-descope/e2/removed/LDAPModel",
+      "kind": "removed",
+      "stale": [],
+      "symbol": "LDAPModel"
+     }
+    ]
+   },
+   {
+    "edit": {
+     "op": "delete",
+     "path": "internal/datasources/fgacheck.go"
+    },
+    "id": "terraform-provider-descope/e3-delete",
+    "kind": "edit",
+    "questions": [
+     {
+      "answers": [],
+      "id": "terraform-provider-descope/e3/removed/fgaCheckDataSource",
+      "kind": "removed",
+      "stale": [
+       "internal/datasources/fgacheck.go"
+      ],
+      "symbol": "fgaCheckDataSource"
+     }
+    ]
+   },
+   {
+    "edit": {
+     "op": "move",
+     "path": "internal/models/managementkey/projectrole.go",
+     "to": "internal/models/managementkey/moved_projectrole.go"
+    },
+    "id": "terraform-provider-descope/e4-move",
+    "kind": "edit",
+    "questions": [
+     {
+      "answers": [
+       "internal/models/managementkey/moved_projectrole.go"
+      ],
+      "id": "terraform-provider-descope/e4/moved/ProjectRoleModel",
+      "kind": "moved",
+      "stale": [
+       "internal/models/managementkey/projectrole.go"
+      ],
+      "symbol": "ProjectRoleModel"
+     }
+    ]
+   }
+  ],
+  "pin": "ccebf75b4eb513db9681453ebbcdbcfe68a52fed",
+  "tip": "a5860b61c688b69be14a1ba641fa5bb4a84921cf"
+ }
+}
