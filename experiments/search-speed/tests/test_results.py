@@ -2,7 +2,7 @@
 
 import json
 
-from cli_vs_rg import results
+from search_speed import results
 
 
 def call(tool, cls, state, ms, rnd=1, bytes_=100, repo='fx', qid='q'):
@@ -159,3 +159,86 @@ def test_class_table_only_for_large_repos():
         '| miss | warm | 110.0 | 1968.0 |',
         '| miss | hot | — | 1500.0 |',
     ]) in text
+
+
+# Scored calls (#427).
+def scored(tool, cls, state, ms, right, error=None, repo='fx'):
+    return dict(call(tool, cls, state, ms, repo=repo), right=right, answer_at=1 if right else None,
+                files=1, error=error)
+
+
+def test_replace_calls_keeps_tools_not_measured(tmp_path):
+    results.replace_calls(tmp_path, 'fx', ['warm'], [call('rg-n', 'miss', 'warm', 1.0),
+                                                     call('zoekt', 'miss', 'warm', 2.0)])
+    results.replace_calls(tmp_path, 'fx', ['warm'], [call('zoekt', 'miss', 'warm', 3.0)],
+                          ['zoekt'])
+    rows = results.read_jsonl(tmp_path / 'calls-fx.jsonl')
+    assert sorted((r['tool'], r['ms']) for r in rows) == [('rg-n', 1.0), ('zoekt', 3.0)]
+
+
+def test_headline_table_shows_the_share_right_and_leaves_failures_out_of_latency():
+    mine = [scored('zoekt', 'miss', 'warm', 2.0, True),
+            scored('zoekt', 'miss', 'warm', 4.0, False),
+            scored('ck', 'natural-language', 'warm', 900.0, False, error='exit 2'),
+            scored('ck', 'natural-language', 'warm', 100.0, True)]
+    lines = results.headline_table(mine)
+    assert lines[0].endswith('| right | failed |')
+    assert '| zoekt | warm | 2 | 3.0 | 4.0 | 100 | 50% | 0 |' in lines
+    assert '| ck | warm | 2 | 100.0 | 100.0 | 100 | 50% | 1 |' in lines
+
+
+def test_unscored_results_keep_their_old_tables():
+    lines = results.headline_table([call('rg-n', 'miss', 'warm', 1.0)])
+    assert lines[0] == '| tool | state | calls | p50 ms | p95 ms | median bytes |'
+
+
+def test_right_table_per_class():
+    mine = [scored('rg-n', 'exact-symbol', 'warm', 1.0, True),
+            scored('rg-n', 'natural-language', 'cold', 1.0, False),
+            scored('codecite-search', 'natural-language', 'warm', 1.0, True)]
+    lines = results.right_table(mine)
+    assert lines[0] == '| class | rg-n | codecite-search |'
+    assert '| exact-symbol | 100% | — |' in lines
+    assert '| natural-language | 0% | 100% |' in lines
+
+
+def test_summary_has_index_cost_and_share_right(tmp_path):
+    results.replace_calls(tmp_path, 'fx', ['warm'], [scored('zoekt', 'miss', 'warm', 2.0, True)])
+    (tmp_path / 'index.json').write_text(json.dumps({'fx': {
+        'zoekt': dict(seconds=1.5, cpu_seconds=3.0, peak_rss_kb=204800, bytes=2_500_000),
+        'ck': dict(seconds=0.0, cpu_seconds=0.0, peak_rss_kb=0, error='exit 1: no glibc')}}))
+    text = results.write_summary(tmp_path).read_text()
+    assert '### Share right by question class' in text
+    assert '| zoekt | 1.5 | 3 | 200 | 2.5 |' in text
+    assert '| ck | failed: exit 1: no glibc | | | |' in text
+
+
+def test_merge_metadata_of_a_tool_subset_keeps_the_other_tools(tmp_path):
+    path = tmp_path / 'metadata.json'
+    full = dict(commit='a', measured_at='t1', rounds={'hot': 2},
+                versions={'codecite': '1', 'codegraph': '2', 'zoekt': '3'},
+                skipped={'ck': 'not installed: ck', 'zoekt (hot)': 'not installed'},
+                server_peak_rss_kb={'codecite': 100, 'codegraph': 200})
+    results.merge_metadata(path, 'fx', full, ['hot'])
+    subset = dict(commit='a', measured_at='t2', rounds={'hot': 2}, versions={'zoekt': '4'},
+                  skipped={}, server_peak_rss_kb={'zoekt': 50})
+    results.merge_metadata(path, 'fx', subset, ['hot'], tools=['zoekt'])
+    meta = json.loads(path.read_text())['repos']['fx']
+    assert meta['versions'] == {'codecite': '1', 'codegraph': '2', 'zoekt': '4'}
+    assert meta['skipped'] == {'ck': 'not installed: ck'}
+    assert meta['server_peak_rss_kb'] == {'codecite': 100, 'codegraph': 200, 'zoekt': 50}
+    assert meta['measured_at'] == 't2'
+    # A run without the hot state started no server: the peak RSS stays.
+    results.merge_metadata(path, 'fx', dict(subset, rounds={'warm': 1}, server_peak_rss_kb={}),
+                           ['warm'])
+    assert json.loads(path.read_text())['repos']['fx']['server_peak_rss_kb']['codecite'] == 100
+
+
+def test_headline_table_with_failed_hot_calls():
+    failed = dict(call('codegraph-explore', 'exact-symbol', 'hot', None), bytes=None,
+                  error='server call failed', right=False)
+    lines = results.headline_table([failed, dict(failed, round=2)])
+    assert lines[2].startswith('| codegraph-explore | hot | 2 | — | — | — |')
+    mixed = results.headline_table([failed, call('codegraph-explore', 'exact-symbol', 'hot',
+                                                 3.0, bytes_=40)])
+    assert '| 40 |' in mixed[2]

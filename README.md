@@ -49,7 +49,7 @@ It is fast where `rg` has to read the whole tree. On the Linux kernel,
 `codecite def` finds a definition in milliseconds, and a cold `rg` takes
 about a second for the same symbol. Where reading the tree is cheap, `rg`
 wins: cold full-text search on a large repository, and anything cold on a
-small one. [Speed against rg, git grep and CodeGraph](docs/how-it-works.md#speed-against-rg-git-grep-and-codegraph)
+small one. [Speed per lookup](docs/how-it-works.md#speed-per-lookup)
 has the measurements, losses included, with the machine and the command to
 rerun them.
 

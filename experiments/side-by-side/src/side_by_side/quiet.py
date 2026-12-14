@@ -1,4 +1,4 @@
-"""Wait for a quiet machine before timing anything (copied from experiments/cli-vs-rg)."""
+"""Wait for a quiet machine before timing anything (copied from experiments/search-speed)."""
 
 import os
 import time

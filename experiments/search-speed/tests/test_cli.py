@@ -6,7 +6,7 @@ import subprocess
 import pytest
 from click.testing import CliRunner
 
-from cli_vs_rg import cli, mcp
+from search_speed import cli, mcp
 
 
 @pytest.mark.parametrize('error', [
@@ -39,7 +39,7 @@ def test_detach_refuses_pid_0(monkeypatch, tmp_path):
 
 
 def test_docs_writes_then_checks_the_page(tmp_path):
-    from cli_vs_rg import docs
+    from search_speed import docs
     out = tmp_path / 'results'
     out.mkdir()
     (out / 'calls-codecite.jsonl').write_text(json.dumps(dict(
@@ -59,14 +59,14 @@ def test_docs_writes_then_checks_the_page(tmp_path):
 
 
 def test_machine_names_cpu_threads_memory_and_os():
-    from cli_vs_rg import bench
+    from search_speed import bench
     m = bench.machine()
     assert set(m) == {'cpu', 'threads', 'memory_gb', 'os'}
     assert m['threads'] >= 1 and m['os']
 
 
 def test_machine_reads_memory_even_without_cpuinfo(monkeypatch):
-    from cli_vs_rg import bench
+    from search_speed import bench
     real = bench.Path.read_text
 
     def read_text(self, *args, **kwargs):

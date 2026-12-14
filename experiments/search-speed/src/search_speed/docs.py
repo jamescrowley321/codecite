@@ -1,6 +1,6 @@
 """The performance section of docs/how-it-works.md, generated from results/.
 
-`cli-vs-rg docs` writes it between the BEGIN and END markers, so a rerun updates the page
+`search-speed docs` writes it between the BEGIN and END markers, so a rerun updates the page
 and nothing on it is copied by hand. Every number is a p50 in ms (or a median in bytes) of
 the timed rounds, as in summary.md.
 """
@@ -9,13 +9,13 @@ import json
 import statistics
 from pathlib import Path
 
-from cli_vs_rg import results
+from search_speed import results
 
-BEGIN = '<!-- cli-vs-rg:begin -->'
-END = '<!-- cli-vs-rg:end -->'
+BEGIN = '<!-- search-speed:begin -->'
+END = '<!-- search-speed:end -->'
 NAMES = {'keycloak': 'Keycloak', 'kubernetes': 'Kubernetes', 'linux': 'Linux'}
-COMMAND = ('cd experiments/cli-vs-rg && uv run cli-vs-rg run --detach '
-           '&& uv run cli-vs-rg docs')
+COMMAND = ('cd experiments/search-speed && uv run search-speed run --detach '
+           '&& uv run search-speed docs')
 
 
 def issue(number):
@@ -50,13 +50,14 @@ def size(value):
 
 def p50(calls, repo, tool, state, classes=None):
     values = [c['ms'] for c in calls if c['repo'] == repo and c['tool'] == tool
-              and c['state'] == state and (classes is None or c['class'] in classes)]
+              and c['state'] == state and (classes is None or c['class'] in classes)
+              and results.answered(c)]
     return results.p50(values) if values else None
 
 
 def median_bytes(calls, repo, tool, state='warm'):
     values = [c['bytes'] for c in calls if c['repo'] == repo and c['tool'] == tool
-              and c['state'] == state]
+              and c['state'] == state and c.get('bytes') is not None]
     return statistics.median(values) if values else None
 
 
@@ -83,7 +84,8 @@ def provenance(repos, meta):
         if not entry.get('machine'):
             raise DocsError(f'results/metadata.json names no machine for {repo}; rerun measure')
         if not entry.get('measured_at'):
-            raise DocsError(f'results/metadata.json names no measured date for {repo}; rerun measure')
+            raise DocsError(f'results/metadata.json names no measured date for {repo}; '
+                            'rerun measure')
         machines.setdefault(machine_text(entry['machine']), []).append(name(repo))
         dates.add(entry['measured_at'][:10])
         for tool in ('rg', 'git'):
@@ -100,12 +102,86 @@ def provenance(repos, meta):
             f"repository after a quiet wait, against {' and '.join(versions)}. Each number is "
             'the p50 of the timed rounds: cold evicts the tree, the index and the tool from '
             'the page cache before every call, warm runs a new process with the cache loaded, '
-            'and hot is a call to a running `codecite mcp`. To reproduce it, '
+            'and hot is a call to a running server (`codecite mcp`, `codegraph serve` or '
+            '`zoekt-webserver`). Cold leaves the embedding tools\' models and Python '
+            'libraries cached, so it is fully cold only for the tools without one. '
+            'To reproduce it, '
             f'`{COMMAND}`; every table per question class is in '
-            '`experiments/cli-vs-rg/results/summary.md`.')
+            '`experiments/search-speed/results/summary.md`.')
 
 
-def section(calls, meta):
+def groups(repos):
+    """The table columns: each large repository, then the small ones pooled."""
+    large = [(name(r), [r]) for r in repos if r in results.LARGE_REPOS]
+    small = [r for r in repos if r not in results.LARGE_REPOS]
+    return large + ([(f'{len(small)} small, pooled', small)] if small else [])
+
+
+def right_and_time(timed, repos):
+    """Per kind of question, each tool's share of calls right beside its warm p50: what a fast
+    answer is worth. Empty for results from before calls were scored (#427)."""
+    if not results.scored(timed):
+        return []
+    lines = []
+    kinds = (('One-token questions', results.SINGLE_CLASSES, ' (for a miss: that return no file)'),
+             ('Natural-language questions', ('natural-language',), ''))
+    for kind, classes, miss in kinds:
+        mine = [c for c in timed if c['class'] in classes]
+        tools = [t for t in results.TOOLS if any(c['tool'] == t for c in mine)]
+        if not tools:
+            continue
+        rows = []
+        for tool in tools:
+            cells = []
+            for _label, members in groups(repos):
+                calls = [c for c in mine if c['tool'] == tool and c['repo'] in members]
+                warm = [c['ms'] for c in calls if c['state'] == 'warm' and results.answered(c)]
+                cells.append('—' if not calls else
+                             f'{results.fmt_share(results.right_share(calls))} · '
+                             f'{ms(results.p50(warm) if warm else None)}')
+            rows.append([f'`{tool}`', *cells])
+        lines += [f'**{kind}: right, and how fast.** Share of calls whose first ten files hold '
+                  f'the labelled answer{miss}, then the warm p50 in ms:', '',
+                  *table(['tool', *[g for g, _m in groups(repos)]], rows), '']
+    return lines
+
+
+def states_table(timed, repos):
+    """Cold, warm and hot p50 for every tool with a server, on the large repositories."""
+    large = [r for r in repos if r in results.LARGE_REPOS]
+    tools = [t for t in results.TOOLS
+             if any(c['tool'] == t and c['state'] == 'hot' for c in timed)]
+    if not results.scored(timed) or not large or not tools:
+        return []
+    rows = [[f'`{t}`', *[' / '.join(ms(p50(timed, r, t, s)) for s in ('cold', 'warm', 'hot'))
+                         for r in large]] for t in tools]
+    return ['**Cold, warm and as a server.** p50 ms over every question, cold / warm / hot '
+            '(hot is a call to a running server: `codecite mcp`, `codegraph serve`, '
+            '`zoekt-webserver`):', '', *table(['tool', *map(name, large)], rows), '']
+
+
+def index_cost(index, repos):
+    """Each tool's index on each large repository: time, size and peak memory."""
+    large = [r for r in repos if r in results.LARGE_REPOS and index.get(r)]
+    if not large:
+        return []
+    tools = [t for t in results.TOOLS if any(t in index[r] for r in large)]
+
+    def cell(row):
+        if not row:
+            return '—'
+        if row.get('error'):
+            return 'failed'
+        size = row.get('bytes')
+        return (f"{row['seconds']:,.0f} s · "
+                f"{'—' if size is None else f'{size / 1e6:,.0f} MB'} · "
+                f"{row['peak_rss_kb'] / 1024:,.0f} MB RSS")
+    rows = [[f'`{t}`', *[cell(index[r].get(t)) for r in large]] for t in tools]
+    return ['**Building the index.** Wall time, size on disk and peak memory, from scratch:',
+            '', *table(['tool', *map(name, large)], rows), '']
+
+
+def section(calls, meta, index=None):
     """The markdown between the markers, ending in a newline."""
     timed = [c for c in calls if c['round'] > 0]
     if not timed:
@@ -114,8 +190,11 @@ def section(calls, meta):
     large = [r for r in repos if r in results.LARGE_REPOS]
     small = [r for r in repos if r not in results.LARGE_REPOS]
     symbol, miss = {'exact-symbol'}, {'miss'}
-    lines = ['<!-- Generated by `uv run cli-vs-rg docs` from experiments/cli-vs-rg/results/; '
-             'edit the generator, not this block. -->', '', provenance(repos, meta), '',
+    lines = ['<!-- Generated by `uv run search-speed docs` from '
+             'experiments/search-speed/results/; edit the generator, not this block. -->',
+             '', provenance(repos, meta), '',
+             *right_and_time(timed, repos), *states_table(timed, repos),
+             *(index_cost(index or {}, repos) if results.scored(timed) else []),
              '**Finding a definition.** `codecite def` against a text search for the same '
              'symbol, p50 ms:', '',
              *table(['repository', '`def` warm', '`def` hot', '`def` cold', '`rg -n` warm',

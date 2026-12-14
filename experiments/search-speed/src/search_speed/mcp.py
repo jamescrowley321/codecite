@@ -53,7 +53,7 @@ class Session:
         try:
             reply, _size, _ms = self.request('initialize', dict(
                 protocolVersion=PROTOCOL, capabilities={},
-                clientInfo=dict(name='cli-vs-rg', version='0')))
+                clientInfo=dict(name='search-speed', version='0')))
             if 'error' in reply:
                 raise McpError(f"initialize failed: {reply['error']}")
             self.send(dict(jsonrpc='2.0', method='notifications/initialized'))

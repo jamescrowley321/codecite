@@ -115,7 +115,7 @@ loop.
    blocks the merge until it is fixed or James accepts it, and a `bench` job
    that fails to run counts as a drop. A PR that means to move a number
    commits the new baseline in the same diff. For speed, run
-   `experiments/cli-vs-rg` on the branch and on `main` on the same machine and
+   `experiments/search-speed` on the branch and on `main` on the same machine and
    give both with the machine; a slowdown counts as a drop. Then add the `eval` label. The eval workflow runs the
    quick A/B eval, the gate run, once, on the gating panel (Claude Code on
    Haiku, Sonnet and Opus), and keeps its scorecard in one PR comment; to
