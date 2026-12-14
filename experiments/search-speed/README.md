@@ -128,6 +128,16 @@ agent that shells out pays it on every call.
   minutes, and records the load it started at in `results/metadata.json`.
   If the machine never goes quiet within `--quiet-timeout` the run stops;
   `--allow-busy` measures anyway and records the repository as not quiet.
+- **Practical budgets.** Nobody waits hours for a code search, so neither
+  does the run. An index build still going after `--index-timeout` (600 s)
+  is killed and recorded as failed in `results/index.json`, and that tool's
+  calls are skipped. A call still going after `--call-timeout` (60 s) is
+  killed and recorded as failed. A tool whose calls in one state add up
+  past `--budget` (600 s) per repository stops. After a timeout or an
+  exhausted budget, the tool makes no more calls in that state, and
+  `results/metadata.json` says why under `skipped` as `<tool> (<state>)`. A
+  stopped tool's p50 rests on the rounds it finished. codecite never stops
+  on budget; a codecite call that times out stops the run.
 - **Recorded:** wall ms, CPU ms and peak RSS (from `wait4`), stdout (or
   reply) bytes, exit code, lines, `right`, `answer_at`, `files` and any
   `error`, one JSON line per call in `results/calls-<repo>.jsonl`; load

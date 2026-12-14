@@ -317,11 +317,12 @@ def log(message):
 
 
 def prepare(run, data, repos, out=RESULTS, programs=None, index=True, roots=CLONE_ROOTS,
-            tool_names=None):
+            tool_names=None, index_timeout=None):
     """Work trees for `repos`; with `index`, every installed tool's index too, built from
     scratch by side-by-side's `index_repo`, which records each one's wall and CPU time, peak
     RSS and size on disk in `out`/index.json. A codecite index that fails stops the run;
-    another tool's is recorded there and its calls are skipped."""
+    another tool's is recorded there and its calls are skipped. An index that takes longer
+    than `index_timeout` seconds is killed and counts as failed: not practical at that size."""
     for repo in repos:
         entry = data['repos'][repo]
         tree = make_tree(clone_for(repo, entry, roots), run, repo, entry['commit'])
@@ -332,7 +333,7 @@ def prepare(run, data, repos, out=RESULTS, programs=None, index=True, roots=CLON
         # their own (codecite grep reads codecite search's).
         names = [t for t in index_names(tool_names, run, repo) if installed(t, programs)
                  and t in tools.ADAPTERS]
-        status = side_run.index_repo(ctx, names, out)
+        status = side_run.index_repo(ctx, names, out, timeout=index_timeout)
         for tool, why in status.items():
             if why and tool in adapters.STRICT:
                 raise BenchError(f'{repo}: {tool}: {why}')
@@ -531,15 +532,16 @@ def evict_files(paths):
     return reached
 
 
-def run_call(cmd, cwd, env, evict, memory=None):
+def run_call(cmd, cwd, env, evict, memory=None, timeout=None):
     """One timed call: wall milliseconds around the whole process, start included, and its CPU
     time and peak RSS from wait4 (side-by-side's `measured`). A tool with a memory cap runs
-    in its own systemd scope (side-by-side's `capped`)."""
+    in its own systemd scope (side-by-side's `capped`). A call still running after `timeout`
+    seconds is killed, with `timed_out` set."""
     if evict is not None:
         evict()
-    got = side_run.measured(side_run.capped(cmd, memory), cwd, env)
+    got = side_run.measured(side_run.capped(cmd, memory), cwd, env, timeout)
     return dict(ms=got.ms, cpu_ms=got.cpu_ms, rss_kb=got.rss_kb, bytes=len(got.stdout),
-                lines=got.stdout.count(b'\n'), exit=got.returncode,
+                lines=got.stdout.count(b'\n'), exit=got.returncode, timed_out=got.timed_out,
                 stderr=got.stderr.decode(errors='replace').strip(),
                 stdout=got.stdout.decode(errors='replace'))
 
@@ -609,13 +611,16 @@ def score(row, q, tool, hits, answers, error):
     row.update(right=right, answer_at=at, files=len(found), error=error and error[:300])
 
 
-def start_server(server, ctx, run, repo):
+def start_server(server, ctx, run, repo, timeout=None):
+    """A hot server for `repo`; a call it hasn't answered after `timeout` seconds (default
+    600) raises, which retires the server."""
     env = adapters.server_env(server, ctx)
     stderr = Path(run) / 'logs' / f'{repo}-{server}-server.log'
+    wait = dict(timeout=timeout) if timeout else {}
     if server == 'zoekt':
         return webserver.Session(lambda port: server_argv('zoekt', ctx, port), cwd=ctx.tree,
-                                 env=env, stderr=stderr)
-    return mcp.Session(server_argv(server, ctx), cwd=ctx.tree, env=env, stderr=stderr)
+                                 env=env, stderr=stderr, **wait)
+    return mcp.Session(server_argv(server, ctx), cwd=ctx.tree, env=env, stderr=stderr, **wait)
 
 
 def strict_or_record(tool, where, error):
@@ -631,12 +636,12 @@ HOT_FAILURES = (mcp.McpError, OSError, http.client.HTTPException, ValueError, Ke
                 TypeError, AttributeError)
 
 
-def start_servers(work, ctx, run, repo, sessions, skipped):
+def start_servers(work, ctx, run, repo, sessions, skipped, timeout=None):
     """Start each server the hot work needs into `sessions`. A strict server that fails stops
     the run; any other's tools go into `skipped`. Returns the work whose server is up."""
     for server in sorted({HOT_TOOLS[tool][0] for _q, tool in work}):
         try:
-            sessions[server] = start_server(server, ctx, run, repo)
+            sessions[server] = start_server(server, ctx, run, repo, timeout)
         except HOT_FAILURES as failure:
             if server in adapters.STRICT_SERVERS:
                 raise
@@ -664,25 +669,33 @@ def hot_call(session, tool, q, name, arguments, tree):
     return response if isinstance(response, dict) else {}, size, ms, hits, error, False
 
 
-def measure_state(repo, state, rounds, work, ctx, run, emit, answers=None, skipped=None):
+def measure_state(repo, state, rounds, work, ctx, run, emit, answers=None, skipped=None,
+                  call_timeout=None, budget=None):
     """One state's untimed round 0 and `rounds` timed rounds; `emit` takes each row. Returns
     each hot server's peak RSS in kB. A non-strict server that fails to start has its tools
     put in `skipped`; one whose call raises (a timeout, a dropped connection) is closed, so a
-    hung server can't stall the run, and its remaining calls are recorded as failed."""
+    hung server can't stall the run, and its remaining calls are recorded as failed.
+
+    Practical budgets: a call still running after `call_timeout` seconds is killed and
+    recorded as failed, and a non-strict tool whose calls in this state add up past `budget`
+    seconds stops there. Either way its remaining calls in this state are not made, and
+    `skipped` says why under "<tool> (<state>)"."""
     tree = Path(ctx.tree)
     answers = answers or {}
     skipped = {} if skipped is None else skipped
     sessions, memory, gone = {}, {}, {}
-    runtimes = {}
+    runtimes, spent, stopped = {}, {}, set()
     skip = {w.rstrip('/') for w in WRITES}
     # The tree's own files once; each tool's index per call.
     files = list(tree_files(tree, skip)) if state == 'cold' else []
     try:
         if state == 'hot':
-            work = start_servers(work, ctx, run, repo, sessions, skipped)
+            work = start_servers(work, ctx, run, repo, sessions, skipped, call_timeout)
         for rnd in range(rounds + 1):
             log(f'{repo}: {state} round {rnd}/{rounds}')
             for q, tool in round_order(work, repo, state, rnd):
+                if tool in stopped:
+                    continue
                 row = dict(repo=repo, id=q['id'], tool=tool, state=state, round=rnd,
                            **{'class': q['class']})
                 where = f"{repo} {q['id']} {tool} {state}"
@@ -718,7 +731,7 @@ def measure_state(repo, state, rounds, work, ctx, run, emit, answers=None, skipp
                             evict = lambda tool=tool: evict_files(  # noqa: E731
                                 files + index_files(tool, ctx) + runtimes[tool])
                         got = run_call(argv(tool, q, ctx), tree, adapter.env(ctx), evict,
-                                       adapter.memory_limit)
+                                       adapter.memory_limit, timeout=call_timeout)
                     except OSError as failure:  # the tool could not be started at all
                         error = strict_or_record(tool, where, f'could not run: {failure}')
                         row.update(ms=None, cpu_ms=None, rss_kb=None, bytes=None, lines=None,
@@ -727,12 +740,19 @@ def measure_state(repo, state, rounds, work, ctx, run, emit, answers=None, skipp
                         emit(row)
                         continue
                     stdout = got.pop('stdout')
-                    error = strict_or_record(tool, where,
-                                             call_error(tool, q['class'], got['exit'],
-                                                        got.pop('stderr')))
+                    timed_out = got.pop('timed_out', False)
+                    why = (f'timed out after {call_timeout} s' if timed_out else
+                           call_error(tool, q['class'], got['exit'], got.pop('stderr')))
+                    got.pop('stderr', None)
+                    error = strict_or_record(tool, where, why)
                     row.update(got)
                     hits = []
-                    if error is None:
+                    if timed_out:
+                        stopped.add(tool)
+                        skipped[f'{tool} ({state})'] = (f'stopped at round {rnd}: a call timed '
+                                                        f'out after {call_timeout} s')
+                        log(f'{repo}: {tool} {state}: {skipped[f"{tool} ({state})"]}')
+                    elif error is None:
                         try:
                             hits = adapter.parse(stdout, tree)
                         except (ValueError, KeyError) as parse_error:
@@ -740,6 +760,13 @@ def measure_state(repo, state, rounds, work, ctx, run, emit, answers=None, skipp
                                                      f'unparsable output: {parse_error}')
                 score(row, q, tool, hits, answers.get(q['id'], set()), error)
                 emit(row)
+                spent[tool] = spent.get(tool, 0.0) + (row.get('ms') or 0.0)
+                if (budget and tool not in stopped and tool not in adapters.STRICT
+                        and spent[tool] > budget * 1000):
+                    stopped.add(tool)
+                    skipped[f'{tool} ({state})'] = (f'stopped at round {rnd}: over its {budget} s '
+                                                    'budget')
+                    log(f'{repo}: {tool} {state}: {skipped[f"{tool} ({state})"]}')
         for server, session in sessions.items():
             memory[server] = peak_rss_kb(session.proc.pid)
         # A retired server's peak is unknown once it is gone: leave it out.
@@ -761,7 +788,8 @@ def round_conflicts(out, repo, rounds, states):
 
 
 def measure(run, data, repos, programs, rounds, states, out=RESULTS, wait=None,
-            tool_names=None, table=None, load=side_questions.load):
+            tool_names=None, table=None, load=side_questions.load, call_timeout=None,
+            budget=None):
     """Time and score every installed tool on every question for each repository, then merge
     that repository's calls and metadata into `out`. A repository's calls file is replaced
     only after all its states finish, keeping the states and tools not measured now."""
@@ -803,7 +831,8 @@ def measure(run, data, repos, programs, rounds, states, out=RESULTS, wait=None,
                            if not (state == 'hot' and f'{t} (hot)' in skipped)]
             work = pairs(questions, state, state_tools)
             memory = measure_state(repo, state, rounds[repo][state], work, ctx, run,
-                                   rows.append, answers, skipped=skipped)
+                                   rows.append, answers, skipped=skipped,
+                                   call_timeout=call_timeout, budget=budget)
             if memory:
                 servers[state] = memory
         results.replace_calls(Path(out), repo, states, rows, names)
