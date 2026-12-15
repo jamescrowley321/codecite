@@ -52,7 +52,6 @@ def test_update_argv_per_tool(tmp_path):
     assert argv('codecite-search') == [['/bin/codecite', 'index']]
     assert argv('codegraph-query') == [['/bin/codegraph', 'sync', '.']]
     assert argv('codanna') == [['/bin/codanna', 'index', '.']]
-    assert argv('ck') == [['/bin/ck', '--index', '.']]
     assert argv('zoekt') == tools.ADAPTERS['zoekt'].index_argv(ctx)
     assert argv('semble') == tools.ADAPTERS['semble'].index_argv(ctx)
     assert argv('rg-l') == [] and argv('probe') == []
@@ -141,13 +140,13 @@ def test_a_failed_replay_keeps_its_rows_and_is_marked_partial(tmp_path, monkeypa
 
 def test_a_partial_rerun_keeps_other_tools_status(tmp_path, monkeypatch):
     def replay(ctx, entry, names, status, rounds, out, *a, rows):
-        if 'ck' in names:
-            status['ck'] = 'not practical at this size: first index over 600 s'
+        if 'codanna' in names:
+            status['codanna'] = 'not practical at this size: first index over 600 s'
 
     go = fake_run(tmp_path, monkeypatch, replay)
-    go(['ck', 'rg-l'])
+    go(['codanna', 'rg-l'])
     go(['rg-l'])
     meta = json.loads((tmp_path / 'out' / 'metadata.json').read_text())['r']
-    assert meta['tools']['ck'].startswith('not practical')
-    assert [r['tools'] for r in meta['runs']] == [['ck', 'rg-l'], ['rg-l']]
+    assert meta['tools']['codanna'].startswith('not practical')
+    assert [r['tools'] for r in meta['runs']] == [['codanna', 'rg-l'], ['rg-l']]
     assert 'partial' not in meta

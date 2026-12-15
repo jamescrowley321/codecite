@@ -280,7 +280,7 @@ def clone_for(repo, entry, roots=CLONE_ROOTS):
     return Path(roots[entry['source']]) / repo
 
 
-# What every tool writes into the work tree (.codegraph/, .codanna/, .ck/ ...), kept out of
+# What every tool writes into the work tree (.codegraph/, .codanna/ ...), kept out of
 # git's view and so out of rg's, git grep's and codecite's.
 WRITES = sorted({w for a in adapters.ADAPTERS.values() for w in a.writes})
 

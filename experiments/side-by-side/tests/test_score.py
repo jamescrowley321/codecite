@@ -71,11 +71,11 @@ def test_head_to_head_counts_split_questions():
 
 
 def test_markdown_has_every_section(tmp_path):
-    meta = {'r': dict(tools={'ck': 'not installed: ck'})}
+    meta = {'r': dict(tools={'codanna': 'not installed: codanna'})}
     text = score.markdown(fixture(), meta, QS)
     for part in ('## describe', '## generic-symbol', '## codecite search against each tool',
                  '## Recall@10 per repository', '## Tools that did not run',
-                 '- ck, r: not installed: ck'):
+                 '- codanna, r: not installed: codanna'):
         assert part in text
 
 
@@ -109,7 +109,7 @@ def write_results(path, meta=None, extra=()):
     rows = fixture() + list(extra)
     (path / 'calls-r.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
     meta = meta or {'r': dict(measured_at='2026-12-11T00:00:00+00:00', machine=MACHINE,
-                              quiet=dict(quiet=True), tools={'ck': 'not installed: ck'})}
+                              quiet=dict(quiet=True), tools={'codanna': 'not installed: codanna'})}
     (path / 'metadata.json').write_text(json.dumps(meta))
     (path / 'versions.json').write_text(json.dumps({'versions': {'rg': 'ripgrep 15.1.0'}}))
     return path
@@ -124,7 +124,7 @@ def test_docs_section_and_splice(tmp_path, monkeypatch):
     assert 'Recall@10' in text and '| `codecite-search` | 0.50 (0.50) | 1.00 (0.00) |' in text
     assert "describe (plain English): codecite's best 0.50 against `zoekt` 1.00" in text
     assert '`semble` 1 of 2' in text
-    assert '`ck` (not installed)' in text
+    assert '`codanna` (not installed)' in text
     assert '#### Where codecite loses' in text and '#### From ' not in text
     page = f'intro\n{docs.BEGIN}\nold\n{docs.END}\nrest\n'
     new = docs.splice(page, text)
@@ -153,7 +153,7 @@ def test_cost_table_joins_index_and_calls():
                  error='timed out after 30 s')]
     index = {'r': {'codecite-search': dict(seconds=2.0, cpu_seconds=3.0, peak_rss_kb=51200,
                                            bytes=1 << 20)},
-             'g': {'ck': dict(error='did not finish in 10 s', seconds=10.0)}}
+             'g': {'codanna': dict(error='did not finish in 10 s', seconds=10.0)}}
     got = {(c['repo'], c['tool']): c for c in score.cost(rows, index)}
     cs = got[('r', 'codecite-search')]
     assert cs['call_cpu_ms'] == 5.0 and cs['call_rss_kb'] == 2048
@@ -189,14 +189,14 @@ def test_usable_names_index_cost_or_why_not():
             dict(repo='linux', tool='codecite-def', round=0, id='x'),
             dict(repo='keycloak', tool='rg-l', round=0, id='y')]
     index = {'linux': {'codecite-search': dict(seconds=306.3, peak_rss_kb=172592),
-                       'ck': dict(error='did not finish in 600 s', seconds=600.0)}}
+                       'codanna': dict(error='did not finish in 600 s', seconds=600.0)}}
     repos, table = score.usable(rows, index)
     assert repos == ['keycloak', 'linux']
     cells = {r['tool']: r['cells'] for r in table}
     assert cells['codecite-search']['linux'] == '5.1 min, 169 MB RSS'
     assert cells['codecite-search']['keycloak'] == 'not run'
     assert cells['codecite-def']['linux'] == "`codecite-search`'s index"
-    assert cells['ck']['linux'] == 'did not finish in 10 min'
+    assert cells['codanna']['linux'] == 'did not finish in 10 min'
     assert cells['probe']['linux'] == 'failed: every call errored (timed out after 30 s)'
     assert cells['rg-l']['keycloak'] == 'no index'
 
@@ -245,15 +245,15 @@ def test_transcripts_cover_every_repository_with_tree_paths_made_relative():
         'a': Question('describe', 'django', 'a', 'describe', 'q', ('a.py',)),
         'b': Question('describe', 'linux', 'b', 'describe', 'q', ('b.c',)),
     }
-    rows = [dict(repo='django', set='describe', id='a', tool='ck', round=0, bytes=10,
-                 files=['a.py'], command='ck q .',
+    rows = [dict(repo='django', set='describe', id='a', tool='codanna', round=0, bytes=10,
+                 files=['a.py'], command='codanna q .',
                  head=['{"path":"$RUN/trees/django/a.py"}',
                        '{"path":"/home/someone/.cache/side-by-side/trees/django/a.py"}']),
             dict(repo='linux', set='describe', id='b', tool='rg-l', round=0, bytes=4,
                  files=['b.c'], command='rg -l b', head=['b.c'])]
     picked = transcripts.pick(rows, qs_)
     assert {qs_[i].repo for _label, i in picked} == {'django', 'linux'}
-    text = transcripts.render('Q', qs_['a'], {'ck': rows[0]})
+    text = transcripts.render('Q', qs_['a'], {'codanna': rows[0]})
     assert '{"path":"a.py"}' in text and 'trees/django' not in text
 
 

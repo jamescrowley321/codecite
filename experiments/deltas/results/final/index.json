@@ -1,12 +1,5 @@
 {
  "blind-peer-review": {
-  "ck": {
-   "bytes": 4472832,
-   "cpu_seconds": 2137.2,
-   "fresh": true,
-   "peak_rss_kb": 247120,
-   "seconds": 143.2
-  },
   "codanna": {
    "bytes": 471040,
    "cpu_seconds": 2.4,
@@ -44,13 +37,6 @@
   }
  },
  "codecite": {
-  "ck": {
-   "bytes": 12840960,
-   "cpu_seconds": 6218.9,
-   "fresh": true,
-   "peak_rss_kb": 269896,
-   "seconds": 414.9
-  },
   "codanna": {
    "bytes": 2654208,
    "cpu_seconds": 8.8,
@@ -88,13 +74,6 @@
   }
  },
  "identity-model": {
-  "ck": {
-   "bytes": 22581248,
-   "cpu_seconds": 5359.4,
-   "fresh": true,
-   "peak_rss_kb": 273664,
-   "seconds": 403.8
-  },
   "codanna": {
    "bytes": 17285120,
    "cpu_seconds": 58.9,
@@ -132,13 +111,6 @@
   }
  },
  "identity-stack": {
-  "ck": {
-   "bytes": 10407936,
-   "cpu_seconds": 2108.3,
-   "fresh": true,
-   "peak_rss_kb": 269220,
-   "seconds": 163.3
-  },
   "codanna": {
    "bytes": 7012352,
    "cpu_seconds": 13.0,
@@ -213,13 +185,6 @@
   }
  },
  "terraform-provider-descope": {
-  "ck": {
-   "bytes": 8851456,
-   "cpu_seconds": 1698.7,
-   "fresh": true,
-   "peak_rss_kb": 262944,
-   "seconds": 131.5
-  },
   "codanna": {
    "bytes": 4419584,
    "cpu_seconds": 5.0,

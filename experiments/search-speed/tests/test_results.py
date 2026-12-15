@@ -179,12 +179,12 @@ def test_replace_calls_keeps_tools_not_measured(tmp_path):
 def test_headline_table_shows_the_share_right_and_leaves_failures_out_of_latency():
     mine = [scored('zoekt', 'miss', 'warm', 2.0, True),
             scored('zoekt', 'miss', 'warm', 4.0, False),
-            scored('ck', 'natural-language', 'warm', 900.0, False, error='exit 2'),
-            scored('ck', 'natural-language', 'warm', 100.0, True)]
+            scored('codanna', 'natural-language', 'warm', 900.0, False, error='exit 2'),
+            scored('codanna', 'natural-language', 'warm', 100.0, True)]
     lines = results.headline_table(mine)
     assert lines[0].endswith('| right | failed |')
     assert '| zoekt | warm | 2 | 3.0 | 4.0 | 100 | 50% | 0 |' in lines
-    assert '| ck | warm | 2 | 100.0 | 100.0 | 100 | 50% | 1 |' in lines
+    assert '| codanna | warm | 2 | 100.0 | 100.0 | 100 | 50% | 1 |' in lines
 
 
 def test_unscored_results_keep_their_old_tables():
@@ -206,18 +206,18 @@ def test_summary_has_index_cost_and_share_right(tmp_path):
     results.replace_calls(tmp_path, 'fx', ['warm'], [scored('zoekt', 'miss', 'warm', 2.0, True)])
     (tmp_path / 'index.json').write_text(json.dumps({'fx': {
         'zoekt': dict(seconds=1.5, cpu_seconds=3.0, peak_rss_kb=204800, bytes=2_500_000),
-        'ck': dict(seconds=0.0, cpu_seconds=0.0, peak_rss_kb=0, error='exit 1: no glibc')}}))
+        'codanna': dict(seconds=0.0, cpu_seconds=0.0, peak_rss_kb=0, error='exit 1: no glibc')}}))
     text = results.write_summary(tmp_path).read_text()
     assert '### Share right by question class' in text
     assert '| zoekt | 1.5 | 3 | 200 | 2.5 |' in text
-    assert '| ck | failed: exit 1: no glibc | | | |' in text
+    assert '| codanna | failed: exit 1: no glibc | | | |' in text
 
 
 def test_merge_metadata_of_a_tool_subset_keeps_the_other_tools(tmp_path):
     path = tmp_path / 'metadata.json'
     full = dict(commit='a', measured_at='t1', rounds={'hot': 2},
                 versions={'codecite': '1', 'codegraph': '2', 'zoekt': '3'},
-                skipped={'ck': 'not installed: ck', 'zoekt (hot)': 'not installed'},
+                skipped={'codanna': 'not installed: codanna', 'zoekt (hot)': 'not installed'},
                 server_peak_rss_kb={'codecite': 100, 'codegraph': 200})
     results.merge_metadata(path, 'fx', full, ['hot'])
     subset = dict(commit='a', measured_at='t2', rounds={'hot': 2}, versions={'zoekt': '4'},
@@ -225,7 +225,7 @@ def test_merge_metadata_of_a_tool_subset_keeps_the_other_tools(tmp_path):
     results.merge_metadata(path, 'fx', subset, ['hot'], tools=['zoekt'])
     meta = json.loads(path.read_text())['repos']['fx']
     assert meta['versions'] == {'codecite': '1', 'codegraph': '2', 'zoekt': '4'}
-    assert meta['skipped'] == {'ck': 'not installed: ck'}
+    assert meta['skipped'] == {'codanna': 'not installed: codanna'}
     assert meta['server_peak_rss_kb'] == {'codecite': 100, 'codegraph': 200, 'zoekt': 50}
     assert meta['measured_at'] == 't2'
     # A run without the hot state started no server: the peak RSS stays.

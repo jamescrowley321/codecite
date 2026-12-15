@@ -77,13 +77,6 @@ def test_probe_parses_file_and_lines_blocks():
     assert all(not h.path.startswith('./') for h in hits)
 
 
-def test_ck_parses_jsonl_with_absolute_paths():
-    hits = parse('ck')
-    assert len(hits) == 10
-    assert hits[0].path == 'adapters/cursor/blind-peer-review.mdc'
-    assert hits[0].start == 1
-
-
 def test_files_keeps_first_occurrence_order_and_caps():
     hits = [tools.Hit('a'), tools.Hit('b', 1), tools.Hit('a', 3), tools.Hit('c')]
     assert tools.files(hits) == ['a', 'b', 'c']
@@ -99,8 +92,8 @@ def test_relative(raw, want):
 
 
 def test_text_tools_get_the_question_and_a_cap_of_ten():
-    for name in ('codecite-search', 'codegraph-query', 'codegraph-explore', 'semble', 'probe',
-                 'ck'):
+    for name in ('codecite-search', 'codegraph-query', 'codegraph-explore', 'semble',
+                 'probe'):
         cmd = tools.ADAPTERS[name].argv(PLAIN, CTX)
         assert PLAIN.text in cmd, name
         assert '10' in cmd, name
@@ -167,7 +160,7 @@ def test_codanna_skips_init_when_configured(tmp_path):
 def test_missing_program_raises_key_error():
     ctx = tools.Context(tree=TREE, corpus='c', run=Path('/run'), programs={})
     with pytest.raises(KeyError):
-        tools.ADAPTERS['ck'].argv(PLAIN, ctx)
+        tools.ADAPTERS['probe'].argv(PLAIN, ctx)
 
 
 def test_codegraph_takes_the_question_after_a_double_dash():
@@ -209,11 +202,6 @@ def test_embedding_tools_name_their_model_and_revision(tmp_path, monkeypatch):
     _hf(tree / '.fastembed_cache', 'Qdrant/mini-onnx', 'q1')
     assert tools.ADAPTERS['codanna'].model(ctx) == dict(
         model='MiniLM', revisions={'Qdrant/mini-onnx': 'q1'})
-    (tree / '.ck').mkdir()
-    (tree / '.ck' / 'manifest.json').write_text(json.dumps(dict(embedding_model='BAAI/bge')))
-    _hf(tmp_path / '.cache' / 'ck' / 'models', 'Xenova/bge', 'x1')
-    assert tools.ADAPTERS['ck'].model(ctx) == dict(model='BAAI/bge',
-                                                    revisions={'Xenova/bge': 'x1'})
     assert tools.ADAPTERS['rg-l'].model(ctx) is None
 
 
