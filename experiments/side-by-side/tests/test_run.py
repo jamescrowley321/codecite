@@ -194,13 +194,15 @@ def test_index_repo_holds_each_build_to_the_memory_limit(tmp_path, monkeypatch):
                         programs=dict(echo='/bin/echo'))
     status = run.index_repo(ctx, ['big'], tmp_path, memory=16 << 30)
     assert f'MemoryMax={16 << 30}' in ran[0] and ran[0][-1] == '/bin/echo'
-    assert status == {'big': 'index failed: killed for memory (limit 16 GB)'}
-    assert json.loads((tmp_path / 'index.json').read_text())['r']['big']['error'] == \
-        'killed for memory (limit 16 GB)'
+    assert status == {'big': 'index failed: killed (SIGKILL) under the 16 GB memory limit'}
+    record = json.loads((tmp_path / 'index.json').read_text())['r']['big']
+    assert record['error'] == 'killed (SIGKILL) under the 16 GB memory limit'
+    assert record['memory_limit'] == 16 << 30
     # No user scope: the build runs as it is, and a kill is an ordinary failure.
     monkeypatch.setattr(run, 'can_cap', lambda: False)
     status = run.index_repo(ctx, ['big'], tmp_path, memory=16 << 30)
     assert ran[-1] == ['/bin/echo'] and status['big'].startswith('index failed: exit -9')
+    assert json.loads((tmp_path / 'index.json').read_text())['r']['big']['memory_limit'] is None
 
 
 def test_a_capped_tool_is_not_run_without_a_working_scope(monkeypatch):

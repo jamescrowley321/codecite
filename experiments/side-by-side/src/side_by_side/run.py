@@ -199,8 +199,11 @@ def index_repo(ctx, names, out, timeout=INDEX_TIMEOUT, fresh=True, memory=None):
     codecite indexes last, after every other tool has written into the tree, so its freshness
     check sees the tree as it stays. With `memory`, each build step runs in its own systemd
     scope holding at most that many bytes (`capped`), and one killed there counts as failed;
-    where no user scope starts the builds run without the limit."""
+    where no user scope starts the builds run without the limit. Either way index.json's
+    `memory_limit` says what held each build: the bytes, or null."""
     limit = memory if memory and can_cap() else None
+    # Recorded with each build, so a run held to the limit can be told from one that wasn't.
+    held = dict(memory_limit=limit) if memory else {}
     status, record = {}, {}
     build = set(names) | {SHARED[n] for n in names if n in SHARED}
     order = sorted(build, key=lambda n: (n.startswith('codecite'), n))
@@ -226,13 +229,14 @@ def index_repo(ctx, names, out, timeout=INDEX_TIMEOUT, fresh=True, memory=None):
                 if got.timed_out:
                     raise RunError(f'did not finish in {timeout} s')
                 if limit and got.returncode in KILLED:
-                    raise RunError(f'killed for memory (limit {limit / (1 << 30):g} GB)')
+                    raise RunError(
+                        f'killed (SIGKILL) under the {limit / (1 << 30):g} GB memory limit')
                 if got.returncode != 0:
                     tail = got.stderr.decode(errors='replace').strip()[-300:]
                     raise RunError(f'exit {got.returncode}: {tail}')
         except (RunError, OSError) as error:
             status[name] = f'index failed: {error}'
-            record[name] = dict(error=str(error)[:300], **rounded(cost))
+            record[name] = dict(error=str(error)[:300], **rounded(cost), **held)
             log(f'{ctx.corpus}: {name} index failed: {error}')
             continue
         try:
@@ -240,7 +244,7 @@ def index_repo(ctx, names, out, timeout=INDEX_TIMEOUT, fresh=True, memory=None):
         except OSError as error:
             log(f'{ctx.corpus}: {name} index size unknown: {error}')
             size = None
-        record[name] = dict(rounded(cost), bytes=size, fresh=fresh)
+        record[name] = dict(rounded(cost), bytes=size, fresh=fresh, **held)
         log(f"{ctx.corpus}: {name} indexed in {record[name]['seconds']} s, "
             f"{record[name]['cpu_seconds']} s CPU, peak RSS {cost['peak_rss_kb'] // 1024} MB, "
             f"{record[name]['bytes']} bytes")

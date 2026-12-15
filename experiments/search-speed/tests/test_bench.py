@@ -618,6 +618,11 @@ def test_starting_a_server_keeps_its_own_allowance(monkeypatch, tmp_path):
     monkeypatch.setattr(bench.mcp, 'Session', session)
     bench.start_server('codecite', CTX, tmp_path, 'fx', timeout=30)
     assert seen == dict(timeout=30, start_timeout=600)
+    # zoekt-webserver too: its 2 minutes to answer are not the call timeout.
+    monkeypatch.setattr(bench.webserver, 'Session', lambda argv, cwd, env, stderr, timeout=600,
+                        start_timeout=120: seen.update(timeout=timeout, start=start_timeout))
+    bench.start_server('zoekt', CTX, tmp_path, 'fx', timeout=30)
+    assert seen['timeout'] == 30 and seen['start'] == 120
 
 
 def test_a_strict_call_that_times_out_stops_the_run(monkeypatch, tmp_path):

@@ -134,13 +134,14 @@ agent that shells out pays it on every call.
   either is recorded as failed in `results/index.json`, and that tool's calls are skipped. Each
   build runs in its own systemd scope to hold the memory limit, so index
   times include `systemd-run`'s start; where no user scope starts, builds
-  run without the limit. A call still going after `--call-timeout` (60 s)
+  run without the limit, and `memory_limit` in `results/index.json` is null. A call still going after `--call-timeout` (60 s)
   is killed and recorded as failed; a hot server that hasn't replied by
   then is closed. A tool whose calls in one state add up past `--budget`
   (600 s) per repository stops, round 0's untimed calls counted, wherever
   in a round that falls. After a timeout or an exhausted budget, the tool
   makes no more calls in that state, and `results/metadata.json` says why
-  under `skipped` as `<tool> (<state>)`. A stopped tool's p50 rests on the
+  under `skipped` as `<tool> (<state>)`; `results/summary.md` lists them
+  under each repository. A stopped tool's p50 rests on the
   calls it made. codecite, `rg` and `git grep` never stop on budget; a call
   of theirs that times out stops the run. A hot server has 10 minutes to
   start (zoekt's 2), whatever `--call-timeout` is.
