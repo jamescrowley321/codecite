@@ -117,8 +117,8 @@ agent that shells out pays it on every call.
   latency. So is a tool that can't be started at all, and a hot call to
   CodeGraph's or zoekt's server that fails on the wire or with a reply that
   doesn't parse. A call that raises (a timeout, a dropped connection) retires
-  that server, so a hung one can't stall the run: its remaining calls are
-  recorded as failed. If one of those servers fails to start, its tools' hot
+  that server, so a hung one can't stall the run: its tools stop for the
+  hot state, named in the metadata. If one of those servers fails to start, its tools' hot
   calls are skipped and named in the metadata. A failed index of codecite
   stops `measure` too. Probe runs in its own systemd scope as in side-by-side
   (skipped and named in the metadata when no user scope starts), so its
@@ -130,14 +130,20 @@ agent that shells out pays it on every call.
   `--allow-busy` measures anyway and records the repository as not quiet.
 - **Practical budgets.** Nobody waits hours for a code search, so neither
   does the run. An index build still going after `--index-timeout` (600 s)
-  is killed and recorded as failed in `results/index.json`, and that tool's
-  calls are skipped. A call still going after `--call-timeout` (60 s) is
-  killed and recorded as failed. A tool whose calls in one state add up
-  past `--budget` (600 s) per repository stops. After a timeout or an
-  exhausted budget, the tool makes no more calls in that state, and
-  `results/metadata.json` says why under `skipped` as `<tool> (<state>)`. A
-  stopped tool's p50 rests on the rounds it finished. codecite never stops
-  on budget; a codecite call that times out stops the run.
+  is killed, and so is one that takes more than `--index-memory` (16 GB);
+  either is recorded as failed in `results/index.json`, and that tool's calls are skipped. Each
+  build runs in its own systemd scope to hold the memory limit, so index
+  times include `systemd-run`'s start; where no user scope starts, builds
+  run without the limit. A call still going after `--call-timeout` (60 s)
+  is killed and recorded as failed; a hot server that hasn't replied by
+  then is closed. A tool whose calls in one state add up past `--budget`
+  (600 s) per repository stops, round 0's untimed calls counted, wherever
+  in a round that falls. After a timeout or an exhausted budget, the tool
+  makes no more calls in that state, and `results/metadata.json` says why
+  under `skipped` as `<tool> (<state>)`. A stopped tool's p50 rests on the
+  calls it made. codecite, `rg` and `git grep` never stop on budget; a call
+  of theirs that times out stops the run. A hot server has 10 minutes to
+  start (zoekt's 2), whatever `--call-timeout` is.
 - **Recorded:** wall ms, CPU ms and peak RSS (from `wait4`), stdout (or
   reply) bytes, exit code, lines, `right`, `answer_at`, `files` and any
   `error`, one JSON line per call in `results/calls-<repo>.jsonl`; load

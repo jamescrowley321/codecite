@@ -39,9 +39,10 @@ class LineReader:
 
 
 class Session:
-    """One MCP server, initialized. `call_tool` times a tools/call round trip."""
+    """One MCP server, initialized. `call_tool` times a tools/call round trip. `timeout` is
+    for each call's reply; the server has `start_timeout` seconds to answer `initialize`."""
 
-    def __init__(self, argv, cwd, env, stderr, timeout=600):
+    def __init__(self, argv, cwd, env, stderr, timeout=600, start_timeout=600):
         self.timeout = timeout
         self.next_id = 0
         stderr = Path(stderr)
@@ -53,7 +54,7 @@ class Session:
         try:
             reply, _size, _ms = self.request('initialize', dict(
                 protocolVersion=PROTOCOL, capabilities={},
-                clientInfo=dict(name='search-speed', version='0')))
+                clientInfo=dict(name='search-speed', version='0')), timeout=start_timeout)
             if 'error' in reply:
                 raise McpError(f"initialize failed: {reply['error']}")
             self.send(dict(jsonrpc='2.0', method='notifications/initialized'))
@@ -66,14 +67,15 @@ class Session:
         self.proc.stdin.write(json.dumps(message).encode() + b'\n')
         self.proc.stdin.flush()
 
-    def request(self, method, params):
+    def request(self, method, params, timeout=None):
         """(reply, reply bytes, wall ms) for one request; server notifications are skipped."""
+        timeout = timeout or self.timeout
         self.next_id += 1
         wanted = self.next_id
         start = time.monotonic()
         self.send(dict(jsonrpc='2.0', id=wanted, method=method, params=params))
         while True:
-            line = self.reader.readline(self.timeout)
+            line = self.reader.readline(timeout)
             if not line.strip():
                 continue
             message = json.loads(line)

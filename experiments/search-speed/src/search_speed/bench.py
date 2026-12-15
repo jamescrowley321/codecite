@@ -317,12 +317,14 @@ def log(message):
 
 
 def prepare(run, data, repos, out=RESULTS, programs=None, index=True, roots=CLONE_ROOTS,
-            tool_names=None, index_timeout=None):
+            tool_names=None, index_timeout=None, index_memory=None):
     """Work trees for `repos`; with `index`, every installed tool's index too, built from
     scratch by side-by-side's `index_repo`, which records each one's wall and CPU time, peak
     RSS and size on disk in `out`/index.json. A codecite index that fails stops the run;
     another tool's is recorded there and its calls are skipped. An index that takes longer
-    than `index_timeout` seconds is killed and counts as failed: not practical at that size."""
+    than `index_timeout` seconds, or more than `index_memory` bytes, is killed and counts as
+    failed: not practical at that size. Left unset, side-by-side's own limits apply."""
+    limits = {k: v for k, v in dict(timeout=index_timeout, memory=index_memory).items() if v}
     for repo in repos:
         entry = data['repos'][repo]
         tree = make_tree(clone_for(repo, entry, roots), run, repo, entry['commit'])
@@ -333,7 +335,7 @@ def prepare(run, data, repos, out=RESULTS, programs=None, index=True, roots=CLON
         # their own (codecite grep reads codecite search's).
         names = [t for t in index_names(tool_names, run, repo) if installed(t, programs)
                  and t in tools.ADAPTERS]
-        status = side_run.index_repo(ctx, names, out, timeout=index_timeout)
+        status = side_run.index_repo(ctx, names, out, **limits)
         for tool, why in status.items():
             if why and tool in adapters.STRICT:
                 raise BenchError(f'{repo}: {tool}: {why}')
@@ -613,7 +615,8 @@ def score(row, q, tool, hits, answers, error):
 
 def start_server(server, ctx, run, repo, timeout=None):
     """A hot server for `repo`; a call it hasn't answered after `timeout` seconds (default
-    600) raises, which retires the server."""
+    600) raises, which retires the server. Starting up keeps its own, longer allowance (the
+    sessions' `start_timeout`): a slow start is not a slow search."""
     env = adapters.server_env(server, ctx)
     stderr = Path(run) / 'logs' / f'{repo}-{server}-server.log'
     wait = dict(timeout=timeout) if timeout else {}
@@ -673,17 +676,19 @@ def measure_state(repo, state, rounds, work, ctx, run, emit, answers=None, skipp
                   call_timeout=None, budget=None):
     """One state's untimed round 0 and `rounds` timed rounds; `emit` takes each row. Returns
     each hot server's peak RSS in kB. A non-strict server that fails to start has its tools
-    put in `skipped`; one whose call raises (a timeout, a dropped connection) is closed, so a
-    hung server can't stall the run, and its remaining calls are recorded as failed.
+    put in `skipped`; one whose call raises (no reply within `call_timeout`, a dropped
+    connection) or that exits is closed, so a hung server can't stall the run, and its tools
+    stop for the state.
 
     Practical budgets: a call still running after `call_timeout` seconds is killed and
     recorded as failed, and a non-strict tool whose calls in this state add up past `budget`
-    seconds stops there. Either way its remaining calls in this state are not made, and
-    `skipped` says why under "<tool> (<state>)"."""
+    seconds stops there, round 0's untimed calls counted, wherever in a round that falls.
+    Either way its remaining calls in this state are not made, and `skipped` says why under
+    "<tool> (<state>)"."""
     tree = Path(ctx.tree)
     answers = answers or {}
     skipped = {} if skipped is None else skipped
-    sessions, memory, gone = {}, {}, {}
+    sessions, memory = {}, {}
     runtimes, spent, stopped = {}, {}, set()
     skip = {w.rstrip('/') for w in WRITES}
     # The tree's own files once; each tool's index per call.
@@ -702,21 +707,22 @@ def measure_state(repo, state, rounds, work, ctx, run, emit, answers=None, skipp
                 adapter = adapters.ADAPTERS[tool]
                 if state == 'hot':
                     server, name, arguments = hot_request(tool, q, ctx)
-                    if server in gone:
-                        response, size, ms, hits, error = {}, None, None, [], gone[server]
-                    else:
-                        response, size, ms, hits, error, broken = hot_call(
-                            sessions[server], tool, q, name, arguments, tree)
-                        exited = sessions[server].proc.poll() is not None
-                        if (broken or exited) and tool not in adapters.STRICT:
-                            if exited:
-                                code = sessions[server].proc.returncode
-                                gone[server] = f'{server} server exited {code}' + (
-                                    f': {error}' if error else '')
-                            else:
-                                gone[server] = f'{server} server retired: {error}'
-                            memory[server] = peak_rss_kb(sessions[server].proc.pid)
-                            sessions.pop(server).close()
+                    response, size, ms, hits, error, broken = hot_call(
+                        sessions[server], tool, q, name, arguments, tree)
+                    exited = sessions[server].proc.poll() is not None
+                    if (broken or exited) and tool not in adapters.STRICT:
+                        if exited:
+                            code = sessions[server].proc.returncode
+                            why = f'{server} server exited {code}' + (
+                                f': {error}' if error else '')
+                        else:
+                            why = f'{server} server retired: {error}'
+                        memory[server] = peak_rss_kb(sessions[server].proc.pid)
+                        sessions.pop(server).close()
+                        for other in sorted({t for _q, t in work if HOT_TOOLS[t][0] == server}):
+                            stopped.add(other)
+                            skipped[f'{other} (hot)'] = f'stopped at round {rnd}: {why}'
+                            log(f'{repo}: {other} hot: {skipped[f"{other} (hot)"]}')
                     error = strict_or_record(tool, where, error)
                     result = response.get('result')
                     is_error = isinstance(result, dict) and bool(result.get('isError'))

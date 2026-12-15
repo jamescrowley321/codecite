@@ -175,6 +175,34 @@ def test_index_repo_builds_a_shared_index_its_base_was_not_asked_for(tmp_path, m
     assert any('/bin/codecite' in s for s in built) and any('/bin/codegraph' in s for s in built)
 
 
+def test_index_repo_holds_each_build_to_the_memory_limit(tmp_path, monkeypatch):
+    class Big(tools.Adapter):
+        name, program = 'big', 'echo'
+
+        def index_argv(self, ctx):
+            return [[ctx.program('echo')]]
+
+        def index_paths(self, ctx):
+            return []
+    monkeypatch.setitem(tools.ADAPTERS, 'big', Big())
+    monkeypatch.setattr(run.shutil, 'which', lambda _n: '/usr/bin/systemd-run')
+    monkeypatch.setattr(run, 'can_cap', lambda: True)
+    ran = []
+    monkeypatch.setattr(run, 'measured', lambda step, *a, **k: ran.append(step) or
+                        run.Measured(-9, b'', b'', 1.0, 1.0, 1, False))
+    ctx = tools.Context(tree=tmp_path, corpus='r', run=tmp_path / 'run',
+                        programs=dict(echo='/bin/echo'))
+    status = run.index_repo(ctx, ['big'], tmp_path, memory=16 << 30)
+    assert f'MemoryMax={16 << 30}' in ran[0] and ran[0][-1] == '/bin/echo'
+    assert status == {'big': 'index failed: killed for memory (limit 16 GB)'}
+    assert json.loads((tmp_path / 'index.json').read_text())['r']['big']['error'] == \
+        'killed for memory (limit 16 GB)'
+    # No user scope: the build runs as it is, and a kill is an ordinary failure.
+    monkeypatch.setattr(run, 'can_cap', lambda: False)
+    status = run.index_repo(ctx, ['big'], tmp_path, memory=16 << 30)
+    assert ran[-1] == ['/bin/echo'] and status['big'].startswith('index failed: exit -9')
+
+
 def test_a_capped_tool_is_not_run_without_a_working_scope(monkeypatch):
     monkeypatch.setattr(run, 'can_cap', lambda: False)
     assert run.uncappable(['probe', 'rg-l']) == {

@@ -76,6 +76,18 @@ def test_merge_metadata_per_repo(tmp_path):
     assert meta['repos']['codecite']['commit'] == 'b'
 
 
+def test_merge_metadata_keeps_the_skip_reasons_of_states_not_measured_now(tmp_path):
+    path = tmp_path / 'metadata.json'
+    first = dict(rounds={'warm': 2, 'cold': 2}, skipped={
+        'ck': 'index failed', 'semble (warm)': 'stopped at round 1: over its 600 s budget',
+        'semble (cold)': 'stopped at round 0: a call timed out after 60 s'})
+    results.merge_metadata(path, 'fx', first, ['warm', 'cold'])
+    # Cold alone, measured again: its reasons are this run's, warm's stay with warm's rows.
+    results.merge_metadata(path, 'fx', dict(rounds={'cold': 2}, skipped={}), ['cold'])
+    assert json.loads(path.read_text())['repos']['fx']['skipped'] == {
+        'semble (warm)': 'stopped at round 1: over its 600 s budget'}
+
+
 def test_read_calls_reads_only_jsonl(tmp_path):
     results.write_jsonl(tmp_path / 'calls-fx.jsonl', [call('rg-n', 'miss', 'warm', 1.0)])
     (tmp_path / 'calls-fx.jsonl.gz').write_bytes(b'not read')

@@ -51,11 +51,15 @@ ROUNDS = [
                  help='Kill a call after this many seconds; that tool stops for the state.'),
     click.option('--budget', type=click.IntRange(min=1), default=600, show_default=True,
                  help="Seconds a tool's calls may take per repository and state before "
-                      'it stops (codecite never does).'),
+                      'it stops (codecite, rg and git grep never do).'),
 ]
 INDEX_TIMEOUT = click.option(
     '--index-timeout', type=click.IntRange(min=1), default=600, show_default=True,
     help="Kill an index build after this many seconds; that tool's calls are skipped.")
+INDEX_MEMORY = click.option(
+    '--index-memory', type=click.IntRange(min=1), default=16, show_default=True,
+    help="Kill an index build that takes more than this many GB of memory; that tool's "
+         'calls are skipped.')
 
 
 def rounds_options(func):
@@ -80,12 +84,14 @@ def main():
     pass
 
 
-def do_prepare(run_dir, binary, out, repos, index, tool_names=(), index_timeout=None):
+def do_prepare(run_dir, binary, out, repos, index, tool_names=(), index_timeout=None,
+               index_memory=None):
     bench.own_run_dir(run_dir)
     programs = bench.resolve_tools(binary) if index else None
     bench.prepare(run_dir, bench.load_questions(), repos, out=out, programs=programs,
                   index=index, tool_names=list(tool_names) or None,
-                  index_timeout=index_timeout)
+                  index_timeout=index_timeout,
+                  index_memory=index_memory and index_memory << 30)
 
 
 def do_validate(run_dir, binary, out, repos):
@@ -120,10 +126,11 @@ def do_measure(run_dir, binary, out, repos, rounds, hot_rounds, cold_rounds, lin
 @click.option('--index/--no-index', default=True, show_default=True,
               help='Index with every tool, or only make the work trees.')
 @INDEX_TIMEOUT
-def prepare(run_dir, binary, out, repos, tool_names, index, index_timeout):
+@INDEX_MEMORY
+def prepare(run_dir, binary, out, repos, tool_names, index, index_timeout, index_memory):
     try:
         do_prepare(run_dir, binary, out, list(repos) or list(bench.REPOS), index, tool_names,
-                   index_timeout)
+                   index_timeout, index_memory)
     except FAILURES as error:
         fail(error)
 
@@ -240,10 +247,12 @@ def detach_process(log_path):
 @click.option('--index/--no-index', default=True, show_default=True,
               help='Index in prepare, or reuse the run directory\'s indexes.')
 @INDEX_TIMEOUT
+@INDEX_MEMORY
 @rounds_options
 @click.option('--detach', is_flag=True,
               help='Run in the background, in a new session, logging to RUN_DIR/run.log.')
-def run(run_dir, binary, out, repos, tool_names, index, index_timeout, detach, **kwargs):
+def run(run_dir, binary, out, repos, tool_names, index, index_timeout, index_memory, detach,
+        **kwargs):
     repos = list(repos) or list(bench.REPOS)
     try:
         bench.own_run_dir(run_dir)
@@ -258,7 +267,8 @@ def run(run_dir, binary, out, repos, tool_names, index, index_timeout, detach, *
             click.echo(f'search-speed run detached: pid {pid}, log {log_path}')
             return
     try:
-        do_prepare(run_dir, binary, out, repos, index, tool_names, index_timeout)
+        do_prepare(run_dir, binary, out, repos, index, tool_names, index_timeout,
+                   index_memory)
         do_validate(run_dir, binary, out, repos)
         do_measure(run_dir, binary, out, repos, tool_names=tool_names, **kwargs)
         bench.log(f'wrote {results.write_summary(out)}')

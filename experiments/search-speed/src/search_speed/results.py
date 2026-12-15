@@ -82,7 +82,8 @@ def merge_metadata(path, repo, entry, states, tools=None):
     """Set one repository's metadata entry. Rounds of states not measured now are kept. A run
     of a few `tools` keeps the other tools' versions, skip reasons and servers' peak RSS; the
     run-wide fields (when, load, quiet) are this run's. Servers' peak RSS is kept when the
-    hot state is not measured now."""
+    hot state is not measured now, and so is a "<tool> (<state>)" skip reason of a state not
+    measured now: that state's rows are kept too, and it says where they stop."""
     path = Path(path)
     meta = json.loads(path.read_text()) if path.exists() else {}
     repos = meta.setdefault('repos', {})
@@ -92,6 +93,10 @@ def merge_metadata(path, repo, entry, states, tools=None):
     entry = dict(entry, rounds=rounds)
     if 'hot' not in states and 'server_peak_rss_kb' in old:
         entry['server_peak_rss_kb'] = old['server_peak_rss_kb']  # no server ran now
+    other_states = tuple(f' ({s})' for s in STATES if s not in set(states))
+    kept = {k: v for k, v in (old.get('skipped') or {}).items() if k.endswith(other_states)}
+    if kept or 'skipped' in entry:
+        entry['skipped'] = dict(kept, **entry.get('skipped', {}))
     if tools is not None:
         measured = set(tools)
         skipped = {k: v for k, v in (old.get('skipped') or {}).items()

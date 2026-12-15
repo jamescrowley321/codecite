@@ -38,6 +38,8 @@ KEEP_FILES = 50
 # No time cap by default: every tool runs to completion, and its cost is the result.
 CALL_TIMEOUT = None
 INDEX_TIMEOUT = None
+# How a process killed by SIGKILL exits: as wait4 reports it, and as a shell passes it on.
+KILLED = (-signal.SIGKILL, 128 + signal.SIGKILL)
 VERSION_TIMEOUT = 30
 # Tools that answer from another tool's index: indexing either builds the base's.
 SHARED = {'codecite-def': 'codecite-search', 'codegraph-explore': 'codegraph-query'}
@@ -191,11 +193,14 @@ def remove_index(ctx, adapter):
             path.unlink()
 
 
-def index_repo(ctx, names, out, timeout=INDEX_TIMEOUT, fresh=True):
+def index_repo(ctx, names, out, timeout=INDEX_TIMEOUT, fresh=True, memory=None):
     """Build each tool's index (from scratch when `fresh`); returns {tool: None or why it can't
     run}. Wall time, CPU time, peak RSS and the index's size on disk go to out/index.json.
     codecite indexes last, after every other tool has written into the tree, so its freshness
-    check sees the tree as it stays."""
+    check sees the tree as it stays. With `memory`, each build step runs in its own systemd
+    scope holding at most that many bytes (`capped`), and one killed there counts as failed;
+    where no user scope starts the builds run without the limit."""
+    limit = memory if memory and can_cap() else None
     status, record = {}, {}
     build = set(names) | {SHARED[n] for n in names if n in SHARED}
     order = sorted(build, key=lambda n: (n.startswith('codecite'), n))
@@ -214,12 +219,14 @@ def index_repo(ctx, names, out, timeout=INDEX_TIMEOUT, fresh=True):
             if fresh:
                 remove_index(ctx, adapter)
             for step in steps:
-                got = measured(step, ctx.tree, adapter.env(ctx), timeout)
+                got = measured(capped(step, limit), ctx.tree, adapter.env(ctx), timeout)
                 cost['seconds'] += got.ms / 1000
                 cost['cpu_seconds'] += got.cpu_ms / 1000
                 cost['peak_rss_kb'] = max(cost['peak_rss_kb'], got.rss_kb)
                 if got.timed_out:
                     raise RunError(f'did not finish in {timeout} s')
+                if limit and got.returncode in KILLED:
+                    raise RunError(f'killed for memory (limit {limit / (1 << 30):g} GB)')
                 if got.returncode != 0:
                     tail = got.stderr.decode(errors='replace').strip()[-300:]
                     raise RunError(f'exit {got.returncode}: {tail}')

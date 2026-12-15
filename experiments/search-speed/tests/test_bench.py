@@ -403,20 +403,24 @@ def test_prepare_indexes_every_tool_and_stops_on_a_codecite_failure(clone, tmp_p
                                                                      monkeypatch):
     clone, first = clone
     data = {'repos': {'fx': {'source': 'local', 'commit': first, 'questions': []}}}
-    seen, timeouts = [], []
+    seen, limits = [], []
 
-    def index_repo(ctx, names, out, timeout=None):
+    def index_repo(ctx, names, out, **given):
         seen.append(names)
-        timeouts.append(timeout)
+        limits.append(given)
         return {'ck': 'index failed: exit 1'} if len(seen) == 1 else \
             {'codecite-search': 'index failed: exit 2'}
 
     monkeypatch.setattr(bench.side_run, 'index_repo', index_repo)
     args = dict(out=tmp_path / 'out', programs=PROGRAMS, roots=dict(local=tmp_path / 'clones'))
-    bench.prepare(tmp_path / 'run', data, ['fx'], index_timeout=600, **args)
-    assert 'ck' in seen[0] and 'codecite-search' in seen[0] and timeouts == [600]
+    bench.prepare(tmp_path / 'run', data, ['fx'], index_timeout=600, index_memory=1 << 30,
+                  **args)
+    assert 'ck' in seen[0] and 'codecite-search' in seen[0]
+    assert limits == [dict(timeout=600, memory=1 << 30)]
     with pytest.raises(bench.BenchError, match='codecite-search'):
         bench.prepare(tmp_path / 'run', data, ['fx'], **args)
+    # Left unset, side-by-side's own limits apply.
+    assert limits[1] == {}
 
 
 def test_prepare_builds_the_index_a_tool_shares(clone, tmp_path, monkeypatch):
@@ -536,8 +540,10 @@ class FakeSession:
             self.closed.append(self.server)
 
 
-def fake_servers(monkeypatch, replies, closed=None, fail=()):
+def fake_servers(monkeypatch, replies, closed=None, fail=(), timeouts=None):
     def start(server, ctx, run, repo, timeout=None):
+        if timeouts is not None:
+            timeouts[server] = timeout
         if server in fail:
             raise bench.mcp.McpError(f'{server} initialize failed')
         return FakeSession(server, replies, closed)
@@ -592,8 +598,35 @@ def test_a_non_strict_hot_call_failure_is_recorded(monkeypatch, tmp_path, reply)
     rows = []
     work = [(labelled(), 'zoekt'), (labelled(), 'codegraph-explore')]
     bench.measure_state('fx', 'hot', 1, work, CTX, tmp_path, rows.append)
-    assert len(rows) == 4
+    assert {r['tool'] for r in rows} == {'zoekt', 'codegraph-explore'}
     assert all(r['error'] and r['right'] is False for r in rows)
+
+
+def test_hot_servers_get_the_call_timeout(monkeypatch, tmp_path):
+    timeouts = {}
+    fake_servers(monkeypatch, {'search': CODECITE_REPLY}, timeouts=timeouts)
+    bench.measure_state('fx', 'hot', 0, [(labelled(), 'codecite-search')], CTX, tmp_path,
+                        lambda r: None, call_timeout=30)
+    assert timeouts == {'codecite': 30}
+
+
+def test_starting_a_server_keeps_its_own_allowance(monkeypatch, tmp_path):
+    seen = {}
+
+    def session(argv, cwd, env, stderr, timeout=600, start_timeout=600):
+        seen.update(timeout=timeout, start_timeout=start_timeout)
+    monkeypatch.setattr(bench.mcp, 'Session', session)
+    bench.start_server('codecite', CTX, tmp_path, 'fx', timeout=30)
+    assert seen == dict(timeout=30, start_timeout=600)
+
+
+def test_a_strict_call_that_times_out_stops_the_run(monkeypatch, tmp_path):
+    monkeypatch.setattr(bench, 'run_call', lambda cmd, cwd, env, evict, memory=None, timeout=None:
+                        dict(fake_call(), timed_out=True))
+    ctx = tools.Context(tree=tmp_path, corpus='fx', run=tmp_path, programs=PROGRAMS)
+    with pytest.raises(bench.BenchError, match='codecite-search warm: timed out after 30 s'):
+        bench.measure_state('fx', 'warm', 1, [(labelled(), 'codecite-search')], ctx, tmp_path,
+                            lambda r: None, call_timeout=30)
 
 
 def test_hot_rows_and_server_peak_rss(monkeypatch, tmp_path):
@@ -896,11 +929,15 @@ def test_a_hung_non_strict_server_is_retired_after_its_first_failure(monkeypatch
 
     monkeypatch.setattr(bench, 'start_server',
                         lambda server, ctx, run, repo, timeout=None: Hung(server, {}, closed))
-    rows = []
+    rows, skipped = [], {}
     bench.measure_state('fx', 'hot', 2, [(labelled(), 'codegraph-explore')], CTX, tmp_path,
-                        rows.append)
-    assert calls == ['codegraph_explore'] and closed == ['codegraph']
-    assert len(rows) == 3 and all('no reply within 600 s' in r['error'] for r in rows)
+                        rows.append, skipped=skipped)
+    # One failed call, then no more from that server's tool, and the metadata says why.
+    assert len(calls) == 1 and closed == ['codegraph']
+    assert len(rows) == 1 and 'no reply within 600 s' in rows[0]['error']
+    assert set(skipped) == {'codegraph-explore (hot)'}
+    assert all(why.startswith('stopped at round 0: codegraph server retired: ') and
+               'no reply within 600 s' in why for why in skipped.values())
 
 
 def test_a_server_that_exits_after_a_good_reply_says_so(monkeypatch, tmp_path):
@@ -912,11 +949,12 @@ def test_a_server_that_exits_after_a_good_reply_says_so(monkeypatch, tmp_path):
 
     monkeypatch.setattr(bench, 'start_server',
                         lambda server, ctx, run, repo, timeout=None: Exits(server, {}))
-    rows = []
+    rows, skipped = [], {}
     bench.measure_state('fx', 'hot', 2, [(labelled(), 'codegraph-explore')], CTX, tmp_path,
-                        rows.append)
-    assert rows[0].get('error') is None
-    assert [r['error'] for r in rows[1:]] == ['codegraph server exited 3'] * 2
+                        rows.append, skipped=skipped)
+    assert len(rows) == 1 and rows[0].get('error') is None
+    assert skipped == {'codegraph-explore (hot)': 'stopped at round 0: codegraph server '
+                       'exited 3'}
 
 
 def test_a_capped_tool_with_no_scope_is_skipped(monkeypatch, tmp_path):
