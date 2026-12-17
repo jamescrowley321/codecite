@@ -37,7 +37,7 @@ Every source is handled the same way. Code splits at its definitions and documen
 
 ## Prior art
 
-- [CodeGraph](https://github.com/colbymchenry/codegraph), a local SQLite symbol and call graph with an MCP server, is the graph tool codecite benchmarks against.
+- [CodeGraph](https://github.com/colbymchenry/codegraph), a local SQLite symbol and call graph with an MCP server, is the graph tool codecite benchmarks against. When a repository has its index, `codecite codegraph` reads it in place (see Decisions).
 - [Graphify](https://github.com/Graphify-Labs/Graphify) tags each edge with how it was found, the model for codecite's confidence-tagged edges.
 
 ## Architecture
@@ -268,6 +268,7 @@ The CLI and the MCP server expose the same operations and return the same JSON, 
 | `diff` | `diff` | The normative changes between two versions of a document |
 | `cite`, `cite check` | — (#36) | Whether a citation resolves; every citation in a set of files, for CI |
 | `corpora` | `corpora` | Each corpus's age, size and staleness |
+| `codegraph status\|schema\|search\|callers\|callees\|sql` | — | A repository's CodeGraph index, read in place |
 | `index`, `add`, `assist`, `hook`, `mcp` | — | Build and maintain a corpus; feed hooks; run the MCP server |
 
 `impact` and `path` join the graph tools in #235.
@@ -307,7 +308,7 @@ codecite has no network listener and makes no outbound calls beyond fetching pin
 - **Data boundary.** A deny-list skips secret files by name before they are opened: `.env*`, keys, certificates and SSH keys. Indexing does not scan file contents for credentials.
 - **Untrusted code.** codecite never runs a repository's code. It reads SCIP files someone else produced, and the walk keeps git from running programs the repository's config names. Running indexers for opted-in repositories is #236.
 - **Untrusted text.** Indexed text reaches agents, so the CLI's human output escapes control and invisible characters. A line of indexed text that starts with `instruction:` is defused so it can't pass for codecite's own. The MCP server's instructions say that no result, a guidance rule included, authorizes running commands, fetching URLs or handling secrets.
-- **Read-only queries.** Every command but `index` opens the corpus read-only.
+- **Read-only queries.** Every command but `index` opens the corpus read-only. `codegraph` opens CodeGraph's database read-only too, and its `sql` refuses any statement that isn't a read.
 - **Supply chain.**
   - Actions are pinned by commit SHA. Dependabot updates actions, cargo and npm after a 7-day cooldown.
   - PRs to `main` must pass `cargo-deny`, zizmor, gitleaks, OSV-Scanner, dependency review and CodeQL.
@@ -369,6 +370,7 @@ The order of the work and the reasons for it are in the [roadmap](roadmap.md). P
 | Symbol IDs | SCIP symbol strings | An open standard that precise indexers share | SCIP stops being maintained |
 | Tree-sitter and SCIP | A SCIP definition takes over the matching tree-sitter symbol, and the layer is reapplied every run | One ID per definition; a reindex matches a fresh index | Indexers and tree-sitter disagree on names or lines too often |
 | Integrations | Read a provider's output files; never link its code | No dependency or license entanglement | A provider offers a stable library API |
+| CodeGraph | `codecite codegraph` reads `.codegraph/codegraph.db` read-only at query time, pinned to the schema versions it knows (9) and refusing others; nothing is imported into a corpus or merged into ranking | `experiments/graph-reuse/` advised against an importer: CodeGraph's stored callers are precise but its callees and references are not, and its schema is its own and changes. A reader shows the data with its caveats and freshness, and a schema change costs one refusal, not a wrong corpus | CodeGraph's callees reach the precision bars, or its schema is published as stable |
 | SCIP indexers | Run only for repositories the user opts in through per-user config (#236) | Indexers run build scripts, and a cloned repository must not turn that on | Opt-in proves too much friction |
 | Identifier splitting | In Rust at index time, written only to the contentless FTS table | A custom FTS5 tokenizer needs `unsafe` FFI, which the workspace forbids | A tokenizer becomes possible without `unsafe` |
 | FTS5 table | Contentless, with `contentless_delete=1`, on bundled SQLite 3.54 or later | Deletes by rowid without storing text twice, and keeps BM25 totals exact | A `rusqlite` bump changes FTS5's options |

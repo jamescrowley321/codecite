@@ -946,6 +946,82 @@ $ codecite refs mywork helper
 Error: no SCIP index covers `helper`, so codecite has no references or calls for it; name a SCIP index with `scip` on its source in the manifest and index again
 ```
 
+### Read a CodeGraph index
+
+A repository that [CodeGraph](https://github.com/colbymchenry/codegraph)
+has indexed holds its graph in `.codegraph/codegraph.db`. `codecite
+codegraph` reads that file where it is, at query time, and copies nothing
+into a corpus, so `search`, `def` and `graph` are unchanged by it. It never
+runs CodeGraph.
+
+```sh
+codecite codegraph status
+codecite codegraph schema
+codecite codegraph search "token validate" --kind function --kind method
+codecite codegraph callers validate_token
+codecite codegraph callees 'Client::validate' --json
+codecite codegraph sql 'SELECT kind, count(*) FROM edges GROUP BY kind'
+```
+
+The index is looked for in `--path DIR` (default: the current directory)
+and each directory above it up to its git repository root, the first
+holding `.git`. With none, every subcommand says `no CodeGraph index here`
+and exits 1. The file is opened read-only (`SQLITE_OPEN_READ_ONLY`, then
+`PRAGMA query_only`), with `ATTACH` disabled. Its schema version, the
+highest in `schema_versions`, must be one codecite reads: 9, which CodeGraph
+1.6 writes. Any other is refused, naming the version found and the versions
+supported. In WAL mode SQLite keeps its reader marks in `codegraph.db-shm`,
+as it does for any reader; the database file itself is never written.
+
+| Subcommand | Prints |
+| --- | --- |
+| `status` | The path, schema version, when the newest file was indexed, the file count and how many changed since, and nodes and edges counted by kind |
+| `schema` | One line per table or view, `name(column type, ...)`, with `· virtual` on virtual tables, from SQLite itself |
+| `search <QUERY>` | Symbols ranked by CodeGraph's full-text table `nodes_fts`, one line each: `<path>:<start>-<end> · <kind> <qualified name>` |
+| `callers <SYMBOL>` | The symbols whose `calls` edges reach the symbol, one line each, with every call site's line and CodeGraph's confidence: `... · calls at L93 (0.65), L96 (0.65)` |
+| `callees <SYMBOL>` | The symbols the symbol's `calls` edges reach, `... · called at L83 (0.70)`, after a `note:` that CodeGraph's callees are often wrong |
+| `sql <STATEMENT>` | The rows of one read-only statement, tab-separated under a header of column names; `NULL` for null, `<blob N bytes>` for a blob |
+
+```text
+2 callers of function helper (src/a.py:1-3)
+src/b.py:5-9 · function run · calls at L7 (0.90), L8 (0.90)
+src/b.py:13-15 · method Client::run · calls at L14
+```
+
+- **Search** takes its words literally: FTS5 syntax isn't interpreted, each
+  word matches as a prefix, and a symbol must match every word. Name weighs
+  most, then qualified name, signature and docstring. `import` and `file`
+  nodes are left out unless `--kind` asks for them; `--kind` repeats.
+- **A symbol** is a CodeGraph node ID (`method:5cf3dc...`, as `search
+  --json` and the ambiguity error print it), or else a qualified name or a
+  name, `import` and `file` nodes aside. A name several symbols share is an
+  error listing each one's ID, citation, kind and qualified name, never a
+  merged answer; a name nothing has is an error too.
+- **Callers, not callees.** `experiments/graph-reuse/` found CodeGraph's
+  stored callers precise (1.00, recall 0.85) and its callees not (0.76): a
+  call to `Ok` or `get` binds by bare name to an unrelated definition. Every
+  `callees` answer says so, in a `note:` line and in JSON's `caveat`.
+- **Freshness.** A result whose file differs from what CodeGraph recorded in
+  `files` (size, or modification time to the millisecond), is gone, or isn't
+  in `files`, is marked `· stale` (`"stale": true`). Run `codegraph sync` to
+  catch it up; codecite doesn't.
+- **SQL** runs one statement that starts with `SELECT`, `WITH`, `VALUES` or
+  `EXPLAIN`, or a pragma that only reads (`PRAGMA table_info(nodes)`,
+  `PRAGMA user_version`; the `pragma_*` functions work inside a `SELECT`).
+  Anything else, more than one statement, or a statement SQLite reports
+  isn't read-only (`sqlite3_stmt_readonly`) is refused before it runs.
+- **Bounds.** `--limit` caps `search`, `callers` and `callees` at 50 by
+  default and `sql` at 100 rows, at most 10000; a cut answer says so.
+- **`--json`** on every subcommand: `status` prints `{"path",
+  "schema_version", "files", "stale_files", "nodes", "edges",
+  "indexed_at"}`; `schema` `{"tables": [{"name", "type", "columns": [{"name",
+  "type", "notnull", "pk"}]}]}`; `search` `{"query", "results", "more"}`,
+  each result with `id`, `kind`, `name`, `qualified_name`, `path`,
+  `start_line`, `end_line`, `citation` and `stale`; `callers` and `callees`
+  `{"symbol", "direction", "total", "results", "more", "caveat"}`, each
+  result a symbol as in `search` plus `calls`, each with `line`, `col` and
+  `confidence`; and `sql` `{"columns", "rows", "more"}`.
+
 ## House rules
 
 Guidance documents are your team's rules, written in Markdown. `context`
