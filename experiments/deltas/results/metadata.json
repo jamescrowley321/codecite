@@ -35,7 +35,6 @@
   },
   "rounds": 2,
   "tools": {
-   "ck": null,
    "codanna": null,
    "codecite-def": null,
    "codecite-search": null,
@@ -84,7 +83,6 @@
   },
   "rounds": 2,
   "tools": {
-   "ck": null,
    "codanna": null,
    "codecite-def": null,
    "codecite-search": null,
@@ -133,7 +131,6 @@
   },
   "rounds": 2,
   "tools": {
-   "ck": null,
    "codanna": null,
    "codecite-def": null,
    "codecite-search": null,
@@ -182,7 +179,6 @@
   },
   "rounds": 2,
   "tools": {
-   "ck": null,
    "codanna": null,
    "codecite-def": null,
    "codecite-search": null,
@@ -231,7 +227,6 @@
   },
   "rounds": 2,
   "tools": {
-   "ck": "not practical at this size: first index over 600 s",
    "codanna": null,
    "codecite-def": null,
    "codecite-search": null,
@@ -280,7 +275,6 @@
   },
   "rounds": 2,
   "tools": {
-   "ck": null,
    "codanna": null,
    "codecite-def": null,
    "codecite-search": null,
