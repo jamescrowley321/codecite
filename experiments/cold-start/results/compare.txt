@@ -1,0 +1,6 @@
+args: def Store  runs: 100  load: 12.7
+baseline             size  34.86 MB | binary-cold p50  26.50 ms, read  8.78 MB, majflt  56 | warm p50  10.50 ms, cpu  15.14 ms, minflt  849
+codecite-units-1     size  30.39 MB | binary-cold p50  25.39 ms, read  8.16 MB, majflt  53 | warm p50  10.20 ms, cpu  14.96 ms, minflt  798
+args: --version  runs: 60  load: 12.7
+baseline             size  34.86 MB | binary-cold p50   8.63 ms, read  4.60 MB, majflt  20 | warm p50   2.61 ms, cpu   2.46 ms, minflt  428
+codecite-units-1     size  30.39 MB | binary-cold p50   8.47 ms, read  4.31 MB, majflt  18 | warm p50   2.44 ms, cpu   2.28 ms, minflt  382
