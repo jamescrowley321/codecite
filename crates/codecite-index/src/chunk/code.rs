@@ -2,6 +2,7 @@
 //! language's query (`queries/<language>.scm`) captures.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use streaming_iterator::StreamingIterator;
 use tree_sitter::{Node, Parser, Query, QueryCursor};
@@ -109,8 +110,9 @@ const LANGUAGES: [(Language, Grammar, &str); 9] = [
 
 pub(super) struct CodeChunker {
     parser: Parser,
-    /// Each code language's grammar and compiled query.
-    grammars: HashMap<Language, (tree_sitter::Language, Query)>,
+    /// Each code language's grammar and compiled query, shared by every
+    /// fork: a compiled query is read-only, a parser isn't.
+    grammars: Arc<HashMap<Language, (tree_sitter::Language, Query)>>,
 }
 
 impl CodeChunker {
@@ -133,7 +135,19 @@ impl CodeChunker {
             })?;
             grammars.insert(language, (grammar, query));
         }
-        Ok(Self { parser, grammars })
+        Ok(Self {
+            parser,
+            grammars: Arc::new(grammars),
+        })
+    }
+
+    /// A chunker with its own parser and this one's compiled queries, for
+    /// another thread.
+    pub(super) fn fork(&self) -> Self {
+        Self {
+            parser: Parser::new(),
+            grammars: Arc::clone(&self.grammars),
+        }
     }
 
     /// One chunk per captured definition or `impl` block, ordered by

@@ -1,12 +1,5 @@
 {
  "blind-peer-review": {
-  "ck": {
-   "bytes": 4255744,
-   "cpu_seconds": 2313.1,
-   "fresh": true,
-   "peak_rss_kb": 252416,
-   "seconds": 194.3
-  },
   "codanna": {
    "bytes": 438272,
    "cpu_seconds": 3.0,
@@ -44,13 +37,6 @@
   }
  },
  "codecite": {
-  "ck": {
-   "bytes": 11862016,
-   "cpu_seconds": 6227.4,
-   "fresh": true,
-   "peak_rss_kb": 272640,
-   "seconds": 430.5
-  },
   "codanna": {
    "bytes": 3035136,
    "cpu_seconds": 14.8,
@@ -88,13 +74,6 @@
   }
  },
  "django": {
-  "ck": {
-   "bytes": 156299264,
-   "cpu_seconds": 41395.0,
-   "fresh": true,
-   "peak_rss_kb": 283220,
-   "seconds": 3174.1
-  },
   "codanna": {
    "bytes": 65499136,
    "cpu_seconds": 184.2,
@@ -132,13 +111,6 @@
   }
  },
  "excalidraw": {
-  "ck": {
-   "bytes": 27807744,
-   "cpu_seconds": 8099.4,
-   "fresh": true,
-   "peak_rss_kb": 273292,
-   "seconds": 615.6
-  },
   "codanna": {
    "bytes": 5668864,
    "cpu_seconds": 17.7,
@@ -176,13 +148,6 @@
   }
  },
  "identity-model": {
-  "ck": {
-   "bytes": 22642688,
-   "cpu_seconds": 5810.6,
-   "fresh": true,
-   "peak_rss_kb": 264188,
-   "seconds": 449.4
-  },
   "codanna": {
    "bytes": 17362944,
    "cpu_seconds": 82.4,
@@ -220,13 +185,6 @@
   }
  },
  "identity-stack": {
-  "ck": {
-   "bytes": 9949184,
-   "cpu_seconds": 2219.5,
-   "fresh": true,
-   "peak_rss_kb": 263740,
-   "seconds": 175.8
-  },
   "codanna": {
    "bytes": 6799360,
    "cpu_seconds": 16.4,
@@ -264,13 +222,6 @@
   }
  },
  "keycloak": {
-  "ck": {
-   "bytes": 185679872,
-   "cpu_seconds": 68243.5,
-   "fresh": true,
-   "peak_rss_kb": 326128,
-   "seconds": 5081.0
-  },
   "codanna": {
    "bytes": 126562304,
    "cpu_seconds": 593.8,
@@ -308,12 +259,6 @@
   }
  },
  "linux": {
-  "ck": {
-   "cpu_seconds": 5519.5,
-   "error": "did not finish in 600 s",
-   "peak_rss_kb": 293536,
-   "seconds": 600.0
-  },
   "codanna": {
    "cpu_seconds": 3846.3,
    "error": "did not finish in 600 s",
@@ -350,13 +295,6 @@
   }
  },
  "ripgrep": {
-  "ck": {
-   "bytes": 13676544,
-   "cpu_seconds": 4075.4,
-   "fresh": true,
-   "peak_rss_kb": 256552,
-   "seconds": 303.3
-  },
   "codanna": {
    "bytes": 4927488,
    "cpu_seconds": 31.7,
@@ -394,13 +332,6 @@
   }
  },
  "terraform-provider-descope": {
-  "ck": {
-   "bytes": 8183808,
-   "cpu_seconds": 1606.1,
-   "fresh": true,
-   "peak_rss_kb": 263296,
-   "seconds": 128.9
-  },
   "codanna": {
    "bytes": 4087808,
    "cpu_seconds": 5.1,

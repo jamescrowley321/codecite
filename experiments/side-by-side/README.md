@@ -47,12 +47,10 @@ capped at ten results where it has a cap (`src/side_by_side/tools.py`):
 | `semble` | `semble search -k 10 --content all -- "<question>" .` | the question |
 | `codanna` | `codanna mcp semantic_search_with_context --args '{"query": ..., "limit": 10}'` | the question |
 | `probe` | `probe search --max-results 10 -- "<question>" .` | the question |
-| `ck` | `ck --hybrid --topk 10 --jsonl -- "<question>" .` | the question |
 
 Deviations from a tool's bare defaults, each for a stated reason: Semble
 searches `--content all` because the answers include docs and config (its
-default is code only); ck prints `--jsonl`, the output its help recommends
-for agents, because its default text output is coloured even into a pipe;
+default is code only);
 codecite names its corpus explicitly so a question whose first word is a
 corpus name stays a question. Probe runs in its own systemd user scope capped
 at 8 GiB of RAM and no swap: uncapped, one plain-English question took it to
@@ -65,16 +63,19 @@ path order), and `listed` in the scorecard says how often an answer was
 anywhere in their whole list.
 
 Versions are in `results/versions.json`; the embedding model each of
-Semble, Codanna and ck indexed with, and the Hugging Face revision of its
+Semble and Codanna indexed with, and the Hugging Face revision of its
 weights, are under `models` in `results/metadata.json`. Installed for this run, user-local:
 zoekt with `go install github.com/sourcegraph/zoekt/cmd/{zoekt,zoekt-index}@latest`
 (the module version is recorded, no ctags), Probe 0.6.0 with
 `cargo install --locked probe-code@0.6.0` (it needs the system OpenSSL, so
-build with Homebrew off `PATH`), and ck 0.8.1 from its release tarball: its
-bundled ONNX runtime needs glibc 2.38, newer than Ubuntu 22.04's 2.35, so the
-binary was patched with `patchelf` to Homebrew's glibc 2.39 and installed as
-`~/.local/bin/ck`; `cargo install ck-search` fails at link for the same
-reason. CodeGraph, Semble and Codanna were already installed.
+build with Homebrew off `PATH`). CodeGraph, Semble and Codanna were already
+installed.
+
+ck (`BeaconBay/ck`, 0.8.1) was in the recorded run and was dropped on
+2026-12-15, its rows removed from `results/`: its last commit was
+2026-10-11, 26 of the 508 packages in its lockfile carried advisories in the
+OSV database, and it took 1.4 h to index Keycloak and did not finish Linux
+in 10 minutes.
 
 ## Keywords for grep-like tools
 
@@ -142,14 +143,11 @@ Both come from `wait4`, so peak RSS is that of the largest single process
 (CodeGraph's Node, Semble's Python), not the sum of a tool's processes.
 Sizes on disk: codecite's database with its WAL, zoekt's shards,
 `.codegraph/`, Codanna's `.codanna/index` (not the embedding model it
-downloads), `.ck/`, and Semble's cache directory (`XDG_CACHE_HOME` is pointed
+downloads), and Semble's cache directory (`XDG_CACHE_HOME` is pointed
 at the run directory per repository; its model stays in the user's Hugging
 Face cache). `scorecard.md` has a cost table per repository, and `docs` puts
 the large repositories' costs on the page beside recall.
 
-ck's hybrid search reads the question as a regex as well, so a question with
-a bracketed range such as `[TFCENV-1]` makes it exit with "invalid character
-class range"; that counts as its failure.
 
 These are not the history benchmark's numbers: `codecite-bench` reads 50
 results and scores the first ten distinct files; here codecite prints ten
@@ -176,7 +174,7 @@ tools). The run directory defaults to
 `$XDG_CACHE_HOME/side-by-side`: private work trees at each pin (sharing the
 objects of `~/.cache/codecite/history/<repo>` or `~/repos/<repo>`, else
 cloned), codecite's data home, CodeGraph's HOME and zoekt's shards. Tools
-that index into the tree (CodeGraph, Codanna, ck) have their directories
+that index into the tree (CodeGraph, Codanna) have their directories
 added to the tree's `.git/info/exclude`, and codecite indexes last, so no
 tool searches another's index.
 
@@ -196,11 +194,11 @@ The per-set tables and the full cost per repository follow.
 Notes on the recorded run (2026-12-12):
 
 - Linux ran with `--index-timeout 600 --call-timeout 30`, the only capped
-  repository: Codanna and ck did not finish indexing in 10 minutes, and every
-  Probe call timed out at 30 s, so those three have no Linux score.
+  repository: Codanna did not finish indexing in 10 minutes, and every
+  Probe call timed out at 30 s, so those two have no Linux score.
 - Linux has only 16 questions, so its accuracy column is indicative.
-- Linux's Semble and Codanna index timings may be inflated: an overlapping ck
-  build ran from 14:16 to 14:19 on 2026-12-12.
+- Linux's Semble and Codanna index timings may be inflated: another index
+  build overlapped them from 14:16 to 14:19 on 2026-12-12.
 - The CodeGraph commands recorded in `calls-*.jsonl` put the question before
   `-p`; the adapter now puts it after `--` (as above), so a question that
   starts with `-` can't be read as an option. No recorded question starts with

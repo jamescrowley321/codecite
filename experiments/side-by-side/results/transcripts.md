@@ -130,23 +130,6 @@ Lines: 78-79
 …
 ```
 
-**ck**: answer at 1 of 5 files, 3,724 bytes
-
-```console
-$ ck --hybrid --topk 10 --jsonl -- resolve_context .
-[2m2026-12-12T10:29:24.519501Z[0m [33m WARN[0m [2mck_index[0m[2m:[0m Failed to index "tests/i18n/commands/not_utf8.sample": stream did not co…
-[2m2026-12-12T10:29:24.519563Z[0m [33m WARN[0m [2mck_index[0m[2m:[0m Failed to index "tests/staticfiles_tests/project/nonutf8/nonutf8.css": s…
-{"path":"django/template/response.py","span":{"byte_start":2880,"byte_end":2938,"line_start":78,"line_end":79},"language":"python","snippet":"    def…
-{"path":"django/template/response.py","span":{"byte_start":2831,"byte_end":4558,"line_start":74,"line_end":128},"language":"python","snippet":"      …
-{"path":"django/template/base.py","span":{"byte_start":27893,"byte_end":29374,"line_start":785,"line_end":820},"language":"python","snippet":"    def…
-{"path":"django/template/library.py","span":{"byte_start":10010,"byte_end":10333,"line_start":308,"line_end":313},"language":"python","snippet":"    …
-{"path":"docs/ref/template-response.txt","span":{"byte_start":3495,"byte_end":3510,"line_start":96,"line_end":96},"language":null,"snippet":".. metho…
-{"path":"django/template/base.py","span":{"byte_start":33256,"byte_end":33990,"line_start":924,"line_end":940},"language":"python","snippet":"    def…
-{"path":"django/template/library.py","span":{"byte_start":11112,"byte_end":11509,"line_start":339,"line_end":348},"language":"python","snippet":"    …
-{"path":"django/template/defaulttags.py","span":{"byte_start":29585,"byte_end":29674,"line_start":917,"line_end":918},"language":"python","snippet":"…
-…
-```
-
 ### A plain-English question: blind-peer-review, `blind-peer-review-d02`
 
 > How are the instructions each lens receives assembled from the persona, the shared contract and the diff?
@@ -297,187 +280,153 @@ Lines: 1-9
 …
 ```
 
-**ck**: answer at 10 of 10 files, 4,612 bytes
+### Where codecite loses: identity-stack, `identity-stack-d10`
+
+> How are error messages from the upstream authorization API sanitized before being shown to the caller?
+
+Answer: `backend/app/routers/fga.py`
+
+**codecite-search**: no answer in 7 files, 1,571 bytes
 
 ```console
-$ ck --hybrid --topk 10 --jsonl -- 'How are the instructions each lens receives assembled from the persona, the shared contract and the diff?' .
-{"path":"evals/lib/fixtures.mjs","span":{"byte_start":0,"byte_end":1513,"line_start":1,"line_end":33},"language":null,"snippet":"// Fixture loading +…
-{"path":"skills/check/SKILL.md","span":{"byte_start":1978,"byte_end":3414,"line_start":34,"line_end":66},"language":"markdown","snippet":"## 3. Resol…
-{"path":"docs/upstream-issues.md","span":{"byte_start":5903,"byte_end":6488,"line_start":128,"line_end":135},"language":"markdown","snippet":"`----- …
-{"path":"evals/lib/lenses.mjs","span":{"byte_start":0,"byte_end":1514,"line_start":1,"line_end":36},"language":null,"snippet":"// Lens registry, read…
-{"path":"scripts/run-local.mjs","span":{"byte_start":1177,"byte_end":1925,"line_start":25,"line_end":40},"language":null,"snippet":"const CONTRACT = …
-{"path":"lenses/README.md","span":{"byte_start":610,"byte_end":2022,"line_start":13,"line_end":38},"language":"markdown","snippet":"## Naming\n\nLens…
-{"path":"evals/results/2026-09-14-ceiling-24000/mistralai__mistral-medium-3-5.34804430809.md","span":{"byte_start":7328,"byte_end":8922,"line_start":…
-{"path":"scripts/vendor.mjs","span":{"byte_start":3284,"byte_end":4317,"line_start":65,"line_end":86},"language":null,"snippet":"writeFileSync(join(d…
-{"path":"evals/lib/harness.mjs","span":{"byte_start":10688,"byte_end":11698,"line_start":257,"line_end":281},"language":null,"snippet":"    id,\n    …
-{"path":"scripts/compose-prompt.cjs","span":{"byte_start":1674,"byte_end":3187,"line_start":33,"line_end":58},"language":null,"snippet":"    // rathe…
+$ codecite search --limit 10 -- identity-stack 'How are error messages from the upstream authorization API sanitized before being shown to the caller?'
+10 results · indexed 2026-12-12T08:57:50Z
+identity-stack@bacc362abbf5:backend/app/errors/problem_detail.py#L62 · window · # Sanitized messages for error types where upstream details may leak.
+identity-stack@bacc362abbf5:backend/app/errors/problem_detail.py#L63-L67 · variable _SANITIZED_DETAIL · _SANITIZED_DETAIL: dict[type[IdentityError], …
+identity-stack@bacc362abbf5:backend/app/services/cache_invalidation.py#L1-L35 · window · """CacheInvalidationPublisher — fire-and-forget Redis pub/su…
+identity-stack@bacc362abbf5:backend/app/errors/problem_detail.py#L136-L177 · function _error_to_problem_detail · def _error_to_problem_detail(err: Id…
+identity-stack@bacc362abbf5:backend/app/routers/users.py#L60-L85 · function invite_member · @router.post("/members/invite")
+identity-stack@bacc362abbf5:backend/app/errors/identity.py#L41-L51 · class SyncFailed · @dataclass(frozen=True, unsafe_hash=False)
+identity-stack@bacc362abbf5:backend/app/middleware/factory.py#L61-L104 · window · layer (`strip_auth_data: false` in tyk/apps/saas-backend.json) so t…
+identity-stack@bacc362abbf5:README.md#L212-L226 · section Canonical Identity & Provider Sync (PRD 5) · ### Canonical Identity & Provider Sync (PRD 5)
+identity-stack@bacc362abbf5:backend/app/middleware/factory.py#L1-L60 · window · """Middleware factory — sole location for deployment-mode-conditional…
 …
 ```
 
-### Where codecite loses: blind-peer-review, `blind-peer-review-d21`
-
-> How do we police the labelled fixture data so a fixture that could never pass is caught?
-
-Answer: `evals/validate-fixtures.mjs`
-
-**codecite-search**: no answer in 9 files, 1,478 bytes
+**rg-l**: answer listed past the first 10 of 107 files, 4,021 bytes
 
 ```console
-$ codecite search --limit 10 -- blind-peer-review 'How do we police the labelled fixture data so a fixture that could never pass is caught?'
-10 results · indexed 2026-12-12T07:31:24Z
-blind-peer-review@39e9e62aacec:scripts/models-config.mjs#L1-L21 · window · // models-config.mjs — validate + normalize caller-supplied pi models.json…
-blind-peer-review@39e9e62aacec:adapters/cursor/blind-peer-review.mdc#L2-L31 · window · description: Adversarial code review — run the fresh-context l…
-blind-peer-review@39e9e62aacec:docs/model-selection.md#L67-L107 · section The two filters you cannot read from the catalogue · ### The two filters yo…
-blind-peer-review@39e9e62aacec:.gitleaks.toml#L1-L25 · window · # Gitleaks configuration: the default ruleset, plus one narrowly-scoped
-blind-peer-review@39e9e62aacec:docs/model-selection.md#L1-L18 · section Choosing the model a lens runs on · # Choosing the model a lens runs on
-blind-peer-review@39e9e62aacec:lenses/edge_case.md#L1-L10 · section Edge Cases — Exhaustive Path Analysis Agent · # Edge Cases — Exhaustive Path Anal…
-blind-peer-review@39e9e62aacec:contracts/shared_review_contract.md#L35-L74 · section Output envelope · ## Output envelope
-blind-peer-review@39e9e62aacec:extensions/submit-findings.ts#L47-L61 · variable FINDING · const FINDING = Type.Object(
-blind-peer-review@39e9e62aacec:lenses/policy.md#L35-L42 · section How to judge · ## How to judge
+$ rg -l -i -F -e authorization -e sanitiz -e message
+scripts/test-integration-standalone.sh
+tyk/README.md
+scripts/test-integration-gateway.sh
+scripts/test-gateway-proxy.sh
+tyk/apps/saas-backend.json
+docs/README.md
+docs/security.md
+docs/architecture.md
+SECURITY.md
+README.md
 …
 ```
 
-**rg-l**: answer listed past the first 10 of 75 files, 4,045 bytes
+**git-grep-l**: answer listed past the first 10 of 110 files, 4,100 bytes
 
 ```console
-$ rg -l -i -F -e labell -e fixture -e police
-CONTRIBUTING.md
-examples/caller-workflow.yml
-evals/verify-guards.mjs
-evals/run.mjs
-lenses/shared_instructions.md
-evals/lib/fixtures.mjs
-evals/collect.mjs
-evals/lib/scorecard.mjs
-evals/README.md
-lenses/README.md
+$ git grep -l -i -F -e authorization -e sanitiz -e message
+.claude/review-diff.patch
+.claude/review-redteam.md
+.claude/review-security.md
+Makefile
+README.md
+SECURITY.md
+backend/alembic.ini
+backend/app/dependencies/fga.py
+backend/app/errors/identity.py
+backend/app/errors/problem_detail.py
 …
 ```
 
-**git-grep-l**: answer listed past the first 10 of 79 files, 4,133 bytes
+**zoekt**: answer at 4 of 10 files, 4,100 bytes
 
 ```console
-$ git grep -l -i -F -e labell -e fixture -e police
-.github/workflows/evals.yml
-.github/workflows/self-review.yml
-.gitignore
-.gitleaks.toml
-CHANGELOG.md
-CONTRIBUTING.md
-docs/evals.md
-docs/market-analysis-and-roadmap.md
-docs/model-selection.md
-docs/multi-harness-plan.md
+$ zoekt -index_dir '$RUN/zoekt/identity-stack' -l 'case:no ("authorization" or "sanitiz" or "message")'
+backend/tests/unit/test_fga_router.py
+backend/app/telemetry.py
+frontend/src/pages/Dashboard.tsx
+backend/app/routers/fga.py
+backend/app/errors/problem_detail.py
+infra/ory/modules/ory-oidc-app/main.tf
+infra/ory/modules/ory-oidc-app/variables.tf
+backend/tests/unit/test_error_model.py
+backend/tests/unit/test_roles_router.py
+backend/tests/unit/test_tenant_router.py
 …
 ```
 
-**zoekt**: answer at 6 of 10 files, 7,953 bytes
+**codegraph-query**: no answer in 7 files, 1,151 bytes
 
 ```console
-$ zoekt -index_dir '$RUN/zoekt/blind-peer-review' -l 'case:no ("labell" or "fixture" or "police")'
-CHANGELOG.md
-evals/lib/fixtures.mjs
-evals/fixtures/policy_clean/expected.json
-docs/model-selection.md
-docs/multi-harness-plan.md
-evals/validate-fixtures.mjs
-lenses/shared_instructions.md
-evals/fixtures/red_team_skip/expected.json
-evals/fixtures/owasp_llm_skip/expected.json
-evals/fixtures/security_clean/expected.json
+$ codegraph query 'How are error messages from the upstream authorization API sanitized before being shown to the caller?' -p . -l 10
+
+Search Results for "How are error messages from the upstream authorization API sanitized before being shown to the caller?":
+
+constant    API_BASE_URL
+  frontend/src/hooks/useApiClient.ts:19
+  = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "")
+
+function    useApiClient
+  frontend/src/hooks/useApiClient.ts:40
+  ()
 …
 ```
 
-**codegraph-query**: answer at 2 of 2 files, 930 bytes
+**codegraph-explore**: answer at 3 of 5 files, 23,370 bytes
 
 ```console
-$ codegraph query 'How do we police the labelled fixture data so a fixture that could never pass is caught?' -p . -l 10
+$ codegraph explore 'How are error messages from the upstream authorization API sanitized before being shown to the caller?' -p . --max-files 10
+**Dynamic-dispatch links among your symbols**
+(synthesized — the indirect hops grep/Read would reconstruct; the `@file:line` is the wiring site)
 
-Search Results for "How do we police the labelled fixture data so a fixture that could never pass is caught?":
+- Header → ThemeToggle   [dynamic: renders <ThemeToggle>]
+- ThemeToggle → Button   [dynamic: renders <Button>]
 
-function    fixtureDiffPayload
-  evals/lib/fixtures.mjs:280
-  (fx)
+> Full source for these symbols is below — the call flow among them, followed by their bodies.
+**Exploration: How are error messages from the upstream authorization API sanitized before being shown to the caller?**
 
-function    decodeFixtureDiff
-  evals/lib/fixtures.mjs:125
-  (t)
+Found 28 symbols across 5 files.
 …
 ```
 
-**codegraph-explore**: no answer in 3 files, 14,992 bytes
+**semble**: answer at 2 of 10 files, 11,247 bytes
 
 ```console
-$ codegraph explore 'How do we police the labelled fixture data so a fixture that could never pass is caught?' -p . --max-files 10
-**Exploration: How do we police the labelled fixture data so a fixture that could never pass is caught?**
-
-Found 45 symbols across 3 files.
-
-**Blast radius — what depends on these (update/verify before editing)**
-
-- `FIXTURES_DIR` (evals/lib/fixtures.mjs:23) — 3 callers in `evals/validate-fixtures.mjs`, `evals/lib/fixtures.mjs`; tested via callers: `evals/contr…
-- `loadFixture` (evals/lib/fixtures.mjs:127) — 5 callers in `evals/lib/fixtures.mjs`, `evals/run.mjs`, `evals/validate-fixtures.mjs`; tests: `evals/c…
-- `fixtureContext` (evals/lib/fixtures.mjs:294) — 1 caller in `evals/lib/fixtures.mjs`; tested via callers: `evals/contract.test.mjs`
-- `listFixtureIds` (evals/lib/fixtures.mjs:98) — 4 callers in `evals/run.mjs`, `evals/validate-fixtures.mjs`; tests: `evals/contract.test.mjs`
+$ semble search -k 10 --content all -- 'How are error messages from the upstream authorization API sanitized before being shown to the caller?' .
+{"query": "How are error messages from the upstream authorization API sanitized before being shown to the caller?", "results": [{"file_path": "backen…
 …
 ```
 
-**semble**: answer at 1 of 10 files, 7,780 bytes
+**codanna**: answer at 1 of 9 files, 4,889 bytes
 
 ```console
-$ semble search -k 10 --content all -- 'How do we police the labelled fixture data so a fixture that could never pass is caught?' .
-{"query": "How do we police the labelled fixture data so a fixture that could never pass is caught?", "results": [{"file_path": "evals/validate-fixtu…
-…
-```
+$ codanna mcp semantic_search_with_context --args '{"query": "How are error messages from the upstream authorization API sanitized before being shown to the caller?", "limit": 10}'
+Found 10 results for query: 'How are error messages from the upstream authorization API sanitized before being shown to the caller?'
 
-**codanna**: no answer in 7 files, 8,267 bytes
-
-```console
-$ codanna mcp semantic_search_with_context --args '{"query": "How do we police the labelled fixture data so a fixture that could never pass is caught?", "limit": 10}'
-Found 10 results for query: 'How do we police the labelled fixture data so a fixture that could never pass is caught?'
-
-1. upstreamFixtures - Function at evals/collect.mjs:97-99 [symbol_id:445]
-   Similarity Score: 0.475
+1. _sanitize_error_detail - Function at backend/app/routers/fga.py:42-52 [symbol_id:6822]
+   Similarity Score: 0.548
    Documentation:
-     Count fixtures the provider never answered. The reason strings are the source of truth.
-   Signature: function upstreamFixtures(baseline)
+     Extract a safe error message from Descope API error responses.
+   Signature: (response_text: str) -> str
 
-   2 function(s) call upstreamFixtures:
-     <- Function summarise at evals/collect.mjs:120 [symbol_id:451]
+   9 function(s) call _sanitize_error_detail:
+     <- Function test_sanitize_error_detail_json at backend/tests/unit/test_fga_router.py:902 [symbol_id:7093]
 …
 ```
 
-**probe**: answer at 1 of 4 files, 3,654 bytes
+**probe**: answer at 2 of 4 files, 4,377 bytes
 
 ```console
-$ probe search --max-results 10 -- 'How do we police the labelled fixture data so a fixture that could never pass is caught?' .
-Pattern: How do we police the labelled fixture data so a fixture that could never pass is caught?
+$ probe search --max-results 10 -- 'How are error messages from the upstream authorization API sanitized before being shown to the caller?' .
+Pattern: How are error messages from the upstream authorization API sanitized before being shown to the caller?
 Path: .
 Options: Reranker: bm25
 Using BM25 ranking (Okapi BM25 algorithm)
-Search completed in 3.37s
+Search completed in 666.33ms
 
-File: ./evals/validate-fixtures.mjs
-Lines: 1-13
-```mjs
-#!/usr/bin/env node
-…
-```
-
-**ck**: answer at 4 of 6 files, 4,115 bytes
-
-```console
-$ ck --hybrid --topk 10 --jsonl -- 'How do we police the labelled fixture data so a fixture that could never pass is caught?' .
-{"path":"evals/README.md","span":{"byte_start":14867,"byte_end":15829,"line_start":293,"line_end":313},"language":"markdown","snippet":"## Fixtures c…
-{"path":"evals/lib/pi-diff.mjs","span":{"byte_start":4701,"byte_end":6109,"line_start":97,"line_end":120},"language":null,"snippet":" *     produces.…
-{"path":"evals/README.md","span":{"byte_start":17580,"byte_end":18248,"line_start":340,"line_end":354},"language":"markdown","snippet":"`evals/baseli…
-{"path":"evals/README.md","span":{"byte_start":7782,"byte_end":9687,"line_start":164,"line_end":206},"language":"markdown","snippet":"- `guards` — **…
-{"path":"evals/contract.test.mjs","span":{"byte_start":56044,"byte_end":57064,"line_start":1107,"line_end":1128},"language":null,"snippet":"    // ev…
-{"path":"evals/validate-fixtures.mjs","span":{"byte_start":0,"byte_end":1515,"line_start":1,"line_end":32},"language":null,"snippet":"#!/usr/bin/env …
-{"path":"docs/evals.md","span":{"byte_start":1347,"byte_end":2226,"line_start":28,"line_end":51},"language":"markdown","snippet":"one bug; a false po…
-{"path":"evals/contract.test.mjs","span":{"byte_start":56695,"byte_end":58291,"line_start":1121,"line_end":1149},"language":null,"snippet":"    const…
-{"path":"evals/validate-fixtures.mjs","span":{"byte_start":6205,"byte_end":7600,"line_start":118,"line_end":136},"language":null,"snippet":"         …
-{"path":"evals/lib/scorecard.mjs","span":{"byte_start":1176,"byte_end":2173,"line_start":24,"line_end":40},"language":null,"snippet":"  // `location_…
+File: ./backend/app/errors/problem_detail.py
+Lines: 52-70
+```py
+# Error type -> structured mapping (URI path, HTTP status, title)
 …
 ```
 
@@ -621,23 +570,6 @@ $ probe search --max-results 10 -- 'Where do we make sure the local copy of a gi
 Pattern: Where do we make sure the local copy of a git repository is at exactly the pinned revision, pulling extra history only when that revision is…
 Path: .
 Options: Reranker: bm25
-```
-
-**ck**: no answer in 4 files, 9,461 bytes
-
-```console
-$ ck --hybrid --topk 10 --jsonl -- 'Where do we make sure the local copy of a git repository is at exactly the pinned revision, pulling extra history only when that revision isn'"'"'t there?' .
-{"path":"docs/superpowers/plans/2026-10-20-index-git-sources.md","span":{"byte_start":62274,"byte_end":63785,"line_start":1343,"line_end":1344},"lang…
-{"path":"docs/superpowers/plans/2026-10-20-index-git-sources.md","span":{"byte_start":6985,"byte_end":8496,"line_start":49,"line_end":77},"language":…
-{"path":"docs/superpowers/plans/2026-10-20-index-git-sources.md","span":{"byte_start":44623,"byte_end":46134,"line_start":981,"line_end":1011},"langu…
-{"path":"docs/superpowers/plans/2026-10-20-index-git-sources.md","span":{"byte_start":44362,"byte_end":45873,"line_start":978,"line_end":1004},"langu…
-{"path":"evals/lib/workspace.mjs","span":{"byte_start":3027,"byte_end":4510,"line_start":65,"line_end":104},"language":null,"snippet":"  // Not --dep…
-{"path":"docs/design.md","span":{"byte_start":18717,"byte_end":20300,"line_start":310,"line_end":310},"language":"markdown","snippet":"1. **Fetch:** …
-{"path":"crates/codecite-index/src/index.rs","span":{"byte_start":32624,"byte_end":34135,"line_start":911,"line_end":952},"language":"rust","snippet"…
-{"path":"docs/superpowers/plans/2026-10-20-index-git-sources.md","span":{"byte_start":43186,"byte_end":44697,"line_start":952,"line_end":982},"langua…
-{"path":"docs/superpowers/plans/2026-10-20-index-git-sources.md","span":{"byte_start":45111,"byte_end":46622,"line_start":988,"line_end":1024},"langu…
-{"path":"docs/superpowers/plans/2026-10-20-index-git-sources.md","span":{"byte_start":17966,"byte_end":19477,"line_start":303,"line_end":338},"langua…
-…
 ```
 
 ### From excalidraw: excalidraw, `excalidraw-behaviour-6`
@@ -785,23 +717,6 @@ No results found.
 Search completed in 2.75s
 ```
 
-**ck**: answer at 1 of 7 files, 3,369 bytes
-
-```console
-$ ck --hybrid --topk 10 --jsonl -- 'only throttle rendering on react 18 and newer' .
-{"path":"packages/excalidraw/reactUtils.ts","span":{"byte_start":914,"byte_end":1668,"line_start":31,"line_end":61},"language":"typescript","snippet"…
-{"path":"excalidraw-app/App.tsx","span":{"byte_start":4590,"byte_end":4632,"line_start":138,"line_end":138},"language":"typescript","snippet":"window…
-{"path":"examples/with-script-in-browser/utils.ts","span":{"byte_start":3958,"byte_end":4388,"line_start":132,"line_end":145},"language":"typescript"…
-{"path":"packages/excalidraw/reactUtils.ts","span":{"byte_start":484,"byte_end":914,"line_start":18,"line_end":31},"language":"typescript","snippet":…
-{"path":"excalidraw-app/components/DebugCanvas.tsx","span":{"byte_start":4387,"byte_end":4625,"line_start":179,"line_end":189},"language":"typescript…
-{"path":"excalidraw-app/collab/Collab.tsx","span":{"byte_start":0,"byte_end":1510,"line_start":1,"line_end":61},"language":"typescript","snippet":"im…
-{"path":"excalidraw-app/collab/Collab.tsx","span":{"byte_start":23169,"byte_end":23391,"line_start":756,"line_end":760},"language":"typescript","snip…
-{"path":"packages/excalidraw/renderer/interactiveScene.ts","span":{"byte_start":32005,"byte_end":32258,"line_start":1205,"line_end":1212},"language":…
-{"path":"packages/excalidraw/components/App.tsx","span":{"byte_start":322261,"byte_end":322513,"line_start":10105,"line_end":10109},"language":"types…
-{"path":"packages/excalidraw/reactUtils.ts","span":{"byte_start":73,"byte_end":214,"line_start":5,"line_end":7},"language":"typescript","snippet":"im…
-…
-```
-
 ### From identity-model: identity-model, `identity-model-d01`
 
 > How long are fetched signing keys cached before we ask the provider again, and how can an operator change that duration?
@@ -942,190 +857,6 @@ $ probe search --max-results 10 -- 'How long are fetched signing keys cached bef
 Pattern: How long are fetched signing keys cached before we ask the provider again, and how can an operator change that duration?
 Path: .
 Options: Reranker: bm25
-```
-
-**ck**: no answer in 8 files, 4,078 bytes
-
-```console
-$ ck --hybrid --topk 10 --jsonl -- 'How long are fetched signing keys cached before we ask the provider again, and how can an operator change that duration?' .
-{"path":"py/src/tests/unit/test_cache_monotonic_clock.py","span":{"byte_start":439,"byte_end":773,"line_start":11,"line_end":15},"language":"python",…
-{"path":"go/pkg/jwks/cache_test.go","span":{"byte_start":9710,"byte_end":11223,"line_start":293,"line_end":330},"language":"go","snippet":"// End-to-…
-{"path":"py/src/tests/unit/test_cache_http_headers.py","span":{"byte_start":18137,"byte_end":19722,"line_start":497,"line_end":533},"language":"pytho…
-{"path":"py/src/tests/unit/test_cache_monotonic_clock.py","span":{"byte_start":11245,"byte_end":12303,"line_start":286,"line_end":309},"language":"py…
-{"path":"go/pkg/discovery/cache_test.go","span":{"byte_start":7131,"byte_end":8644,"line_start":222,"line_end":260},"language":"go","snippet":"// End…
-{"path":"go/pkg/jwks/jwks_test.go","span":{"byte_start":11498,"byte_end":12705,"line_start":349,"line_end":380},"language":"go","snippet":"// JWKS-00…
-{"path":"rust/src/discovery/client.rs","span":{"byte_start":15054,"byte_end":15926,"line_start":394,"line_end":418},"language":"rust","snippet":"    …
-{"path":"docs/faq.md","span":{"byte_start":4048,"byte_end":5775,"line_start":140,"line_end":196},"language":"markdown","snippet":"    if time.time() …
-{"path":"go/pkg/discovery/discovery_test.go","span":{"byte_start":5185,"byte_end":6621,"line_start":159,"line_end":196},"language":"go","snippet":"//…
-{"path":"py/src/tests/unit/test_cache_http_headers.py","span":{"byte_start":11446,"byte_end":12053,"line_start":331,"line_end":342},"language":"pytho…
-…
-```
-
-### From identity-stack: identity-stack, `identity-stack-d02`
-
-> When an API gateway has already validated the token, how do we still reject expired or wrong-issuer tokens without re-verifying the signature?
-
-Answer: `backend/app/middleware/claims.py`
-
-**codecite-search**: answer at 1 of 7 files, 1,474 bytes
-
-```console
-$ codecite search --limit 10 -- identity-stack 'When an API gateway has already validated the token, how do we still reject expired or wrong-issuer tokens without re-verifying the signature?'
-10 results · indexed 2026-12-12T08:57:50Z
-identity-stack@bacc362abbf5:backend/app/middleware/claims.py#L17-L139 · class GatewayClaimsMiddleware · class GatewayClaimsMiddleware(BaseHTTPMiddlew…
-identity-stack@bacc362abbf5:backend/app/middleware/auth.py#L42-L94 · function dispatch · async def dispatch(self, request: Request, call_next):
-identity-stack@bacc362abbf5:backend/app/middleware/auth.py#L8-L94 · class TokenValidationMiddleware · class TokenValidationMiddleware(BaseHTTPMiddlew…
-identity-stack@bacc362abbf5:backend/app/middleware/claims.py#L67-L139 · function dispatch · async def dispatch(self, request: Request, call_next):
-identity-stack@bacc362abbf5:backend/app/middleware/factory.py#L61-L104 · window · layer (`strip_auth_data: false` in tyk/apps/saas-backend.json) so t…
-identity-stack@bacc362abbf5:backend/app/middleware/factory.py#L1-L60 · window · """Middleware factory — sole location for deployment-mode-conditional…
-identity-stack@bacc362abbf5:frontend/src/hooks/useApiClient.ts#L30-L91 · function useApiClient · /**
-identity-stack@bacc362abbf5:scripts/test-integration-gateway.sh#L121-L162 · window · DIRECT_CODE=$(curl -s -o /dev/null -w '%{http_code}' --connect-t…
-identity-stack@bacc362abbf5:docs/security.md#L5-L12 · section Token validation · ## Token validation
-…
-```
-
-**rg-l**: answer listed past the first 10 of 115 files, 4,363 bytes
-
-```console
-$ rg -l -i -F -e validat -e verify -e signature
-scripts/test-integration-gateway.sh
-scripts/test-gateway-proxy.sh
-docs/deployment.md
-docs/environment-variables.md
-docs/README.md
-docs/local-development.md
-docs/security.md
-docs/architecture.md
-docker-compose.yml
-Makefile
-…
-```
-
-**git-grep-l**: answer listed past the first 10 of 122 files, 4,539 bytes
-
-```console
-$ git grep -l -i -F -e validat -e verify -e signature
-.claude/review-acceptance.md
-.claude/review-blind.md
-.claude/review-diff.patch
-.claude/review-edge.md
-.claude/review-redteam.md
-.claude/review-security.md
-Makefile
-README.md
-SECURITY.md
-backend/.env.example
-…
-```
-
-**zoekt**: answer listed past the first 10 of 121 files, 4,512 bytes
-
-```console
-$ zoekt -index_dir '$RUN/zoekt/identity-stack' -l 'case:no ("validat" or "verify" or "signature")'
-.claude/review-redteam.md
-.claude/review-security.md
-scripts/test-gateway-proxy.sh
-backend/app/routers/internal.py
-backend/app/middleware/factory.py
-backend/tests/integration/test_gateway_proxy.py
-backend/tests/e2e/test_internal_endpoints_e2e.py
-README.md
-tyk/README.md
-backend/app/main.py
-…
-```
-
-**codegraph-query**: no answer in 8 files, 1,266 bytes
-
-```console
-$ codegraph query 'When an API gateway has already validated the token, how do we still reject expired or wrong-issuer tokens without re-verifying the signature?' -p . -l 10
-
-Search Results for "When an API gateway has already validated the token, how do we still reject expired or wrong-issuer tokens without re-verifying t…
-
-function    useApiClient
-  frontend/src/hooks/useApiClient.ts:40
-  ()
-
-function    test_me_rejects_expired_token
-  backend/tests/integration/test_api.py:43
-  (client, expired_token)
-…
-```
-
-**codegraph-explore**: no answer in 5 files, 19,003 bytes
-
-```console
-$ codegraph explore 'When an API gateway has already validated the token, how do we still reject expired or wrong-issuer tokens without re-verifying the signature?' -p . --max-files 10
-**Dynamic-dispatch links among your symbols**
-(synthesized — the indirect hops grep/Read would reconstruct; the `@file:line` is the wiring site)
-
-- Header → ThemeToggle   [dynamic: renders <ThemeToggle>]
-- ThemeToggle → Button   [dynamic: renders <Button>]
-
-> Full source for these symbols is below — the call flow among them, followed by their bodies.
-**Exploration: When an API gateway has already validated the token, how do we still reject expired or wrong-issuer tokens without re-verifying the si…
-
-Found 22 symbols across 5 files.
-…
-```
-
-**semble**: answer at 1 of 10 files, 12,118 bytes
-
-```console
-$ semble search -k 10 --content all -- 'When an API gateway has already validated the token, how do we still reject expired or wrong-issuer tokens without re-verifying the signature?' .
-{"query": "When an API gateway has already validated the token, how do we still reject expired or wrong-issuer tokens without re-verifying the signat…
-…
-```
-
-**codanna**: answer at 3 of 7 files, 5,531 bytes
-
-```console
-$ codanna mcp semantic_search_with_context --args '{"query": "When an API gateway has already validated the token, how do we still reject expired or wrong-issuer tokens without re-verifying the signature?", "limit": 10}'
-Found 10 results for query: 'When an API gateway has already validated the token, how do we still reject expired or wrong-issuer tokens without re-ve…
-
-1. test_me_rejects_expired_token - Function at backend/tests/integration/test_api.py:43-49 [symbol_id:570]
-   Similarity Score: 0.649
-   Documentation:
-     Validate that an expired Descope token is rejected.
-   Signature: async (client, expired_token)
-
-2. test_session_token_validates_then_expires - Function at backend/tests/integration/test_session.py:37-55 [symbol_id:256]
-   Similarity Score: 0.593
-…
-```
-
-**probe**: answer at 2 of 3 files, 2,429 bytes
-
-```console
-$ probe search --max-results 10 -- 'When an API gateway has already validated the token, how do we still reject expired or wrong-issuer tokens without re-verifying the signature?' .
-Pattern: When an API gateway has already validated the token, how do we still reject expired or wrong-issuer tokens without re-verifying the signatur…
-Path: .
-Options: Reranker: bm25
-Using BM25 ranking (Okapi BM25 algorithm)
-Search completed in 1.84s
-
-File: ./scripts/test-gateway-proxy.sh
-Lines: 93-104
-```sh
-fi
-…
-```
-
-**ck**: answer at 2 of 7 files, 4,006 bytes
-
-```console
-$ ck --hybrid --topk 10 --jsonl -- 'When an API gateway has already validated the token, how do we still reject expired or wrong-issuer tokens without re-verifying the signature?' .
-{"path":"backend/tests/integration/test_gateway_proxy.py","span":{"byte_start":3139,"byte_end":3723,"line_start":78,"line_end":87},"language":"python…
-{"path":"backend/app/middleware/claims.py","span":{"byte_start":392,"byte_end":1979,"line_start":17,"line_end":49},"language":"python","snippet":"cla…
-{"path":"backend/app/middleware/claims.py","span":{"byte_start":4092,"byte_end":5677,"line_start":96,"line_end":120},"language":"python","snippet":" …
-{"path":"backend/tests/integration/test_api.py","span":{"byte_start":1221,"byte_end":1524,"line_start":42,"line_end":49},"language":"python","snippet…
-{"path":"backend/tests/integration/test_gateway_proxy.py","span":{"byte_start":4522,"byte_end":4969,"line_start":107,"line_end":114},"language":"pyth…
-{"path":"backend/tests/e2e/test_api_health.py","span":{"byte_start":907,"byte_end":1243,"line_start":26,"line_end":32},"language":"python","snippet":…
-{"path":"docs/security.md","span":{"byte_start":0,"byte_end":904,"line_start":1,"line_end":19},"language":"markdown","snippet":"# Security\n\nThis do…
-{"path":"backend/tests/integration/test_session.py","span":{"byte_start":1047,"byte_end":1747,"line_start":36,"line_end":55},"language":"python","sni…
-{"path":"scripts/test-integration-gateway.sh","span":{"byte_start":5079,"byte_end":6199,"line_start":129,"line_end":162},"language":null,"snippet":"e…
-{"path":"backend/tests/integration/test_gateway_proxy.py","span":{"byte_start":2556,"byte_end":3136,"line_start":67,"line_end":75},"language":"python…
-…
 ```
 
 ### From keycloak: keycloak, `keycloak-exact-1`
@@ -1289,23 +1020,6 @@ Lines: 37-40
 …
 ```
 
-**ck**: no answer in 9 files, 4,135 bytes
-
-```console
-$ ck --hybrid --topk 10 --jsonl -- fail .
-[2m2026-12-12T12:44:24.564096Z[0m [33m WARN[0m [2mck_index[0m[2m:[0m Failed to index "saml-core/src/test/resources/org/keycloak/saml/processi…
-[2m2026-12-12T12:44:24.564166Z[0m [33m WARN[0m [2mck_index[0m[2m:[0m Failed to index "testsuite/integration-arquillian/tests/base/src/test/re…
-{"path":"common/src/main/java/org/keycloak/common/enums/RelativeUrlsUsed.java","span":{"byte_start":1013,"byte_end":1026,"line_start":33,"line_end":3…
-{"path":"AGENTS.md","span":{"byte_start":1131,"byte_end":1135,"line_start":25,"line_end":25},"language":"markdown","snippet":"A flaky test or flaky C…
-{"path":"scim/client/src/main/java/org/keycloak/scim/client/ScimClientException.java","span":{"byte_start":848,"byte_end":878,"line_start":33,"line_e…
-{"path":"AGENTS.md","span":{"byte_start":3093,"byte_end":3097,"line_start":48,"line_end":48},"language":"markdown","snippet":"* Run `./mvnw -Pspotles…
-{"path":"LICENSE.txt","span":{"byte_start":9271,"byte_end":9275,"line_start":162,"line_end":162},"language":null,"snippet":"      work stoppage, comp…
-{"path":"testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/client/OAuth2_1ConfidentialClientTest.java","span":{"byte_s…
-{"path":"saml-core/src/main/java/org/keycloak/saml/processing/core/saml/v2/factories/SAMLAssertionFactory.java","span":{"byte_start":7753,"byte_end":…
-{"path":"adapters/saml/core/src/main/java/org/keycloak/adapters/cloned/HttpClientBuilder.java","span":{"byte_start":7424,"byte_end":7428,"line_start"…
-…
-```
-
 ### From linux: linux, `linux-exact-7`
 
 > PVSCSIRingReqDesc
@@ -1402,170 +1116,153 @@ $
 …
 ```
 
-### From ripgrep: ripgrep, `ripgrep-behaviour-6`
+### From ripgrep: ripgrep, `ripgrep-behaviour-10`
 
-> read search patterns one per line from standard input
+> printer that prints each match as a plain text line
 
-Answer: `crates/cli/src/pattern.rs`
+Answer: `crates/core/flags/hiargs.rs`
 
-**codecite-search**: answer at 3 of 4 files, 1,283 bytes
+**codecite-search**: answer at 5 of 8 files, 1,291 bytes
 
 ```console
-$ codecite search --limit 10 -- ripgrep 'read search patterns one per line from standard input'
+$ codecite search --limit 10 -- ripgrep 'printer that prints each match as a plain text line'
 10 results · indexed 2026-12-12T10:39:23Z
-ripgrep@669cb4c755db:crates/core/flags/hiargs.rs#L985-L992 · class Patterns · /// The disjunction of patterns to search for.
-ripgrep@669cb4c755db:crates/core/flags/defs.rs#L2012-L2027 · function doc_long · fn doc_long(&self) -> &'static str {
-ripgrep@669cb4c755db:crates/core/flags/defs.rs#L1993-L2037 · class · impl Flag for File {
-ripgrep@669cb4c755db:crates/cli/src/pattern.rs#L112-L158 · function patterns_from_reader · /// Read patterns from any reader, one per line.
-ripgrep@669cb4c755db:crates/core/flags/hiargs.rs#L1099-L1298 · class · impl Paths {
-ripgrep@669cb4c755db:crates/cli/src/pattern.rs#L98-L110 · function patterns_from_stdin · /// Read patterns from stdin, one per line.
-ripgrep@669cb4c755db:crates/cli/src/pattern.rs#L76-L96 · function patterns_from_path · /// Read patterns from a file path, one per line.
-ripgrep@669cb4c755db:crates/core/flags/hiargs.rs#L1100-L1181 · function from_low_args · /// Drain the search paths out of the given low arguments.
-ripgrep@669cb4c755db:crates/printer/src/standard.rs#L3448-L3474 · function per_match_multi_line3_only_first_line · #[test]
+ripgrep@669cb4c755db:crates/core/flags/defs.rs#L6998-L7000 · class Text · /// -a/--text
+ripgrep@669cb4c755db:crates/printer/src/hyperlink/mod.rs#L596-L603 · function line · /// Sets the line number for these values.
+ripgrep@669cb4c755db:crates/printer/src/color.rs#L241-L244 · function line · /// Return the color specification for coloring line numbers.
+ripgrep@669cb4c755db:crates/core/main.rs#L435-L496 · function print_stats · /// Prints the statistics given to the writer given.
+ripgrep@669cb4c755db:crates/core/flags/hiargs.rs#L576-L611 · function printer · /// Returns a printer for the given search mode.
+ripgrep@669cb4c755db:crates/printer/src/json.rs#L115-L174 · window · /// The JSON printer, which emits results in a JSON lines format.
+ripgrep@669cb4c755db:crates/core/flags/lowargs.rs#L234-L256 · class BinaryMode · /// Indicates how ripgrep should treat binary data.
+ripgrep@669cb4c755db:crates/printer/src/standard.rs#L245-L265 · function per_match · /// Print at least one line for every match.
+ripgrep@669cb4c755db:crates/printer/src/json.rs#L415-L474 · window · ///   "data": {
 …
 ```
 
-**rg-l**: answer listed past the first 10 of 121 files, 3,591 bytes
+**rg-l**: answer listed past the first 10 of 124 files, 3,377 bytes
 
 ```console
-$ rg -l -i -F -e pattern -e standard -e search
-README.md
-FAQ.md
+$ rg -l -i -F -e printer -e match -e plain
 Cargo.lock
+README.md
 GUIDE.md
-cliff.toml
-Cargo.toml
-CHANGELOG.md
-scripts/copy-examples
-ci/utils.sh
+AI_POLICY.md
 RELEASE-CHECKLIST.md
+build.rs
+crates/grep/Cargo.toml
+crates/grep/README.md
+crates/globset/benches/bench.rs
+crates/globset/Cargo.toml
 …
 ```
 
-**git-grep-l**: answer listed past the first 10 of 121 files, 3,591 bytes
+**git-grep-l**: answer listed past the first 10 of 125 files, 3,405 bytes
 
 ```console
-$ git grep -l -i -F -e pattern -e standard -e search
+$ git grep -l -i -F -e printer -e match -e plain
 .github/ISSUE_TEMPLATE/bug_report.yml
 .github/workflows/publish.yml
+.github/workflows/release.yml
+AI_POLICY.md
 CHANGELOG.md
 Cargo.lock
 Cargo.toml
 FAQ.md
 GUIDE.md
 README.md
-RELEASE-CHECKLIST.md
-benchsuite/benchsuite
 …
 ```
 
-**zoekt**: answer listed past the first 10 of 126 files, 3,701 bytes
+**zoekt**: answer listed past the first 10 of 130 files, 3,550 bytes
 
 ```console
-$ zoekt -index_dir '$RUN/zoekt/ripgrep' -l 'case:no ("pattern" or "standard" or "search")'
-crates/core/search.rs
-crates/searcher/src/lib.rs
-FAQ.md
-crates/printer/src/standard.rs
-crates/searcher/src/searcher/mod.rs
+$ zoekt -index_dir '$RUN/zoekt/ripgrep' -l 'case:no ("printer" or "match" or "plain")'
 GUIDE.md
-README.md
-CHANGELOG.md
-tests/feature.rs
-tests/regression.rs
+crates/core/main.rs
+crates/printer/Cargo.toml
+crates/printer/src/lib.rs
+crates/core/flags/defs.rs
+crates/printer/src/util.rs
+crates/printer/src/json.rs
+crates/printer/src/stats.rs
+crates/printer/src/color.rs
+crates/regex/src/matcher.rs
 …
 ```
 
-**codegraph-query**: no answer in 8 files, 1,048 bytes
+**codegraph-query**: answer at 5 of 6 files, 802 bytes
 
 ```console
-$ codegraph query 'read search patterns one per line from standard input' -p . -l 10
+$ codegraph query 'printer that prints each match as a plain text line' -p . -l 10
 
-Search Results for "read search patterns one per line from standard input":
+Search Results for "printer that prints each match as a plain text line":
 
-method      search
-  crates/core/search.rs:245
-  (
-        &mut self,
-        haystack: &crate::haystack::Haystack,
-    ) -> io::Result<SearchResult>
+method      line
+  crates/printer/src/color.rs:242
+  (&self) -> &ColorSpec
 
+method      line
+  crates/printer/src/hyperlink/mod.rs:600
+  (mut self, line: Option<u64>) -> Values<'a>
 …
 ```
 
-**codegraph-explore**: no answer in 9 files, 14,277 bytes
+**codegraph-explore**: no answer in 7 files, 14,907 bytes
 
 ```console
-$ codegraph explore 'read search patterns one per line from standard input' -p . --max-files 10
-**Exploration: read search patterns one per line from standard input**
+$ codegraph explore 'printer that prints each match as a plain text line' -p . --max-files 10
+**Exploration: printer that prints each match as a plain text line**
 
-Found 128 symbols across 9 files.
+Found 128 symbols across 7 files.
 
 **Blast radius — what depends on these (update/verify before editing)**
 
-- `LineBufferReader` (crates/searcher/src/line_buffer.rs:208) — 4 callers in `crates/searcher/src/searcher/glue.rs`, `crates/searcher/src/searcher/mo…
-- `per_match_one_line` (crates/printer/src/standard.rs:277) — 4 callers in `crates/core/flags/hiargs.rs`, `crates/printer/src/standard.rs`; no tests …
-- `search` (crates/core/search.rs:245) — 2 callers in `crates/core/main.rs`; no tests found within 3 caller hops
-- `Standard` (crates/printer/src/standard.rs:488) — 8 callers in `crates/printer/src/lib.rs`, `crates/printer/src/standard.rs`, `crates/core/flags/hi…
+- `line` (crates/printer/src/color.rs:242) — 1 caller in `crates/printer/src/standard.rs`; no tests found within 3 caller hops
+- `line` (crates/printer/src/hyperlink/mod.rs:600) — 1 caller in `crates/printer/src/standard.rs`; no tests found within 3 caller hops
+- `LineMatchKind` (crates/matcher/src/lib.rs:519) — 7 callers in `crates/matcher/src/lib.rs`, `crates/pcre2/src/matcher.rs`, `crates/regex/src/matche…
+- `RegexMatcher` (crates/pcre2/src/matcher.rs:302) — 1 caller in `crates/pcre2/src/lib.rs`; no tests found within 3 caller hops
 …
 ```
 
-**semble**: answer at 3 of 10 files, 15,463 bytes
+**semble**: answer at 2 of 10 files, 11,053 bytes
 
 ```console
-$ semble search -k 10 --content all -- 'read search patterns one per line from standard input' .
-{"query": "read search patterns one per line from standard input", "results": [{"file_path": "crates/core/flags/hiargs.rs", "start_line": 1107, "end_…
+$ semble search -k 10 --content all -- 'printer that prints each match as a plain text line' .
+{"query": "printer that prints each match as a plain text line", "results": [{"file_path": "crates/printer/src/standard.rs", "start_line": 2989, "end…
 …
 ```
 
-**codanna**: answer at 3 of 5 files, 7,261 bytes
+**codanna**: answer at 1 of 5 files, 9,808 bytes
 
 ```console
-$ codanna mcp semantic_search_with_context --args '{"query": "read search patterns one per line from standard input", "limit": 10}'
-Found 10 results for query: 'read search patterns one per line from standard input'
+$ codanna mcp semantic_search_with_context --args '{"query": "printer that prints each match as a plain text line", "limit": 10}'
+Found 10 results for query: 'printer that prints each match as a plain text line'
 
-1. expected_with_line_number - Method at crates/searcher/src/testutil.rs:331-337 [symbol_id:1833]
-   Similarity Score: 0.551
+1. printer_standard - Method at crates/core/flags/hiargs.rs:627-666 [symbol_id:3300]
+   Similarity Score: 0.767
    Documentation:
-     Set the expected search results, with line numbers.
-   Signature: pub(crate) fn expected_with_line_number(
-        &mut self,
-        exp: &str,
-    ) -> &mut SearcherTester
+     Builds a "standard" grep printer where matches are printed as plain
+     text lines.
+   Signature: fn printer_standard<W: termcolor::WriteColor>(
+        &self,
+        wtr: W,
 …
 ```
 
-**probe**: answer at 3 of 3 files, 2,657 bytes
+**probe**: answer at 2 of 4 files, 2,720 bytes
 
 ```console
-$ probe search --max-results 10 -- 'read search patterns one per line from standard input' .
-Pattern: read search patterns one per line from standard input
+$ probe search --max-results 10 -- 'printer that prints each match as a plain text line' .
+Pattern: printer that prints each match as a plain text line
 Path: .
 Options: Reranker: bm25
 Using BM25 ranking (Okapi BM25 algorithm)
-Search completed in 4.88s
+Search completed in 4.43s
 
-File: ./crates/core/flags/defs.rs
-Lines: 2012-2027
+File: ./crates/core/main.rs
+Lines: 438-438
 ```rs
-    fn doc_long(&self) -> &'static str {
-…
-```
-
-**ck**: answer at 2 of 6 files, 3,349 bytes
-
-```console
-$ ck --hybrid --topk 10 --jsonl -- 'read search patterns one per line from standard input' .
-[2m2026-12-12T10:44:59.193321Z[0m [33m WARN[0m [2mck_index[0m[2m:[0m Failed to index "tests/data/sherlock.br": stream did not contain valid U…
-{"path":"crates/core/flags/defs.rs","span":{"byte_start":62298,"byte_end":62942,"line_start":2012,"line_end":2027},"language":"rust","snippet":"    f…
-{"path":"crates/cli/src/pattern.rs","span":{"byte_start":3910,"byte_end":5270,"line_start":112,"line_end":158},"language":"rust","snippet":"/// Read …
-{"path":"crates/core/flags/defs.rs","span":{"byte_start":62198,"byte_end":62293,"line_start":2009,"line_end":2011},"language":"rust","snippet":"    f…
-{"path":"crates/core/flags/defs.rs","span":{"byte_start":137651,"byte_end":137745,"line_start":4508,"line_end":4510},"language":"rust","snippet":"   …
-{"path":"crates/globset/src/lib.rs","span":{"byte_start":1299,"byte_end":1363,"line_start":49,"line_end":49},"language":"rust","snippet":"This exampl…
-{"path":"crates/core/flags/defs.rs","span":{"byte_start":107298,"byte_end":107399,"line_start":3454,"line_end":3456},"language":"rust","snippet":"   …
-{"path":"crates/printer/src/standard.rs","span":{"byte_start":124,"byte_end":337,"line_start":10,"line_end":17},"language":"rust","snippet":"use {\n …
-{"path":"crates/searcher/src/searcher/core.rs","span":{"byte_start":22,"byte_end":66,"line_start":3,"line_end":3},"language":"rust","snippet":"use gr…
-{"path":"crates/core/flags/defs.rs","span":{"byte_start":188907,"byte_end":188986,"line_start":6226,"line_end":6228},"language":"rust","snippet":"   …
+/// a plain text format or in a JSON format.
 …
 ```
 
@@ -1709,21 +1406,4 @@ $ probe search --max-results 10 -- 'Where does a Descope validation error code g
 Pattern: Where does a Descope validation error code get unwrapped into a message a user can read?
 Path: .
 Options: Reranker: bm25
-```
-
-**ck**: no answer in 8 files, 3,603 bytes
-
-```console
-$ ck --hybrid --topk 10 --jsonl -- 'Where does a Descope validation error code get unwrapped into a message a user can read?' .
-{"path":"internal/docs/docs.go","span":{"byte_start":59,"byte_end":467,"line_start":5,"line_end":11},"language":"go","snippet":"var docsDescoper = ma…
-{"path":"tests/integration/testdata/password_settings/create.tf","span":{"byte_start":0,"byte_end":250,"line_start":1,"line_end":10},"language":null,…
-{"path":"internal/entities/descoper.go","span":{"byte_start":385,"byte_end":612,"line_start":13,"line_end":16},"language":"go","snippet":"var Descope…
-{"path":"tests/integration/testdata/projectexport/read.tf","span":{"byte_start":0,"byte_end":40,"line_start":1,"line_end":1},"language":null,"snippet…
-{"path":"internal/models/descoper/descoper_test.go","span":{"byte_start":0,"byte_end":22,"line_start":1,"line_end":1},"language":"go","snippet":"pack…
-{"path":"internal/docs/docs.go","span":{"byte_start":62739,"byte_end":63554,"line_start":1011,"line_end":1023},"language":"go","snippet":"var docsRec…
-{"path":"tests/integration/testdata/outbound_application/create.tf","span":{"byte_start":0,"byte_end":289,"line_start":1,"line_end":8},"language":nul…
-{"path":"internal/models/descoper/descoper.go","span":{"byte_start":355,"byte_end":616,"line_start":10,"line_end":16},"language":"go","snippet":"var …
-{"path":"internal/docs/docs.go","span":{"byte_start":81537,"byte_end":82051,"line_start":1380,"line_end":1388},"language":"go","snippet":"var docsSes…
-{"path":"tests/integration/testdata/password_settings/update.tf","span":{"byte_start":0,"byte_end":350,"line_start":1,"line_end":14},"language":null,…
-…
 ```

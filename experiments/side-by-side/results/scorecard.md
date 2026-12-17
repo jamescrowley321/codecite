@@ -20,7 +20,6 @@ Recall@10, and Recall@1 in brackets, over every question on those repositories, 
 | `semble` | 0.75 (0.33) | 0.93 (0.64) | 1.00 (0.43) | 1.00 (0.93) | 0.77 (0.62) | 0.75 (0.56) |
 | `codanna` | 0.39 (0.16) | 0.71 (0.36) | 0.36 (0.14) | 0.64 (0.29) | 0.23 (0.08) | — |
 | `probe` | 0.21 (0.09) | 0.86 (0.36) | 0.71 (0.14) | 0.71 (0.43) | 0.54 (0.08) | — |
-| `ck` | 0.48 (0.22) | 0.79 (0.50) | 0.71 (0.43) | 0.93 (0.64) | 0.62 (0.15) | — |
 
 ## Warm search speed by repository size
 
@@ -38,7 +37,6 @@ p50 ms per call over the timed warm rounds: a new process each call, process sta
 | `semble` | 812 ms | 786 ms | 837 ms | 1,265 ms | 2,232 ms | 14,272 ms |
 | `codanna` | 553 ms | 540 ms | 539 ms | 560 ms | 567 ms | — |
 | `probe` | 1,325 ms | 2,916 ms | 1,030 ms | 4,444 ms | 15,099 ms | — |
-| `ck` | 472 ms | 460 ms | 500 ms | 1,005 ms | 1,263 ms | — |
 
 ## Usable on a large repository?
 
@@ -56,7 +54,6 @@ First index, built from scratch: wall time and peak RSS of its largest process, 
 | `semble` | 12.5 s, 1.9 GB RSS | 4.3 min, 22.3 GB RSS |
 | `codanna` | 1.9 min, 1.9 GB RSS | did not finish in 10 min |
 | `probe` | no index | failed: every call errored (timed out after 30 s) |
-| `ck` | 1.4 h, 318 MB RSS | did not finish in 10 min |
 
 ## history
 
@@ -71,7 +68,6 @@ First index, built from scratch: wall time and peak RSS of its largest process, 
 | semble | 206 | 5 | 0.29 | 0.69 | 0.40 | 0.69 | 10 | 811 | 7,862 | 0 |
 | codanna | 206 | 5 | 0.12 | 0.30 | 0.18 | 0.30 | 7 | 553 | 7,944 | 0 |
 | probe | 206 | 5 | 0.07 | 0.16 | 0.09 | 0.16 | 4 | 868 | 3,174 | 18 |
-| ck | 206 | 5 | 0.17 | 0.39 | 0.23 | 0.39 | 7 | 471 | 3,732 | 3 |
 
 ## describe
 
@@ -86,7 +82,6 @@ First index, built from scratch: wall time and peak RSS of its largest process, 
 | semble | 200 | 5 | 0.36 | 0.82 | 0.51 | 0.82 | 10 | 814 | 8,558 | 0 |
 | codanna | 200 | 5 | 0.19 | 0.48 | 0.29 | 0.48 | 7 | 552 | 7,948 | 0 |
 | probe | 200 | 5 | 0.11 | 0.26 | 0.16 | 0.26 | 2 | 1,603 | 2,370 | 89 |
-| ck | 200 | 5 | 0.28 | 0.58 | 0.37 | 0.58 | 6 | 473 | 3,887 | 0 |
 
 ## generic-symbol
 
@@ -102,7 +97,6 @@ First index, built from scratch: wall time and peak RSS of its largest process, 
 | semble | 50 | 5 | 0.70 | 0.92 | 0.79 | 0.92 | 10 | 1,281 | 7,858 | 0 |
 | codanna | 38 | 4 | 0.16 | 0.37 | 0.22 | 0.37 | 8 | 554 | 7,988 | 0 |
 | probe | 38 | 4 | 0.26 | 0.74 | 0.43 | 0.74 | 3 | 2,454 | 2,686 | 2 |
-| ck | 38 | 4 | 0.42 | 0.79 | 0.55 | 0.79 | 7 | 868 | 3,586 | 0 |
 
 ## generic-plain
 
@@ -117,7 +111,6 @@ First index, built from scratch: wall time and peak RSS of its largest process, 
 | semble | 21 | 5 | 0.48 | 0.81 | 0.61 | 0.81 | 10 | 1,225 | 8,552 | 0 |
 | codanna | 17 | 4 | 0.35 | 0.76 | 0.51 | 0.76 | 6 | 551 | 8,570 | 0 |
 | probe | 17 | 4 | 0.24 | 0.65 | 0.40 | 0.65 | 3 | 4,884 | 2,349 | 2 |
-| ck | 17 | 4 | 0.47 | 0.71 | 0.57 | 0.71 | 6 | 524 | 3,477 | 0 |
 
 ## codecite search against each tool
 
@@ -133,7 +126,6 @@ Questions both took; "only codecite" means codecite search had an answer in its 
 | history | semble | 206 | 22 | 19 | 123 |
 | history | codanna | 206 | 99 | 16 | 46 |
 | history | probe | 206 | 117 | 4 | 28 |
-| history | ck | 206 | 81 | 16 | 64 |
 | describe | rg-l | 200 | 119 | 7 | 23 |
 | describe | git-grep-l | 200 | 115 | 5 | 27 |
 | describe | zoekt | 200 | 77 | 14 | 65 |
@@ -142,7 +134,6 @@ Questions both took; "only codecite" means codecite search had an answer in its 
 | describe | semble | 200 | 8 | 30 | 134 |
 | describe | codanna | 200 | 60 | 15 | 82 |
 | describe | probe | 200 | 98 | 8 | 44 |
-| describe | ck | 200 | 43 | 17 | 99 |
 | generic-symbol | codecite-def | 48 | 0 | 0 | 47 |
 | generic-symbol | rg-l | 50 | 12 | 1 | 36 |
 | generic-symbol | git-grep-l | 50 | 12 | 1 | 36 |
@@ -152,7 +143,6 @@ Questions both took; "only codecite" means codecite search had an answer in its 
 | generic-symbol | semble | 50 | 4 | 2 | 44 |
 | generic-symbol | codanna | 38 | 23 | 0 | 14 |
 | generic-symbol | probe | 38 | 9 | 0 | 28 |
-| generic-symbol | ck | 38 | 8 | 1 | 29 |
 | generic-plain | rg-l | 21 | 14 | 0 | 3 |
 | generic-plain | git-grep-l | 21 | 16 | 0 | 1 |
 | generic-plain | zoekt | 21 | 7 | 1 | 10 |
@@ -161,49 +151,48 @@ Questions both took; "only codecite" means codecite search had an answer in its 
 | generic-plain | semble | 21 | 1 | 1 | 16 |
 | generic-plain | codanna | 17 | 3 | 1 | 12 |
 | generic-plain | probe | 17 | 4 | 0 | 11 |
-| generic-plain | ck | 17 | 3 | 0 | 12 |
 
 ## Recall@10 per repository
 
 ### history
 
-| repository | codecite-search | rg-l | git-grep-l | zoekt | codegraph-query | codegraph-explore | semble | codanna | probe | ck |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| blind-peer-review | 0.86 | 0.47 | 0.47 | 0.72 | 0.36 | 0.25 | 0.83 | 0.25 | 0.31 | 0.53 |
-| codecite | 0.57 | 0.41 | 0.45 | 0.52 | 0.41 | 0.41 | 0.48 | 0.41 | 0.07 | 0.27 |
-| identity-model | 0.69 | 0.17 | 0.17 | 0.52 | 0.35 | 0.42 | 0.71 | 0.40 | 0.21 | 0.40 |
-| identity-stack | 0.63 | 0.11 | 0.24 | 0.39 | 0.41 | 0.35 | 0.67 | 0.28 | 0.04 | 0.41 |
-| terraform-provider-descope | 0.84 | 0.28 | 0.53 | 0.66 | 0.12 | 0.16 | 0.81 | 0.09 | 0.19 | 0.34 |
+| repository | codecite-search | rg-l | git-grep-l | zoekt | codegraph-query | codegraph-explore | semble | codanna | probe |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| blind-peer-review | 0.86 | 0.47 | 0.47 | 0.72 | 0.36 | 0.25 | 0.83 | 0.25 | 0.31 |
+| codecite | 0.57 | 0.41 | 0.45 | 0.52 | 0.41 | 0.41 | 0.48 | 0.41 | 0.07 |
+| identity-model | 0.69 | 0.17 | 0.17 | 0.52 | 0.35 | 0.42 | 0.71 | 0.40 | 0.21 |
+| identity-stack | 0.63 | 0.11 | 0.24 | 0.39 | 0.41 | 0.35 | 0.67 | 0.28 | 0.04 |
+| terraform-provider-descope | 0.84 | 0.28 | 0.53 | 0.66 | 0.12 | 0.16 | 0.81 | 0.09 | 0.19 |
 
 ### describe
 
-| repository | codecite-search | rg-l | git-grep-l | zoekt | codegraph-query | codegraph-explore | semble | codanna | probe | ck |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| blind-peer-review | 0.82 | 0.30 | 0.23 | 0.55 | 0.30 | 0.38 | 0.85 | 0.28 | 0.30 | 0.55 |
-| codecite | 0.80 | 0.23 | 0.33 | 0.40 | 0.60 | 0.53 | 0.75 | 0.82 | 0.30 | 0.57 |
-| identity-model | 0.82 | 0.03 | 0.00 | 0.28 | 0.25 | 0.45 | 0.90 | 0.60 | 0.12 | 0.70 |
-| identity-stack | 0.68 | 0.15 | 0.15 | 0.50 | 0.35 | 0.42 | 0.90 | 0.50 | 0.38 | 0.72 |
-| terraform-provider-descope | 0.42 | 0.05 | 0.10 | 0.25 | 0.30 | 0.28 | 0.70 | 0.23 | 0.20 | 0.35 |
+| repository | codecite-search | rg-l | git-grep-l | zoekt | codegraph-query | codegraph-explore | semble | codanna | probe |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| blind-peer-review | 0.82 | 0.30 | 0.23 | 0.55 | 0.30 | 0.38 | 0.85 | 0.28 | 0.30 |
+| codecite | 0.80 | 0.23 | 0.33 | 0.40 | 0.60 | 0.53 | 0.75 | 0.82 | 0.30 |
+| identity-model | 0.82 | 0.03 | 0.00 | 0.28 | 0.25 | 0.45 | 0.90 | 0.60 | 0.12 |
+| identity-stack | 0.68 | 0.15 | 0.15 | 0.50 | 0.35 | 0.42 | 0.90 | 0.50 | 0.38 |
+| terraform-provider-descope | 0.42 | 0.05 | 0.10 | 0.25 | 0.30 | 0.28 | 0.70 | 0.23 | 0.20 |
 
 ### generic-symbol
 
-| repository | codecite-search | codecite-def | rg-l | git-grep-l | zoekt | codegraph-query | codegraph-explore | semble | codanna | probe | ck |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| django | 1.00 | 1.00 | 0.78 | 0.89 | 0.89 | 1.00 | 1.00 | 1.00 | 0.44 | 0.56 | 0.89 |
-| excalidraw | 0.89 | 0.89 | 0.78 | 0.67 | 0.89 | 1.00 | 1.00 | 1.00 | 0.11 | 0.89 | 0.67 |
-| keycloak | 1.00 | 1.00 | 0.55 | 0.55 | 0.91 | 0.91 | 0.91 | 0.82 | 0.27 | 0.64 | 0.73 |
-| linux | 0.92 | 1.00 | 0.83 | 0.83 | 1.00 | 0.83 | 0.83 | 0.83 | — | — | — |
-| ripgrep | 1.00 | 1.00 | 0.78 | 0.78 | 1.00 | 1.00 | 1.00 | 1.00 | 0.67 | 0.89 | 0.89 |
+| repository | codecite-search | codecite-def | rg-l | git-grep-l | zoekt | codegraph-query | codegraph-explore | semble | codanna | probe |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| django | 1.00 | 1.00 | 0.78 | 0.89 | 0.89 | 1.00 | 1.00 | 1.00 | 0.44 | 0.56 |
+| excalidraw | 0.89 | 0.89 | 0.78 | 0.67 | 0.89 | 1.00 | 1.00 | 1.00 | 0.11 | 0.89 |
+| keycloak | 1.00 | 1.00 | 0.55 | 0.55 | 0.91 | 0.91 | 0.91 | 0.82 | 0.27 | 0.64 |
+| linux | 0.92 | 1.00 | 0.83 | 0.83 | 1.00 | 0.83 | 0.83 | 0.83 | — | — |
+| ripgrep | 1.00 | 1.00 | 0.78 | 0.78 | 1.00 | 1.00 | 1.00 | 1.00 | 0.67 | 0.89 |
 
 ### generic-plain
 
-| repository | codecite-search | rg-l | git-grep-l | zoekt | codegraph-query | codegraph-explore | semble | codanna | probe | ck |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| django | 1.00 | 0.20 | 0.00 | 0.80 | 0.40 | 0.60 | 1.00 | 1.00 | 1.00 | 1.00 |
-| excalidraw | 1.00 | 0.20 | 0.00 | 0.80 | 0.60 | 0.20 | 1.00 | 0.80 | 0.40 | 0.80 |
-| keycloak | 0.50 | 0.00 | 0.00 | 0.00 | 0.00 | 0.50 | 0.50 | 0.00 | 0.00 | 0.00 |
-| linux | 0.50 | 0.00 | 0.00 | 0.25 | 0.25 | 0.00 | 0.50 | — | — | — |
-| ripgrep | 0.80 | 0.20 | 0.20 | 0.40 | 0.60 | 0.40 | 0.80 | 0.80 | 0.80 | 0.60 |
+| repository | codecite-search | rg-l | git-grep-l | zoekt | codegraph-query | codegraph-explore | semble | codanna | probe |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| django | 1.00 | 0.20 | 0.00 | 0.80 | 0.40 | 0.60 | 1.00 | 1.00 | 1.00 |
+| excalidraw | 1.00 | 0.20 | 0.00 | 0.80 | 0.60 | 0.20 | 1.00 | 0.80 | 0.40 |
+| keycloak | 0.50 | 0.00 | 0.00 | 0.00 | 0.00 | 0.50 | 0.50 | 0.00 | 0.00 |
+| linux | 0.50 | 0.00 | 0.00 | 0.25 | 0.25 | 0.00 | 0.50 | — | — |
+| ripgrep | 0.80 | 0.20 | 0.20 | 0.40 | 0.60 | 0.40 | 0.80 | 0.80 | 0.80 |
 
 ## Cost per repository
 
@@ -220,7 +209,6 @@ Index: a full build from scratch, wall time, CPU time (user plus system, every p
 | blind-peer-review | semble | 2.1 s | 5.1 s | 198 MB | 11 MB | 4,293 | 195 MB |
 | blind-peer-review | codanna | 1.3 s | 3.0 s | 649 MB | 0.4 MB | 575 | 480 MB |
 | blind-peer-review | probe | no index |  |  |  | 2,488 | 76 MB |
-| blind-peer-review | ck | 3.2 min | 38.6 min | 246 MB | 4.1 MB | 563 | 218 MB |
 | codecite | codecite-search | 0.7 s | 0.7 s | 30 MB | 4.7 MB | 12 | 30 MB |
 | codecite | rg-l | no index |  |  |  | 12 | 30 MB |
 | codecite | git-grep-l | no index |  |  |  | 22 | 30 MB |
@@ -230,7 +218,6 @@ Index: a full build from scratch, wall time, CPU time (user plus system, every p
 | codecite | semble | 2.8 s | 6.5 s | 223 MB | 25 MB | 4,295 | 195 MB |
 | codecite | codanna | 3.4 s | 14.8 s | 746 MB | 2.9 MB | 571 | 479 MB |
 | codecite | probe | no index |  |  |  | 1,550 | 104 MB |
-| codecite | ck | 7.2 min | 1.7 h | 266 MB | 11 MB | 602 | 228 MB |
 | django | codecite-search | 6.8 s | 6.8 s | 40 MB | 89 MB | 41 | 23 MB |
 | django | codecite-def | `codecite-search`'s |  |  |  | 28 | 23 MB |
 | django | rg-l | no index |  |  |  | 113 | 23 MB |
@@ -241,7 +228,6 @@ Index: a full build from scratch, wall time, CPU time (user plus system, every p
 | django | semble | 5.1 s | 19.2 s | 811 MB | 144 MB | 4,775 | 346 MB |
 | django | codanna | 29.8 s | 3.1 min | 1.4 GB | 62 MB | 579 | 491 MB |
 | django | probe | no index |  |  |  | 5,639 | 164 MB |
-| django | ck | 52.9 min | 11.5 h | 277 MB | 149 MB | 1,827 | 378 MB |
 | excalidraw | codecite-search | 1.5 s | 1.5 s | 35 MB | 15 MB | 12 | 27 MB |
 | excalidraw | codecite-def | `codecite-search`'s |  |  |  | 8 | 27 MB |
 | excalidraw | rg-l | no index |  |  |  | 30 | 27 MB |
@@ -252,7 +238,6 @@ Index: a full build from scratch, wall time, CPU time (user plus system, every p
 | excalidraw | semble | 2.4 s | 12.1 s | 266 MB | 28 MB | 4,321 | 209 MB |
 | excalidraw | codanna | 2.9 s | 17.7 s | 774 MB | 5.4 MB | 557 | 479 MB |
 | excalidraw | probe | no index |  |  |  | 1,284 | 82 MB |
-| excalidraw | ck | 10.3 min | 2.2 h | 267 MB | 27 MB | 604 | 242 MB |
 | identity-model | codecite-search | 1.3 s | 1.3 s | 34 MB | 14 MB | 18 | 34 MB |
 | identity-model | rg-l | no index |  |  |  | 24 | 34 MB |
 | identity-model | git-grep-l | no index |  |  |  | 40 | 34 MB |
@@ -262,7 +247,6 @@ Index: a full build from scratch, wall time, CPU time (user plus system, every p
 | identity-model | semble | 2.7 s | 13.5 s | 286 MB | 37 MB | 4,330 | 214 MB |
 | identity-model | codanna | 15.9 s | 82.4 s | 1.0 GB | 17 MB | 576 | 483 MB |
 | identity-model | probe | no index |  |  |  | 3,028 | 95 MB |
-| identity-model | ck | 7.5 min | 1.6 h | 258 MB | 22 MB | 702 | 243 MB |
 | identity-stack | codecite-search | 0.7 s | 0.7 s | 35 MB | 5.6 MB | 11 | 35 MB |
 | identity-stack | rg-l | no index |  |  |  | 15 | 35 MB |
 | identity-stack | git-grep-l | no index |  |  |  | 24 | 35 MB |
@@ -272,7 +256,6 @@ Index: a full build from scratch, wall time, CPU time (user plus system, every p
 | identity-stack | semble | 2.4 s | 13.2 s | 201 MB | 16 MB | 4,277 | 196 MB |
 | identity-stack | codanna | 3.7 s | 16.4 s | 730 MB | 6.5 MB | 572 | 480 MB |
 | identity-stack | probe | no index |  |  |  | 1,313 | 159 MB |
-| identity-stack | ck | 2.9 min | 37.0 min | 258 MB | 9.5 MB | 602 | 225 MB |
 | keycloak | codecite-search | 17.7 s | 17.6 s | 40 MB | 239 MB | 74 | 27 MB |
 | keycloak | codecite-def | `codecite-search`'s |  |  |  | 53 | 27 MB |
 | keycloak | rg-l | no index |  |  |  | 193 | 27 MB |
@@ -283,7 +266,6 @@ Index: a full build from scratch, wall time, CPU time (user plus system, every p
 | keycloak | semble | 12.5 s | 42.2 s | 1.9 GB | 408 MB | 5,741 | 749 MB |
 | keycloak | codanna | 1.9 min | 9.9 min | 1.9 GB | 121 MB | 584 | 506 MB |
 | keycloak | probe | no index |  |  |  | 19,454 | 479 MB |
-| keycloak | ck | 1.4 h | 19.0 h | 318 MB | 177 MB | 2,609 | 394 MB |
 | linux | codecite-search | 5.1 min | 5.1 min | 169 MB | 2.9 GB | 279 | 39 MB |
 | linux | codecite-def | `codecite-search`'s |  |  |  | 204 | 39 MB |
 | linux | rg-l | no index |  |  |  | 981 | 36 MB |
@@ -294,7 +276,6 @@ Index: a full build from scratch, wall time, CPU time (user plus system, every p
 | linux | semble | 4.3 min | 8.3 min | 22.3 GB | 5.0 GB | 18,434 | 8.4 GB |
 | linux | codanna | failed |  |  |  | — | — |
 | linux | probe | no index |  |  |  | every call failed |  |
-| linux | ck | failed |  |  |  | — | — |
 | ripgrep | codecite-search | 0.9 s | 0.8 s | 34 MB | 7.4 MB | 9 | 23 MB |
 | ripgrep | codecite-def | `codecite-search`'s |  |  |  | 5 | 23 MB |
 | ripgrep | rg-l | no index |  |  |  | 11 | 23 MB |
@@ -305,7 +286,6 @@ Index: a full build from scratch, wall time, CPU time (user plus system, every p
 | ripgrep | semble | 2.0 s | 5.7 s | 211 MB | 17 MB | 4,273 | 197 MB |
 | ripgrep | codanna | 7.0 s | 31.7 s | 845 MB | 4.7 MB | 558 | 482 MB |
 | ripgrep | probe | no index |  |  |  | 3,462 | 80 MB |
-| ripgrep | ck | 5.1 min | 1.1 h | 251 MB | 13 MB | 557 | 227 MB |
 | terraform-provider-descope | codecite-search | 0.6 s | 0.6 s | 35 MB | 4.8 MB | 11 | 35 MB |
 | terraform-provider-descope | rg-l | no index |  |  |  | 16 | 35 MB |
 | terraform-provider-descope | git-grep-l | no index |  |  |  | 22 | 35 MB |
@@ -315,10 +295,8 @@ Index: a full build from scratch, wall time, CPU time (user plus system, every p
 | terraform-provider-descope | semble | 2.2 s | 11.8 s | 190 MB | 9.2 MB | 4,280 | 195 MB |
 | terraform-provider-descope | codanna | 1.6 s | 5.1 s | 645 MB | 3.9 MB | 569 | 479 MB |
 | terraform-provider-descope | probe | no index |  |  |  | 812 | 64 MB |
-| terraform-provider-descope | ck | 2.1 min | 26.8 min | 257 MB | 7.8 MB | 598 | 222 MB |
 
 ## Tools that did not run
 
 - codanna, linux: index failed: did not finish in 600 s
 - probe, linux: not scored, every call failed
-- ck, linux: index failed: did not finish in 600 s
