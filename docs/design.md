@@ -160,7 +160,7 @@ pub trait Provider: Send + Sync {
 | LSP (later) | Definitions, references and call hierarchy for the working tree | Exact | A language server is running; results are never stored |
 
 - **Confidence ladder:** exact (3), extracted (2), inferred (1), ambiguous (0). Graph tools take `min_confidence`.
-- **codecite reads outside tools' outputs and never links their code.** A SCIP file is read, decoded with `prost` and checked against its optional `scip_sha256` pin. codecite doesn't run the indexer, because indexers run project code. Running one for a repository the user opts in is #236.
+- **codecite reads index providers' outputs and never links their code.** This covers index providers (SCIP indexers, language servers), not libraries: codecite links library crates such as ripgrep's (`grep-searcher`, `grep-regex`, `grep-matcher`) for search. A SCIP file is read, decoded with `prost` and checked against its optional `scip_sha256` pin. codecite doesn't run the indexer, because indexers run project code. Running one for a repository the user opts in is #236.
 - **SCIP replaces tree-sitter, never duplicates it.** A SCIP definition takes over the tree-sitter symbol of the same name whose lines hold it, keeping its chunk. The old ID is kept in `local_id`, so each run can undo the SCIP layer and apply it again, and a reindex matches a fresh index. Each reference inside a definition becomes an exact edge: `imports` for an import, `calls` when an argument list follows the name, and `references` otherwise.
 - **The LSP client** (`codecite-lsp`) is a blocking client with one reader thread and one writer thread. It sets a deadline on every request, gives a server that never readies a startup timeout, and kills the server when the handle drops. How it plugs into queries is open in #233 and #229.
 
@@ -193,7 +193,7 @@ Search is BM25 over code-aware terms by default. How a corpus is ranked is a set
 
 ### Grep
 
-`grep` covers what BM25 handles badly: an exact claim name, an error message, a regex. It scans the stored text line by line in Rust with the `regex` crate, cites each matching line, and returns matches in index order, unscored, stopping at the limit. A spec has no file text, so its sections are scanned instead. There is no extra index: a full scan of a 200,000-line corpus takes about 35 ms.
+`grep` covers what BM25 handles badly: an exact claim name, an error message, a regex. It scans with ripgrep's engine, linked as library crates (`grep-searcher`, `grep-regex`, `grep-matcher`): the searcher finds candidate lines a whole text at a time, and the `regex` crate confirms each one on the line alone, so a line matches exactly when it would line by line (`\A` and `\z`, which mean a line's ends there, scan line by line instead). Documents are scanned in ordered parallel batches on `grep_threads` threads (a manifest or `.codecite.toml` field the index run records; by default the machine's available parallelism), and the scan stops once the matches in index order reach the limit. A local source's file is read from the checkout when its size and mtime are still those the index run's freshness record holds (not racy, a regular file, the stored text's size); every other file, and every git or document source, is read from the stored text, so a match always cites the text `read` returns. A spec has no file text, so its sections are scanned instead. There is no extra index. When the index plan (#350) lands, it sets the thread count and `grep_threads` stays the override.
 
 ### Version diff
 
@@ -369,7 +369,8 @@ The order of the work and the reasons for it are in the [roadmap](roadmap.md). P
 | `.codecite.toml` | Optional, at the work tree's root; committing it is recommended | Settings travel with the repository, and nobody is forced to add a file | Per-user settings need to override a committed file |
 | Symbol IDs | SCIP symbol strings | An open standard that precise indexers share | SCIP stops being maintained |
 | Tree-sitter and SCIP | A SCIP definition takes over the matching tree-sitter symbol, and the layer is reapplied every run | One ID per definition; a reindex matches a fresh index | Indexers and tree-sitter disagree on names or lines too often |
-| Integrations | Read a provider's output files; never link its code | No dependency or license entanglement | A provider offers a stable library API |
+| Integrations | Read an index provider's output files; never link its code | No dependency or license entanglement | A provider offers a stable library API |
+| Search libraries | Link permissively licensed library crates, such as ripgrep's `grep-searcher`, `grep-regex` and `grep-matcher` for `grep` | They are published as libraries with stable APIs, are what `rg` runs, and `cargo deny` checks their licenses | A library's license or maintenance changes |
 | SCIP indexers | Run only for repositories the user opts in through per-user config (#236) | Indexers run build scripts, and a cloned repository must not turn that on | Opt-in proves too much friction |
 | Identifier splitting | In Rust at index time, written only to the contentless FTS table | A custom FTS5 tokenizer needs `unsafe` FFI, which the workspace forbids | A tokenizer becomes possible without `unsafe` |
 | FTS5 table | Contentless, with `contentless_delete=1`, on bundled SQLite 3.54 or later | Deletes by rowid without storing text twice, and keeps BM25 totals exact | A `rusqlite` bump changes FTS5's options |

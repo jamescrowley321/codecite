@@ -579,6 +579,27 @@ fn open_regular(path: &Path) -> io::Result<fs::File> {
     Ok(file)
 }
 
+/// The whole of the regular file at `root/path`, when its size and mtime
+/// are still `recorded`, both before and after the read: what `grep` reads
+/// from a checkout instead of a file's stored text. `None` when it is
+/// missing, isn't a regular file (a symlink isn't followed), moved, or
+/// changed while it was read; the caller then reads the stored text.
+pub(crate) fn read_unchanged(root: &Path, path: &str, recorded: Stat) -> Option<Vec<u8>> {
+    let mut file = open_regular(&root.join(path)).ok()?;
+    let unchanged = |file: &fs::File| {
+        file.metadata()
+            .ok()
+            .and_then(|meta| stat_of(&meta))
+            .is_some_and(|stat| stat == recorded)
+    };
+    if !unchanged(&file) {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(usize::try_from(recorded.size).ok()?);
+    file.read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 == recorded.size && unchanged(&file)).then_some(bytes)
+}
+
 /// `bytes` in lowercase hex.
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()

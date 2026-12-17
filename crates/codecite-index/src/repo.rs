@@ -256,6 +256,7 @@ impl RepoCorpus {
             name: name.clone(),
             max_age_days: DEFAULT_MAX_AGE_DAYS,
             retrieval: config.retrieval,
+            grep_threads: config.grep_threads,
             sources: vec![Source::Local(LocalSource {
                 name: Some(name),
                 path: root.clone(),
@@ -340,6 +341,10 @@ pub struct RepoConfig {
     /// (the default), `hybrid` or `dense`.
     #[serde(default)]
     pub retrieval: Retrieval,
+    /// How many threads `codecite grep` scans on, as a manifest's
+    /// `grep_threads`; `None` leaves it to the machine.
+    #[serde(default)]
+    pub grep_threads: Option<std::num::NonZeroU32>,
 }
 
 impl RepoConfig {
@@ -718,11 +723,15 @@ mod tests {
     #[test]
     fn discover_takes_the_config() {
         let repo = named("mine");
-        let text = "name = \"other\"\nretrieval = \"hybrid\"\ninclude = [\"src/**\"]\nexclude = [\"vendor/**\"]\n\n[roles]\ndocs = [\"notes/**\"]\n";
+        let text = "name = \"other\"\nretrieval = \"hybrid\"\ngrep_threads = 2\ninclude = [\"src/**\"]\nexclude = [\"vendor/**\"]\n\n[roles]\ndocs = [\"notes/**\"]\n";
         repo.write(CONFIG_FILE, text);
         let corpus = RepoCorpus::discover(repo.path()).unwrap();
         assert_eq!(corpus.manifest.name, "other");
         assert_eq!(corpus.manifest.retrieval, Retrieval::Hybrid);
+        assert_eq!(
+            corpus.manifest.grep_threads.map(std::num::NonZeroU32::get),
+            Some(2)
+        );
         assert_eq!(
             corpus.config_path,
             Some(canon(repo.path()).join(CONFIG_FILE))

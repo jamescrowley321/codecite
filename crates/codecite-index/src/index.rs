@@ -487,6 +487,7 @@ fn index_sources(
     }
     summary.removed_sources = store.delete_sources_except(&keep)?;
     store.set_aliases(aliases.iter())?;
+    store.set_grep_threads(manifest.grep_threads.map(std::num::NonZeroU32::get))?;
     store.set_indexed_at(manifest.max_age_days)?;
     summary.elapsed = started.elapsed();
     Ok(summary)
@@ -1618,6 +1619,7 @@ mod tests {
             name: "test".into(),
             max_age_days: 30,
             retrieval: Retrieval::Bm25,
+            grep_threads: None,
             sources,
             sha256: String::new(),
         }
@@ -1858,6 +1860,27 @@ mod tests {
         let (status, error) = last_run(&corpus);
         assert_eq!(status, "failed");
         assert!(error.is_some_and(|e| e.contains("app")));
+    }
+
+    #[test]
+    fn a_run_records_the_manifests_grep_threads() {
+        let repo = fixture();
+        let corpus = Corpus::new();
+        let mut run = manifest(vec![local(&repo, Some("app"))]);
+        run.grep_threads = std::num::NonZeroU32::new(3);
+        corpus.index(&run);
+        let threads = || {
+            Store::open_read_only(&corpus.path())
+                .unwrap()
+                .grep_threads()
+                .unwrap()
+        };
+        assert_eq!(threads(), 3);
+        // A run without it goes back to the machine's.
+        run.grep_threads = None;
+        corpus.index(&run);
+        let machine = std::thread::available_parallelism().map_or(1, usize::from);
+        assert_eq!(threads(), machine);
     }
 
     #[test]

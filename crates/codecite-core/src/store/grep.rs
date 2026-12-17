@@ -1,17 +1,48 @@
-//! Grepping a corpus: the lines of its stored text that match an exact
+//! Grepping a corpus: the lines of its indexed text that match an exact
 //! string or a regular expression, each cited, in index order.
+//!
+//! The scan is ripgrep's engine, linked as library crates: `grep-searcher`
+//! runs a `grep-regex` matcher over a whole text at a time to find the
+//! candidate lines, and each candidate, without its line ending, is
+//! confirmed with the `regex` crate's [`Regex`] of the same pattern, so a
+//! line matches exactly when that regex matches it on its own. Documents
+//! are scanned in ordered parallel batches, and the scan stops once the
+//! matches in index order reach the limit.
+//!
+//! A local source's file is read from its checkout when it is unchanged
+//! since the index run (the size and mtime its freshness record holds);
+//! every other file, and every git or document source, is read from its
+//! stored text, which `read` cites.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Condvar, Mutex, mpsc};
 
+use grep_matcher::LineTerminator;
+use grep_regex::{RegexMatcher, RegexMatcherBuilder};
+use grep_searcher::sinks::Bytes;
+use grep_searcher::{BinaryDetection, MmapChoice, Searcher, SearcherBuilder};
 use regex::{Regex, RegexBuilder};
-use rusqlite::{OptionalExtension, params};
+use regex_syntax::hir::Look;
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::read::{byte_prefix, file_lines};
 use super::search::{MAX_SNIPPET_BYTES, Scope, code_citation, document_citation, spec_citation};
-use super::{Store, stored_role};
+use super::{BUSY_TIMEOUT, Store, stored_role};
+use crate::freshness::{Snapshot, Stat, read_unchanged};
 use crate::{Error, Result, Role, SectionNumber};
+
+/// How many documents a grep worker claims at a time. A batch's matches
+/// go back to the caller together, so a smaller batch lets a grep with a
+/// low limit stop sooner, and a larger one costs less coordination.
+const BATCH: usize = 64;
+
+/// How many batches a worker may run ahead of the one the caller is
+/// waiting for, per worker: what bounds the matches held out of order.
+const AHEAD_PER_WORKER: usize = 4;
 
 /// A grep: the pattern, how to read it, the filters and how many matches to
 /// return.
@@ -79,6 +110,7 @@ pub struct GrepMatch {
 /// A document row, as `grep` needs it.
 struct DocRow {
     id: i64,
+    source_id: i64,
     path: String,
     dirty: bool,
     source: String,
@@ -88,6 +120,8 @@ struct DocRow {
     /// Whether the document is stored with its text: every file, and a
     /// fetched document that is not a spec.
     has_text: bool,
+    /// The stored text's length in bytes, when recorded.
+    size_bytes: Option<i64>,
     /// What the document is for, as the write path stored it.
     role: Role,
 }
@@ -98,18 +132,47 @@ impl DocRow {
         self.source_kind == "document"
     }
 
+    /// A spec: a fetched document stored as sections, with no text.
+    fn is_spec(&self) -> bool {
+        self.is_fetched() && !self.has_text
+    }
+
     /// A match on this document's line, cited as `citation`.
     fn matched(&self, citation: String, kind: &str, line: &str) -> GrepMatch {
         let (text, truncated) = byte_prefix(line, MAX_SNIPPET_BYTES);
+        self.cited(citation, kind, text.to_owned(), truncated)
+    }
+
+    /// A match on this document's line whose text is already cut to the
+    /// snippet budget.
+    fn cited(&self, citation: String, kind: &str, text: String, truncated: bool) -> GrepMatch {
         GrepMatch {
             citation,
             kind: kind.into(),
             role: self.role.as_str(),
             indexed_at: self.indexed_at.clone(),
             dirty: (!self.is_fetched()).then_some(self.dirty),
-            text: text.to_owned(),
+            text,
             truncated,
         }
+    }
+
+    /// The match a worker found on line `line.n` of this code file or
+    /// generic document.
+    fn line_match(&self, line: Line) -> GrepMatch {
+        let n = u32::try_from(line.n).unwrap_or(u32::MAX);
+        let (citation, kind) = if self.is_fetched() {
+            (
+                document_citation(&self.source, &self.revision, n, n),
+                "document",
+            )
+        } else {
+            (
+                code_citation(&self.source, &self.revision, &self.path, n, n),
+                "code",
+            )
+        };
+        self.cited(citation, kind, line.text, line.truncated)
     }
 }
 
@@ -120,37 +183,452 @@ struct SpecSpan {
     number: String,
 }
 
+/// A matching line a worker found: its number from 1, and its text cut to
+/// the snippet budget.
+struct Line {
+    n: u64,
+    text: String,
+    truncated: bool,
+}
+
+impl Line {
+    fn new(n: u64, line: &str) -> Line {
+        let (text, truncated) = byte_prefix(line, MAX_SNIPPET_BYTES);
+        Line {
+            n,
+            text: text.to_owned(),
+            truncated,
+        }
+    }
+}
+
+/// What a worker found in one document.
+enum Found {
+    /// The matching lines of a code file or generic document, at most the
+    /// limit of them.
+    Lines(Vec<Line>),
+    /// A spec, whose sections the caller greps in its turn.
+    Spec,
+}
+
+/// A local source's checkout, as far as `grep` may read it instead of
+/// stored text.
+struct Tree {
+    /// The checkout's root, as the index stored it.
+    root: PathBuf,
+    /// The files whose size and mtime the index run recorded, and that
+    /// weren't racy, by path from the root.
+    files: HashMap<String, Stat>,
+}
+
+/// The pattern, compiled both ways, and how many matches a document may
+/// give.
+struct Scanner {
+    /// The pattern as `regex` reads it, which decides every match.
+    re: Regex,
+    /// The same pattern for `grep-searcher`, which finds the candidate
+    /// lines; `None` when its line-at-a-time meaning can't be kept (`\A`,
+    /// `\z`) or `grep-regex` refuses it, which scans line by line instead.
+    matcher: Option<RegexMatcher>,
+    /// Whether the pattern asserts a line's end (`$`), which the matcher
+    /// sees only before a `\n`: a CRLF line's `\r` sits between, so a text
+    /// holding a `\r` is scanned line by line.
+    ends_lines: bool,
+    limit: usize,
+}
+
+impl Scanner {
+    fn new(query: &GrepQuery<'_>, limit: usize) -> Result<Scanner> {
+        let source = pattern_source(query)?;
+        let re = RegexBuilder::new(&source)
+            .case_insensitive(query.ignore_case)
+            .build()
+            .map_err(|err| Error::BadPattern {
+                pattern: query.pattern.into(),
+                reason: err.to_string(),
+            })?;
+        let (matcher, ends_lines) = line_matcher(&source, query.ignore_case);
+        Ok(Scanner {
+            re,
+            matcher,
+            ends_lines,
+            limit,
+        })
+    }
+
+    /// A searcher for this scanner's matcher, whose line terminator is
+    /// the matcher's, `\n`: one per worker, reused.
+    fn searcher() -> Searcher {
+        SearcherBuilder::new()
+            .line_number(true)
+            .line_terminator(LineTerminator::byte(b'\n'))
+            .binary_detection(BinaryDetection::none())
+            // A BOM stays part of the first line, as it is in stored text.
+            .bom_sniffing(false)
+            .memory_map(MmapChoice::never())
+            .build()
+    }
+
+    /// The matching lines of `text`, at most the limit of them; `None` when
+    /// a line it would return isn't UTF-8.
+    fn scan(&self, searcher: &mut Searcher, text: &[u8]) -> Option<Vec<Line>> {
+        let Some(matcher) = &self.matcher else {
+            return self.scan_lines(text);
+        };
+        if self.ends_lines && memchr::memchr(b'\r', text).is_some() {
+            return self.scan_lines(text);
+        }
+        let mut lines = Vec::new();
+        let mut utf8 = true;
+        let searched = searcher.search_slice(
+            matcher,
+            text,
+            Bytes(|n, line| {
+                let line = line.strip_suffix(b"\n").unwrap_or(line);
+                let line = line.strip_suffix(b"\r").unwrap_or(line);
+                let Ok(line) = std::str::from_utf8(line) else {
+                    utf8 = false;
+                    return Ok(false);
+                };
+                if self.re.is_match(line) {
+                    lines.push(Line::new(n, line));
+                }
+                Ok(lines.len() < self.limit)
+            }),
+        );
+        // The sink returns no error of its own and a slice has no reads to
+        // fail, so only a searcher refusing its configuration errs; the
+        // line-by-line scan gives the same lines.
+        if searched.is_err() {
+            return self.scan_lines(text);
+        }
+        utf8.then_some(lines)
+    }
+
+    /// [`Scanner::scan`] without the searcher: `regex` on each line.
+    fn scan_lines(&self, text: &[u8]) -> Option<Vec<Line>> {
+        let text = std::str::from_utf8(text).ok()?;
+        let mut lines = Vec::new();
+        for (n, line) in (1..).zip(file_lines(text)) {
+            if lines.len() >= self.limit {
+                break;
+            }
+            if self.re.is_match(line) {
+                lines.push(Line::new(n, line));
+            }
+        }
+        Some(lines)
+    }
+}
+
+/// What every grep worker shares: the scanner, the checkouts it may read,
+/// and the corpus file, which a worker opens for stored text.
+struct Scan<'a> {
+    scanner: Scanner,
+    trees: HashMap<i64, Tree>,
+    corpus: &'a Path,
+}
+
+impl Scan<'_> {
+    /// What `doc` holds that matches: read from its checkout when the
+    /// file is unchanged there, else from its stored text through `conn`.
+    fn document(
+        &self,
+        doc: &DocRow,
+        conn: &mut Conn<'_>,
+        searcher: &mut Searcher,
+    ) -> Result<Found> {
+        if doc.is_spec() {
+            return Ok(Found::Spec);
+        }
+        if let Some(bytes) = self.unchanged(doc)
+            && let Some(lines) = self.scanner.scan(searcher, &bytes)
+        {
+            return Ok(Found::Lines(lines));
+        }
+        let mut stmt = conn
+            .get(self.corpus)?
+            .prepare_cached("SELECT text FROM document_text WHERE document_id = ?1")?;
+        let lines = stmt
+            .query_row([doc.id], |row| {
+                Ok(self.scanner.scan(searcher, row.get_ref(0)?.as_bytes()?))
+            })
+            .optional()?;
+        match lines {
+            Some(Some(lines)) => Ok(Found::Lines(lines)),
+            Some(None) => Err(Error::InvalidCorpus {
+                path: self.corpus.to_owned(),
+                reason: format!(
+                    "its text for {} isn't UTF-8; re-run codecite index",
+                    doc.path
+                ),
+            }),
+            None => Err(Error::InvalidCorpus {
+                path: self.corpus.to_owned(),
+                reason: format!("it holds no text for {}; re-run codecite index", doc.path),
+            }),
+        }
+    }
+
+    /// `doc`'s file as its checkout holds it, when that is the text the
+    /// index stored: a file of a local source whose size and mtime are
+    /// still those the index run recorded, and whose size is the stored
+    /// text's.
+    fn unchanged(&self, doc: &DocRow) -> Option<Vec<u8>> {
+        let tree = self.trees.get(&doc.source_id)?;
+        let stat = *tree.files.get(&doc.path)?;
+        if doc.size_bytes != i64::try_from(stat.size).ok() {
+            return None;
+        }
+        read_unchanged(&tree.root, &doc.path, stat)
+    }
+}
+
+/// A worker's connection to the corpus: the caller's own, or one opened
+/// only when the worker first needs stored text.
+enum Conn<'a> {
+    Shared(&'a Connection),
+    Own(Option<Connection>),
+}
+
+impl Conn<'_> {
+    fn get(&mut self, corpus: &Path) -> Result<&Connection> {
+        match self {
+            Conn::Shared(conn) => Ok(conn),
+            Conn::Own(conn) => {
+                if conn.is_none() {
+                    let opened = Connection::open_with_flags(
+                        corpus,
+                        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+                    )?;
+                    opened.busy_timeout(BUSY_TIMEOUT)?;
+                    *conn = Some(opened);
+                }
+                Ok(conn.as_ref().expect("opened above"))
+            }
+        }
+    }
+}
+
 impl Store {
     /// Returns at most `query.limit` lines that match `query.pattern`, in
     /// index order: sources in the order they were stored, then their
     /// documents by path, then lines. Nothing is scored.
     ///
-    /// A code file's stored text, which `read` cites, is matched line by
-    /// line, and each match cites its one line; so is a fetched document
-    /// that is not a spec, cited by its lines. A spec has no stored text, so
-    /// its sections are matched instead; a line inside one of a section's
-    /// steps cites the step, any other line the section. A section whose
-    /// number has no canonical citation, like an appendix's, is skipped.
-    /// Only the current version of each document is grepped.
+    /// A code file is matched line by line, and each match cites its one
+    /// line; so is a fetched document that is not a spec, cited by its
+    /// lines. A spec has no stored text, so its sections are matched
+    /// instead; a line inside one of a section's steps cites the step, any
+    /// other line the section. A section whose number has no canonical
+    /// citation, like an appendix's, is skipped. Only the current version
+    /// of each document is grepped.
+    ///
+    /// A file of a local source is read from its checkout when its size
+    /// and mtime are still those the index run recorded, so it holds the
+    /// text `read` cites; any other file, and every fetched document, is
+    /// read from its stored text. Documents are scanned on
+    /// [`Store::grep_threads`] threads.
     ///
     /// A pattern that is empty, holds a newline (or `\n`, `\r`) or is not a
     /// valid regular expression is [`Error::BadPattern`]. An index older than
     /// its maximum age is [`Error::StaleIndex`] unless `query.allow_stale`
     /// is set.
     pub fn grep(&self, query: &GrepQuery<'_>) -> Result<Vec<GrepMatch>> {
-        let re = pattern(query)?;
-        self.check_fresh(query.allow_stale)?;
-        let only_spec = query.only.map(|scope| scope == Scope::Spec);
+        let threads = self.grep_threads()?;
+        self.grep_on(query, threads, BATCH)
+    }
+
+    /// How many threads `grep` scans on: the corpus's `grep_threads`, as
+    /// its index run recorded it from the manifest or `.codecite.toml`, or
+    /// else the machine's available parallelism.
+    pub fn grep_threads(&self) -> Result<usize> {
+        let recorded: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'grep_threads'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(recorded
+            .and_then(|value| value.parse::<usize>().ok())
+            .filter(|&threads| threads > 0)
+            .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, usize::from)))
+    }
+
+    /// Records the manifest's `grep_threads`, or removes the record when
+    /// it sets none ([`Store::grep_threads`]).
+    pub fn set_grep_threads(&self, threads: Option<u32>) -> Result<()> {
+        match threads {
+            Some(threads) => self.conn.execute(
+                "INSERT OR REPLACE INTO meta (key, value) VALUES ('grep_threads', ?1)",
+                [threads.to_string()],
+            )?,
+            None => self
+                .conn
+                .execute("DELETE FROM meta WHERE key = 'grep_threads'", [])?,
+        };
+        Ok(())
+    }
+
+    /// [`Store::grep`] on at most `threads` threads, `batch` documents to
+    /// a claim.
+    fn grep_on(
+        &self,
+        query: &GrepQuery<'_>,
+        threads: usize,
+        batch: usize,
+    ) -> Result<Vec<GrepMatch>> {
         let limit = usize::try_from(query.limit).unwrap_or(usize::MAX);
+        let scanner = Scanner::new(query, limit)?;
+        self.check_fresh(query.allow_stale)?;
         let mut matches = Vec::new();
         if limit == 0 {
             return Ok(matches);
         }
-        // Without the text, which a sort would otherwise copy for every
-        // file before the first one is scanned.
+        let docs = self.grep_documents(query)?;
+        let scan = Scan {
+            scanner,
+            trees: self.grep_trees()?,
+            corpus: &self.path,
+        };
+        let batch = batch.max(1);
+        let threads = threads.min(docs.len().div_ceil(batch));
+        // Workers read through their own connections, which see only what
+        // is committed: inside a transaction, the caller's sees more.
+        if threads < 2 || !self.conn.is_autocommit() {
+            let mut conn = Conn::Shared(&self.conn);
+            let mut searcher = Scanner::searcher();
+            for doc in &docs {
+                let found = scan.document(doc, &mut conn, &mut searcher)?;
+                if self.take(doc, found, &scan.scanner.re, limit, &mut matches)? {
+                    break;
+                }
+            }
+            return Ok(matches);
+        }
+        self.grep_parallel(&scan, &docs, threads, batch, limit, &mut matches)?;
+        Ok(matches)
+    }
+
+    /// Adds what a worker found in `doc` to `matches`, up to `limit`, and
+    /// says whether the limit is reached.
+    fn take(
+        &self,
+        doc: &DocRow,
+        found: Found,
+        re: &Regex,
+        limit: usize,
+        matches: &mut Vec<GrepMatch>,
+    ) -> Result<bool> {
+        match found {
+            Found::Spec => self.grep_spec(doc, re, limit, matches)?,
+            Found::Lines(lines) => {
+                let room = limit.saturating_sub(matches.len());
+                matches.extend(
+                    lines
+                        .into_iter()
+                        .take(room)
+                        .map(|line| doc.line_match(line)),
+                );
+            }
+        }
+        Ok(matches.len() >= limit)
+    }
+
+    /// Scans `docs` on `threads` workers, each claiming the next `batch`
+    /// documents in index order, and takes their matches in that order
+    /// until `limit`, when every worker stops. A worker runs at most
+    /// [`AHEAD_PER_WORKER`] batches per worker ahead of the batch taken
+    /// next.
+    fn grep_parallel(
+        &self,
+        scan: &Scan<'_>,
+        docs: &[DocRow],
+        threads: usize,
+        batch: usize,
+        limit: usize,
+        matches: &mut Vec<GrepMatch>,
+    ) -> Result<()> {
+        let batches = docs.len().div_ceil(batch);
+        let ahead = threads.saturating_mul(AHEAD_PER_WORKER);
+        let next = AtomicUsize::new(0);
+        let stop = AtomicBool::new(false);
+        // The batch the caller takes next, which workers wait on.
+        let taken = Mutex::new(0usize);
+        let moved = Condvar::new();
+        let (sent, received) = mpsc::channel::<(usize, Vec<Result<Found>>)>();
+        std::thread::scope(|scope| {
+            for _ in 0..threads {
+                let sent = sent.clone();
+                let (next, stop, taken, moved) = (&next, &stop, &taken, &moved);
+                scope.spawn(move || {
+                    let mut conn = Conn::Own(None);
+                    let mut searcher = Scanner::searcher();
+                    loop {
+                        let claimed = next.fetch_add(1, Ordering::Relaxed);
+                        if claimed >= batches {
+                            return;
+                        }
+                        let mut at = taken.lock().unwrap_or_else(|e| e.into_inner());
+                        while !stop.load(Ordering::Relaxed) && claimed >= *at + ahead {
+                            at = moved.wait(at).unwrap_or_else(|e| e.into_inner());
+                        }
+                        drop(at);
+                        if stop.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        let start = claimed * batch;
+                        let end = docs.len().min(start + batch);
+                        let found = docs[start..end]
+                            .iter()
+                            .map(|doc| scan.document(doc, &mut conn, &mut searcher))
+                            .collect();
+                        if sent.send((claimed, found)).is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+            drop(sent);
+            let result = (|| {
+                let mut early: BTreeMap<usize, Vec<Result<Found>>> = BTreeMap::new();
+                let mut want = 0;
+                // Ends when every worker has returned: all batches sent.
+                for (claimed, found) in &received {
+                    early.insert(claimed, found);
+                    while let Some(found) = early.remove(&want) {
+                        let start = want * batch;
+                        want += 1;
+                        *taken.lock().unwrap_or_else(|e| e.into_inner()) = want;
+                        moved.notify_all();
+                        for (doc, found) in docs[start..].iter().zip(found) {
+                            if self.take(doc, found?, &scan.scanner.re, limit, matches)? {
+                                return Ok(());
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            })();
+            stop.store(true, Ordering::Relaxed);
+            // Under the lock, so no worker misses the wake between its
+            // check and its wait.
+            drop(taken.lock().unwrap_or_else(|e| e.into_inner()));
+            moved.notify_all();
+            result
+        })
+    }
+
+    /// The current documents a grep covers, in index order: sources in the
+    /// order they were stored, then documents by path. Without their text,
+    /// which a sort would otherwise copy for every file before the first
+    /// one is scanned.
+    fn grep_documents(&self, query: &GrepQuery<'_>) -> Result<Vec<DocRow>> {
+        let only_spec = query.only.map(|scope| scope == Scope::Spec);
         let mut docs = self.conn.prepare_cached(
-            "SELECT d.id, d.path, d.dirty, s.name, s.kind, s.revision,
-               s.indexed_at, t.document_id IS NOT NULL, d.role
+            "SELECT d.id, s.id, d.path, d.dirty, s.name, s.kind, s.revision,
+               s.indexed_at, t.document_id IS NOT NULL, d.size_bytes, d.role
              FROM document d JOIN source s ON s.id = d.source_id
              LEFT JOIN document_text t ON t.document_id = d.id
              WHERE s.is_current
@@ -160,67 +638,78 @@ impl Store {
              ORDER BY s.id, d.path",
         )?;
         let mut rows = docs.query(params![query.language, query.path, only_spec])?;
+        let mut out = Vec::new();
         while let Some(row) = rows.next()? {
-            let doc = DocRow {
+            out.push(DocRow {
                 id: row.get(0)?,
-                path: row.get(1)?,
-                dirty: row.get(2)?,
-                source: row.get(3)?,
-                source_kind: row.get(4)?,
-                revision: row.get(5)?,
-                indexed_at: row.get(6)?,
-                has_text: row.get(7)?,
-                role: stored_role(row, 8)?,
-            };
-            if doc.is_fetched() && !doc.has_text {
-                self.grep_spec(&doc, &re, limit, &mut matches)?;
-            } else {
-                self.grep_code(&doc, &re, limit, &mut matches)?;
-            }
-            if matches.len() >= limit {
-                break;
-            }
+                source_id: row.get(1)?,
+                path: row.get(2)?,
+                dirty: row.get(3)?,
+                source: row.get(4)?,
+                source_kind: row.get(5)?,
+                revision: row.get(6)?,
+                indexed_at: row.get(7)?,
+                has_text: row.get(8)?,
+                size_bytes: row.get(9)?,
+                role: stored_role(row, 10)?,
+            });
         }
-        Ok(matches)
+        Ok(out)
     }
 
-    /// Adds the matching lines of a code file, or of a generic fetched
-    /// document, to `matches`, up to `limit`.
-    fn grep_code(
-        &self,
-        doc: &DocRow,
-        re: &Regex,
-        limit: usize,
-        matches: &mut Vec<GrepMatch>,
-    ) -> Result<()> {
-        let mut stmt = self
-            .conn
-            .prepare_cached("SELECT text FROM document_text WHERE document_id = ?1")?;
-        let text: Option<String> = stmt.query_row([doc.id], |row| row.get(0)).optional()?;
-        let text = text.ok_or_else(|| Error::InvalidCorpus {
-            path: self.path.clone(),
-            reason: format!("it holds no text for {}; re-run codecite index", doc.path),
-        })?;
-        for (n, line) in (1..).zip(file_lines(&text)) {
-            if matches.len() >= limit {
-                break;
-            }
-            if re.is_match(line) {
-                let (citation, kind) = if doc.is_fetched() {
-                    (
-                        document_citation(&doc.source, &doc.revision, n, n),
-                        "document",
-                    )
-                } else {
-                    (
-                        code_citation(&doc.source, &doc.revision, &doc.path, n, n),
-                        "code",
-                    )
-                };
-                matches.push(doc.matched(citation, kind, line));
-            }
+    /// Every current local source's checkout that grep may read, by source
+    /// id: those with a freshness record that decodes. A file the record
+    /// holds no stat for, or a digest (its mtime was racy, too close to the
+    /// record's time to tell a later edit by), is left out, so it is read
+    /// from stored text. A file from before the records has none.
+    fn grep_trees(&self) -> Result<HashMap<i64, Tree>> {
+        let has_records: bool = self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master
+                            WHERE type = 'table' AND name = 'source_freshness')",
+            [],
+            |row| row.get(0),
+        )?;
+        let mut trees = HashMap::new();
+        if !has_records {
+            return Ok(trees);
         }
-        Ok(())
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT s.id, s.url, f.head, f.files, f.dirs, f.untracked, f.git_state
+             FROM source s JOIN source_freshness f ON f.source_id = s.id
+             WHERE s.kind = 'local' AND s.is_current",
+        )?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let files: Vec<u8> = row.get(3)?;
+            let dirs: Vec<u8> = row.get(4)?;
+            let untracked: Vec<u8> = row.get(5)?;
+            // A record that doesn't decode is as good as none: every file
+            // is read from stored text.
+            let Ok(snapshot) = Snapshot::decode(
+                &self.path,
+                row.get(2)?,
+                &files,
+                &dirs,
+                &untracked,
+                row.get(6)?,
+            ) else {
+                continue;
+            };
+            let files = snapshot
+                .files
+                .into_iter()
+                .filter(|file| file.digest.is_none())
+                .filter_map(|file| Some((file.path, file.stat?)))
+                .collect();
+            trees.insert(
+                row.get(0)?,
+                Tree {
+                    root: PathBuf::from(row.get::<_, String>(1)?),
+                    files,
+                },
+            );
+        }
+        Ok(trees)
     }
 
     /// Adds the matching lines of a spec's sections to `matches`, up to
@@ -291,9 +780,9 @@ impl Store {
     }
 }
 
-/// The query's pattern as a regex: escaped when `fixed`, and matching any
-/// case when `ignore_case`.
-fn pattern(query: &GrepQuery<'_>) -> Result<Regex> {
+/// The query's pattern as regex source, escaped when `fixed`; an empty
+/// pattern, or one that names a newline, is [`Error::BadPattern`].
+fn pattern_source(query: &GrepQuery<'_>) -> Result<String> {
     let bad = |reason: &str| Error::BadPattern {
         pattern: query.pattern.into(),
         reason: reason.into(),
@@ -308,18 +797,46 @@ fn pattern(query: &GrepQuery<'_>) -> Result<Regex> {
             "it holds a newline, and grep matches one line at a time",
         ));
     }
-    let source = if query.fixed {
+    Ok(if query.fixed {
         regex::escape(query.pattern)
     } else {
         query.pattern.to_owned()
-    };
-    RegexBuilder::new(&source)
-        .case_insensitive(query.ignore_case)
+    })
+}
+
+/// `source` as a `grep-regex` matcher whose candidate lines include every
+/// line [`Scanner::re`] matches on its own, and whether the pattern asserts
+/// a line's end.
+///
+/// The matcher runs over a whole text, with `^` and `$` at each line's
+/// ends and no match across a `\n`. A line it sees differs from the line
+/// `re` sees only by its ending, `\n` or `\r\n`: a `\r` there matters only
+/// to `$`, which [`Scanner::scan`] handles. A `regex` CRLF mode would
+/// handle it too, but its `.` then skips every `\r`, which a line can hold
+/// elsewhere. `None` when the pattern holds `\A` or `\z`, which mean a
+/// line's ends to `re` but the text's to the matcher, or when
+/// `grep-regex` refuses it: such a pattern scans line by line.
+fn line_matcher(source: &str, ignore_case: bool) -> (Option<RegexMatcher>, bool) {
+    let Ok(hir) = regex_syntax::ParserBuilder::new()
+        .multi_line(true)
+        .case_insensitive(ignore_case)
         .build()
-        .map_err(|err| Error::BadPattern {
-            pattern: query.pattern.into(),
-            reason: err.to_string(),
-        })
+        .parse(source)
+    else {
+        return (None, false);
+    };
+    let looks = hir.properties().look_set();
+    if looks.contains(Look::Start) || looks.contains(Look::End) {
+        return (None, false);
+    }
+    let ends_lines = looks.contains(Look::EndLF) || looks.contains(Look::EndCRLF);
+    let matcher = RegexMatcherBuilder::new()
+        .case_insensitive(ignore_case)
+        .multi_line(true)
+        .line_terminator(Some(b'\n'))
+        .build(source)
+        .ok();
+    (matcher, ends_lines)
 }
 
 /// Whether `pattern` holds a line break, or as a regex the escape `\n` or
@@ -343,8 +860,11 @@ fn names_newline(pattern: &str, fixed: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::freshness::tests::Repo;
     use crate::{ChunkRecord, Citation, DocumentRecord, Keyword, SourceRecord};
+    use std::fs::{self, File};
     use std::path::Path;
+    use std::time::{Duration, SystemTime};
 
     const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
     const SHA256: &str = "1a2b3c4d5e6f00000000000000000000000000000000000000000000000000ff";
@@ -890,5 +1410,386 @@ mod tests {
                 [format!("-{days} days")],
             )
             .unwrap();
+    }
+
+    /// The lines the scan before ripgrep's crates matched: `regex` on each
+    /// line of `text`, without its line ending.
+    fn line_by_line(re: &Regex, text: &str) -> Vec<(u64, String)> {
+        (1..)
+            .zip(file_lines(text))
+            .filter(|(_, line)| re.is_match(line))
+            .map(|(n, line)| (n, line.to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn the_searcher_matches_the_lines_regex_matches_line_by_line() {
+        let texts = [
+            "",
+            "\n",
+            "a\n\n",
+            "x\r\ny\r\n",
+            "x\r\r\nx\r",
+            "a\rb\nab\n",
+            "\u{feff}fn main() {}\nfn other() {}",
+            "Jti JTI jti\nΣίσυφος σίσυφος\n\nend",
+            "tab\there\n  lead\ntrail  \n-\n",
+            "foo bar\nbarfoo\nfoo\r\n",
+        ];
+        let patterns = [
+            ("x", false, false),
+            ("x$", false, false),
+            ("^x$", false, false),
+            ("x.", false, false),
+            (r"x\s", false, false),
+            (r"\s$", false, false),
+            ("^$", false, false),
+            ("^", false, false),
+            ("$", false, false),
+            (r"\Ax", false, false),
+            (r"x\b", false, false),
+            (r"(?R)x.$", false, false),
+            (r"(?R)^x", false, false),
+            ("é$", false, true),
+            (" x", true, false),
+            (r"x\z", false, false),
+            (r"(?-m)^x$", false, false),
+            (r"(?m)^foo", false, false),
+            (r"[^a]$", false, false),
+            (r"\bfoo\b", false, false),
+            (r"-\B", false, false),
+            ("a.b", false, false),
+            (r"\x0A", false, false),
+            (r"[\x00-\x1f]", false, false),
+            ("jti", false, true),
+            ("σίσυφος", false, true),
+            (r"\w+\(\)", false, false),
+            ("fn main()", true, false),
+            ("foo bar", true, true),
+            ("\u{feff}fn", false, false),
+        ];
+        // And every text of up to five characters from an alphabet of line
+        // breaks, spaces, a word character and a two-byte one.
+        let mut short = vec![String::new()];
+        let mut last = vec![String::new()];
+        for _ in 0..5 {
+            last = last
+                .iter()
+                .flat_map(|text| ['x', '\r', '\n', ' ', 'é'].map(|c| format!("{text}{c}")))
+                .collect();
+            short.extend(last.iter().cloned());
+        }
+        let texts = texts.into_iter().chain(short.iter().map(String::as_str));
+        let texts: Vec<&str> = texts.collect();
+        for (pattern, fixed, ignore_case) in patterns {
+            let query = GrepQuery {
+                fixed,
+                ignore_case,
+                ..query(pattern)
+            };
+            let scanner = Scanner::new(&query, usize::MAX).unwrap();
+            let mut searcher = Scanner::searcher();
+            for &text in &texts {
+                let found: Vec<(u64, String)> = scanner
+                    .scan(&mut searcher, text.as_bytes())
+                    .unwrap()
+                    .into_iter()
+                    .map(|line| (line.n, line.text))
+                    .collect();
+                assert_eq!(
+                    found,
+                    line_by_line(&scanner.re, text),
+                    "{pattern:?} on {text:?}"
+                );
+            }
+        }
+        // `\A` and `\z` mean each line's ends, so they scan line by line.
+        let anchored = Scanner::new(&query(r"\Ax"), 5).unwrap();
+        assert!(anchored.matcher.is_none());
+        assert!(Scanner::new(&query("x$"), 5).unwrap().matcher.is_some());
+    }
+
+    #[test]
+    fn a_line_that_is_not_utf8_gives_no_lines() {
+        let scanner = Scanner::new(&query("jti"), 5).unwrap();
+        let mut searcher = Scanner::searcher();
+        assert!(scanner.scan(&mut searcher, b"jti \xff\n").is_none());
+        // Only a matching line is checked.
+        let lines = scanner.scan(&mut searcher, b"\xff\njti\n").unwrap();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].n, 2);
+    }
+
+    #[test]
+    fn many_threads_give_the_matches_one_thread_gives() {
+        let f = fixture();
+        let queries = [
+            query("jti"),
+            query("[a-z]"),
+            query("nothing matches this"),
+            GrepQuery {
+                ignore_case: true,
+                ..query("JTI")
+            },
+            GrepQuery {
+                fixed: true,
+                ..query("jti.")
+            },
+            GrepQuery {
+                only: Some(Scope::Spec),
+                ..query("jti")
+            },
+            GrepQuery {
+                only: Some(Scope::Code),
+                ..query("^fn ")
+            },
+            GrepQuery {
+                path: Some("tests/*"),
+                ..query("jti")
+            },
+            GrepQuery {
+                language: Some("typescript"),
+                ..query("token")
+            },
+        ];
+        for base in queries {
+            for limit in [1, 2, 3, 5, 50] {
+                let q = GrepQuery {
+                    limit,
+                    ..base.clone()
+                };
+                let one = f.store.grep_on(&q, 1, BATCH).unwrap();
+                for (threads, batch) in [(2, 1), (4, 1), (3, 2), (8, 64)] {
+                    assert_eq!(
+                        f.store.grep_on(&q, threads, batch).unwrap(),
+                        one,
+                        "{q:?} on {threads} threads, {batch} to a batch"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_missing_text_is_an_error_on_any_number_of_threads() {
+        let f = fixture();
+        rusqlite::Connection::open(f.dir.path().join("demo.db"))
+            .unwrap()
+            .execute(
+                "DELETE FROM document_text WHERE document_id =
+                   (SELECT id FROM document WHERE path = 'tests/jti.rs')",
+                [],
+            )
+            .unwrap();
+        for threads in [1, 4] {
+            let err = f.store.grep_on(&query("jti"), threads, 1).unwrap_err();
+            assert!(
+                err.to_string()
+                    .contains("it holds no text for tests/jti.rs"),
+                "{err}"
+            );
+            // Matches before it in index order come back without reaching it.
+            let first = GrepQuery {
+                limit: 1,
+                ..query("jti")
+            };
+            assert_eq!(
+                f.store.grep_on(&first, threads, 1).unwrap()[0].citation,
+                at("src/lib.rs", 1)
+            );
+        }
+    }
+
+    #[test]
+    fn grep_threads_is_recorded_or_the_machines() {
+        let f = fixture();
+        let machine = std::thread::available_parallelism().map_or(1, usize::from);
+        assert_eq!(f.store.grep_threads().unwrap(), machine);
+        let store = Store::open_read_write(&f.dir.path().join("demo.db")).unwrap();
+        store.set_grep_threads(Some(3)).unwrap();
+        assert_eq!(f.store.grep_threads().unwrap(), 3);
+        store.set_grep_threads(None).unwrap();
+        assert_eq!(f.store.grep_threads().unwrap(), machine);
+    }
+
+    /// A checkout indexed as the local source `app`, with each file's
+    /// stored text as given, and a git source `lib` holding `src/lib.rs`.
+    /// Every file's mtime is an hour old, so none is racy, unless named in
+    /// `fresh`.
+    struct Checkout {
+        repo: Repo,
+        dir: tempfile::TempDir,
+        store: Store,
+    }
+
+    impl Checkout {
+        fn new(files: &[(&str, &str, &str)], fresh: &[&str]) -> Checkout {
+            let repo = Repo::new();
+            for (path, on_disk, _) in files {
+                repo.write(path, on_disk);
+            }
+            repo.commit();
+            let hour_ago = SystemTime::now() - Duration::from_secs(3600);
+            for (path, _, _) in files {
+                if !fresh.contains(path) {
+                    File::open(repo.root().join(path))
+                        .unwrap()
+                        .set_modified(hour_ago)
+                        .unwrap();
+                }
+            }
+            let dir = tempfile::tempdir().unwrap();
+            let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+            let root = repo.root().to_str().unwrap();
+            let app = store
+                .upsert_source(&SourceRecord {
+                    url: root,
+                    ..source("app", "local", HEAD, true)
+                })
+                .unwrap();
+            let snapshot = Snapshot::take(repo.root()).unwrap();
+            store.set_freshness(app, Some(&snapshot)).unwrap();
+            for (path, _, stored) in files {
+                store
+                    .write_document(app, &code(path, "rust", false, stored))
+                    .unwrap();
+            }
+            // A git source whose files sit at the same paths in the same
+            // root: never read from there.
+            let lib = store
+                .upsert_source(&SourceRecord {
+                    url: root,
+                    ..source("lib", "git", HEAD, true)
+                })
+                .unwrap();
+            let (path, _, stored) = files[0];
+            store
+                .write_document(lib, &code(path, "rust", false, stored))
+                .unwrap();
+            store.set_indexed_at(30).unwrap();
+            drop(store);
+            let store = Store::open_read_only(&dir.path().join("demo.db")).unwrap();
+            Checkout { repo, dir, store }
+        }
+
+        /// Each match's citation path and text.
+        fn grep(&self, pattern: &str) -> Vec<(String, String)> {
+            let mut out = Vec::new();
+            for threads in [1, 3] {
+                let found: Vec<(String, String)> = self
+                    .store
+                    .grep_on(&query(pattern), threads, 1)
+                    .unwrap()
+                    .into_iter()
+                    .map(|m| (m.citation.split('#').next().unwrap().to_owned(), m.text))
+                    .collect();
+                if threads > 1 {
+                    assert_eq!(found, out, "threads disagree on {pattern:?}");
+                }
+                out = found;
+            }
+            out
+        }
+    }
+
+    fn app(path: &str) -> String {
+        format!("app@{HEAD}:{path}")
+    }
+
+    fn lib(path: &str) -> String {
+        format!("lib@{HEAD}:{path}")
+    }
+
+    /// The checkout's text and the stored text differ in one letter, with
+    /// the same size, so a match says which was read.
+    const ON_DISK: &str = "fn tree() {}\n";
+    const STORED: &str = "fn tred() {}\n";
+
+    #[test]
+    fn an_unchanged_file_is_read_from_the_checkout() {
+        let c = Checkout::new(&[("src/a.rs", ON_DISK, STORED)], &[]);
+        // Only the git source's copy is read from stored text.
+        assert_eq!(
+            c.grep("fn tre"),
+            [
+                (app("src/a.rs"), "fn tree() {}".to_owned()),
+                (lib("src/a.rs"), "fn tred() {}".to_owned()),
+            ]
+        );
+        let _ = (&c.repo, &c.dir);
+    }
+
+    #[test]
+    fn a_file_changed_since_indexing_is_read_from_stored_text() {
+        let c = Checkout::new(
+            &[
+                ("src/a.rs", ON_DISK, STORED),
+                ("src/b.rs", ON_DISK, STORED),
+                ("src/c.rs", ON_DISK, STORED),
+                ("src/d.rs", ON_DISK, STORED),
+            ],
+            &[],
+        );
+        // An edit: new content, and a later mtime.
+        c.repo.write("src/a.rs", "fn tree() { edited }\n");
+        // Only the mtime moves.
+        c.repo.touch("src/b.rs");
+        // Gone, or a symlink to the same text.
+        fs::remove_file(c.repo.root().join("src/c.rs")).unwrap();
+        fs::remove_file(c.repo.root().join("src/d.rs")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(
+            c.repo.root().join("src/x.rs"),
+            c.repo.root().join("src/d.rs"),
+        )
+        .unwrap();
+        c.repo.write("src/x.rs", ON_DISK);
+        let found = c.grep("fn tre");
+        let stored = |path: &str| (app(path), "fn tred() {}".to_owned());
+        assert_eq!(
+            found,
+            [
+                stored("src/a.rs"),
+                stored("src/b.rs"),
+                stored("src/c.rs"),
+                stored("src/d.rs"),
+                (lib("src/a.rs"), "fn tred() {}".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_racy_or_resized_file_is_read_from_stored_text() {
+        // `src/a.rs` was written too close to the record to trust its
+        // mtime; `src/b.rs`'s stored text has another size than the file.
+        let c = Checkout::new(
+            &[
+                ("src/a.rs", ON_DISK, STORED),
+                ("src/b.rs", "fn tree() { longer }\n", STORED),
+            ],
+            &["src/a.rs"],
+        );
+        assert_eq!(
+            c.grep("fn tre"),
+            [
+                (app("src/a.rs"), "fn tred() {}".to_owned()),
+                (app("src/b.rs"), "fn tred() {}".to_owned()),
+                (lib("src/a.rs"), "fn tred() {}".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_checkout_line_that_is_not_utf8_reads_the_stored_text() {
+        let c = Checkout::new(&[("src/a.rs", ON_DISK, STORED)], &[]);
+        // Same size and mtime, other bytes: as an edit that kept both.
+        let path = c.repo.root().join("src/a.rs");
+        let mtime = fs::metadata(&path).unwrap().modified().unwrap();
+        fs::write(&path, b"fn tre\xff() {}\n").unwrap();
+        File::open(&path).unwrap().set_modified(mtime).unwrap();
+        assert_eq!(
+            c.grep("fn tre")[0],
+            (app("src/a.rs"), "fn tred() {}".to_owned())
+        );
     }
 }

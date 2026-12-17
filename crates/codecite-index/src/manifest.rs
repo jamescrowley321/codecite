@@ -4,6 +4,7 @@
 //! takes them and keeps nothing of them.
 
 use std::collections::{BTreeMap, HashSet};
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 
 use codecite_core::{Retrieval, RoleGlobs, RoleRules, RuleScope, SectionNumber};
@@ -21,6 +22,10 @@ pub struct Manifest {
     /// or `hybrid` or `dense`, which make `codecite index` embed every
     /// chunk too. The index run records it in the corpus.
     pub retrieval: Retrieval,
+    /// How many threads `codecite grep` scans on (`grep_threads`); `None`
+    /// leaves it to the machine's available parallelism. The index run
+    /// records it in the corpus.
+    pub grep_threads: Option<NonZeroU32>,
     /// The sources, in manifest order.
     pub sources: Vec<Source>,
     /// The sha256 of the manifest's text, in hex, which each index run
@@ -344,6 +349,7 @@ struct RawManifest {
     max_age_days: u32,
     #[serde(default)]
     retrieval: Retrieval,
+    grep_threads: Option<NonZeroU32>,
     /// The field `retrieval` replaced, taken only to name its successor.
     embeddings: Option<toml::Value>,
     #[serde(default)]
@@ -376,6 +382,7 @@ impl Manifest {
             name: raw.name,
             max_age_days: raw.max_age_days,
             retrieval: raw.retrieval,
+            grep_threads: raw.grep_threads,
             sources,
             sha256: crate::fetch::hex(&Sha256::digest(text)),
         })
@@ -766,6 +773,17 @@ updated_by = "openid-connect-core-1_0-errata2"
         let message = err.to_string();
         assert!(message.contains("sparse"), "{message}");
         assert!(message.contains("hybrid"), "{message}");
+    }
+
+    #[test]
+    fn grep_threads_is_a_positive_count() {
+        let m = Manifest::parse("name = \"m\"\ngrep_threads = 4\n").unwrap();
+        assert_eq!(m.grep_threads.map(NonZeroU32::get), Some(4));
+        assert_eq!(Manifest::parse("name = \"m\"").unwrap().grep_threads, None);
+        for bad in ["0", "-1", "\"four\""] {
+            let err = Manifest::parse(&format!("name = \"m\"\ngrep_threads = {bad}\n"));
+            assert!(err.is_err(), "{bad}");
+        }
     }
 
     #[test]
