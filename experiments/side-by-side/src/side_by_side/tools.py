@@ -346,6 +346,32 @@ class CodegraphExplore(CodegraphQuery):
         return []  # codegraph-query's index, counted there
 
 
+class CodeciteCodegraph(CodegraphQuery):
+    """`codecite codegraph search`: codecite reading CodeGraph's index in place, ten results.
+    It answers from codegraph-query's `.codegraph/`, so it builds nothing itself. A result is
+    `<path>:<start>-<end> · <kind> <qualified name>` after a one-line header."""
+
+    name, program = 'codecite-codegraph', 'codecite'
+    writes = ()
+    LOCATION = re.compile(r'^(?P<path>[^\s][^\n]*?):(?P<start>\d+)(?:-(?P<end>\d+))? · ', re.M)
+
+    def argv(self, query, ctx):
+        return [ctx.program('codecite'), 'codegraph', 'search', '--limit', str(TOP), '--',
+                query.text]
+
+    def env(self, ctx):
+        return dict(os.environ)
+
+    def index_argv(self, ctx):
+        return []  # codegraph-query's index
+
+    def index_paths(self, ctx):
+        return []  # codegraph-query's index, counted there
+
+    def version_argv(self, ctx):
+        return [ctx.program('codecite'), '--version']
+
+
 class Semble(Adapter):
     """Semble: static embeddings fused with BM25. Searches code, docs and config (`--content
     all`), since the answers include docs; it prints JSON by default, after any warnings."""
@@ -467,8 +493,8 @@ def hf_revisions(cache):
 
 
 ADAPTERS = {a.name: a for a in (CodeciteSearch(), CodeciteDef(), RgFiles(), GitGrepFiles(),
-                                Zoekt(), CodegraphQuery(), CodegraphExplore(), Semble(),
-                                Codanna(), Probe())}
+                                Zoekt(), CodegraphQuery(), CodegraphExplore(), CodeciteCodegraph(),
+                                Semble(), Codanna(), Probe())}
 # Every program an adapter runs, including the ones only an index step needs.
 PROGRAMS = ('codecite', 'rg', 'git', 'zoekt', 'zoekt-index', 'codegraph', 'semble', 'codanna',
             'probe')

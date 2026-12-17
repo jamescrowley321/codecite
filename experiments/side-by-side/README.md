@@ -44,6 +44,7 @@ capped at ten results where it has a cap (`src/side_by_side/tools.py`):
 | `zoekt` | `zoekt -index_dir <dir> -l 'case:no ("kw" or ...)'` (no cap: first ten scored) | keywords |
 | `codegraph-query` | `codegraph query -p . -l 10 -- "<question>"` | the question |
 | `codegraph-explore` | `codegraph explore -p . --max-files 10 -- "<question>"` | the question |
+| `codecite-codegraph` | `codecite codegraph search --limit 10 -- "<question>"`, reading `codegraph-query`'s `.codegraph/` (#455) | the question |
 | `semble` | `semble search -k 10 --content all -- "<question>" .` | the question |
 | `codanna` | `codanna mcp semantic_search_with_context --args '{"query": ..., "limit": 10}'` | the question |
 | `probe` | `probe search --max-results 10 -- "<question>" .` | the question |
@@ -181,6 +182,32 @@ tool searches another's index.
 `tools.py` holds only the adapters (command line, environment, index steps,
 output parser), so other harnesses can import it: #427 (search-speed) and #423
 (codecite-bench engines).
+
+## codecite reading CodeGraph (#455)
+
+`codecite-codegraph` was scored against `codegraph-query` on the same `.codegraph/` index, on the
+five small repositories and ripgrep only (round 0, no timing), at three builds of
+`codecite codegraph search`: `results/codegraph-reader/before` (every word must match),
+`ranking` (exact names and definitions first) and `after` (that, plus the any-word pass with
+stop words and stems). Recall@10, Recall@1 in brackets:
+
+| tool | five small (406) | ripgrep (14) |
+| --- | ---: | ---: |
+| `codegraph-query` | 0.35 (0.09) | 0.86 (0.64) |
+| `codecite-codegraph`, before | 0.00 (0.00) | 0.64 (0.64) |
+| `codecite-codegraph`, ranking | 0.00 (0.00) | 0.64 (0.64) |
+| `codecite-codegraph`, after | 0.36 (0.16) | 0.93 (0.86) |
+
+The ranking change moves nothing here: these sets hold 9 symbol questions, all already
+answered first. It is for a name many symbols share, as on Keycloak, which is left to a large
+run. Reproduce one build with
+
+```sh
+uv run side-by-side run --run-dir ~/.cache/side-by-side --binary <codecite> \
+  --results results/codegraph-reader/after --tool codegraph-query --tool codecite-codegraph \
+  --repo blind-peer-review --repo codecite --repo identity-model --repo identity-stack \
+  --repo terraform-provider-descope --repo ripgrep --rounds 0 --no-index --quiet-seconds 0
+```
 
 ## Results
 

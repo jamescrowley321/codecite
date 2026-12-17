@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from side_by_side import tools
+from side_by_side import run, score, tools
 
 SAMPLES = Path(__file__).parent / 'samples'
 TREE = Path('/run/trees/blind-peer-review')
@@ -210,3 +210,20 @@ def test_zoekt_matches_symbols_as_whole_words_like_rg_and_git_grep():
     assert tools.Zoekt.query(q) == r'case:yes ("\\bSearcher\\b" or "\\bnew\\b")'
     assert tools.Zoekt.query(tools.Query('x', ('a.b',), 'x')) == r'case:yes ("\\ba\\.b\\b")'
     assert tools.Zoekt.query(tools.Query('x', ('~op',), 'x')) == r'case:yes ("~op\\b")'
+
+
+def test_codecite_codegraph_parses_cited_lines_after_its_header():
+    hits = parse('codecite-codegraph')
+    assert hits[0] == tools.Hit('scripts/run-local.mjs', 90)
+    assert hits[1] == tools.Hit('evals/lib/fixtures.mjs', 314, 325)
+    assert len(hits) == 10
+
+
+def test_codecite_codegraph_reads_codegraph_querys_index():
+    adapter = tools.ADAPTERS['codecite-codegraph']
+    cmd = adapter.argv(tools.Query(text='--help me', keywords=()), CTX)
+    assert cmd == ['/bin/codecite', 'codegraph', 'search', '--limit', '10', '--', '--help me']
+    assert adapter.index_argv(CTX) == [] and adapter.index_paths(CTX) == []
+    assert adapter.writes == ()
+    assert run.SHARED['codecite-codegraph'] == 'codegraph-query'
+    assert score.SHARED['codecite-codegraph'] == 'codegraph-query'

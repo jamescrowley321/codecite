@@ -378,6 +378,10 @@ class NormalizeMainTest(unittest.TestCase):
         self.assertEqual(self.main('callers', 'pkg/a.py:x')[0], 2)
 
 
+def run_arms():
+    return [('codegraph/cli', 1), ('codecite/codegraph', 0)]
+
+
 class RunTest(unittest.TestCase):
     """Case validation, output parsing and scoring in run.py."""
 
@@ -459,6 +463,40 @@ class RunTest(unittest.TestCase):
              'call_site': 'toy@abc1234:pkg/a.py#L8', 'confidence': 3}]})
         self.assertEqual(run.parse_codecite(out, 'callers'),
                          [{'path': 'pkg/a.py', 'line': 7, 'end': 8, 'name': 'run', 'site': 8, 'confidence': 3}])
+
+    def test_codecite_codegraph_statuses(self):
+        self.assertEqual(run.codecite_codegraph_status(0, '{"results": []}', ''), 'ok')
+        self.assertEqual(run.codecite_codegraph_status(
+            1, '', 'Error: `run` names 2 CodeGraph symbols; ask again with one of their IDs\n'), 'ambiguous')
+        self.assertEqual(run.codecite_codegraph_status(
+            1, '', 'Error: no CodeGraph symbol `nosuch`; try `codecite codegraph search nosuch`\n'), 'not_found')
+        self.assertEqual(run.codecite_codegraph_status(1, '', 'Error: no CodeGraph index here\n'), 'error')
+
+    def test_codecite_codegraph_parse_gives_one_entry_per_call(self):
+        out = json.dumps({'symbol': {'id': 'x'}, 'direction': 'callers', 'total': 1, 'more': False, 'results': [
+            {'id': 'y', 'name': 'run', 'kind': 'method', 'qualified_name': 'A::run', 'path': 'pkg/a.py',
+             'start_line': 7, 'end_line': 9, 'citation': 'pkg/a.py:7-9', 'stale': False,
+             'calls': [{'line': 8, 'col': 4, 'confidence': 0.9}, {'line': 9, 'col': 4, 'confidence': None}]}]})
+        self.assertEqual(run.parse_codecite_codegraph(out, 'callers'), [
+            {'path': 'pkg/a.py', 'line': 7, 'end': 9, 'name': 'run', 'site': 8, 'confidence': 0.9},
+            {'path': 'pkg/a.py', 'line': 7, 'end': 9, 'name': 'run', 'site': 9, 'confidence': None}])
+
+    def test_codecite_codegraph_arm_asks_by_name_in_the_checkout(self):
+        ctx = types.SimpleNamespace(src=Path('/src'), codecite='/bin/codecite', has_scip=lambda repo: False,
+                                    pins={'toy': Path('/run/pins/toy.json')})
+        calls = dict(run.calls_for(ctx, self.case(), {}))
+        self.assertEqual(calls['codecite/codegraph'],
+                         ['/bin/codecite', 'codegraph', 'callers', '--path', '/src/toy', '--json', '--limit',
+                          str(run.LIMIT), '--', 'helper_b'])
+        self.assertIsNone(dict(run.calls_for(ctx, self.case(op='refs'), {}))['codecite/codegraph'])
+
+    def test_reader_summary_counts_each_arm(self):
+        rows = [{'arm': arm, 'repo': 'toy', 'op': 'callers', 'class': 'direct_call', 'certainty': 'certain',
+                 'status': 'ok', 'audited': {'tp': 1, 'fp': fp, 'fn': 0}} for arm, fp in run_arms()]
+        summary = run.reader_summary(rows, ['toy'])
+        self.assertEqual(summary['all']['codecite/codegraph']['precision'], 1.0)
+        self.assertEqual(summary['all']['codegraph/cli']['precision'], 0.5)
+        self.assertIn('| all | codecite/codegraph | 1 | 1 |', run.render_reader(summary))
 
     # Scoring.
 
