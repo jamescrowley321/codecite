@@ -757,9 +757,11 @@ with the answer ranks it low.
 **What it is.** No separate index: `grep` scans each file with ripgrep's
 engine, linked as library crates, on several threads, and cites each
 matching line. Matches come in index order, unranked. A file in your
-checkout that is unchanged since the index run is read from the checkout;
-a changed one, and every file of a pinned source, from the text the index
-stored, so each match is the line `read` returns.
+checkout whose size and modification time are unchanged since the index
+run is read from the checkout; a changed one, and every file of a pinned
+source, from the text the index stored, so each match is the line `read`
+returns. An edit that keeps both size and time (`cp -p`, `touch -r`) goes
+unseen until the next index run, as it does for git.
 
 **When it is built.** Never; it reads the checkout, or the text `codecite index` stored.
 

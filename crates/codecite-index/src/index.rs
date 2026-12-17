@@ -1880,7 +1880,7 @@ mod tests {
         run.grep_threads = None;
         corpus.index(&run);
         let machine = std::thread::available_parallelism().map_or(1, usize::from);
-        assert_eq!(threads(), machine);
+        assert_eq!(threads(), machine.min(256));
     }
 
     #[test]

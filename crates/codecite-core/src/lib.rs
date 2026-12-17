@@ -48,14 +48,14 @@ pub use store::{
     ContextTarget, Corpora, CorpusInfo, DEFAULT_MAX_AGE_DAYS, DEFAULT_MAX_LINES,
     DEFAULT_SEARCH_LIMIT, Definition, Definitions, Direction, DocumentRecord, DocumentVersion,
     FTS_TOKENIZER, Finding, Freshness, Graph, GraphNode, GraphQuery, GrepMatch, GrepQuery,
-    GrepResults, IndexRun, MAX_CONFIDENCE, MAX_CONTEXT_BYTES, MAX_GRAPH_DEPTH, MAX_READ_BYTES,
-    MAX_READ_LINES, MAX_SCIP_NAME_BYTES, MAX_SEARCH_LIMIT, MAX_SNIPPET_BYTES, MAX_SNIPPET_LINES,
-    ManifestPin, PinReader, ROLE_DEFINITION, ReadOptions, ReadResult, Reference, References, Rule,
-    RuleScope, RunCounts, SCHEMA_VERSION, SCIP_CONFIDENCE, ScipDefinition, ScipDocument,
-    ScipOccurrence, ScipSummary, Scope, SearchQuery, SearchResult, SearchResults, SkippedCorpus,
-    SourceRecord, StalePin, Staleness, Store, StoredDocument, SymbolRecord, VersionChunk,
-    byte_prefix, corpora, corpora_for, corpora_for_skipping, corpus_info, defuse_instruction,
-    is_corpus_name, rrf, symbol_name,
+    GrepResults, IndexRun, MAX_CONFIDENCE, MAX_CONTEXT_BYTES, MAX_GRAPH_DEPTH, MAX_GREP_THREADS,
+    MAX_READ_BYTES, MAX_READ_LINES, MAX_SCIP_NAME_BYTES, MAX_SEARCH_LIMIT, MAX_SNIPPET_BYTES,
+    MAX_SNIPPET_LINES, ManifestPin, PinReader, ROLE_DEFINITION, ReadOptions, ReadResult, Reference,
+    References, Rule, RuleScope, RunCounts, SCHEMA_VERSION, SCIP_CONFIDENCE, ScipDefinition,
+    ScipDocument, ScipOccurrence, ScipSummary, Scope, SearchQuery, SearchResult, SearchResults,
+    SkippedCorpus, SourceRecord, StalePin, Staleness, Store, StoredDocument, SymbolRecord,
+    VersionChunk, byte_prefix, corpora, corpora_for, corpora_for_skipping, corpus_info,
+    defuse_instruction, is_corpus_name, rrf, symbol_name,
 };
 pub use store::{CheckOptions, CitationChecker, CitationProblem, CiteFn, Problem, TextCheck};
 

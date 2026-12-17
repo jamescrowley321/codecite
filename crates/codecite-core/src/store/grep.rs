@@ -15,6 +15,7 @@
 //! stored text, which `read` cites.
 
 use std::collections::{BTreeMap, HashMap};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, mpsc};
@@ -43,6 +44,11 @@ const BATCH: usize = 64;
 /// How many batches a worker may run ahead of the one the caller is
 /// waiting for, per worker: what bounds the matches held out of order.
 const AHEAD_PER_WORKER: usize = 4;
+
+/// The most threads `grep` scans on, whatever a manifest or
+/// `.codecite.toml` sets: a committed setting must not make every grep
+/// spawn thousands of threads.
+pub const MAX_GREP_THREADS: u32 = 256;
 
 /// A grep: the pattern, how to read it, the filters and how many matches to
 /// return.
@@ -122,6 +128,9 @@ struct DocRow {
     has_text: bool,
     /// The stored text's length in bytes, when recorded.
     size_bytes: Option<i64>,
+    /// The hash of the content the index stored, which a worker's own
+    /// connection checks its text against.
+    content_hash: Vec<u8>,
     /// What the document is for, as the write path stored it.
     role: Role,
 }
@@ -209,6 +218,11 @@ enum Found {
     Lines(Vec<Line>),
     /// A spec, whose sections the caller greps in its turn.
     Spec,
+    /// A document whose stored text a worker's connection no longer holds
+    /// as listed: an index run committed since the list was read. The
+    /// caller scans it through its own connection, which still reads the
+    /// list's snapshot.
+    Changed,
 }
 
 /// A local source's checkout, as far as `grep` may read it instead of
@@ -346,16 +360,21 @@ impl Scan<'_> {
         {
             return Ok(Found::Lines(lines));
         }
-        let mut stmt = conn
-            .get(self.corpus)?
-            .prepare_cached("SELECT text FROM document_text WHERE document_id = ?1")?;
+        let shared = matches!(conn, Conn::Shared(_));
+        // The listed version's text only: a worker's own connection may
+        // read a later commit than the list did.
+        let mut stmt = conn.get(self.corpus)?.prepare_cached(
+            "SELECT t.text FROM document_text t JOIN document d ON d.id = t.document_id
+             WHERE t.document_id = ?1 AND d.content_hash = ?2",
+        )?;
         let lines = stmt
-            .query_row([doc.id], |row| {
+            .query_row(params![doc.id, doc.content_hash], |row| {
                 Ok(self.scanner.scan(searcher, row.get_ref(0)?.as_bytes()?))
             })
             .optional()?;
         match lines {
             Some(Some(lines)) => Ok(Found::Lines(lines)),
+            None if !shared => Ok(Found::Changed),
             Some(None) => Err(Error::InvalidCorpus {
                 path: self.corpus.to_owned(),
                 reason: format!(
@@ -424,9 +443,13 @@ impl Store {
     /// of each document is grepped.
     ///
     /// A file of a local source is read from its checkout when its size
-    /// and mtime are still those the index run recorded, so it holds the
-    /// text `read` cites; any other file, and every fetched document, is
-    /// read from its stored text. Documents are scanned on
+    /// and mtime are still those the index run recorded, which is taken
+    /// to mean it holds the text `read` cites: as with git's own check, an
+    /// edit that keeps both (`touch -r`, `cp -p`) goes unseen. Any other
+    /// file, and every fetched document, is read from its stored text.
+    /// The list of documents, the specs and every stored text come from
+    /// one read snapshot, so an index run committing meanwhile changes
+    /// nothing a grep sees. Documents are scanned on
     /// [`Store::grep_threads`] threads.
     ///
     /// A pattern that is empty, holds a newline (or `\n`, `\r`) or is not a
@@ -440,7 +463,8 @@ impl Store {
 
     /// How many threads `grep` scans on: the corpus's `grep_threads`, as
     /// its index run recorded it from the manifest or `.codecite.toml`, or
-    /// else the machine's available parallelism.
+    /// else the machine's available parallelism; at most
+    /// [`MAX_GREP_THREADS`].
     pub fn grep_threads(&self) -> Result<usize> {
         let recorded: Option<String> = self
             .conn
@@ -450,10 +474,11 @@ impl Store {
                 |row| row.get(0),
             )
             .optional()?;
-        Ok(recorded
+        let threads = recorded
             .and_then(|value| value.parse::<usize>().ok())
             .filter(|&threads| threads > 0)
-            .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, usize::from)))
+            .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, usize::from));
+        Ok(threads.min(MAX_GREP_THREADS as usize))
     }
 
     /// Records the manifest's `grep_threads`, or removes the record when
@@ -479,6 +504,18 @@ impl Store {
         threads: usize,
         batch: usize,
     ) -> Result<Vec<GrepMatch>> {
+        self.grep_listed(query, threads, batch, &|| {})
+    }
+
+    /// [`Store::grep_on`], calling `listed` once the documents are listed:
+    /// where a test commits a change, as a concurrent index run would.
+    fn grep_listed(
+        &self,
+        query: &GrepQuery<'_>,
+        threads: usize,
+        batch: usize,
+        listed: &dyn Fn(),
+    ) -> Result<Vec<GrepMatch>> {
         let limit = usize::try_from(query.limit).unwrap_or(usize::MAX);
         let scanner = Scanner::new(query, limit)?;
         self.check_fresh(query.allow_stale)?;
@@ -486,43 +523,76 @@ impl Store {
         if limit == 0 {
             return Ok(matches);
         }
+        // One read snapshot for the list, the freshness records, the specs
+        // and every text the caller reads, so an index run that commits
+        // meanwhile changes nothing this grep sees. Inside the caller's
+        // own transaction, that transaction is the snapshot.
+        let snapshot = ReadSnapshot::begin(&self.conn)?;
         let docs = self.grep_documents(query)?;
         let scan = Scan {
             scanner,
             trees: self.grep_trees()?,
             corpus: &self.path,
         };
+        listed();
         let batch = batch.max(1);
         let threads = threads.min(docs.len().div_ceil(batch));
         // Workers read through their own connections, which see only what
         // is committed: inside a transaction, the caller's sees more.
-        if threads < 2 || !self.conn.is_autocommit() {
+        if threads < 2 || !snapshot.ours() {
             let mut conn = Conn::Shared(&self.conn);
             let mut searcher = Scanner::searcher();
             for doc in &docs {
                 let found = scan.document(doc, &mut conn, &mut searcher)?;
-                if self.take(doc, found, &scan.scanner.re, limit, &mut matches)? {
+                if self.take(doc, found, &scan, &mut searcher, limit, &mut matches)? {
                     break;
                 }
             }
             return Ok(matches);
         }
-        self.grep_parallel(&scan, &docs, threads, batch, limit, &mut matches)?;
+        let mut searcher = Scanner::searcher();
+        ordered_batches(
+            docs.len(),
+            threads,
+            batch,
+            || (Conn::Own(None), Scanner::searcher()),
+            |(conn, searcher), range: Range<usize>| {
+                docs[range]
+                    .iter()
+                    .map(|doc| scan.document(doc, conn, searcher))
+                    .collect::<Vec<_>>()
+            },
+            |range, found| {
+                for (doc, found) in docs[range].iter().zip(found) {
+                    if self.take(doc, found?, &scan, &mut searcher, limit, &mut matches)? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            },
+        )?;
         Ok(matches)
     }
 
     /// Adds what a worker found in `doc` to `matches`, up to `limit`, and
-    /// says whether the limit is reached.
+    /// says whether the limit is reached. A spec, and a document whose
+    /// text changed since the list was read, are scanned here, through
+    /// the caller's connection and `searcher`.
     fn take(
         &self,
         doc: &DocRow,
         found: Found,
-        re: &Regex,
+        scan: &Scan<'_>,
+        searcher: &mut Searcher,
         limit: usize,
         matches: &mut Vec<GrepMatch>,
     ) -> Result<bool> {
+        let found = match found {
+            Found::Changed => scan.document(doc, &mut Conn::Shared(&self.conn), searcher)?,
+            found => found,
+        };
         match found {
-            Found::Spec => self.grep_spec(doc, re, limit, matches)?,
+            Found::Spec => self.grep_spec(doc, &scan.scanner.re, limit, matches)?,
             Found::Lines(lines) => {
                 let room = limit.saturating_sub(matches.len());
                 matches.extend(
@@ -532,92 +602,11 @@ impl Store {
                         .map(|line| doc.line_match(line)),
                 );
             }
+            // The caller's connection reads the list's snapshot, so its
+            // text is always the listed one.
+            Found::Changed => {}
         }
         Ok(matches.len() >= limit)
-    }
-
-    /// Scans `docs` on `threads` workers, each claiming the next `batch`
-    /// documents in index order, and takes their matches in that order
-    /// until `limit`, when every worker stops. A worker runs at most
-    /// [`AHEAD_PER_WORKER`] batches per worker ahead of the batch taken
-    /// next.
-    fn grep_parallel(
-        &self,
-        scan: &Scan<'_>,
-        docs: &[DocRow],
-        threads: usize,
-        batch: usize,
-        limit: usize,
-        matches: &mut Vec<GrepMatch>,
-    ) -> Result<()> {
-        let batches = docs.len().div_ceil(batch);
-        let ahead = threads.saturating_mul(AHEAD_PER_WORKER);
-        let next = AtomicUsize::new(0);
-        let stop = AtomicBool::new(false);
-        // The batch the caller takes next, which workers wait on.
-        let taken = Mutex::new(0usize);
-        let moved = Condvar::new();
-        let (sent, received) = mpsc::channel::<(usize, Vec<Result<Found>>)>();
-        std::thread::scope(|scope| {
-            for _ in 0..threads {
-                let sent = sent.clone();
-                let (next, stop, taken, moved) = (&next, &stop, &taken, &moved);
-                scope.spawn(move || {
-                    let mut conn = Conn::Own(None);
-                    let mut searcher = Scanner::searcher();
-                    loop {
-                        let claimed = next.fetch_add(1, Ordering::Relaxed);
-                        if claimed >= batches {
-                            return;
-                        }
-                        let mut at = taken.lock().unwrap_or_else(|e| e.into_inner());
-                        while !stop.load(Ordering::Relaxed) && claimed >= *at + ahead {
-                            at = moved.wait(at).unwrap_or_else(|e| e.into_inner());
-                        }
-                        drop(at);
-                        if stop.load(Ordering::Relaxed) {
-                            return;
-                        }
-                        let start = claimed * batch;
-                        let end = docs.len().min(start + batch);
-                        let found = docs[start..end]
-                            .iter()
-                            .map(|doc| scan.document(doc, &mut conn, &mut searcher))
-                            .collect();
-                        if sent.send((claimed, found)).is_err() {
-                            return;
-                        }
-                    }
-                });
-            }
-            drop(sent);
-            let result = (|| {
-                let mut early: BTreeMap<usize, Vec<Result<Found>>> = BTreeMap::new();
-                let mut want = 0;
-                // Ends when every worker has returned: all batches sent.
-                for (claimed, found) in &received {
-                    early.insert(claimed, found);
-                    while let Some(found) = early.remove(&want) {
-                        let start = want * batch;
-                        want += 1;
-                        *taken.lock().unwrap_or_else(|e| e.into_inner()) = want;
-                        moved.notify_all();
-                        for (doc, found) in docs[start..].iter().zip(found) {
-                            if self.take(doc, found?, &scan.scanner.re, limit, matches)? {
-                                return Ok(());
-                            }
-                        }
-                    }
-                }
-                Ok(())
-            })();
-            stop.store(true, Ordering::Relaxed);
-            // Under the lock, so no worker misses the wake between its
-            // check and its wait.
-            drop(taken.lock().unwrap_or_else(|e| e.into_inner()));
-            moved.notify_all();
-            result
-        })
     }
 
     /// The current documents a grep covers, in index order: sources in the
@@ -628,7 +617,8 @@ impl Store {
         let only_spec = query.only.map(|scope| scope == Scope::Spec);
         let mut docs = self.conn.prepare_cached(
             "SELECT d.id, s.id, d.path, d.dirty, s.name, s.kind, s.revision,
-               s.indexed_at, t.document_id IS NOT NULL, d.size_bytes, d.role
+               s.indexed_at, t.document_id IS NOT NULL, d.size_bytes, d.role,
+               d.content_hash
              FROM document d JOIN source s ON s.id = d.source_id
              LEFT JOIN document_text t ON t.document_id = d.id
              WHERE s.is_current
@@ -652,6 +642,7 @@ impl Store {
                 has_text: row.get(8)?,
                 size_bytes: row.get(9)?,
                 role: stored_role(row, 10)?,
+                content_hash: row.get(11)?,
             });
         }
         Ok(out)
@@ -777,6 +768,161 @@ impl Store {
             }
         }
         Ok(())
+    }
+}
+
+/// A read transaction on the caller's connection, begun before the first
+/// read and ended when dropped, so every read through it sees one
+/// snapshot. None is begun when the connection is already in a
+/// transaction, which is its own snapshot.
+struct ReadSnapshot<'a> {
+    conn: Option<&'a Connection>,
+}
+
+impl<'a> ReadSnapshot<'a> {
+    fn begin(conn: &'a Connection) -> Result<ReadSnapshot<'a>> {
+        if !conn.is_autocommit() {
+            return Ok(ReadSnapshot { conn: None });
+        }
+        conn.execute_batch("BEGIN DEFERRED")?;
+        Ok(ReadSnapshot { conn: Some(conn) })
+    }
+
+    /// Whether this grep began the transaction: otherwise the caller's
+    /// own is open, whose uncommitted writes other connections can't see.
+    fn ours(&self) -> bool {
+        self.conn.is_some()
+    }
+}
+
+impl Drop for ReadSnapshot<'_> {
+    fn drop(&mut self) {
+        if let Some(conn) = self.conn {
+            // It only read, so there is nothing to lose; an error leaves
+            // the transaction for SQLite to end with the connection.
+            let _ = conn.execute_batch("ROLLBACK");
+        }
+    }
+}
+
+/// Runs `work` over `0..count` in batches of `batch`, on up to `threads`
+/// workers that each claim the next batch in order, with per-worker state
+/// from `state`, and hands the results to `take` in order, until `take`
+/// says to stop or the batches run out. A worker runs at most
+/// [`AHEAD_PER_WORKER`] batches per worker ahead of the batch `take` gets
+/// next, which bounds what is held out of order.
+///
+/// When no worker thread can be spawned the batches run on the caller's
+/// thread. A worker that panics stops the others, and the panic passes on
+/// to the caller once they have returned.
+fn ordered_batches<S, T: Send>(
+    count: usize,
+    threads: usize,
+    batch: usize,
+    state: impl Fn() -> S + Sync,
+    work: impl Fn(&mut S, Range<usize>) -> T + Sync,
+    mut take: impl FnMut(Range<usize>, T) -> Result<bool>,
+) -> Result<()> {
+    let batch = batch.max(1);
+    let batches = count.div_ceil(batch);
+    let range = |claimed: usize| claimed * batch..count.min(claimed * batch + batch);
+    let next = AtomicUsize::new(0);
+    let stop = AtomicBool::new(false);
+    // The batch `take` gets next, which workers wait on.
+    let taken = Mutex::new(0usize);
+    let moved = Condvar::new();
+    let halt = || {
+        stop.store(true, Ordering::Relaxed);
+        // Under the lock, so no worker misses the wake between its check
+        // and its wait.
+        drop(taken.lock().unwrap_or_else(|e| e.into_inner()));
+        moved.notify_all();
+    };
+    let (sent, received) = mpsc::channel::<(usize, T)>();
+    std::thread::scope(|scope| {
+        let mut spawned = 0;
+        for _ in 0..threads {
+            let sent = sent.clone();
+            let (next, stop, taken, moved) = (&next, &stop, &taken, &moved);
+            let (state, work, halt) = (&state, &work, &halt);
+            let worker = move || {
+                // Stops every worker when this one panics, so none waits
+                // for a batch that will never be taken.
+                let _guard = PanicHalt(halt);
+                let mut state = state();
+                loop {
+                    let claimed = next.fetch_add(1, Ordering::Relaxed);
+                    if claimed >= batches {
+                        return;
+                    }
+                    let mut at = taken.lock().unwrap_or_else(|e| e.into_inner());
+                    let ahead = threads.saturating_mul(AHEAD_PER_WORKER);
+                    while !stop.load(Ordering::Relaxed) && claimed >= *at + ahead {
+                        at = moved.wait(at).unwrap_or_else(|e| e.into_inner());
+                    }
+                    drop(at);
+                    if stop.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    if sent
+                        .send((claimed, work(&mut state, range(claimed))))
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+            };
+            if std::thread::Builder::new()
+                .spawn_scoped(scope, worker)
+                .is_ok()
+            {
+                spawned += 1;
+            } else {
+                break;
+            }
+        }
+        drop(sent);
+        if spawned == 0 {
+            let mut state = state();
+            for claimed in 0..batches {
+                if take(range(claimed), work(&mut state, range(claimed)))? {
+                    break;
+                }
+            }
+            return Ok(());
+        }
+        let result = (|| {
+            let mut early: BTreeMap<usize, T> = BTreeMap::new();
+            let mut want = 0;
+            // Ends when every worker has returned: all batches sent, or a
+            // worker panicked and the rest stopped.
+            for (claimed, found) in &received {
+                early.insert(claimed, found);
+                while let Some(found) = early.remove(&want) {
+                    let claimed = want;
+                    want += 1;
+                    *taken.lock().unwrap_or_else(|e| e.into_inner()) = want;
+                    moved.notify_all();
+                    if take(range(claimed), found)? {
+                        return Ok(());
+                    }
+                }
+            }
+            Ok(())
+        })();
+        halt();
+        result
+    })
+}
+
+/// Calls its function when dropped during a panic.
+struct PanicHalt<F: Fn()>(F);
+
+impl<F: Fn()> Drop for PanicHalt<F> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            (self.0)();
+        }
     }
 }
 
@@ -1609,7 +1755,116 @@ mod tests {
         store.set_grep_threads(Some(3)).unwrap();
         assert_eq!(f.store.grep_threads().unwrap(), 3);
         store.set_grep_threads(None).unwrap();
-        assert_eq!(f.store.grep_threads().unwrap(), machine);
+        assert_eq!(f.store.grep_threads().unwrap(), machine.min(256));
+        // A huge setting is held to the cap.
+        store.set_grep_threads(Some(u32::MAX)).unwrap();
+        assert_eq!(f.store.grep_threads().unwrap(), MAX_GREP_THREADS as usize);
+    }
+
+    #[test]
+    fn an_index_run_committing_mid_grep_changes_nothing_it_sees() {
+        let queries = [
+            query("jti"),
+            GrepQuery {
+                limit: 2,
+                ..query("jti")
+            },
+        ];
+        for q in queries {
+            // Each fixture is indexed at its own second, so compare what
+            // tells a match apart.
+            let seen = |matches: Vec<GrepMatch>| -> Vec<(String, String)> {
+                matches.into_iter().map(|m| (m.citation, m.text)).collect()
+            };
+            let before = seen(fixture().grep(&q));
+            for (threads, batch) in [(1, BATCH), (4, 1), (2, 2)] {
+                let f = fixture();
+                let path = f.dir.path().join("demo.db");
+                // Once the list is read: one file rewritten, another's text
+                // gone, as a run that changed and deleted them would leave
+                // them.
+                let commit = || {
+                    rusqlite::Connection::open(&path)
+                        .unwrap()
+                        .execute_batch(
+                            "UPDATE document SET content_hash = x'00' WHERE path = 'src/lib.rs';
+                             UPDATE document_text SET text = 'pub fn rewritten_jti() {}\n'
+                               WHERE document_id = (SELECT id FROM document WHERE path = 'src/lib.rs');
+                             DELETE FROM document_text WHERE document_id =
+                               (SELECT id FROM document WHERE path = 'tests/jti.rs');",
+                        )
+                        .unwrap();
+                };
+                let during = seen(f.store.grep_listed(&q, threads, batch, &commit).unwrap());
+                assert_eq!(during, before, "{threads} threads, {batch} to a batch");
+                // The next grep sees the commit.
+                let after = f.store.grep_on(&q, threads, batch);
+                assert!(
+                    after.is_err() || after.unwrap().iter().any(|m| m.text.contains("rewritten")),
+                    "{threads} threads"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ordered_batches_hand_over_every_batch_in_order_and_stop_early() {
+        for (threads, batch) in [(1, 1), (3, 1), (8, 3), (64, 2)] {
+            let mut seen = Vec::new();
+            ordered_batches(
+                50,
+                threads,
+                batch,
+                || (),
+                |(), range: Range<usize>| range.collect::<Vec<_>>(),
+                |range, items| {
+                    assert_eq!(items, range.collect::<Vec<_>>());
+                    seen.extend(items);
+                    Ok(false)
+                },
+            )
+            .unwrap();
+            assert_eq!(seen, (0..50).collect::<Vec<_>>(), "{threads}, {batch}");
+            let mut first = Vec::new();
+            ordered_batches(
+                50,
+                threads,
+                batch,
+                || (),
+                |(), range: Range<usize>| range.collect::<Vec<_>>(),
+                |_, items| {
+                    first.extend(items);
+                    Ok(first.len() >= 7)
+                },
+            )
+            .unwrap();
+            assert_eq!(first[..7], [0, 1, 2, 3, 4, 5, 6]);
+        }
+    }
+
+    #[test]
+    fn a_worker_that_panics_fails_the_grep_instead_of_hanging_it() {
+        let (done, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let outcome = std::panic::catch_unwind(|| {
+                ordered_batches(
+                    1000,
+                    4,
+                    1,
+                    || (),
+                    |(), range: Range<usize>| {
+                        assert!(range.start != 3, "batch 3 fails");
+                        range.start
+                    },
+                    |_, _| Ok(false),
+                )
+            });
+            done.send(outcome.is_err()).unwrap();
+        });
+        let panicked = wait
+            .recv_timeout(Duration::from_secs(30))
+            .expect("the grep hung");
+        assert!(panicked);
     }
 
     /// A checkout indexed as the local source `app`, with each file's
@@ -1790,6 +2045,23 @@ mod tests {
         assert_eq!(
             c.grep("fn tre")[0],
             (app("src/a.rs"), "fn tred() {}".to_owned())
+        );
+    }
+
+    #[test]
+    fn an_edit_that_keeps_size_and_mtime_is_not_seen() {
+        // The check is size and mtime, as git's is for files it isn't
+        // racy about: an edit that keeps both (`touch -r`, `cp -p`,
+        // `rsync -t`) and stays UTF-8 is read from the checkout, where
+        // `read` returns the stored text. The docs say so.
+        let c = Checkout::new(&[("src/a.rs", ON_DISK, ON_DISK)], &[]);
+        let path = c.repo.root().join("src/a.rs");
+        let mtime = fs::metadata(&path).unwrap().modified().unwrap();
+        fs::write(&path, "fn tref() {}\n").unwrap();
+        File::open(&path).unwrap().set_modified(mtime).unwrap();
+        assert_eq!(
+            c.grep("fn tre")[0],
+            (app("src/a.rs"), "fn tref() {}".to_owned())
         );
     }
 }

@@ -343,7 +343,10 @@ pub struct RepoConfig {
     pub retrieval: Retrieval,
     /// How many threads `codecite grep` scans on, as a manifest's
     /// `grep_threads`; `None` leaves it to the machine.
-    #[serde(default)]
+    #[serde(
+        default,
+        deserialize_with = "crate::manifest::deserialize_grep_threads"
+    )]
     pub grep_threads: Option<std::num::NonZeroU32>,
 }
 
@@ -788,6 +791,14 @@ mod tests {
         repo.write(CONFIG_FILE, "max_file_size = \"2 mb\"\n");
         let err = RepoCorpus::discover(repo.path()).unwrap_err();
         assert!(err.to_string().contains("max_file_size"), "{err}");
+    }
+
+    #[test]
+    fn a_config_grep_threads_is_capped() {
+        let repo = named("mine");
+        repo.write(CONFIG_FILE, "grep_threads = 100000\n");
+        let err = RepoCorpus::discover(repo.path()).unwrap_err();
+        assert!(err.to_string().contains("grep_threads"), "{err}");
     }
 
     #[test]

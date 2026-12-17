@@ -77,8 +77,8 @@ imports = ["requests", "httpx"]
 Three keys sit at the top level, beside `name`: `max_age_days` (default 30);
 `retrieval`, how search ranks the corpus: `"bm25"` (the default),
 `"hybrid"` or `"dense"` (see [Embed the chunks](#embed-the-chunks)); and
-`grep_threads`, how many threads `grep` scans on, a whole number from 1,
-by default the machine's available parallelism. The index run records
+`grep_threads`, how many threads `grep` scans on, a whole number from 1 to
+256, by default the machine's available parallelism (at most 256). The index run records
 `retrieval` and `grep_threads` in the corpus, so a change takes effect at
 the next `codecite index`.
 
@@ -463,7 +463,7 @@ test = ["spec/**"]
 | `include_generated` | `true` indexes lockfiles, minified files and files `.gitattributes` marks generated or vendored, which are skipped by default |
 | `max_file_size` | Files larger than this are skipped as `oversized`: bytes, or a size such as `"20 MB"`. Default and maximum 1 GB |
 | `retrieval` | How search ranks the corpus: `"bm25"` (default), `"hybrid"` or `"dense"`, as in a manifest (see [Embed the chunks](#embed-the-chunks)) |
-| `grep_threads` | How many threads `grep` scans on, a whole number from 1; by default the machine's available parallelism. Recorded by the index run, as `retrieval` is |
+| `grep_threads` | How many threads `grep` scans on, a whole number from 1 to 256; by default the machine's available parallelism, at most 256. Recorded by the index run, as `retrieval` is |
 | `[roles]` | `test`, `example` and `docs` globs that replace the path conventions |
 
 `scip` and `scip_sha256` are refused here. A SCIP indexer runs project code,
@@ -717,9 +717,11 @@ case. `--language`, `--path`, `--only` and `--limit` work as they do for
 `search`.
 
 A file of a local source is read from the checkout when it is unchanged
-since the index run (the size and mtime the run recorded), and otherwise
-from the text the index stored, so every match is a line `read` returns for
-its citation. Git and document sources are always read from stored text.
+since the index run, judged by the size and mtime the run recorded, and
+otherwise from the text the index stored, so a match is the line `read`
+returns for its citation. As with git's own check, an edit that keeps a
+file's size and mtime (`touch -r`, `cp -p`, `rsync -t`) goes unseen until the
+next index run. Git and document sources are always read from stored text.
 The scan runs on the corpus's `grep_threads` threads.
 
 A header says how many matches there are, or `no matches`, with the index
