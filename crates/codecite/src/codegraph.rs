@@ -557,54 +557,178 @@ fn schema(common: &Common) -> anyhow::Result<()> {
     })
 }
 
-/// `query` as an FTS5 query that takes its words literally: each word,
-/// quoted, as a prefix; every word must match.
-fn fts_query(query: &str) -> String {
+/// The kinds `search` ranks as definitions, before fields, variables,
+/// constants and imports of the same name, as a SQL list.
+const DEFINITION_KINDS: &str = "'class', 'interface', 'struct', 'trait', 'enum', 'type_alias', \
+'union', 'protocol', 'component', 'function', 'method'";
+
+/// Words `search` leaves out of its any-word pass: a question's glue,
+/// which would match most docstrings.
+const STOP_WORDS: &[&str] = &[
+    "a", "about", "an", "and", "are", "as", "at", "be", "by", "can", "do", "does", "for", "from",
+    "has", "have", "how", "i", "if", "in", "into", "is", "it", "its", "of", "on", "or", "should",
+    "that", "the", "their", "then", "there", "this", "to", "was", "we", "what", "when", "where",
+    "which", "who", "why", "will", "with", "you",
+];
+
+/// The query's words, taken literally: runs of letters, digits and `_`.
+fn words(query: &str) -> Vec<&str> {
     query
         .split(|c: char| !c.is_alphanumeric() && c != '_')
         .filter(|word| !word.is_empty())
+        .collect()
+}
+
+/// `query` as an FTS5 query that takes its words literally: each word,
+/// quoted, as a prefix; every word must match.
+fn fts_query(query: &str) -> String {
+    words(query)
+        .iter()
         .map(|word| format!("\"{word}\"*"))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// `query` as an FTS5 query any of its words matches, stop words left
+/// out (unless that leaves none); `None` for a query of one word, which
+/// [`fts_query`] already covers.
+fn fts_any(query: &str) -> Option<String> {
+    let all = words(query);
+    if all.len() < 2 {
+        return None;
+    }
+    let kept: Vec<&str> = all
+        .iter()
+        .copied()
+        .filter(|word| !STOP_WORDS.contains(&word.to_lowercase().as_str()))
+        .collect();
+    let kept = if kept.is_empty() { all } else { kept };
+    let mut terms: Vec<String> = Vec::new();
+    for word in kept {
+        for term in std::iter::once(word.to_owned()).chain(stem(word)) {
+            if !terms.contains(&term) {
+                terms.push(term);
+            }
+        }
+    }
+    Some(
+        terms
+            .iter()
+            .map(|term| format!("\"{term}\"*"))
+            .collect::<Vec<_>>()
+            .join(" OR "),
+    )
+}
+
+/// A shorter prefix of an English word's other forms, for the any-word
+/// pass's prefix match: `caching` → `cach`, `entries` → `entr`,
+/// `handled` → `handl`, `errors` → `error`. `None` when nothing is cut or
+/// less than three letters would be left.
+fn stem(word: &str) -> Option<String> {
+    let lower = word.to_lowercase();
+    let cut = [
+        ("ing", 3),
+        ("tion", 3),
+        ("sion", 3),
+        ("ment", 4),
+        ("ies", 3),
+        ("es", 2),
+        ("ed", 2),
+    ]
+    .iter()
+    .find(|(suffix, _)| lower.ends_with(suffix))
+    .map(|&(_, n)| n)
+    .or_else(|| (lower.ends_with('s') && !lower.ends_with("ss")).then_some(1))?;
+    let stem: String = lower
+        .chars()
+        .take(lower.chars().count().saturating_sub(cut))
+        .collect();
+    (stem.chars().count() >= 3).then_some(stem)
+}
+
+/// The symbols matching the FTS5 query `fts`, best first, at most `limit`.
+/// An exact name as written ranks first, then in any case, then a name
+/// that starts with the query; within those, definitions before fields,
+/// variables and imports. Then FTS's rank, where name weighs most, then
+/// the qualified name, the signature and the docstring (the ID column is
+/// CodeGraph's hash and weighs nothing). FTS alone ranks short documents,
+/// such as a field named like a class, over the class itself.
+fn ranked(
+    index: &Index,
+    fts: &str,
+    limit: usize,
+    kinds: Option<&str>,
+    query: &str,
+) -> anyhow::Result<Vec<Node>> {
+    let sql = format!(
+        "SELECT {} FROM nodes_fts f JOIN nodes n ON n.rowid = f.rowid
+         WHERE nodes_fts MATCH ?1
+           AND CASE WHEN ?3 IS NULL THEN n.kind NOT IN ('import', 'file')
+                    ELSE n.kind IN (SELECT value FROM json_each(?3)) END
+         ORDER BY tier,
+           CASE WHEN tier < 3 AND n.kind IN ({DEFINITION_KINDS}) THEN 0 ELSE 1 END,
+           bm25(nodes_fts, 0.0, 10.0, 5.0, 1.0, 2.0), n.file_path, n.start_line, n.id
+         LIMIT ?2",
+        NODE_COLUMNS
+            .split(", ")
+            .map(|c| format!("n.{c}"))
+            .chain(std::iter::once(
+                "CASE WHEN n.name = ?4 OR n.qualified_name = ?4 THEN 0
+                      WHEN lower(n.name) = lower(?4) OR lower(n.qualified_name) = lower(?4) THEN 1
+                      WHEN substr(lower(n.name), 1, length(?4)) = lower(?4) THEN 2
+                      ELSE 3 END AS tier"
+                    .to_owned()
+            ))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let mut stmt = index.db.prepare(&sql)?;
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let rows = stmt
+        .query_map(
+            rusqlite::params![fts, limit, kinds, query.trim()],
+            Node::from_row,
+        )?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
 }
 
 /// `codecite codegraph search`.
 fn search(args: &SearchArgs) -> anyhow::Result<()> {
     let mut index = Index::open(&args.common)?;
     let fts = fts_query(&args.query);
-    let mut results = Vec::new();
+    let mut results: Vec<Node> = Vec::new();
     let mut more = false;
     if !fts.is_empty() {
         let kinds = if args.kind.is_empty() {
-            "n.kind NOT IN ('import', 'file')".to_owned()
+            None
         } else {
-            "n.kind IN (SELECT value FROM json_each(?3))".to_owned()
+            Some(serde_json::to_string(&args.kind)?)
         };
-        // Name weighs most, then the qualified name, the signature and the
-        // docstring; the ID column is CodeGraph's hash and weighs nothing.
-        let sql = format!(
-            "SELECT {} FROM nodes_fts f JOIN nodes n ON n.rowid = f.rowid
-             WHERE nodes_fts MATCH ?1 AND {kinds}
-             ORDER BY bm25(nodes_fts, 0.0, 10.0, 5.0, 1.0, 2.0), n.file_path, n.start_line
-             LIMIT ?2",
-            NODE_COLUMNS
-                .split(", ")
-                .map(|c| format!("n.{c}"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
-        let mut stmt = index.db.prepare(&sql)?;
-        let limit = i64::from(args.limit) + 1;
-        let rows = if args.kind.is_empty() {
-            stmt.query_map(rusqlite::params![fts, limit], Node::from_row)?
-                .collect::<Result<Vec<_>, _>>()?
-        } else {
-            let kinds = serde_json::to_string(&args.kind)?;
-            stmt.query_map(rusqlite::params![fts, limit, kinds], Node::from_row)?
-                .collect::<Result<Vec<_>, _>>()?
-        };
-        drop(stmt);
-        results = rows;
+        let want = args.limit as usize + 1;
+        // Every word first; then, for a question of several words, symbols
+        // any of its words matches, so a plain-English question still
+        // finds the symbols that hold some of it.
+        results = ranked(&index, &fts, want, kinds.as_deref(), &args.query)?;
+        if results.len() < want
+            && let Some(any) = fts_any(&args.query)
+        {
+            let more_rows = ranked(
+                &index,
+                &any,
+                want + results.len(),
+                kinds.as_deref(),
+                &args.query,
+            )?;
+            for node in more_rows {
+                if results.len() == want {
+                    break;
+                }
+                if !results.iter().any(|seen| seen.id == node.id) {
+                    results.push(node);
+                }
+            }
+        }
         if results.len() > args.limit as usize {
             results.truncate(args.limit as usize);
             more = true;
@@ -758,24 +882,49 @@ fn walk(args: &WalkArgs, direction: Direction) -> anyhow::Result<()> {
             writeln!(out, "note: {caveat}")?;
         }
         for item in &linked {
-            let sites = item
-                .calls
-                .iter()
-                .map(|call| {
-                    let line = call
-                        .line
-                        .map_or_else(|| "an unknown line".to_owned(), |l| format!("L{l}"));
-                    match call.confidence {
-                        Some(c) => format!("{line} ({c:.2})"),
-                        None => line,
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
+            let sites = call_sites(&item.calls);
             writeln!(out, "{} · {link} {sites}", item.node.line())?;
         }
         out.flush()
     })
+}
+
+/// The call sites of a caller or callee for the human form: `L7 (0.90)`,
+/// with calls on one line counted once, `L7 ×2 (0.90)`, and a range of
+/// confidences when they differ.
+fn call_sites(calls: &[Call]) -> String {
+    let mut sites: Vec<(Option<i64>, usize, Vec<f64>)> = Vec::new();
+    for call in calls {
+        match sites.last_mut() {
+            Some((line, n, confidences)) if *line == call.line => {
+                *n += 1;
+                confidences.extend(call.confidence);
+            }
+            _ => sites.push((call.line, 1, call.confidence.into_iter().collect())),
+        }
+    }
+    sites
+        .iter()
+        .map(|(line, n, confidences)| {
+            let mut site = line.map_or_else(|| "an unknown line".to_owned(), |l| format!("L{l}"));
+            if *n > 1 {
+                site.push_str(&format!(" ×{n}"));
+            }
+            let low = confidences.iter().copied().fold(f64::INFINITY, f64::min);
+            let high = confidences
+                .iter()
+                .copied()
+                .fold(f64::NEG_INFINITY, f64::max);
+            if confidences.is_empty() {
+            } else if (high - low).abs() < f64::EPSILON {
+                site.push_str(&format!(" ({low:.2})"));
+            } else {
+                site.push_str(&format!(" ({low:.2}–{high:.2})"));
+            }
+            site
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// The pragmas `sql` runs without an argument: each only reads.
@@ -959,6 +1108,24 @@ mod tests {
             "\"Client\"* \"run\"* \"x\"* \"OR\"*"
         );
         assert_eq!(fts_query("  ::  "), "");
+    }
+
+    #[test]
+    fn fts_any_drops_stop_words_and_ors_the_rest() {
+        assert_eq!(
+            fts_any("how are review lenses chosen for a diff"),
+            Some("\"review\"* OR \"lenses\"* OR \"lens\"* OR \"chosen\"* OR \"diff\"*".to_owned())
+        );
+        assert_eq!(stem("caching").as_deref(), Some("cach"));
+        assert_eq!(stem("entries").as_deref(), Some("entr"));
+        assert_eq!(stem("errors").as_deref(), Some("error"));
+        assert_eq!(stem("class"), None);
+        assert_eq!(stem("uses"), None);
+        assert_eq!(fts_any("TokenManager"), None);
+        assert_eq!(
+            fts_any("how is it"),
+            Some("\"how\"* OR \"is\"* OR \"it\"*".to_owned())
+        );
     }
 
     #[test]

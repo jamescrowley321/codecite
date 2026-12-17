@@ -285,6 +285,14 @@ impl Repo {
         self.root().join(".codegraph/codegraph.db")
     }
 
+    /// Runs `sql` against the fixture, as CodeGraph would write it.
+    fn write(&self, sql: &str) {
+        Connection::open(self.db())
+            .unwrap()
+            .execute_batch(sql)
+            .unwrap();
+    }
+
     fn run(&self, args: &[&str]) -> Output {
         codecite(&self.root(), args)
     }
@@ -442,6 +450,17 @@ fn search_ranks_symbols_with_citations() {
     assert_eq!(found["results"][0]["qualified_name"], "helper");
     assert_eq!(found["results"][0]["citation"], "src/a.py:1-3");
     assert_eq!(found["results"][0]["stale"], false);
+}
+
+#[test]
+fn a_question_finds_symbols_holding_some_of_its_words() {
+    let repo = Repo::new();
+    // No symbol holds every word, so the symbols holding any rank instead.
+    let found = repo.json(&["codegraph", "search", "where is the token checked please"]);
+    assert_eq!(found["results"][0]["id"], "function:helper");
+    // Every word still ranks first when some symbol holds them all.
+    let found = repo.json(&["codegraph", "search", "check token"]);
+    assert_eq!(found["results"][0]["id"], "function:helper");
 }
 
 #[test]
@@ -610,4 +629,73 @@ fn no_subcommand_writes_the_database() {
         repo.text(&json);
         assert_eq!(repo.snapshot(), before, "{args:?}");
     }
+}
+
+#[test]
+fn search_ranks_exact_names_and_definitions_first() {
+    // As in Keycloak: fields named `tokenManager` share the term, and are
+    // short, so FTS alone ranks them over the class and the interface.
+    let repo = Repo::new();
+    let mut sql = String::from(
+        "INSERT INTO nodes (id, kind, name, qualified_name, file_path, language, start_line,
+             end_line, start_column, end_column, signature, docstring, updated_at) VALUES
+         ('interface:tm', 'interface', 'TokenManager', 'models::TokenManager', 'src/models.py',
+             'python', 27, 85, 0, 0, 'interface TokenManager extends Provider',
+             'Creates, validates and refreshes the tokens a realm issues to its clients.', 1),
+         ('class:tm', 'class', 'TokenManager', 'oidc::TokenManager', 'src/oidc.py',
+             'python', 165, 900, 0, 0, 'class TokenManager implements Manager',
+             'The OIDC token manager: builds access, refresh and ID tokens for a session.', 1),
+         ('class:tmt', 'class', 'TokenManagerTest', 'oidc::TokenManagerTest', 'src/test.py',
+             'python', 21, 62, 0, 0, NULL, NULL, 1),
+         ('method:tm', 'method', 'tokenManager', 'admin::Keycloak::tokenManager', 'src/admin.py',
+             'python', 202, 204, 0, 0, 'TokenManager tokenManager()', NULL, 1)",
+    );
+    for i in 0..4 {
+        sql.push_str(&format!(
+            ", ('field:tm{i}', 'field', 'tokenManager', 'C{i}::tokenManager', 'src/c{i}.py',
+                 'python', {}, {}, 0, 0, NULL, NULL, 1)",
+            10 + i,
+            10 + i
+        ));
+    }
+    repo.write(&sql);
+    let found = repo.json(&["codegraph", "search", "TokenManager", "--limit", "8"]);
+    let ids: Vec<&str> = found["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["id"].as_str().unwrap())
+        .collect();
+    let mut top_two = ids[..2].to_vec();
+    top_two.sort_unstable();
+    // Exact name, as written: the definitions.
+    assert_eq!(top_two, ["class:tm", "interface:tm"], "{ids:?}");
+    // Exact name in another case: the method before the fields.
+    assert_eq!(ids[2], "method:tm", "{ids:?}");
+    let mut fields = ids[3..7].to_vec();
+    fields.sort_unstable();
+    assert_eq!(
+        fields,
+        ["field:tm0", "field:tm1", "field:tm2", "field:tm3"],
+        "{ids:?}"
+    );
+    // A longer name only after every exact one.
+    assert_eq!(ids[7], "class:tmt", "{ids:?}");
+}
+
+#[test]
+fn calls_on_one_line_print_once() {
+    let repo = Repo::new();
+    repo.write(
+        "INSERT INTO edges (source, target, kind, metadata, line, col)
+         VALUES ('function:run', 'function:helper', 'calls', '{\"confidence\":0.9}', 7, 30)",
+    );
+    let text = repo.text(&["codegraph", "callers", "helper"]);
+    assert!(
+        text.contains("src/b.py:5-9 · function run · calls at L7 ×2 (0.90), L8 (0.90)\n"),
+        "{text}"
+    );
+    // JSON keeps each call with its column.
+    let found = repo.json(&["codegraph", "callers", "helper"]);
+    assert_eq!(found["results"][0]["calls"].as_array().unwrap().len(), 3);
 }

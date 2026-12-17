@@ -988,10 +988,22 @@ src/b.py:5-9 · function run · calls at L7 (0.90), L8 (0.90)
 src/b.py:13-15 · method Client::run · calls at L14
 ```
 
-- **Search** takes its words literally: FTS5 syntax isn't interpreted, each
-  word matches as a prefix, and a symbol must match every word. Name weighs
-  most, then qualified name, signature and docstring. `import` and `file`
-  nodes are left out unless `--kind` asks for them; `--kind` repeats.
+- **Search** takes its words literally: FTS5 syntax isn't interpreted, and
+  each word matches as a prefix. Symbols that match every word come first;
+  for a question of several words, symbols matching any of them fill the
+  rest, leaving out glue words (`how`, `the`, `for`) and adding a short stem
+  of each word (`entries` also finds `entry`). Ranking: a name or qualified
+  name equal to the query as written, then equal in another case, then a
+  name that starts with it, then the rest; within the first three,
+  definitions (class, interface, struct, trait, enum, type, function,
+  method) before fields, variables and constants; then full-text rank, where
+  name weighs most, then qualified name, signature and docstring. So
+  `TokenManager` lists the interface and classes before the fields named
+  `tokenManager`. `import` and `file` nodes are left out unless `--kind`
+  asks for them; `--kind` repeats.
+- **Call sites** on one line print once with a count, `L127 ×2 (0.70)`; a
+  range of confidences, `(0.65–0.70)`, when they differ. JSON keeps every
+  call with its column.
 - **A symbol** is a CodeGraph node ID (`method:5cf3dc...`, as `search
   --json` and the ambiguity error print it), or else a qualified name or a
   name, `import` and `file` nodes aside. A name several symbols share is an
