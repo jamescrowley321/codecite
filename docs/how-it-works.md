@@ -754,11 +754,16 @@ with the answer ranks it low.
 
 ## Grep
 
-**What it is.** No separate index: `grep` scans the stored text of each
-file line by line, with a Rust regex, and cites each matching line. Matches
-come in index order, unranked.
+**What it is.** No separate index: `grep` scans each file with ripgrep's
+engine, linked as library crates, on several threads, and cites each
+matching line. Matches come in index order, unranked. A file in your
+checkout whose size and modification time are unchanged since the index
+run is read from the checkout; a changed one, and every file of a pinned
+source, from the text the index stored, so each match is the line `read`
+returns. An edit that keeps both size and time (`cp -p`, `touch -r`) goes
+unseen until the next index run, as it does for git.
 
-**When it is built.** Never; it reads the text `codecite index` stored.
+**When it is built.** Never; it reads the checkout, or the text `codecite index` stored.
 
 **Which commands read it.** `grep`.
 

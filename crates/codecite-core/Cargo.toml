@@ -15,6 +15,11 @@ workspace = true
 
 [dependencies]
 globset.workspace = true
+memchr.workspace = true
+grep-matcher.workspace = true
+grep-regex.workspace = true
+regex-syntax.workspace = true
+grep-searcher.workspace = true
 regex.workspace = true
 rusqlite.workspace = true
 schemars.workspace = true

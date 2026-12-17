@@ -4,6 +4,7 @@
 //! takes them and keeps nothing of them.
 
 use std::collections::{BTreeMap, HashSet};
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 
 use codecite_core::{Retrieval, RoleGlobs, RoleRules, RuleScope, SectionNumber};
@@ -21,6 +22,10 @@ pub struct Manifest {
     /// or `hybrid` or `dense`, which make `codecite index` embed every
     /// chunk too. The index run records it in the corpus.
     pub retrieval: Retrieval,
+    /// How many threads `codecite grep` scans on (`grep_threads`); `None`
+    /// leaves it to the machine's available parallelism. The index run
+    /// records it in the corpus.
+    pub grep_threads: Option<NonZeroU32>,
     /// The sources, in manifest order.
     pub sources: Vec<Source>,
     /// The sha256 of the manifest's text, in hex, which each index run
@@ -344,6 +349,8 @@ struct RawManifest {
     max_age_days: u32,
     #[serde(default)]
     retrieval: Retrieval,
+    #[serde(default, deserialize_with = "deserialize_grep_threads")]
+    grep_threads: Option<NonZeroU32>,
     /// The field `retrieval` replaced, taken only to name its successor.
     embeddings: Option<toml::Value>,
     #[serde(default)]
@@ -351,6 +358,23 @@ struct RawManifest {
     /// `codecite-policy`'s table, taken and ignored.
     #[serde(default, rename = "policy")]
     _policy: Option<serde::de::IgnoredAny>,
+}
+
+/// A `grep_threads` setting: a whole number from 1 to
+/// [`codecite_core::MAX_GREP_THREADS`], so a committed `.codecite.toml`
+/// can't make every grep spawn thousands of threads.
+pub(crate) fn deserialize_grep_threads<'de, D>(d: D) -> Result<Option<NonZeroU32>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let threads = u32::deserialize(d)?;
+    if !(1..=codecite_core::MAX_GREP_THREADS).contains(&threads) {
+        return Err(serde::de::Error::custom(format!(
+            "grep_threads must be from 1 to {}, got {threads}",
+            codecite_core::MAX_GREP_THREADS
+        )));
+    }
+    Ok(NonZeroU32::new(threads))
 }
 
 fn default_max_age_days() -> u32 {
@@ -376,6 +400,7 @@ impl Manifest {
             name: raw.name,
             max_age_days: raw.max_age_days,
             retrieval: raw.retrieval,
+            grep_threads: raw.grep_threads,
             sources,
             sha256: crate::fetch::hex(&Sha256::digest(text)),
         })
@@ -766,6 +791,28 @@ updated_by = "openid-connect-core-1_0-errata2"
         let message = err.to_string();
         assert!(message.contains("sparse"), "{message}");
         assert!(message.contains("hybrid"), "{message}");
+    }
+
+    #[test]
+    fn grep_threads_is_a_positive_count() {
+        let m = Manifest::parse("name = \"m\"\ngrep_threads = 4\n").unwrap();
+        assert_eq!(m.grep_threads.map(NonZeroU32::get), Some(4));
+        assert_eq!(Manifest::parse("name = \"m\"").unwrap().grep_threads, None);
+        let most = format!(
+            "name = \"m\"\ngrep_threads = {}\n",
+            codecite_core::MAX_GREP_THREADS
+        );
+        assert!(Manifest::parse(&most).is_ok());
+        let err = Manifest::parse("name = \"m\"\ngrep_threads = 4294967295\n").unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("grep_threads must be from 1 to 256"),
+            "{err}"
+        );
+        for bad in ["0", "-1", "257", "\"four\""] {
+            let err = Manifest::parse(&format!("name = \"m\"\ngrep_threads = {bad}\n"));
+            assert!(err.is_err(), "{bad}");
+        }
     }
 
     #[test]
