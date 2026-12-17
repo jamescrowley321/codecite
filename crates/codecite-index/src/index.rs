@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use codecite_core::freshness::Snapshot;
 use codecite_core::{
-    ChunkRecord, DocumentRecord, Embed, IndexRun, ManifestPin, Retrieval, RoleGlobs, RuleScope,
-    RunCounts, ScipDocument, ScipSummary, SourceRecord, Store, SymbolRecord,
+    ChunkRecord, ChunkTerms, DocumentRecord, Embed, IndexRun, ManifestPin, Retrieval, RoleGlobs,
+    RuleScope, RunCounts, ScipDocument, ScipSummary, SourceRecord, Store, SymbolRecord,
 };
 use sha2::{Digest, Sha256};
 
@@ -364,7 +364,7 @@ fn index_sources(
         }
     }
     let aliases = document_aliases(manifest, skip)?;
-    let mut chunker = Chunker::new()?;
+    let chunker = Chunker::new()?;
     // Everything above only reads; every write from here on is in one
     // transaction, published by `index_corpus`.
     store.begin_publish()?;
@@ -443,7 +443,7 @@ fn index_sources(
         if indexed.contains(&walked.name) {
             return Err(Error::DuplicateSource { name: walked.name });
         }
-        let source_id = index_tree(store, &mut chunker, &walked, &mut summary)?;
+        let source_id = index_tree(store, &chunker, threads(), &walked, &mut summary)?;
         store.set_freshness(source_id, walked.snapshot.as_ref())?;
         // After the source's documents, so SCIP definitions find the
         // tree-sitter symbols they replace; a source without an index has
@@ -706,9 +706,14 @@ struct Walked<'a> {
 }
 
 /// Writes one walked source into the store and returns its ID.
+///
+/// Files are read, checked and split on up to `threads` threads, each with
+/// a fork of `chunker`, and written on this one in path order, so the
+/// corpus is the same on any number of threads (#401).
 fn index_tree(
     store: &mut Store,
-    chunker: &mut Chunker,
+    chunker: &Chunker,
+    threads: usize,
     walked: &Walked<'_>,
     summary: &mut IndexSummary,
 ) -> Result<i64> {
@@ -730,95 +735,266 @@ fn index_tree(
 
     let stored = store.stored_documents(source_id)?;
     let mut kept = HashSet::new();
-    for file in &tree.files {
-        let bytes = match read(&tree.root, &file.path, tree.max_file_size)? {
-            Read::Bytes(bytes) => bytes,
-            Read::Gone => {
-                *summary.skipped.entry(SkipReason::Deleted).or_default() += 1;
-                continue;
+    let mut batch = Batch::default();
+    let workers = (0..threads.clamp(1, tree.files.len().max(1)))
+        .map(|_| chunker.fork())
+        .collect();
+    crate::parallel::ordered(
+        &tree.files,
+        workers,
+        SPLIT_WINDOW,
+        |file| file.size,
+        |chunker, file| prepare_file(chunker, tree, &stored, name, file),
+        |file, prepared| {
+            match prepared? {
+                Prepared::Skipped(reason) => {
+                    *summary.skipped.entry(reason).or_default() += 1;
+                }
+                Prepared::Unchanged => {
+                    store.set_dirty(source_id, &file.path, file.dirty)?;
+                    kept.insert(file.path.as_str());
+                    summary.unchanged += 1;
+                }
+                Prepared::Split(split) => {
+                    summary.flattened += usize::from(split.flattened);
+                    batch.bytes += split.text.len();
+                    batch.files.push((file, split));
+                    if batch.is_full() {
+                        batch.write(store, source_id, summary, &mut kept)?;
+                    }
+                }
             }
-            Read::TooBig => {
-                *summary.skipped.entry(SkipReason::Oversized).or_default() += 1;
-                continue;
-            }
-        };
-        // Checked before the hash, so a stored file that became minified
-        // is removed like any other newly skipped file.
-        if !file.exempt && crate::walk::is_minified(&file.path, &bytes) {
-            *summary.skipped.entry(SkipReason::Minified).or_default() += 1;
-            continue;
-        }
-        let hash = Sha256::digest(&bytes);
-        if stored
-            .get(&file.path)
-            .is_some_and(|old| old.is_current(&hash, CHUNKER_VERSION))
-        {
-            store.set_dirty(source_id, &file.path, file.dirty)?;
-            kept.insert(file.path.as_str());
-            summary.unchanged += 1;
-            continue;
-        }
-        let Ok(text) = String::from_utf8(bytes) else {
-            *summary
-                .skipped
-                .entry(SkipReason::NonUtf8Content)
-                .or_default() += 1;
-            continue;
-        };
-        let Chunks { chunks, flattened } = chunker.chunk_file(&file.path, &text);
-        summary.flattened += usize::from(flattened);
-        let symbol_ids: Vec<Option<String>> = chunks
-            .iter()
-            .map(|c| c.symbol.as_ref().map(|s| s.scip_id(name, &file.path)))
-            .collect();
-        let document = DocumentRecord {
-            path: &file.path,
-            language: Language::detect(&file.path, &text).map(Language::name),
-            content_hash: hash.as_slice(),
-            size_bytes: text.len() as u64,
-            dirty: file.dirty,
-            text: Some(&text),
-            chunks: chunks
-                .iter()
-                .zip(symbol_ids)
-                .map(|(c, id)| ChunkRecord {
-                    kind: c.kind.as_str(),
-                    start_line: c.start_line,
-                    end_line: c.end_line,
-                    text: c.text,
-                    number: None,
-                    anchor: c.anchor.as_deref(),
-                    title: c.title.as_deref(),
-                    parent: None,
-                    strength: &[],
-                    symbol: c.symbol.as_ref().zip(id).map(|(s, id)| SymbolRecord {
-                        id,
-                        display_name: &s.name,
-                        kind: s.kind.as_str(),
-                    }),
-                })
-                .collect(),
-        };
-        // A row SQLite can't hold (its limit is 1 GB, and a chunk's search
-        // terms can run to twice its text) skips the file: the write's own
-        // savepoint has rolled it back, so the rest of the run goes on.
-        match store.write_split_document(source_id, &document, CHUNKER_VERSION) {
-            Ok(chunks) => summary.chunks += chunks,
-            Err(err) if err.is_too_big() => {
-                *summary.skipped.entry(SkipReason::Oversized).or_default() += 1;
-                continue;
-            }
-            Err(err) => return Err(err.into()),
-        }
-        summary.written += 1;
-        kept.insert(file.path.as_str());
-    }
+            Ok::<_, Error>(())
+        },
+    )?;
+    batch.write(store, source_id, summary, &mut kept)?;
 
     for path in stored.keys().filter(|p| !kept.contains(p.as_str())) {
         store.delete_document(source_id, path)?;
         summary.removed += 1;
     }
     Ok(source_id)
+}
+
+/// Split files waiting to be written together, in path order: one
+/// savepoint for many documents, so `chunk_fts` moves its pending terms to
+/// disk once for them all.
+#[derive(Default)]
+struct Batch<'a> {
+    files: Vec<(&'a crate::LocalFile, Box<SplitFile>)>,
+    /// The files' text, in bytes.
+    bytes: usize,
+}
+
+impl<'a> Batch<'a> {
+    /// The most files, and the most bytes of their text, in one batch.
+    const FILES: usize = 256;
+    const BYTES: usize = 8 << 20;
+
+    fn is_full(&self) -> bool {
+        self.files.len() >= Self::FILES || self.bytes >= Self::BYTES
+    }
+
+    /// Writes the batch and empties it. A file with a row too big for
+    /// SQLite (its limit is 1 GB, and a chunk's search terms can run to
+    /// twice its text) is skipped, and the rest of the run goes on.
+    fn write(
+        &mut self,
+        store: &mut Store,
+        source_id: i64,
+        summary: &mut IndexSummary,
+        kept: &mut HashSet<&'a str>,
+    ) -> Result<()> {
+        if self.files.is_empty() {
+            return Ok(());
+        }
+        let documents: Vec<(DocumentRecord<'_>, &ChunkTerms)> = self
+            .files
+            .iter()
+            .map(|(file, split)| (split.record(file), &split.terms))
+            .collect();
+        let written = store.write_split_documents(source_id, &documents, CHUNKER_VERSION)?;
+        drop(documents);
+        for ((file, _), chunks) in self.files.drain(..).zip(written) {
+            match chunks {
+                Some(chunks) => {
+                    summary.chunks += chunks;
+                    summary.written += 1;
+                    kept.insert(file.path.as_str());
+                }
+                None => *summary.skipped.entry(SkipReason::Oversized).or_default() += 1,
+            }
+        }
+        self.bytes = 0;
+        Ok(())
+    }
+}
+
+/// How many threads split a source's files: one per core. The corpus is
+/// the same on any number, so it is no setting.
+fn threads() -> usize {
+    #[cfg(test)]
+    if let Some(threads) = tests::THREADS.get() {
+        return threads;
+    }
+    std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
+}
+
+/// How far the threads that split files may run ahead of the one writing
+/// them: at most this many files, of at most this many bytes between them
+/// (a larger file still goes, alone). Their text, chunks and terms are
+/// what an index run holds in memory beyond the store's own.
+const SPLIT_WINDOW: crate::parallel::Window = crate::parallel::Window {
+    items: 4096,
+    weight: 128 << 20,
+};
+
+/// What [`prepare_file`] made of one walked file.
+enum Prepared {
+    /// Not indexed, for this reason.
+    Skipped(SkipReason),
+    /// Stored already, from the same bytes, by this chunker and these terms
+    /// rules.
+    Unchanged,
+    /// Read and split, ready to write.
+    Split(Box<SplitFile>),
+}
+
+/// A file read and split off the writer's thread: everything its
+/// [`DocumentRecord`] borrows, and its full-text rows.
+struct SplitFile {
+    text: String,
+    hash: Vec<u8>,
+    language: Option<&'static str>,
+    /// Whether the chunk-byte cap left a nested definition in its parent.
+    flattened: bool,
+    chunks: Vec<SplitChunk>,
+    terms: ChunkTerms,
+}
+
+/// A [`Chunk`](crate::Chunk) that owns its parts, its text as a span of its
+/// file's.
+struct SplitChunk {
+    kind: crate::ChunkKind,
+    start_line: u32,
+    end_line: u32,
+    /// The chunk's text: the bytes at this span of the file's text.
+    text: std::ops::Range<usize>,
+    /// The symbol's SCIP ID, display name and kind.
+    symbol: Option<(String, String, crate::SymbolKind)>,
+    title: Option<String>,
+    anchor: Option<String>,
+}
+
+impl SplitFile {
+    /// The record to write, borrowing this file's parts.
+    fn record<'a>(&'a self, file: &'a crate::LocalFile) -> DocumentRecord<'a> {
+        DocumentRecord {
+            path: &file.path,
+            language: self.language,
+            content_hash: &self.hash,
+            size_bytes: self.text.len() as u64,
+            dirty: file.dirty,
+            text: Some(&self.text),
+            chunks: self
+                .chunks
+                .iter()
+                .map(|c| ChunkRecord {
+                    kind: c.kind.as_str(),
+                    start_line: c.start_line,
+                    end_line: c.end_line,
+                    text: &self.text[c.text.clone()],
+                    number: None,
+                    anchor: c.anchor.as_deref(),
+                    title: c.title.as_deref(),
+                    parent: None,
+                    strength: &[],
+                    symbol: c.symbol.as_ref().map(|(id, name, kind)| SymbolRecord {
+                        id: id.clone(),
+                        display_name: name,
+                        kind: kind.as_str(),
+                    }),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Reads one walked file and, unless it is skipped or stored already,
+/// splits it and works out its full-text rows: the part of an index run
+/// that needs no store, so it runs on every core.
+fn prepare_file(
+    chunker: &mut Chunker,
+    tree: &LocalTree,
+    stored: &std::collections::HashMap<String, codecite_core::StoredDocument>,
+    source: &str,
+    file: &crate::LocalFile,
+) -> Result<Prepared> {
+    let bytes = match read(&tree.root, &file.path, tree.max_file_size)? {
+        Read::Bytes(bytes) => bytes,
+        Read::Gone => return Ok(Prepared::Skipped(SkipReason::Deleted)),
+        Read::TooBig => return Ok(Prepared::Skipped(SkipReason::Oversized)),
+    };
+    // Checked before the hash, so a stored file that became minified
+    // is removed like any other newly skipped file.
+    if !file.exempt && crate::walk::is_minified(&file.path, &bytes) {
+        return Ok(Prepared::Skipped(SkipReason::Minified));
+    }
+    let hash = Sha256::digest(&bytes);
+    if stored
+        .get(&file.path)
+        .is_some_and(|old| old.is_current(&hash, CHUNKER_VERSION))
+    {
+        return Ok(Prepared::Unchanged);
+    }
+    let Ok(text) = String::from_utf8(bytes) else {
+        return Ok(Prepared::Skipped(SkipReason::NonUtf8Content));
+    };
+    let Chunks { chunks, flattened } = chunker.chunk_file(&file.path, &text);
+    let chunks: Vec<SplitChunk> = chunks
+        .into_iter()
+        .map(|c| SplitChunk {
+            kind: c.kind,
+            start_line: c.start_line,
+            end_line: c.end_line,
+            text: span(&text, c.text),
+            symbol: c.symbol.map(|s| {
+                let id = s.scip_id(source, &file.path);
+                (id, s.name, s.kind)
+            }),
+            title: c.title,
+            anchor: c.anchor,
+        })
+        .collect();
+    let mut split = SplitFile {
+        language: Language::detect(&file.path, &text).map(Language::name),
+        text,
+        hash: hash.to_vec(),
+        flattened,
+        chunks,
+        terms: ChunkTerms::default(),
+    };
+    split.terms = ChunkTerms::new(&split.record(file));
+    Ok(Prepared::Split(Box::new(split)))
+}
+
+/// Where `part`, a slice of `text`, sits in it.
+///
+/// # Panics
+///
+/// When `part` isn't a slice of `text`: every chunk's text is a slice of
+/// its file's, which [`Chunk`](crate::Chunk)'s lifetime only suggests.
+fn span(text: &str, part: &str) -> std::ops::Range<usize> {
+    if part.is_empty() {
+        return 0..0;
+    }
+    let start = (part.as_ptr() as usize).wrapping_sub(text.as_ptr() as usize);
+    let range = start..start.wrapping_add(part.len());
+    assert!(
+        range.start <= range.end && range.end <= text.len(),
+        "a chunk's text outside its file's"
+    );
+    range
 }
 
 /// Writes one pinned document version into the store and returns its
@@ -1347,6 +1523,12 @@ mod tests {
     use codecite_core::TERMS_VERSION;
     use rusqlite::Connection;
     use std::path::PathBuf;
+
+    thread_local! {
+        /// How many threads [`threads`] gives on this test's thread, in
+        /// place of one per core.
+        pub(super) static THREADS: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+    }
 
     /// A spec chunk as (kind, number, anchor, parent's number, strength).
     type SpecRow = (
@@ -2241,6 +2423,126 @@ mod tests {
                 ("src/lib.rs".to_owned(), true)
             ]
         );
+    }
+
+    /// A checkout of many files of every kind an index run treats apart:
+    /// code it splits at definitions, Markdown, plain text, a minified
+    /// file, one that isn't UTF-8, an empty one.
+    fn many_files() -> Repo {
+        let repo = Repo::new();
+        let mut paths = Vec::new();
+        for i in 0..40 {
+            let files = [
+                (
+                    format!("src/m{i}.rs"),
+                    format!(
+                        "/// Item {i}.\npub struct Item{i};\n\nimpl Item{i} {{\n    pub fn get_{i}(&self) -> u32 {{ {i} }}\n}}\n"
+                    ),
+                ),
+                (
+                    format!("py/m{i}.py"),
+                    format!("class Handler{i}:\n    def handle_{i}(self):\n        return {i}\n"),
+                ),
+                (
+                    format!("c/m{i}.c"),
+                    format!(
+                        "static int table_{i}[] = {{ {i} }};\nint read_{i}(void) {{ return table_{i}[0]; }}\n"
+                    ),
+                ),
+                (
+                    format!("docs/m{i}.md"),
+                    format!("# Page {i}\n\nAbout item {i}.\n\n## Usage\n\nCall get_{i}.\n"),
+                ),
+                (format!("notes/m{i}.txt"), "line\n".repeat(i * 7 + 1)),
+            ];
+            for (path, text) in files {
+                repo.write(&path, text);
+                paths.push(path);
+            }
+        }
+        let minified = format!("var a=1;{}\n", "function f(){return 1};".repeat(400));
+        repo.write("web/bundle.js", minified);
+        repo.write("bin/data.txt", [0xff_u8, 0xfe, 0x41]);
+        repo.write("empty.txt", "");
+        paths.extend(["web/bundle.js", "bin/data.txt", "empty.txt"].map(str::to_owned));
+        let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+        repo.commit_all(&paths);
+        repo
+    }
+
+    /// Indexes `manifest` into `corpus` on `threads` threads.
+    fn index_on(corpus: &Corpus, manifest: &Manifest, threads: usize) -> IndexSummary {
+        THREADS.set(Some(threads));
+        let summary = corpus.index(manifest);
+        THREADS.set(None);
+        IndexSummary {
+            elapsed: Duration::ZERO,
+            ..summary
+        }
+    }
+
+    /// Every term in `chunk_fts`, with the chunk, column and place it is
+    /// at: the whole full-text index, which is contentless.
+    fn fts_rows(corpus: &Corpus) -> Vec<(String, i64, String, i64)> {
+        let conn = corpus.sql();
+        conn.execute_batch(
+            "CREATE VIRTUAL TABLE temp.terms USING fts5vocab(main, chunk_fts, 'instance')",
+        )
+        .unwrap();
+        let mut stmt = conn
+            .prepare("SELECT term, doc, col, offset FROM temp.terms ORDER BY doc, col, offset")
+            .unwrap();
+        stmt.query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+    }
+
+    #[test]
+    fn the_corpus_is_the_same_on_any_number_of_threads() {
+        let repo = many_files();
+        let manifest = manifest(vec![local(&repo, Some("app"))]);
+        let one = Corpus::new();
+        let first = index_on(&one, &manifest, 1);
+        assert!(first.written > 200, "{first:?}");
+        assert_eq!(
+            first.skipped.get(&SkipReason::Minified),
+            Some(&1),
+            "{first:?}"
+        );
+        assert_eq!(first.skipped.get(&SkipReason::NonUtf8Content), Some(&1));
+        assert!(!fts_rows(&one).is_empty());
+        for threads in [2, 5, 64] {
+            let many = Corpus::new();
+            assert_eq!(
+                index_on(&many, &manifest, threads),
+                first,
+                "{threads} threads"
+            );
+            assert_eq!(many.contents(), one.contents(), "{threads} threads");
+            // The same IDs too: files are written in the same order.
+            assert_eq!(many.chunk_ids(), one.chunk_ids(), "{threads} threads");
+            assert_eq!(fts_rows(&many), fts_rows(&one), "{threads} threads");
+        }
+    }
+
+    #[test]
+    fn a_reindex_on_many_threads_rewrites_only_what_changed() {
+        let repo = many_files();
+        let manifest = manifest(vec![local(&repo, Some("app"))]);
+        let (one, many) = (Corpus::new(), Corpus::new());
+        index_on(&one, &manifest, 1);
+        index_on(&many, &manifest, 6);
+        repo.write("src/m3.rs", "pub fn changed() {}\n");
+        std::fs::remove_file(repo.path().join("docs/m7.md")).unwrap();
+        let sequential = index_on(&one, &manifest, 1);
+        let parallel = index_on(&many, &manifest, 6);
+        assert_eq!((parallel.written, parallel.removed), (1, 1), "{parallel:?}");
+        assert_eq!(parallel, sequential);
+        assert_eq!(many.contents(), one.contents());
+        assert_eq!(fts_rows(&many), fts_rows(&one));
     }
 
     #[test]

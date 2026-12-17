@@ -47,6 +47,8 @@ pub use manifest::{
     Source,
 };
 
+mod parallel;
+
 mod repo;
 pub use repo::{
     CONFIG_FILE, NamedBy, RepoConfig, RepoCorpus, RepoError, main_checkout, work_tree_root,
