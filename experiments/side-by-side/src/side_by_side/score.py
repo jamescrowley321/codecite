@@ -22,7 +22,7 @@ TOP = tools.TOP
 # The order tools appear in every table: codecite first, then the grep-like tools, then the
 # indexed ones.
 ORDER = ('codecite-search', 'codecite-def', 'rg-l', 'git-grep-l', 'zoekt', 'codegraph-query',
-         'codegraph-explore', 'semble', 'codanna', 'probe')
+         'codegraph-explore', 'codecite-codegraph', 'semble', 'codanna', 'probe')
 
 
 def read_calls(out):
@@ -303,7 +303,8 @@ def usable_table(rows, index, level='##'):
 # Tools with no index of their own to build.
 NO_INDEX = ('rg-l', 'git-grep-l', 'probe')
 # Tools that read another tool's index: their index cost is counted there.
-SHARED = {'codecite-def': 'codecite-search', 'codegraph-explore': 'codegraph-query'}
+SHARED = {'codecite-def': 'codecite-search', 'codegraph-explore': 'codegraph-query',
+          'codecite-codegraph': 'codegraph-query'}
 
 
 def cost(rows, index):

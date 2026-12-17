@@ -91,7 +91,9 @@ def alternation(query):
     return '|'.join(re.escape(k) for k in query.keywords)
 
 
-ADAPTERS = {**tools.ADAPTERS,
+# side-by-side's adapters, less `codecite-codegraph` (#455): a reader of CodeGraph's index, scored
+# for quality in side-by-side, not yet one of the tools timed here.
+ADAPTERS = {**{k: a for k, a in tools.ADAPTERS.items() if k != 'codecite-codegraph'},
             **{a.name: a for a in (RgLines(), GitGrepLines(), CodeciteGrep())}}
 # Tools whose failure stops the run: a fast failure must never be recorded as a fast answer
 # from codecite or from the grep it is set against. Any other tool's failure is recorded on

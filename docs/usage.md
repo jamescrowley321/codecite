@@ -18,6 +18,7 @@ in the [reference](reference.md), and RFCs and other specs have
 | Find where a symbol is defined | [`codecite def <corpus> <symbol>`](#find-a-definition) |
 | Connect Claude Code or another agent | [the plugin, or `codecite mcp`](#use-it-with-an-agent) |
 | Find what calls a function | [`codecite graph callers`](reference.md#find-references-and-callers) |
+| Look inside a CodeGraph index | [`codecite codegraph`](#read-a-codegraph-index) |
 | Show my team's rules for a file | [`codecite context`](reference.md#get-the-rules-for-a-file) |
 | Fail CI when a doc cites code that moved | [`codecite cite check`](reference.md#check-every-citation-in-ci) |
 | Work with RFCs and other specs | [Specs](specs.md) |
@@ -198,6 +199,22 @@ ambiguous. A name nothing defines suggests near misses (`callBack` →
 Definitions come from tree-sitter for Rust, Python, TypeScript, JavaScript,
 Go, C, C# and Java. For references and call graphs, point the manifest at a
 SCIP index ([references and callers](reference.md#find-references-and-callers)).
+
+## Read a CodeGraph index
+
+If CodeGraph has indexed the repository (`.codegraph/codegraph.db`),
+`codecite codegraph` reads it in place, read-only, without importing it:
+
+```sh
+codecite codegraph status                  # schema version, counts, freshness
+codecite codegraph search "validate token"  # symbols, cited path:lines
+codecite codegraph callers validate_token   # who calls it, with call-site lines
+codecite codegraph sql 'SELECT kind, count(*) FROM nodes GROUP BY kind'
+```
+
+Trust its callers more than its callees; `callees` says so on every answer.
+A result whose file changed since CodeGraph indexed it is marked `stale`.
+Details are in the [reference](reference.md#read-a-codegraph-index).
 
 ## Use it with an agent
 

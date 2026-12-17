@@ -1,0 +1,11 @@
+10 results for lenses, more not shown; raise --limit
+scripts/run-local.mjs:90 · constant lenses
+evals/lib/fixtures.mjs:314-325 · function selectRuns
+evals/lib/lenses.mjs:37-39 · function lensManifest
+evals/lib/fixtures.mjs:164-183 · function resolveContext
+scripts/preflight.cjs:17-129 · function run
+evals/lib/fixtures.mjs:125 · function decodeFixtureDiff
+scripts/run-local.mjs:57 · constant DEFAULT_LENSES
+scripts/vendor.mjs:47 · constant lensDir
+evals/validate-fixtures.mjs:139 · constant entries
+scripts/run-local.mjs:24 · constant LENS_DIR

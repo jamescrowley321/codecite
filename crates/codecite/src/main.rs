@@ -2,6 +2,7 @@
 
 mod assist;
 mod check;
+mod codegraph;
 mod corpus_arg;
 mod graph;
 mod hook;
@@ -468,6 +469,10 @@ Output: JSON, one entry per corpus with its age, size, source count and stalenes
         after_long_help = graph::GRAPH_HELP
     )]
     Graph(graph::GraphCommand),
+    /// Read the repository's CodeGraph index, read-only: its status,
+    /// schema, symbols, callers and callees, or one SQL query.
+    #[command(subcommand, after_long_help = codegraph::HELP)]
+    Codegraph(codegraph::CodegraphCommand),
     /// Run the MCP server on stdin and stdout.
     #[command(after_long_help = "Examples:
   codecite mcp
@@ -724,6 +729,7 @@ fn main() -> anyhow::Result<()> {
         }
         Command::Refs(args) => graph::refs(&args),
         Command::Graph(walk) => graph::walk(&walk),
+        Command::Codegraph(command) => codegraph::run(&command),
         Command::Corpora { for_path } => corpora(for_path.as_deref()),
         Command::Mcp => mcp(),
         Command::Hook(HookAgent::Claude { event }) => {
