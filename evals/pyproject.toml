@@ -3,8 +3,8 @@ name = "codecite-evals"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
-    "inspect-ai>=0.3.292",
-    "openai>=3.60.0",
+    "inspect-ai>=0.3.295",
+    "openai>=3.65.0",
 ]
 
 [project.scripts]
@@ -19,7 +19,7 @@ codecite-replay-mine = "codecite_evals.replay:main"
 codecite_evals = "codecite_evals._registry"
 
 [build-system]
-requires = ["uv_build>=0.13.10,<0.14"]
+requires = ["uv_build>=0.13.13,<0.14"]
 build-backend = "uv_build"
 
 [dependency-groups]

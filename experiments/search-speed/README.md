@@ -13,7 +13,7 @@ agent that shells out pays it on every call.
   project, so the two benchmarks run the same commands: `rg -l`,
   `git grep -l`, zoekt, `codecite search --limit 10`, `codecite def`,
   `codegraph query -l 10`, `codegraph explore --max-files 10`, Semble,
-  Codanna, Probe and ck (the table in `../side-by-side/README.md`).
+  Codanna and Probe (the table in `../side-by-side/README.md`).
   `src/search_speed/adapters.py` adds the three tools side-by-side doesn't run,
   which print lines instead of files: `rg -n`, `git grep -n` and
   `codecite grep`. Each runs at the work tree's root. `codecite def` runs only
@@ -85,7 +85,7 @@ agent that shells out pays it on every call.
   included (1,124 files). A Python tool (Semble) loses its launcher and
   interpreter, not its installed packages. Shared system libraries such as
   libc are not evicted, nor are the embedding tools' models (Semble's in
-  `HF_HOME`, Codanna's in `.fastembed_cache/`, ck's wherever it keeps it), so cold is fully cold
+  `HF_HOME`, Codanna's in `.fastembed_cache/`), so cold is fully cold
   only for the tools without a model; the docs section says so. 5 timed rounds (3 on Linux) after an untimed one.
 - **Warm:** a new process per call with the page cache loaded: one untimed
   sweep, then 10 timed rounds.
@@ -111,8 +111,8 @@ agent that shells out pays it on every call.
   no symbol and the question is a miss; the hot `definition` tool likewise
   only with a `no_such_symbol` error on a miss. A failure of codecite, `rg` or
   `git grep` aborts the run instead of recording a fast failure as a fast
-  answer. Any other tool's failure (Probe killed at its 8 GiB cap, ck reading
-  a bracket as a regex range, output that doesn't parse) is recorded on its
+  answer. Any other tool's failure (Probe killed at its 8 GiB cap, output
+  that doesn't parse) is recorded on its
   row with `error`, scored wrong, counted under `failed` and left out of its
   latency. So is a tool that can't be started at all, and a hot call to
   CodeGraph's or zoekt's server that fails on the wire or with a reply that
@@ -168,7 +168,7 @@ uv run search-speed docs              # docs/how-it-works.md's "Speed per lookup
 uv run pytest && uv run ruff check
 ```
 
-zoekt, `zoekt-index`, Semble, Codanna, Probe and ck are installed as
+zoekt, `zoekt-index`, Semble, Codanna and Probe are installed as
 `../side-by-side/README.md` says; `zoekt-webserver` comes from the same zoekt
 module (above) and is what the hot state needs for zoekt.
 
@@ -201,7 +201,7 @@ Linux from `~/repos/<name>`.
 
 These were measured before #427, with the earlier command lines
 (`rg -n -w -F -- T`, `codecite search <corpus> T` at its default limit,
-`codegraph query T -p <tree>`), without zoekt, Semble, Codanna, Probe and ck,
+`codegraph query T -p <tree>`), without zoekt, Semble, Codanna and Probe,
 and without scoring, so `summary.md` and `docs/how-it-works.md` show no share
 right until a rerun replaces them.
 

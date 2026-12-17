@@ -22,7 +22,7 @@ TOP = tools.TOP
 # The order tools appear in every table: codecite first, then the grep-like tools, then the
 # indexed ones.
 ORDER = ('codecite-search', 'codecite-def', 'rg-l', 'git-grep-l', 'zoekt', 'codegraph-query',
-         'codegraph-explore', 'semble', 'codanna', 'probe', 'ck')
+         'codegraph-explore', 'semble', 'codanna', 'probe')
 
 
 def read_calls(out):

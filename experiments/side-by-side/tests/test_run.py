@@ -64,15 +64,15 @@ def test_measured_kills_past_its_timeout(tmp_path):
 
 def test_disk_bytes_and_remove_index(tmp_path):
     tree, rundir = tmp_path / 'tree', tmp_path / 'run'
-    (tree / '.ck').mkdir(parents=True)
-    (tree / '.ck' / 'x').write_bytes(b'a' * 10000)
+    (tree / '.codanna' / 'index').mkdir(parents=True)
+    (tree / '.codanna' / 'index' / 'x').write_bytes(b'a' * 10000)
     rundir.mkdir()
     ctx = tools.Context(tree=tree, corpus='tree', run=rundir, programs={})
-    ck = tools.ADAPTERS['ck']
-    assert run.disk_bytes(ck.index_paths(ctx)) >= 10000
+    codanna = tools.ADAPTERS['codanna']
+    assert run.disk_bytes(codanna.index_paths(ctx)) >= 10000
     assert run.disk_bytes([tmp_path / 'missing']) is None
-    run.remove_index(ctx, ck)
-    assert not (tree / '.ck').exists()
+    run.remove_index(ctx, codanna)
+    assert not (tree / '.codanna' / 'index').exists()
 
 
 def test_remove_index_refuses_paths_outside(tmp_path):
@@ -217,14 +217,14 @@ def test_measure_repo_keeps_the_rows_of_a_tool_skipped_this_time(tmp_path, monke
     monkeypatch.setitem(tools.ADAPTERS, 'echo', Echo())
     out = tmp_path / 'out'
     out.mkdir()
-    old = [dict(repo='r', set='describe', id='q', tool='ck', round=0, files=['kept'])]
+    old = [dict(repo='r', set='describe', id='q', tool='codanna', round=0, files=['kept'])]
     (out / 'calls-r.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in old))
     ctx = tools.Context(tree=tmp_path, corpus='r', run=tmp_path,
                         programs=dict(echo='/bin/echo'))
     q = Question('describe', 'r', 'q', 'describe', 'text', ('a.py',))
-    run.measure_repo(ctx, [q], ['echo', 'ck'], 0, {'ck': 'not installed: ck'}, out)
+    run.measure_repo(ctx, [q], ['echo', 'codanna'], 0, {'codanna': 'not installed: codanna'}, out)
     rows = [json.loads(line) for line in (out / 'calls-r.jsonl').read_text().splitlines()]
-    assert [r['files'] for r in rows if r['tool'] == 'ck'] == [['kept']]
+    assert [r['files'] for r in rows if r['tool'] == 'codanna'] == [['kept']]
 
 
 def test_every_run_is_listed_with_its_sets_and_machine(tmp_path, monkeypatch):
@@ -264,15 +264,15 @@ def test_measure_repo_drops_the_old_rows_of_a_tool_whose_index_now_failed(tmp_pa
                                                                           monkeypatch):
     out = tmp_path / 'out'
     out.mkdir()
-    old = [dict(repo='r', set='describe', id='q', tool='ck', round=0, files=['stale']),
-           dict(repo='r', set='history', id='h', tool='ck', round=0, files=['other set']),
+    old = [dict(repo='r', set='describe', id='q', tool='codanna', round=0, files=['stale']),
+           dict(repo='r', set='history', id='h', tool='codanna', round=0, files=['other set']),
            dict(repo='r', set='describe', id='q', tool='probe', round=0, files=['kept'])]
     (out / 'calls-r.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in old))
     ctx = tools.Context(tree=tmp_path, corpus='r', run=tmp_path, programs={})
     q = Question('describe', 'r', 'q', 'describe', 'text', ('a.py',))
-    status = {'ck': 'index failed: did not finish in 600 s',
+    status = {'codanna': 'index failed: did not finish in 600 s',
               'probe': 'not run: no systemd user scope to hold its memory cap'}
-    run.measure_repo(ctx, [q], ['ck', 'probe'], 0, status, out)
+    run.measure_repo(ctx, [q], ['codanna', 'probe'], 0, status, out)
     rows = [json.loads(line) for line in (out / 'calls-r.jsonl').read_text().splitlines()]
     assert sorted(r['files'][0] for r in rows) == ['kept', 'other set']
 
@@ -290,9 +290,9 @@ def test_any_parser_error_is_an_unparsable_call_not_a_crash(tmp_path):
 
 def test_a_partial_run_updates_only_its_own_programs_versions(tmp_path, monkeypatch):
     (tmp_path / 'versions.json').write_text(json.dumps(
-        {'versions': {'ck': 'ck 0.8.1', 'rg': 'ripgrep 14'}}))
+        {'versions': {'codanna': 'codanna 0.18.0', 'rg': 'ripgrep 14'}}))
     monkeypatch.setattr(run, 'versions', lambda programs, only=None: {
         p: f'{p} new' for p in only})
-    run.record_versions(tmp_path, {'rg': '/bin/rg', 'ck': '/bin/ck'}, ['rg-l'])
+    run.record_versions(tmp_path, {'rg': '/bin/rg', 'codanna': '/bin/codanna'}, ['rg-l'])
     got = json.loads((tmp_path / 'versions.json').read_text())['versions']
-    assert got == {'ck': 'ck 0.8.1', 'rg': 'rg new'}
+    assert got == {'codanna': 'codanna 0.18.0', 'rg': 'rg new'}

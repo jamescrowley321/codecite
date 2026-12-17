@@ -36,7 +36,6 @@ replays exactly that.
 | --- | --- | --- |
 | codecite search, def | incremental | `codecite index` |
 | CodeGraph query, explore | incremental | `codegraph sync .` |
-| ck | incremental | `ck --index .` |
 | Codanna | incremental | `codanna index .` |
 | Semble | on search | its next search rebuilds its cache |
 | zoekt | rebuild | `zoekt-index` again |

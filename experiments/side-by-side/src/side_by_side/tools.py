@@ -18,7 +18,7 @@ engines in #423), so it holds no benchmark logic: no timing, no scoring, no ques
 
 Every command runs at the work tree's root with the tool's default output, capped at ten
 results where the tool has a cap. Tools that take plain English (codecite search, CodeGraph,
-Semble, Codanna, Probe, ck) get the question's text; grep-like tools (rg, git grep, zoekt)
+Semble, Codanna, Probe) get the question's text; grep-like tools (rg, git grep, zoekt)
 get its keywords (`Query.keywords`); `codecite def` takes only a question that is one symbol
 (`Query.symbol`).
 """
@@ -228,7 +228,7 @@ class Zoekt(Adapter):
     Its CLI has no result cap, so the whole list is printed and the first ten are scored."""
 
     name, program, takes = 'zoekt', 'zoekt', 'keywords'
-    SKIP = '.git,.codegraph,.codanna,.ck,.fastembed_cache'
+    SKIP = '.git,.codegraph,.codanna,.fastembed_cache'
 
     @staticmethod
     def index_dir(ctx):
@@ -457,43 +457,6 @@ class Probe(Adapter):
         return _matches(self.BLOCK, out, tree)
 
 
-class Ck(Adapter):
-    """ck's hybrid search (BM25 and embeddings, fused), ten results, in the JSONL its help
-    recommends for agents (its default text output is coloured even into a pipe)."""
-
-    name, program = 'ck', 'ck'
-    writes = ('.ck/', '.ckignore')
-
-    def argv(self, query, ctx):
-        return [ctx.program('ck'), '--hybrid', '--topk', str(TOP), '--jsonl', '--', query.text,
-                '.']
-
-    def parse(self, out, tree):
-        hits = []
-        for line in out.splitlines():
-            if not line.startswith('{'):
-                continue
-            row = json.loads(line)
-            span = row.get('span') or {}
-            hits.append(Hit(relative(row['path'], tree), span.get('line_start'),
-                            span.get('line_end')))
-        return hits
-
-    def index_argv(self, ctx):
-        return [[ctx.program('ck'), '--index', '.']]
-
-    def index_paths(self, ctx):
-        return [Path(ctx.tree) / '.ck']
-
-    def model(self, ctx):
-        manifest = Path(ctx.tree) / '.ck' / 'manifest.json'
-        if not manifest.exists():
-            return None
-        name = json.loads(manifest.read_text(encoding='utf-8')).get('embedding_model')
-        return dict(model=name,
-                    revisions=hf_revisions(Path.home() / '.cache' / 'ck' / 'models'))
-
-
 def hf_revisions(cache):
     """{repo id: revision} for every model in a Hugging Face-layout cache directory
     (`models--<org>--<name>/refs/main`)."""
@@ -506,10 +469,10 @@ def hf_revisions(cache):
 
 ADAPTERS = {a.name: a for a in (CodeciteSearch(), CodeciteDef(), RgFiles(), GitGrepFiles(),
                                 Zoekt(), CodegraphQuery(), CodegraphExplore(), Semble(),
-                                Codanna(), Probe(), Ck())}
+                                Codanna(), Probe())}
 # Every program an adapter runs, including the ones only an index step needs.
 PROGRAMS = ('codecite', 'rg', 'git', 'zoekt', 'zoekt-index', 'codegraph', 'semble', 'codanna',
-            'probe', 'ck')
+            'probe')
 
 
 def find_program(name, extra=()):

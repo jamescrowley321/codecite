@@ -13,7 +13,7 @@ from search_speed import bench
 
 PROGRAMS = dict(rg='/opt/rg', git='/usr/bin/git', codecite='/opt/codecite',
                 codegraph='/opt/codegraph', zoekt='/opt/zoekt', semble='/opt/semble',
-                codanna='/opt/codanna', probe='/opt/probe', ck='/opt/ck')
+                codanna='/opt/codanna', probe='/opt/probe')
 CTX = tools.Context(tree=Path('/w/fx'), corpus='fx', run=Path('/r'), programs=PROGRAMS)
 
 
@@ -48,7 +48,7 @@ def test_argv_every_tool():
         '/opt/codegraph', 'query', '-p', '.', '-l', '10', '--', 'parse_config']
     assert bench.argv('codegraph-explore', question, CTX) == [
         '/opt/codegraph', 'explore', '-p', '.', '--max-files', '10', '--', 'parse_config']
-    for tool in ('semble', 'codanna', 'probe', 'ck'):
+    for tool in ('semble', 'codanna', 'probe'):
         cmd = bench.argv(tool, question, CTX)
         assert cmd[0] == f'/opt/{tool}' and any('parse_config' in a for a in cmd)
 
@@ -102,7 +102,7 @@ def test_hot_requests_mirror_the_command_lines():
 
 
 @pytest.mark.parametrize('tool', ['rg-n', 'rg-l', 'git-grep', 'git-grep-l', 'codegraph-query',
-                                  'semble', 'codanna', 'probe', 'ck'])
+                                  'semble', 'codanna', 'probe'])
 def test_no_hot_state_without_a_server(tool):
     assert bench.hot_request(tool, q('exact-symbol'), CTX) is None
 
@@ -172,7 +172,7 @@ def test_def_exit_1_for_any_other_error_aborts(stderr):
 
 
 @pytest.mark.parametrize('tool', ['codecite-search', 'codecite-grep', 'codegraph-query',
-                                  'codegraph-explore', 'zoekt', 'semble', 'ck'])
+                                  'codegraph-explore', 'zoekt', 'semble', 'codanna'])
 def test_other_tools_must_exit_0(tool):
     assert bench.call_error(tool, 'miss', 0, '') is None
     assert bench.call_error(tool, 'miss', 1, 'x') is not None
@@ -408,14 +408,14 @@ def test_prepare_indexes_every_tool_and_stops_on_a_codecite_failure(clone, tmp_p
     def index_repo(ctx, names, out, **given):
         seen.append(names)
         limits.append(given)
-        return {'ck': 'index failed: exit 1'} if len(seen) == 1 else \
+        return {'codanna': 'index failed: exit 1'} if len(seen) == 1 else \
             {'codecite-search': 'index failed: exit 2'}
 
     monkeypatch.setattr(bench.side_run, 'index_repo', index_repo)
     args = dict(out=tmp_path / 'out', programs=PROGRAMS, roots=dict(local=tmp_path / 'clones'))
     bench.prepare(tmp_path / 'run', data, ['fx'], index_timeout=600, index_memory=1 << 30,
                   **args)
-    assert 'ck' in seen[0] and 'codecite-search' in seen[0]
+    assert 'codanna' in seen[0] and 'codecite-search' in seen[0]
     assert limits == [dict(timeout=600, memory=1 << 30)]
     with pytest.raises(bench.BenchError, match='codecite-search'):
         bench.prepare(tmp_path / 'run', data, ['fx'], **args)
@@ -453,10 +453,10 @@ def test_codegraph_runs_one_process_no_dedup():
 def test_index_failures_carry_to_the_tools_that_share_the_index(tmp_path):
     (tmp_path / 'index.json').write_text(json.dumps({'fx': {
         'codecite-search': {'error': 'exit 2'}, 'zoekt': {'seconds': 1.0},
-        'ck': {'error': 'killed'}}}))
+        'codanna': {'error': 'killed'}}}))
     assert bench.index_failures(tmp_path, 'fx') == {
         'codecite-search': 'exit 2', 'codecite-def': 'exit 2', 'codecite-grep': 'exit 2',
-        'ck': 'killed'}
+        'codanna': 'killed'}
     assert bench.index_failures(tmp_path, 'other') == {}
 
 
@@ -482,7 +482,7 @@ def test_make_tree_restores_a_missing_exclude(clone, tmp_path):
     (tree / '.git' / 'info' / 'exclude').write_text('')
     bench.make_tree(clone, run, 'fx', first)
     excluded = (tree / '.git' / 'info' / 'exclude').read_text().splitlines()
-    assert {'.codegraph/', '.codanna/', '.ck/'} <= set(excluded)
+    assert {'.codegraph/', '.codanna/'} <= set(excluded)
 
 
 def fake_call(out='', exit=0, stderr=''):
@@ -493,8 +493,8 @@ def fake_call(out='', exit=0, stderr=''):
 def test_cold_rounds_evict_the_tree_the_index_and_late_index_files(monkeypatch, tmp_path):
     tree = tmp_path / 'tree'
     (tree / '.codegraph').mkdir(parents=True)
-    (tree / '.ck').mkdir()
-    (tree / '.ck' / 'x').write_text('')
+    (tree / '.codanna').mkdir()
+    (tree / '.codanna' / 'x').write_text('')
     (tree / 'lib.rs').write_text('fn a() {}\n')
     run = tmp_path / 'run'
     db = bench.db_path(run, 'fx')
@@ -519,7 +519,7 @@ def test_cold_rounds_evict_the_tree_the_index_and_late_index_files(monkeypatch, 
     assert tree / 'lib.rs' in flat and db in flat and Path('/opt/codegraph') in flat
     # A tool's own index is evicted for its calls; another tool's in-tree index is not.
     assert tree / '.codegraph' / 'codegraph.db-wal' in flat
-    assert not any(tree / '.ck' / 'x' in e for e in evicted)
+    assert not any(tree / '.codanna' / 'x' in e for e in evicted)
 
 
 class FakeSession:
@@ -701,7 +701,7 @@ def test_a_strict_tool_failure_stops_the_run_and_any_other_is_recorded(monkeypat
                         fake_call(exit=3, stderr='boom'))
     ctx = tools.Context(tree=tmp_path, corpus='fx', run=tmp_path, programs=PROGRAMS)
     rows = []
-    bench.measure_state('fx', 'warm', 0, [(labelled(), 'ck')], ctx, tmp_path, rows.append)
+    bench.measure_state('fx', 'warm', 0, [(labelled(), 'codanna')], ctx, tmp_path, rows.append)
     assert rows[0]['error'] == 'exit 3: boom' and rows[0]['right'] is False
     with pytest.raises(bench.BenchError, match='codecite-search warm: exit 3'):
         bench.measure_state('fx', 'warm', 0, [(labelled(), 'codecite-search')], ctx, tmp_path,
@@ -907,7 +907,7 @@ def test_a_tool_that_cannot_start_is_recorded_unless_strict(monkeypatch, tmp_pat
     monkeypatch.setattr(bench, 'runtime_files', lambda exe: [])
     ctx = tools.Context(tree=tmp_path, corpus='fx', run=tmp_path, programs=PROGRAMS)
     rows = []
-    bench.measure_state('fx', state, 0, [(labelled(), 'ck')], ctx, tmp_path, rows.append)
+    bench.measure_state('fx', state, 0, [(labelled(), 'codanna')], ctx, tmp_path, rows.append)
     assert 'Permission denied' in rows[0]['error'] and rows[0]['ms'] is None
     with pytest.raises(bench.BenchError, match='rg-n .*Permission denied'):
         bench.measure_state('fx', state, 0, [(labelled(), 'rg-n')], ctx, tmp_path, rows.append)
@@ -920,7 +920,7 @@ def test_a_missing_runtime_is_recorded_on_the_row(monkeypatch, tmp_path):
     monkeypatch.setattr(bench, 'runtime_files', runtime)
     ctx = tools.Context(tree=tmp_path, corpus='fx', run=tmp_path, programs=PROGRAMS)
     rows = []
-    bench.measure_state('fx', 'cold', 0, [(labelled(), 'ck')], ctx, tmp_path, rows.append)
+    bench.measure_state('fx', 'cold', 0, [(labelled(), 'codanna')], ctx, tmp_path, rows.append)
     assert 'No such file' in rows[0]['error']
 
 

@@ -205,7 +205,7 @@ def test_scored_results_show_the_share_right_beside_the_time():
 
 
 def test_median_bytes_skips_calls_that_never_ran():
-    rows = [dict(repo='fx', tool='ck', state='warm', bytes=None),
-            dict(repo='fx', tool='ck', state='warm', bytes=40)]
-    assert docs.median_bytes(rows, 'fx', 'ck') == 40
-    assert docs.median_bytes(rows[:1], 'fx', 'ck') is None
+    rows = [dict(repo='fx', tool='codanna', state='warm', bytes=None),
+            dict(repo='fx', tool='codanna', state='warm', bytes=40)]
+    assert docs.median_bytes(rows, 'fx', 'codanna') == 40
+    assert docs.median_bytes(rows[:1], 'fx', 'codanna') is None

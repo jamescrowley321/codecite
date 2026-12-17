@@ -17,8 +17,7 @@ SINGLE_CLASSES = ('exact-symbol', 'ambiguous-symbol', 'rare-term', 'broad-term',
 CLASSES = SINGLE_CLASSES + ('natural-language',)
 # The tools, in table order. Each runs at the work tree's root.
 TOOLS = ('rg-n', 'rg-l', 'git-grep', 'git-grep-l', 'zoekt', 'codecite-search', 'codecite-grep',
-         'codecite-def', 'codegraph-query', 'codegraph-explore', 'semble', 'codanna', 'probe',
-         'ck')
+         'codecite-def', 'codegraph-query', 'codegraph-explore', 'semble', 'codanna', 'probe')
 GREP_TOOLS = ('rg-n', 'rg-l', 'git-grep')
 CODECITE_TOOLS = ('codecite-search', 'codecite-grep', 'codecite-def')
 STATES = ('warm', 'hot', 'cold')

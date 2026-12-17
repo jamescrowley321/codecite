@@ -39,7 +39,7 @@ How it compares, on the same questions sent to each tool's own CLI: on
 406 labelled questions over five small repositories (PR titles and issues,
 and plain-English questions about behaviour), `codecite search` puts the
 answer file in its first ten far more often than `rg -l` or `git grep -l`
-fed an agent's keywords, zoekt, CodeGraph, Codanna, Probe or ck. Semble is
+fed an agent's keywords, zoekt, CodeGraph, Codanna or Probe. Semble is
 level with it on the PR questions and finds more on the plain-English ones,
 at about 0.8 s a call against codecite's 10 ms.
 [How it compares with other tools](docs/how-it-works.md#how-it-compares-with-other-tools)
