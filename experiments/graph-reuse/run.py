@@ -5,6 +5,7 @@
     python3 -I run.py measure  --run RUN --src SRC --codecite BIN [--rounds 5]
     python3 -I run.py check    --run RUN --src SRC --codecite BIN
     python3 -I run.py report   --run RUN --src SRC
+    python3 -I run.py reader   --run RUN --src SRC --codecite BIN --repo R [--repo R] --out DIR
 
 Every measured call is one local process under `unshare -rn` (no network):
 the `codecite` or `codegraph` CLI, or `normalize.py` over a private CodeGraph
@@ -20,7 +21,12 @@ Arms, per case:
   qualified case, CodeGraph's own syntax);
 - `codegraph/normalized`: `normalize.py`, asked by path and line, every edge;
 - `codegraph/normalized-trusted`: the same output, keeping only edges that are
-  source-verified and have a stored confidence of at least 0.7.
+  source-verified and have a stored confidence of at least 0.7;
+- `codecite/codegraph`: `codecite codegraph callers|callees` (#455), codecite
+  reading the same CodeGraph database read-only, asked by name as the CLI is.
+
+`run.py reader` runs only `codegraph/cli` and `codecite/codegraph`, on
+checkouts that already hold a CodeGraph index, and scores them the same way.
 
 A repository with no SCIP index gets no codecite+scip arms: its coverage is
 `unavailable`, which is never scored as a miss.
@@ -47,7 +53,9 @@ CLASSES = {'direct_call', 'non_call_reference', 'identical_name', 'qualified', '
 OPS = {'callers', 'callees', 'refs'}
 CERTAINTIES = {'certain', 'ambiguous', 'indirect', 'unknown', 'none'}
 ARMS = ['codecite', 'codecite+scip/name', 'codecite+scip/id', 'codegraph/cli', 'codegraph/normalized',
-        'codegraph/normalized-trusted']
+        'codegraph/normalized-trusted', 'codecite/codegraph']
+# The arms `run.py reader` runs: both answer from the checkout's own CodeGraph index, by name.
+READER_ARMS = ('codegraph/cli', 'codecite/codegraph')
 LIMIT = 50
 START_WINDOW = 12
 CITATION = re.compile(r'^[^@\s]+@[0-9a-f]+:(.+?)#L(\d+)(?:-L(\d+))?$')
@@ -187,6 +195,30 @@ def codegraph_status(code, out, err):
     except ValueError:
         return 'error'
     return 'ok'
+
+
+def codecite_codegraph_status(code, out, err):
+    if code == 0:
+        try:
+            json.loads(out)
+        except ValueError:
+            return 'error'
+        return 'ok'
+    if re.search(r'names \d+ CodeGraph symbols', err):
+        return 'ambiguous'
+    if 'no CodeGraph symbol' in err:
+        return 'not_found'
+    return 'error'
+
+
+def parse_codecite_codegraph(out, op):
+    """One entry per call: a caller or callee with each call site's line, as the normalized arm gives them."""
+    got = []
+    for row in json.loads(out).get('results', []):
+        for call in row.get('calls') or [{}]:
+            got.append({'path': row.get('path'), 'line': row.get('start_line'), 'end': row.get('end_line'),
+                        'name': row.get('name'), 'site': call.get('line'), 'confidence': call.get('confidence')})
+    return got
 
 
 def parse_citation(citation):
@@ -431,6 +463,11 @@ def calls_for(ctx, case, scip_ids):
     else:
         out.append(('codegraph/cli', ['codegraph', op, query_name(case, 'codegraph'), '-p', str(checkout), '--json',
                                       '--limit', str(LIMIT)]))
+    if op == 'refs':
+        out.append(('codecite/codegraph', None))
+    else:
+        out.append(('codecite/codegraph', [ctx.codecite, 'codegraph', op, '--path', str(checkout), '--json',
+                                           '--limit', str(LIMIT), '--', query_name(case, 'codegraph')]))
     out.append(('codegraph/normalized', [sys.executable, '-I', str(HERE / 'normalize.py'),
                                          str(checkout / '.codegraph' / 'codegraph.db'), str(checkout),
                                          str(ctx.pins[repo]), op, f'{sym["path"]}:{sym["line"]}']))
@@ -473,7 +510,7 @@ def cmd_measure(args):
     # Untimed sweep: the outputs that are scored.
     for i, call in enumerate(calls):
         if call['argv'] is None:
-            call.update(exit=None, status='unsupported' if call['arm'] == 'codegraph/cli' else 'unresolved')
+            call.update(exit=None, status='unsupported' if call['arm'] in READER_ARMS else 'unresolved')
             continue
         code, out, err, elapsed = execute(ctx, call['argv'])
         (out_dir / f'{i}.out').write_text(out)
@@ -670,7 +707,10 @@ def outcome_rows(ctx, data):
             out = (out_dir / f'{i}.out').read_text()
             err = (out_dir / f'{i}.err').read_text()
             unresolved = []
-            if arm.startswith('codecite'):
+            if arm == 'codecite/codegraph':
+                status = codecite_codegraph_status(call['exit'], out, err)
+                got = parse_codecite_codegraph(out, case['op']) if status == 'ok' else []
+            elif arm.startswith('codecite'):
                 status = codecite_status(call['exit'], out, err)
                 got = parse_codecite(out, case['op']) if status == 'ok' else []
             elif arm == 'codegraph/cli':
@@ -688,8 +728,8 @@ def outcome_rows(ctx, data):
             row['status'] = status
             row['truncated'] = is_truncated(arm, status, got)
             if status == 'ok' and arm.startswith('codecite') and case['op'] != 'refs':
-                total = json.loads(out).get('total', len(got))
-                row['truncated'] = total > len(got)
+                data = json.loads(out)
+                row['truncated'] = data.get('total', len(got)) > len(data.get('results', []))
             if case['op'] == 'refs':
                 row['answer'] = [{'path': g['path'], 'line': g['line']} for g in got]
                 row['score'] = score_refs(case, [(g['path'], g['line']) for g in got])
@@ -699,7 +739,7 @@ def outcome_rows(ctx, data):
                 row['score'] = score_case(case, got)
                 if case.get('site') is not None and unresolved:
                     row['reported_unknown'] = any(u['site']['line'] == case['site'] for u in unresolved)
-            if case['certainty'] == 'ambiguous' and arm.endswith(('/name', '/cli')) or (
+            if case['certainty'] == 'ambiguous' and arm.endswith(('/name', '/cli', '/codegraph')) or (
                     case['certainty'] == 'ambiguous' and arm == 'codecite'):
                 row['ambiguity'] = 'exposed' if status == 'ambiguous' else ('hidden' if status == 'ok' else status)
             row['seconds'] = call['times']
@@ -810,6 +850,70 @@ def cmd_report(args):
     (results / 'metadata.json').write_text(json.dumps(metadata(ctx, data), indent=1))
     print((results / 'summary.md').read_text())
     return 0
+
+
+def cmd_reader(args):
+    """Run and score `codegraph/cli` and `codecite/codegraph` on the callers and callees cases of `--repo`, each
+    checkout under `--src` already holding its CodeGraph index. One untimed sweep, scored with audit.json; nothing
+    is indexed and no snapshot pin is checked, so it is cheap to rerun after a change to `codecite codegraph`."""
+    ctx = Context(args)
+    wanted = set(args.repo)
+    ctx.cases = [c for c in ctx.cases if c['repo'] in wanted and c['op'] != 'refs']
+    calls = []
+    for case in ctx.cases:
+        for arm, argv in calls_for(ctx, case, {}):
+            if arm in READER_ARMS:
+                calls.append({'case': case['id'], 'repo': case['repo'], 'arm': arm, 'op': case['op'], 'argv': argv})
+    out_dir = ctx.run / 'measure'
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for i, call in enumerate(calls):
+        code, out, err, elapsed = execute(ctx, call['argv'])
+        (out_dir / f'{i}.out').write_text(out)
+        (out_dir / f'{i}.err').write_text(err)
+        call.update(exit=code, times=[elapsed])
+    rows = [r for r in outcome_rows(ctx, {'calls': calls}) if r['arm'] in READER_ARMS]
+    apply_audit(rows, load_audit())
+    summary = reader_summary(rows, sorted(wanted))
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    with open(out / 'per-case.jsonl', 'w') as fh:
+        for row in rows:
+            fh.write(json.dumps({k: v for k, v in row.items() if k != 'seconds'}) + '\n')
+    (out / 'summary.json').write_text(json.dumps(summary, indent=1) + '\n')
+    (out / 'summary.md').write_text(render_reader(summary))
+    print((out / 'summary.md').read_text())
+    return 0
+
+
+def reader_summary(rows, repos):
+    return {'repos': repos, 'all': aggregate(rows),
+            'by_op': {o: aggregate([r for r in rows if r['op'] == o]) for o in ('callers', 'callees')},
+            'by_repo': {r: aggregate([x for x in rows if x['repo'] == r]) for r in repos},
+            'ambiguity': ambiguity(rows)}
+
+
+def render_reader(summary):
+    lines = ['# codegraph/cli and codecite/codegraph', '',
+             f'Generated by `run.py reader` on {", ".join(summary["repos"])}: callers and callees cases, '
+             'audited edges.', '',
+             '| Scope | Arm | Cases | ok | ambiguous | not found | Edge P | Edge R | TP | FP | FN |',
+             '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |']
+    scopes = [('all', summary['all'])] + list(summary['by_op'].items()) + list(summary['by_repo'].items())
+    for scope, agg in scopes:
+        for arm in READER_ARMS:
+            a = agg.get(arm)
+            if not a:
+                continue
+            lines.append(f'| {scope} | {arm} | {a["cases"]} | {a.get("status:ok", 0)} | '
+                         f'{a.get("status:ambiguous", 0)} | {a.get("status:not_found", 0)} | {fmt(a["precision"])} | '
+                         f'{fmt(a["recall"])} | {a.get("tp", 0)} | {a.get("fp", 0)} | {a.get("fn", 0)} |')
+    lines += ['', '| Arm | Ambiguous names exposed | Hidden (answered for one or merged) | Other |',
+              '| --- | ---: | ---: | --- |']
+    for arm, c in summary['ambiguity'].items():
+        other = ', '.join(f'{k} {v}' for k, v in c.items() if k not in ('exposed', 'hidden'))
+        lines.append(f'| {arm} | {c.get("exposed", 0)} | {c.get("hidden", 0)} | {other} |')
+    lines.append('')
+    return '\n'.join(lines)
 
 
 def ambiguity(rows):
@@ -983,20 +1087,24 @@ def metadata(ctx, data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='cmd', required=True)
-    for name in ('validate', 'measure', 'check', 'report'):
+    for name in ('validate', 'measure', 'check', 'report', 'reader'):
         p = sub.add_parser(name)
         p.add_argument('--src', required=True)
         if name != 'validate':
             p.add_argument('--run', required=True)
-        if name in ('measure', 'check', 'report'):
+        if name in ('measure', 'check', 'report', 'reader'):
             p.add_argument('--codecite', required=name != 'report')
         if name == 'measure':
             p.add_argument('--rounds', type=int, default=5)
+        if name == 'reader':
+            p.add_argument('--repo', action='append', required=True)
+            p.add_argument('--out', required=True)
     args = parser.parse_args()
-    if shutil.which('unshare') is None and args.cmd in ('measure', 'check'):
+    if shutil.which('unshare') is None and args.cmd in ('measure', 'check', 'reader'):
         print('unshare is required', file=sys.stderr)
         return 2
-    return {'validate': cmd_validate, 'measure': cmd_measure, 'check': cmd_check, 'report': cmd_report}[args.cmd](args)
+    return {'validate': cmd_validate, 'measure': cmd_measure, 'check': cmd_check, 'report': cmd_report,
+            'reader': cmd_reader}[args.cmd](args)
 
 
 if __name__ == '__main__':

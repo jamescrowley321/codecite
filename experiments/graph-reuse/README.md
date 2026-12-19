@@ -35,6 +35,23 @@ Before any production importer, per the plan's Task 3:
 - Agree on per-source and per-provider ownership and provider-local replacement in one atomic publish (#243), and on graph edge semantics, including what a reference to a method that isn't a call is (#269).
 - Snapshot authentication (a pinned hash, as here) and freshness; SCIP precedence, with SCIP-only outputs unchanged when no CodeGraph artifact is named; and ordinary search untouched when the opt-in is absent. The importer's own manifest and CLI changes need a separate reviewed design.
 
+## codecite reading CodeGraph (#455)
+
+After these findings, `codecite codegraph` reads a CodeGraph index in place instead of importing it. `run.py reader` scores it against `codegraph/cli` on the same index, by name, with `audit.json`: the callers and callees cases of the three evaluation repositories, on checkouts whose CodeGraph index side-by-side had already built at the same pins (rebuilt with CodeGraph 1.6.0, so not byte-identical to the snapshots above). Results in `results/codecite-codegraph/`:
+
+| Arm | Cases | ok | ambiguous | Edge P | Edge R | TP | FP | FN |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `codegraph/cli` | 36 | 36 | 0 | 0.57 | 0.75 | 47 | 35 | 16 |
+| `codecite/codegraph` | 36 | 29 | 7 | 0.87 | 0.73 | 46 | 7 | 17 |
+
+Same edges, read differently: codecite keeps only `calls` edges (the CLI mixes in references, type uses and imports) and lists the candidates for a name several symbols share (4 of 4 ambiguous cases exposed, against 0 for the CLI) rather than answering for one. Callers alone: 0.97 precision, 0.70 recall.
+
+```sh
+python3 -I experiments/graph-reuse/run.py reader --run "$(mktemp -d)" --src ~/.cache/side-by-side/trees \
+  --codecite target/release/codecite --repo ripgrep --repo excalidraw --repo django \
+  --out experiments/graph-reuse/results/codecite-codegraph
+```
+
 ## Errata
 
 - `ripgrep/callers/search_preprocessor`'s target line was 244, the doc comment above `fn search`, copied from a tree-sitter span start. The audit found the extra edge at line 245, and the label was corrected to 245 (the case's `erratum` field records it). The validator accepted 244 because the doc comment contains the word `search`, so it can't catch a label on a comment line that names the symbol. No other label changed after measurement.
@@ -74,6 +91,7 @@ Before any production importer, per the plan's Task 3:
 | `codegraph/cli` | `codegraph callers/callees --json --limit 50` (`codegraph` has no references command) | name (`Type::member` when qualified) |
 | `codegraph/normalized` | `normalize.py` over the private CodeGraph snapshot, every stored edge | path and line |
 | `codegraph/normalized-trusted` | the same output, only edges that are source-verified with stored confidence at least 0.7 | path and line |
+| `codecite/codegraph` | `codecite codegraph callers/callees --json --limit 50` (#455): codecite reading the same CodeGraph database read-only; no references | name (`Type::member` when qualified) |
 
 Definition lookup (`codecite def`, `codegraph query`) runs for every case too, as #294 did, for timing; #294 already scored it.
 

@@ -42,7 +42,8 @@ INDEX_TIMEOUT = None
 KILLED = (-signal.SIGKILL, 128 + signal.SIGKILL)
 VERSION_TIMEOUT = 30
 # Tools that answer from another tool's index: indexing either builds the base's.
-SHARED = {'codecite-def': 'codecite-search', 'codegraph-explore': 'codegraph-query'}
+SHARED = {'codecite-def': 'codecite-search', 'codegraph-explore': 'codegraph-query',
+          'codecite-codegraph': 'codegraph-query'}
 
 
 class RunError(Exception):
