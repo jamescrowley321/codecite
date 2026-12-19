@@ -10,7 +10,6 @@ binaries, and the full `run` keeps measuring them. Each arm has its own index, b
 own binary, so a change to the index format is measured too.
 """
 
-import hashlib
 import json
 import math
 import os
@@ -36,6 +35,11 @@ DEFAULT_STATES = ('warm', 'cold')
 STATES = ('warm', 'cold')
 # A line is called faster or slower when the sign test over its pairs is below this and the
 # median change is at least MIN_CHANGE; otherwise it is the same.
+# codecite's freshness check hashes, on every query, each file whose mtime was within 2 s of
+# the index run's snapshot (`RACY_NS` in crates/codecite-core/src/freshness.rs). A tree
+# indexed straight after its checkout pays that on every call, and a real checkout doesn't:
+# so no index is built until the tree's newest mtime is this far behind.
+RACY_SECONDS = 2.5
 ALPHA = 0.01
 MIN_CHANGE = 0.02
 
@@ -298,23 +302,32 @@ def write(out, rows, meta):
 
 # --- preparing ------------------------------------------------------------------------------
 
-def digest(path):
-    h = hashlib.sha256()
-    with open(path, 'rb') as stream:
-        for block in iter(lambda: stream.read(1 << 20), b''):
-            h.update(block)
-    return h.hexdigest()
+def settle(tree):
+    """Make the tree look like a checkout that has sat a while: git's index refreshed (a
+    later refresh would move its stat, and send codecite's check to git's full listing), and
+    no file or directory modified within RACY_SECONDS of now. A dirty tree is refused."""
+    tree = Path(tree)
+    if bench.git('status', '--porcelain', cwd=tree):
+        raise bench.BenchError(f'{tree} is dirty')
+    newest = 0.0
+    for root, dirs, files in os.walk(tree):
+        if Path(root) == tree:
+            dirs[:] = [d for d in dirs if d != '.git']
+        for name in [*files, *dirs, '.']:
+            try:
+                newest = max(newest, os.lstat(Path(root) / name).st_mtime)
+            except FileNotFoundError:
+                continue
+    wait = newest + RACY_SECONDS - time.time()
+    if wait > 0:
+        bench.log(f'{tree.name}: waiting {wait:.1f} s for the tree to settle')
+        time.sleep(wait)
 
 
-def index(arm, repo, tree, commit):
-    """Build `repo`'s index with this arm's own binary into its own data home, unless one
-    built by the same binary at the same commit is there. Returns the seconds it took (0 when
-    reused)."""
-    stamp = Path(arm.run) / 'stamps' / repo
-    want = f'{digest(arm.binary)} {commit}'
-    if stamp.is_file() and stamp.read_text().strip() == want and bench.db_path(
-            arm.run, repo).is_file():
-        return 0.0
+def index(arm, repo, tree):
+    """Build `repo`'s index from scratch with this arm's own binary into its own data home,
+    after `settle`. Never reused: an index built before git's index was last refreshed would
+    send every check to git's full listing. Returns the seconds it took."""
     ctx = arm.context(repo, tree)
     for path in adapters.ADAPTERS['codecite-search'].index_paths(ctx):
         Path(path).unlink(missing_ok=True)
@@ -323,8 +336,6 @@ def index(arm, repo, tree, commit):
                           env=bench.codecite_env(arm.run), capture_output=True, text=True)
     if done.returncode != 0:
         raise bench.BenchError(f'{repo}: {arm.name} index failed: {done.stderr.strip()}')
-    stamp.parent.mkdir(parents=True, exist_ok=True)
-    stamp.write_text(want + '\n')
     return time.monotonic() - start
 
 
@@ -354,8 +365,9 @@ def compare(run, base, head, out, repos=None, states=None, rounds=5, cold_rounds
         if repo not in prepared:
             entry = data['repos'][repo]
             tree = bench.make_tree(bench.clone_for(repo, entry), run, repo, entry['commit'])
+            settle(tree)
             for arm in arms.values():
-                seconds = index(arm, repo, tree, entry['commit'])
+                seconds = index(arm, repo, tree)
                 meta['index'].setdefault(repo, {})[arm.name] = round(seconds, 1)
                 bench.log(f'{repo}: {arm.name} index {seconds:.1f} s')
             questions = bench.repo_questions(data, repo)
