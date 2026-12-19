@@ -14,6 +14,7 @@ const DOC_SLUGS: Record<string, string> = {
   'README.md': '/',
   'docs/usage.md': '/usage',
   'docs/how-it-works.md': '/how-it-works',
+  'docs/comparison.md': '/comparison',
   'docs/reference.md': '/reference',
   'docs/specs.md': '/specs',
   'docs/roadmap.md': '/roadmap',
@@ -45,7 +46,7 @@ const config: Config = {
     },
     // The docs live under /docs, and the landing page at /. The published
     // files carry no front matter for the site, so their URLs are set here:
-    // /docs, /docs/usage, /docs/how-it-works, /docs/reference, /docs/specs,
+    // /docs, /docs/usage, /docs/how-it-works, /docs/comparison, /docs/reference, /docs/specs,
     // /docs/roadmap, /docs/design and /docs/evals.
     parseFrontMatter: async (params) => {
       const result = await params.defaultParseFrontMatter(params);
@@ -112,6 +113,7 @@ const config: Config = {
             'README.md',
             'docs/usage.md',
             'docs/how-it-works.md',
+            'docs/comparison.md',
             'docs/reference.md',
             'docs/specs.md',
             'docs/roadmap.md',

@@ -1,4 +1,4 @@
-"""The side-by-side section of docs/how-it-works.md, generated from results/ and spliced
+"""The side-by-side section of docs/comparison.md, generated from results/ and spliced
 between its markers, so no number on the page is copied by hand."""
 
 import json
@@ -40,38 +40,162 @@ def machine_line(meta):
     return f"{m['cpu']}, {m['threads']} threads, {m['memory_gb']} GB of memory, {m['os']}"
 
 
-def section(out):
+# The summary table's tools, in this order: codecite against the strongest of each kind.
+SUMMARY_TOOLS = ('codecite-search', 'semble', 'zoekt', 'codegraph-query', 'rg-l')
+
+
+def load(out):
     out = Path(out)
     rows, meta = score.read_calls(out), score.read_meta(out)
     if not rows or not meta:
         raise DocsError(f'no results in {out}; run `uv run side-by-side run` first')
-    versions = json.loads((out / 'versions.json').read_text(encoding='utf-8'))['versions'] \
-        if (out / 'versions.json').exists() else {}
     questions = score.answers_by_id()
     card = score.scorecard(rows, questions)
+    return out, rows, meta, questions, card
+
+
+def best_codecite(cell, s):
+    return max((cell[(s, t)]['r10'] for t in ('codecite-search', 'codecite-def')
+                if (s, t) in cell), default=None)
+
+
+def best_codecite_tool(cell, s):
+    """(Recall@10, tool) of codecite's best tool on a set; `codecite-search` on a tie."""
+    got = [(cell[(s, t)]['r10'], t) for t in ('codecite-search', 'codecite-def')
+           if (s, t) in cell]
+    return max(got, key=lambda g: g[0]) if got else (None, None)
+
+
+def ends(sized_rows):
+    """The smallest and the largest repository group, or the only one."""
+    groups = score.size_order({r['group'] for r in sized_rows})
+    return groups[:1] + groups[-1:] if len(groups) > 1 else groups
+
+
+def group_name(group, sized_rows):
+    """'five small' or the repository, without its question count."""
+    return score.group_label(group, sized_rows).split(' (')[0]
+
+
+def verdict_lines(rows, questions, card, index):
+    """One bullet per question set, then speed and index cost: what the tables below say."""
     sets = [s for s in qs.SETS if any(r['set'] == s for r in card)]
-    tools_ = [t for t in score.ORDER if any(r['tool'] == t for r in card)]
     cell = {(r['set'], r['tool']): r for r in card}
+    lines = ['## Verdict', '']
+    for s in sets:
+        mine, by = best_codecite_tool(cell, s)
+        if mine is None:
+            continue
+        others = sorted(((cell[(s, t)]['r10'], t) for t in score.ORDER
+                         if not t.startswith('codecite') and (s, t) in cell), reverse=True)
+        ahead = [(r, t) for r, t in others if r > mine]
+        if ahead:
+            r, t = ahead[0]
+            lines.append(f"- **{SET_NAMES[s]}:** `{t}` finds more, {r:.2f} against "
+                         f"codecite's {mine:.2f}.")
+        elif others and others[0][0] == mine:
+            level = ', '.join(f'`{t}`' for r, t in others if r == mine)
+            lines.append(f'- **{SET_NAMES[s]}:** codecite {mine:.2f} (`{by}`), level with '
+                         f'{level} {mine:.2f}.')
+        elif others:
+            r, t = others[0]
+            lines.append(f'- **{SET_NAMES[s]}:** codecite {mine:.2f} (`{by}`), the most of any '
+                         f'tool; next `{t}` {r:.2f}.')
+        else:
+            lines.append(f'- **{SET_NAMES[s]}:** codecite {mine:.2f} (`{by}`).')
+    sized_rows = score.by_size(rows, questions)
+    sized = {(r['group'], r['tool']): r for r in sized_rows}
+    speed = []
+    for tool in ('codecite-search', 'rg-l'):
+        got = [f"{score.ms(sized[(g, tool)]['ms'])} ms ({group_name(g, sized_rows)})"
+               for g in ends(sized_rows)
+               if (g, tool) in sized and sized[(g, tool)]['ms'] is not None]
+        if got:
+            speed.append(f"`{tool}` {' and '.join(got)}")
+    if speed:
+        lines.append('- **Warm time per call**, smallest and largest repository: '
+                     + '; '.join(speed) + '.')
+    repos, usable = score.usable(rows, index)
+    mine = next((u for u in usable if u['tool'] == 'codecite-search'), None)
+    if repos and mine:
+        lines.append(f"- **First index on {repos[-1]}:** {mine['cells'][repos[-1]]}.")
+    return lines + ['']
+
+
+def summary_lines(rows, questions, card, index):
+    """One row per summary tool: Recall@10 per question set, warm p50 on the smallest and
+    largest repository group, and the first index on the largest repository."""
+    sets = [s for s in qs.SETS if any(r['set'] == s for r in card)]
+    cell = {(r['set'], r['tool']): r for r in card}
+    sized_rows = score.by_size(rows, questions)
+    sized = {(r['group'], r['tool']): r for r in sized_rows}
+    edge = ends(sized_rows)
+    repos, usable = score.usable(rows, index)
+    built = {u['tool']: u['cells'] for u in usable}
+    big = repos[-1] if repos else None
+    tools_ = [t for t in SUMMARY_TOOLS if any(r['tool'] == t for r in card)]
+    header = ('| tool | ' + ' | '.join(SET_NAMES[s] for s in sets) + ' | '
+              + ' | '.join(f'warm, {group_name(g, sized_rows)}' for g in edge)
+              + (f' | first index, {big}' if big else '') + ' |')
+    rule = ('| --- |' + ' ---: |' * (len(sets) + len(edge)) + (' --- |' if big else ''))
+    lines = ['## Summary', '',
+             'Recall@10 per question set (the share of questions with an answer file in the '
+             'first ten; never pooled across sets), warm p50 per call, and the first index '
+             'on the largest repository.', '', header, rule]
+    for t in tools_:
+        cells = [f"{cell[(s, t)]['r10']:.2f}" if (s, t) in cell else '—' for s in sets]
+        cells += [f"{score.ms(sized[(g, t)]['ms'])} ms"
+                  if (g, t) in sized and sized[(g, t)]['ms'] is not None else '—' for g in edge]
+        if big:
+            cells.append((built.get(t) or {}).get(big, '—'))
+        lines.append(f'| `{t}` | ' + ' | '.join(cells) + ' |')
+    return lines + ['']
+
+
+def summary(out):
+    """The verdict and the summary table: the top of the comparison page."""
+    out, rows, _meta, questions, card = load(out)
+    index = score.read_index(out)
+    return '\n'.join(verdict_lines(rows, questions, card, index)
+                     + summary_lines(rows, questions, card, index))
+
+
+def method_lines(out, meta):
+    versions = json.loads((out / 'versions.json').read_text(encoding='utf-8'))['versions'] \
+        if (out / 'versions.json').exists() else {}
     dates = sorted({d[:10] for m in meta.values()
                     for d in [m['measured_at']] + [r['measured_at'] for r in m.get('runs', [])]})
     when = dates[0] if dates[0] == dates[-1] else f'{dates[0]} to {dates[-1]}'
     repos = sorted(meta)
     quiet = all((m.get('quiet') or {}).get('quiet') for m in meta.values())
-    lines = [NOTE, '',
-             f"Measured {when} on {machine_line(meta)}, on {len(repos)} repositories "
-             f"({', '.join(repos)}){', each after a quiet wait' if quiet else ''}. Versions: "
-             + '; '.join(v if not v[:1].isdigit() else f'{k} {v}'
-                         for k, v in sorted(versions.items()) if v) + '. '
-             'Every tool ran through its own CLI at the repository root with its default '
-             'output, capped at ten results where it has a cap; `rg`, `git grep` and zoekt got '
-             'the keywords in `experiments/side-by-side/keywords.json`. Scored at file level on '
-             'the first ten files each tool printed. To reproduce it, `cd '
-             'experiments/side-by-side && uv run side-by-side run --detach && uv run '
-             'side-by-side docs`; every table, per repository, is in '
-             '`experiments/side-by-side/results/scorecard.md`.', '']
-    lines += score.size_tables(rows, questions, level='###')
-    lines += score.usable_table(rows, score.read_index(out), level='###')
-    lines += ['### By question set', '']
+    return ['## Method', '',
+            f"- Measured {when} on {machine_line(meta)}"
+            f"{', each repository after a quiet wait' if quiet else ''}.",
+            f"- {len(repos)} repositories: {', '.join(repos)}.",
+            '- Versions: ' + '; '.join(v if not v[:1].isdigit() else f'{k} {v}'
+                                       for k, v in sorted(versions.items()) if v) + '.',
+            '- Every tool ran through its own CLI at the repository root with its default '
+            'output, capped at ten results where it has a cap. `rg`, `git grep` and zoekt got '
+            'the keywords in `experiments/side-by-side/keywords.json`.',
+            '- Scored at file level on the first ten files each tool printed.',
+            '- To reproduce it: `cd experiments/side-by-side && uv run side-by-side run '
+            '--detach && uv run side-by-side docs`. Every table, per repository, is in '
+            '`experiments/side-by-side/results/scorecard.md`.', '']
+
+
+def section(out):
+    out, rows, meta, questions, card = load(out)
+    index = score.read_index(out)
+    sets = [s for s in qs.SETS if any(r['set'] == s for r in card)]
+    tools_ = [t for t in score.ORDER if any(r['tool'] == t for r in card)]
+    cell = {(r['set'], r['tool']): r for r in card}
+    lines = [NOTE, '']
+    lines += verdict_lines(rows, questions, card, index)
+    lines += summary_lines(rows, questions, card, index)
+    lines += method_lines(out, meta)
+    lines += score.size_tables(rows, questions, level='##')
+    lines += score.usable_table(rows, index, level='##')
+    lines += ['## By question set', '']
     header = '| tool | ' + ' | '.join(SET_NAMES[s] for s in sets) + ' |'
     rule = '| --- |' + ' ---: |' * len(sets)
     counts = ', '.join(f"{SET_NAMES[s]} {max(r['n'] for r in card if r['set'] == s)}"
@@ -94,8 +218,7 @@ def section(out):
     lines += ['']
     losses = []
     for s in sets:
-        mine = max((cell[(s, t)]['r10'] for t in ('codecite-search', 'codecite-def')
-                    if (s, t) in cell), default=None)
+        mine = best_codecite(cell, s)
         if mine is None:
             continue
         ahead = [f"`{t}` {cell[(s, t)]['r10']:.2f}" for t in tools_
@@ -118,11 +241,12 @@ def section(out):
     if down:
         lines += ['**Did not run** on some repositories: ' + ', '.join(down)
                   + '; `scorecard.md` says where.', '']
-    parts, _ = transcripts.build(rows, questions, lines=TRANSCRIPT_LINES, level='####',
-                                 every_repo=False)
+    parts, _ = transcripts.build(rows, questions, lines=TRANSCRIPT_LINES, level='###',
+                                 every_repo=False, fold=True)
     if parts:
-        lines += [f'**Transcripts.** Each tool\'s exact command and the first '
-                  f'{TRANSCRIPT_LINES} lines it printed; all of them are in '
-                  '`experiments/side-by-side/results/transcripts.md`.', '']
+        lines += ['## Transcripts', '',
+                  f'Each tool\'s exact command and the first {TRANSCRIPT_LINES} lines it '
+                  'printed, on three questions; open a tool to see its output. All of them are '
+                  'in `experiments/side-by-side/results/transcripts.md`.', '']
         lines += [p.rstrip() + '\n' for p in parts]
     return '\n'.join(lines).rstrip() + '\n'

@@ -1,4 +1,4 @@
-"""The deltas section of docs/how-it-works.md, generated from results/ and spliced between its
+"""The deltas section of docs/comparison.md, generated from results/ and spliced between its
 markers, so no number on the page is copied by hand."""
 
 import json
@@ -84,29 +84,24 @@ def section(out, data=None):
     nq = sum(1 for q in questions.values() if q['id'].split('/')[0] in repos)
     nd = sum(len(data[r]['deltas']) for r in repos if r in data)
     when = min(m['measured_at'][:10] for m in meta.values())
-    lines = [NOTE, '',
-             f"Measured {when} on {machine_line(meta)}, on {len(repos)} repositories "
-             f"({', '.join(repos)}): {nd} deltas, {nq} questions. Versions: "
-             + '; '.join(v if not v[:1].isdigit() else f'{k} {v}'
-                         for k, v in sorted(versions.items()) if v) + '. '
-             'Each delta is a real later commit or an uncommitted edit (add a function, '
-             'rename a symbol, delete a file, move a file); each question is a symbol the '
-             'delta added, removed or moved, labelled from `git grep` and per-language '
-             'definition patterns, never by a timed tool. Scored on the first ten files each '
-             'tool printed. To reproduce it, `cd experiments/deltas && uv run deltas run '
-             '--detach && uv run deltas docs`; per-repository tables are in '
-             '`experiments/deltas/results/summary.md`.', '',
-             '**Freshness and update cost.** *Fresh hit*: an added or moved symbol\'s defining '
-             'file is in the ten. *Stale hit*: the ten hold a file that no longer has the '
-             'symbol, or no longer exists. *Before update* asks the same questions after the '
-             'change and before the tool\'s update; *warned* is how often it said on stderr '
-             'that its index was stale. Search times are warm medians on the updated index and '
-             'on one rebuilt from scratch at the same tree:', '']
-    lines += score.headline(summary) + ['']
-    lines += score.details(summary) + ['']
+    me = {r['tool']: r for r in summary}.get('codecite-search')
+    lines = [NOTE, '']
+    if me and me['post_fresh'][0] is not None:
+        lines += [f"**In short.** After its update, `codecite-search` found "
+                  f"{me['post_fresh'][0]:.0%} of new or moved definitions, returned a stale "
+                  f"file on {me['post_stale'][0] or 0:.0%} of questions, and updated in "
+                  f"{score.ms(me['update_ms'])} ms at the median.", '']
     sad = losses(summary)
     if sad:
         lines += ['**Where codecite loses.**', ''] + [f'- {s}' for s in sad] + ['']
+    lines += ['**Freshness and update cost.** *Fresh hit*: an added or moved symbol\'s defining '
+              'file is in the ten. *Stale hit*: the ten hold a file that no longer has the '
+              'symbol, or no longer exists. *Before update* asks the same questions after the '
+              'change and before the tool\'s update; *warned* is how often it said on stderr '
+              'that its index was stale. Search times are warm medians on the updated index '
+              'and on one rebuilt from scratch at the same tree:', '']
+    lines += score.headline(summary) + ['']
+    lines += score.details(summary) + ['']
     gone = score.not_practical(summary)
     if gone:
         lines += ['**Not practical at this size** (a first index over '
@@ -117,4 +112,17 @@ def section(out, data=None):
     if broken:
         lines += ['**Failed or not run** (not installed, or its index failed):', '']
         lines += broken + ['']
+    lines += ['**Method.**', '',
+              f"- Measured {when} on {machine_line(meta)}, on {len(repos)} repositories "
+              f"({', '.join(repos)}): {nd} deltas, {nq} questions.",
+              '- Versions: ' + '; '.join(v if not v[:1].isdigit() else f'{k} {v}'
+                                         for k, v in sorted(versions.items()) if v) + '.',
+              '- Each delta is a real later commit or an uncommitted edit (add a function, '
+              'rename a symbol, delete a file, move a file).',
+              '- Each question is a symbol the delta added, removed or moved, labelled from '
+              '`git grep` and per-language definition patterns, never by a timed tool.',
+              '- Scored on the first ten files each tool printed.',
+              '- To reproduce it: `cd experiments/deltas && uv run deltas run --detach && uv '
+              'run deltas docs`. Per-repository tables are in '
+              '`experiments/deltas/results/summary.md`.', '']
     return '\n'.join(lines).rstrip() + '\n'

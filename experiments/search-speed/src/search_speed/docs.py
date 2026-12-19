@@ -1,4 +1,4 @@
-"""The performance section of docs/how-it-works.md, generated from results/.
+"""The performance section of docs/comparison.md, generated from results/.
 
 `search-speed docs` writes it between the BEGIN and END markers, so a rerun updates the page
 and nothing on it is copied by hand. Every number is a p50 in ms (or a median in bytes) of

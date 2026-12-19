@@ -105,6 +105,9 @@ def test_section_and_splice(tmp_path):
     assert text.startswith(docs.NOTE)
     assert 'ripgrep 15.1.0; semble 0.9.0.' in text
     assert '3 deltas, 3 questions' in text and score.HEADLINE in text
+    # Verdict first, then the tables, then the method as a list.
+    assert text.index('**In short.**') < text.index(score.HEADLINE) < text.index('**Method.**')
+    assert '- Measured 2026-12-12 on CPU, 4 threads, 8 GB of memory, Linux' in text
     page = f'intro\n{docs.BEGIN}\nSTALE_BLOCK\n{docs.END}\nafter\n'
     new = docs.splice(page, text)
     assert 'STALE_BLOCK' not in new and new.endswith(f'{docs.END}\nafter\n')

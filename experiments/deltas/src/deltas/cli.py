@@ -145,12 +145,12 @@ def score_command(out):
     click.echo(f'wrote {score.write(out)}')
 
 
-@main.command('docs', help='Write the deltas section of docs/how-it-works.md between its '
+@main.command('docs', help='Write the deltas section of docs/comparison.md between its '
               'deltas markers.')
 @OUT
 @click.option('--page', type=click.Path(dir_okay=False, path_type=Path),
-              default=labels.REPO_ROOT / 'docs' / 'how-it-works.md',
-              show_default='docs/how-it-works.md')
+              default=labels.REPO_ROOT / 'docs' / 'comparison.md',
+              show_default='docs/comparison.md')
 @click.option('--check', is_flag=True, help='Write nothing; fail if the page is out of date.')
 def docs_command(out, page, check):
     try:
