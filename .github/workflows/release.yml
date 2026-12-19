@@ -128,7 +128,7 @@ jobs:
         id: syft
         with:
           syft-version: v1.57.0
-      # With the opt-in embeddings feature (docs/reference.md, Embed the
+      # With the opt-in embeddings feature (docs/reference/indexing.md, Embed the
       # chunks): it changes nothing until a corpus sets `retrieval` to
       # `hybrid` or `dense`.
       # Every target builds natively, so candle compiles on each.
