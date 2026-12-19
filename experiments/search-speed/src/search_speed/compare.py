@@ -124,6 +124,11 @@ def measure_state(repo, state, rounds, questions, tree, arms, emit, answers=None
     answers = answers or {}
     skip = {w.rstrip('/') for w in bench.WRITES}
     files = list(bench.tree_files(tree, skip)) if state == 'cold' else []
+    if state == 'cold':
+        # posix_fadvise can't drop a page not yet written back: a binary or
+        # an index written moments ago would stay cached through every cold
+        # call. Write everything back first.
+        os.sync()
     runtimes = {}
     work = bench.pairs(questions, state, list(TOOLS))
     for rnd in range(rounds + 1):

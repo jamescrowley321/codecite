@@ -264,3 +264,17 @@ def test_settle_refuses_a_dirty_tree(monkeypatch, tmp_path):
     monkeypatch.setattr(compare.bench, 'git', lambda *a, cwd: ' M a.rs')
     with pytest.raises(bench.BenchError, match='dirty'):
         compare.settle(tmp_path)
+
+
+def test_cold_calls_start_from_a_synced_disk(monkeypatch, arms):
+    # A page not yet written back can't be evicted, so a binary or index
+    # written moments before would stay cached through "cold" calls.
+    tree, two = arms
+    synced = []
+    monkeypatch.setattr(compare.os, 'sync', lambda: synced.append(True))
+    monkeypatch.setattr(bench, 'run_call', lambda *a, **k: fake_call())
+    compare.measure_state('codecite', 'cold', 1, [q('q1')], tree, two, lambda row: None)
+    assert synced == [True]
+    synced.clear()
+    compare.measure_state('codecite', 'warm', 1, [q('q1')], tree, two, lambda row: None)
+    assert synced == []
