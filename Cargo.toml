@@ -71,3 +71,9 @@ candle-core = "0.11"
 candle-nn = "0.11"
 candle-transformers = "0.11"
 tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"] }
+
+# One codegen unit per crate packs the code a query runs closer together, so
+# a cold start pages in less of the binary (#353). It costs build time, not
+# speed: see experiments/cold-start/README.md.
+[profile.release]
+codegen-units = 1
