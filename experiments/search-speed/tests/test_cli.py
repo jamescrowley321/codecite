@@ -31,6 +31,25 @@ def test_validate_checks_the_binary(tmp_path):
     assert 'cargo build --release' in result.output
 
 
+def test_the_budget_options_reach_prepare_and_measure(monkeypatch, tmp_path):
+    seen = {}
+    monkeypatch.setattr(cli.bench, 'resolve_tools', lambda binary: {})
+    monkeypatch.setattr(cli.bench, 'load_questions', lambda: {})
+    monkeypatch.setattr(cli.bench, 'prepare', lambda *a, **k: seen.update(prepare=k))
+    monkeypatch.setattr(cli.bench, 'measure', lambda *a, **k: seen.update(measure=k))
+    run_dir = ['--run-dir', str(tmp_path / 'r')]
+    result = CliRunner().invoke(cli.main, ['prepare', *run_dir, '--repo', 'codecite',
+                                           '--index-timeout', '7', '--index-memory', '2'])
+    assert result.exit_code == 0, result.output
+    assert seen['prepare']['index_timeout'] == 7
+    assert seen['prepare']['index_memory'] == 2 << 30
+    result = CliRunner().invoke(cli.main, ['measure', *run_dir, '--repo', 'codecite',
+                                           '--quiet-seconds', '0', '--call-timeout', '5',
+                                           '--budget', '9'])
+    assert result.exit_code == 0, result.output
+    assert seen['measure']['call_timeout'] == 5 and seen['measure']['budget'] == 9
+
+
 def test_detach_refuses_pid_0(monkeypatch, tmp_path):
     monkeypatch.setattr(cli, 'detach_process', lambda log: 0)
     result = CliRunner().invoke(cli.main, ['run', '--run-dir', str(tmp_path / 'r'), '--detach'])

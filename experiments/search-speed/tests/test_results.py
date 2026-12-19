@@ -76,6 +76,18 @@ def test_merge_metadata_per_repo(tmp_path):
     assert meta['repos']['codecite']['commit'] == 'b'
 
 
+def test_merge_metadata_keeps_the_skip_reasons_of_states_not_measured_now(tmp_path):
+    path = tmp_path / 'metadata.json'
+    first = dict(rounds={'warm': 2, 'cold': 2}, skipped={
+        'ck': 'index failed', 'semble (warm)': 'stopped at round 1: over its 600 s budget',
+        'semble (cold)': 'stopped at round 0: a call timed out after 60 s'})
+    results.merge_metadata(path, 'fx', first, ['warm', 'cold'])
+    # Cold alone, measured again: its reasons are this run's, warm's stay with warm's rows.
+    results.merge_metadata(path, 'fx', dict(rounds={'cold': 2}, skipped={}), ['cold'])
+    assert json.loads(path.read_text())['repos']['fx']['skipped'] == {
+        'semble (warm)': 'stopped at round 1: over its 600 s budget'}
+
+
 def test_read_calls_reads_only_jsonl(tmp_path):
     results.write_jsonl(tmp_path / 'calls-fx.jsonl', [call('rg-n', 'miss', 'warm', 1.0)])
     (tmp_path / 'calls-fx.jsonl.gz').write_bytes(b'not read')
@@ -232,6 +244,19 @@ def test_merge_metadata_of_a_tool_subset_keeps_the_other_tools(tmp_path):
     results.merge_metadata(path, 'fx', dict(subset, rounds={'warm': 1}, server_peak_rss_kb={}),
                            ['warm'])
     assert json.loads(path.read_text())['repos']['fx']['server_peak_rss_kb']['codecite'] == 100
+
+
+def test_summary_names_the_tools_skipped_or_stopped_early(tmp_path):
+    # semble stopped in the untimed round 0, so it has no timed row: the summary still says so.
+    rows = [call('rg-n', 'miss', 'warm', 1.0),
+            dict(call('semble', 'miss', 'warm', None), round=0, error='timed out after 60 s')]
+    results.write_jsonl(tmp_path / 'calls-fx.jsonl', rows)
+    results.merge_metadata(tmp_path / 'metadata.json', 'fx', dict(rounds={'warm': 1}, skipped={
+        'semble (warm)': 'stopped at round 0: a call timed out after 60 s'}), ['warm'])
+    text = results.write_summary(tmp_path).read_text()
+    assert '| semble |' not in text
+    assert ('Skipped or stopped early:\n\n'
+            '- semble (warm): stopped at round 0: a call timed out after 60 s') in text
 
 
 def test_headline_table_with_failed_hot_calls():
