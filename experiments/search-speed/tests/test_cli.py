@@ -96,3 +96,34 @@ def test_machine_reads_memory_even_without_cpuinfo(monkeypatch):
     monkeypatch.setattr(bench.Path, 'read_text', read_text)
     m = bench.machine()
     assert m['memory_gb'] is not None and m['cpu']
+
+
+def test_compare_passes_its_options_and_prints_the_report(monkeypatch, tmp_path):
+    seen = {}
+    report = tmp_path / 'out' / 'report.md'
+
+    def compare(run, base, head, out, **kwargs):
+        seen.update(run=run, base=base, head=head, out=out, **kwargs)
+        report.parent.mkdir(parents=True)
+        report.write_text('# the report\n')
+        return report
+
+    monkeypatch.setattr(cli.compare, 'compare', compare)
+    for name in ('a', 'b'):
+        (tmp_path / name).write_text('')
+    result = CliRunner().invoke(cli.main, [
+        'compare', '--run-dir', str(tmp_path / 'r'), '--base', str(tmp_path / 'a'),
+        '--head', str(tmp_path / 'b'), '--out', str(tmp_path / 'out'), '--repo', 'keycloak',
+        '--state', 'warm', '--rounds', '3', '--budget', '120'])
+    assert result.exit_code == 0, result.output
+    assert '# the report' in result.output
+    assert seen['repos'] == ['keycloak'] and seen['states'] == ['warm']
+    assert seen['rounds'] == 3 and seen['budget'] == 120
+    assert seen['base'] == tmp_path / 'a' and seen['head'] == tmp_path / 'b'
+
+
+def test_compare_needs_both_binaries(tmp_path):
+    result = CliRunner().invoke(cli.main, ['compare', '--run-dir', str(tmp_path),
+                                           '--base', str(tmp_path / 'nope'),
+                                           '--head', str(tmp_path / 'nope')])
+    assert result.exit_code != 0
