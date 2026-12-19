@@ -35,6 +35,15 @@ stopping at the limit. Everything else is scanned as today.
   sources the check calls unchanged. A changed source is scanned whole from
   stored text, as today.
 
+## Never slower than today
+
+The stored scan starts at once, as today. rg and each local source's change
+check run beside it on their own threads. When both are back, the scan skips,
+from then on, every document of an unchanged source that rg didn't list. A
+grep whose early documents fill the limit finishes before rg does, never waits
+for it, and kills it. So a common term costs what it costs today, and a miss
+costs about the slower of rg and the check.
+
 ## Keeping rg's file set a superset
 
 rg is run with:
@@ -45,8 +54,12 @@ rg is run with:
   count; matches in files the index doesn't hold are dropped by path.
 - `--text`: never skip a file as binary; the index decides.
 - `--no-follow` by default and no `--max-filesize`.
-- `-F` or the pattern, `-i` when asked, and `--crlf` so `$` matches before a
-  `\r\n` as the stored-text scan's line split does.
+- `--encoding=none`: no BOM sniffing or transcoding.
+- `-F` or the pattern, `-i` when asked, and a second pattern, a literal `\r`,
+  so every file holding one is listed and never skipped. Grep drops a `\r`
+  before each line break; rg's `--crlf` was tried and dropped, because it also
+  changes what `.` and a class match on a lone `\r` (the property test found
+  342 misses with it). In a file with no `\r`, rg's lines are grep's.
 - One pattern, passed after `-e`, so a pattern starting with `-` is a pattern.
 
 A pattern rg can't take the same way falls back to the stored scan: one that
@@ -61,15 +74,21 @@ checks that every file the stored scan matches is in rg's list.
 
 ## Which rg
 
-`rg` from `PATH`, or the manifest's top-level `grep_rg` field: a path, or
-`false` to never use it. A missing or failing rg falls back to the stored scan.
-No environment variable.
+`rg` from `PATH`. A missing or failing rg falls back to the stored scan. Nothing
+to configure: the answer is the same either way, only the time changes.
+
+## When rg starts
+
+Only once the scan has run 10 ms without filling its limit, and only on local
+sources of at least 5,000 documents. Measured first without either: rg on every
+call made early-match greps on Keycloak and Kubernetes 1.4× slower (it takes
+every core while a scan that would finish in a few milliseconds runs), and on
+the small repositories cold rg must read an evicted tree from disk for a scan
+that costs a few milliseconds anyway.
 
 ## What changes for callers
 
-Nothing in the output except one field: `--json` and the MCP `grep` tool add
-`engine`, `"rg+stored"` or `"stored"`, so a benchmark can tell which path
-answered. The CLI's text output is unchanged.
+Nothing: the same matches, in the same order, on the CLI and over MCP.
 
 ## Not in scope
 

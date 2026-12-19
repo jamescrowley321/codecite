@@ -758,6 +758,11 @@ with the answer ranks it low.
 file line by line, with a Rust regex, and cites each matching line. Matches
 come in index order, unranked.
 
+On a large local checkout (5,000 files or more) that hasn't changed since
+the index run, a grep still scanning after 10 ms has `rg` list which files
+hold a match, if `rg` is on `PATH`, and skips the rest. The answer is the
+same; a miss on Kubernetes takes about 100 ms instead of 390.
+
 **When it is built.** Never; it reads the text `codecite index` stored.
 
 **Which commands read it.** `grep`.

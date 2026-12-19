@@ -709,6 +709,10 @@ matched against one line at a time, so `^` and `$` are a line's ends.
 case. `--language`, `--path`, `--only` and `--limit` work as they do for
 `search`.
 
+When `rg` is on `PATH`, a grep on a local checkout of 5,000 or more files that
+is unchanged since its index run may use `rg` to skip files with no match. The
+matches are the same either way; only the time changes. Nothing needs setting.
+
 A header says how many matches there are, or `no matches`, with the index
 time when every match shares it, as search's does. Each
 match is then one line, `citation: text` as `rg` prints `path:line:text`: a code or document line cites itself (`repo@sha:path#L12`, `notes@sha256:1a2b3c4d5e6f#L12`), and a

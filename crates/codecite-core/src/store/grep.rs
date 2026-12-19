@@ -2,12 +2,15 @@
 //! string or a regular expression, each cited, in index order.
 
 use std::collections::HashMap;
+use std::path::Path;
+use std::time::{Duration, Instant};
 
 use regex::{Regex, RegexBuilder};
 use rusqlite::{OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use super::prefilter::{self, Prefilter, RgQuery};
 use super::read::{byte_prefix, file_lines};
 use super::search::{MAX_SNIPPET_BYTES, Scope, code_citation, document_citation, spec_citation};
 use super::{Store, stored_role};
@@ -79,6 +82,7 @@ pub struct GrepMatch {
 /// A document row, as `grep` needs it.
 struct DocRow {
     id: i64,
+    source_id: i64,
     path: String,
     dirty: bool,
     source: String,
@@ -113,6 +117,18 @@ impl DocRow {
     }
 }
 
+/// How long grep scans stored text before it starts rg (#462). A grep its
+/// early documents answer finishes well inside this, and rg, which takes
+/// every core, would only slow it down; a grep still scanning after it is
+/// likely a miss or a rare term, which rg answers many times faster.
+const PREFILTER_AFTER: Duration = Duration::from_millis(10);
+
+/// The fewest documents a local source needs before rg prefilters it. Below
+/// this the whole stored scan takes a few milliseconds, and rg, which must
+/// read the checkout (from disk, when it is cold), would cost more than it
+/// saves.
+const PREFILTER_MIN_DOCUMENTS: i64 = 5_000;
+
 /// A spec section's or step's place, as `grep` cites it.
 struct SpecSpan {
     start: u32,
@@ -138,19 +154,51 @@ impl Store {
     /// its maximum age is [`Error::StaleIndex`] unless `query.allow_stale`
     /// is set.
     pub fn grep(&self, query: &GrepQuery<'_>) -> Result<Vec<GrepMatch>> {
+        Ok(self.grep_with(query, prefilter::rg_on_path(), false)?.0)
+    }
+
+    /// [`Store::grep`], with `rg` as the prefilter on unchanged local
+    /// checkouts when given (#462): see [`prefilter`]. rg starts only once
+    /// the scan has run [`PREFILTER_AFTER`] without filling its limit, so a
+    /// grep its early documents answer never pays for it. With `wait`, rg
+    /// starts at once and the scan waits for it before its first document,
+    /// as a test needs to see the filter applied; [`Store::grep`] never
+    /// waits. Also says whether rg's list was applied to any source, and
+    /// whether rg was started at all.
+    fn grep_with(
+        &self,
+        query: &GrepQuery<'_>,
+        rg: Option<&Path>,
+        wait: bool,
+    ) -> Result<(Vec<GrepMatch>, bool, bool)> {
+        let started_at = Instant::now();
         let re = pattern(query)?;
         self.check_fresh(query.allow_stale)?;
         let only_spec = query.only.map(|scope| scope == Scope::Spec);
         let limit = usize::try_from(query.limit).unwrap_or(usize::MAX);
         let mut matches = Vec::new();
         if limit == 0 {
-            return Ok(matches);
+            return Ok((matches, false, false));
+        }
+        // rg is left to start until the scan has run long enough to need it.
+        let mut rg_to_start = rg.filter(|_| only_spec != Some(true));
+        let mut started = false;
+        let mut pending = None;
+        let mut filter: Option<Prefilter> = None;
+        if wait && let Some(rg) = rg_to_start.take() {
+            // Waiting is for tests, on checkouts of a handful of files.
+            pending = self.start_prefilter(rg, query, 0)?;
+            started = pending.is_some();
+            #[cfg(test)]
+            {
+                filter = pending.as_ref().and_then(prefilter::Pending::wait);
+            }
         }
         // Without the text, which a sort would otherwise copy for every
         // file before the first one is scanned.
         let mut docs = self.conn.prepare_cached(
             "SELECT d.id, d.path, d.dirty, s.name, s.kind, s.revision,
-               s.indexed_at, t.document_id IS NOT NULL, d.role
+               s.indexed_at, t.document_id IS NOT NULL, d.role, s.id
              FROM document d JOIN source s ON s.id = d.source_id
              LEFT JOIN document_text t ON t.document_id = d.id
              WHERE s.is_current
@@ -171,7 +219,24 @@ impl Store {
                 indexed_at: row.get(6)?,
                 has_text: row.get(7)?,
                 role: stored_role(row, 8)?,
+                source_id: row.get(9)?,
             };
+            if let Some(rg) = rg_to_start
+                && started_at.elapsed() >= PREFILTER_AFTER
+            {
+                rg_to_start = None;
+                pending = self.start_prefilter(rg, query, PREFILTER_MIN_DOCUMENTS)?;
+                started = pending.is_some();
+            }
+            if filter.is_none() {
+                filter = pending.as_ref().and_then(prefilter::Pending::try_take);
+            }
+            if filter
+                .as_ref()
+                .is_some_and(|f| f.skips(doc.source_id, &doc.path))
+            {
+                continue;
+            }
             if doc.is_fetched() && !doc.has_text {
                 self.grep_spec(&doc, &re, limit, &mut matches)?;
             } else {
@@ -181,7 +246,79 @@ impl Store {
                 break;
             }
         }
-        Ok(matches)
+        // Dropping `pending` here kills an rg still running.
+        drop(pending);
+        Ok((matches, filter.is_some_and(|f| f.covers_any()), started))
+    }
+
+    /// rg on every unchanged local source of at least `min_documents`, as
+    /// [`prefilter::start`] runs it.
+    fn start_prefilter(
+        &self,
+        rg: &Path,
+        query: &GrepQuery<'_>,
+        min_documents: i64,
+    ) -> Result<Option<prefilter::Pending>> {
+        let sources = self.prefilter_sources(min_documents)?;
+        Ok(prefilter::start(
+            rg,
+            &RgQuery {
+                pattern: query.pattern,
+                fixed: query.fixed,
+                ignore_case: query.ignore_case,
+            },
+            &self.path,
+            sources,
+        ))
+    }
+
+    /// Every current local source with a freshness record and at least
+    /// `min_documents` documents, as the prefilter checks it. A file from
+    /// before the records has none.
+    fn prefilter_sources(&self, min_documents: i64) -> Result<Vec<prefilter::LocalSource>> {
+        let has_records: bool = self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master
+                            WHERE type = 'table' AND name = 'source_freshness')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !has_records {
+            return Ok(Vec::new());
+        }
+        // The ids first, from the (source_id, path) index alone, stopping
+        // at the `min_documents`th document: most corpora hold no source
+        // that large, and then no freshness record is read at all.
+        let ids: Vec<i64> = self
+            .conn
+            .prepare_cached(
+                "SELECT s.id FROM source s
+                 WHERE s.kind = 'local' AND s.is_current
+                   AND EXISTS (SELECT 1 FROM source_freshness f WHERE f.source_id = s.id)
+                   AND EXISTS (SELECT 1 FROM document d WHERE d.source_id = s.id
+                               LIMIT 1 OFFSET ?1)",
+            )?
+            .query_map([(min_documents - 1).max(0)], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT s.id, s.url, f.head, f.files, f.dirs, f.untracked, f.git_state
+             FROM source s JOIN source_freshness f ON f.source_id = s.id
+             WHERE s.id = ?1",
+        )?;
+        let mut sources = Vec::with_capacity(ids.len());
+        for id in ids {
+            sources.push(stmt.query_row([id], |row| {
+                Ok(prefilter::LocalSource {
+                    id: row.get(0)?,
+                    root: row.get::<_, String>(1)?.into(),
+                    head: row.get(2)?,
+                    files: row.get(3)?,
+                    dirs: row.get(4)?,
+                    untracked: row.get(5)?,
+                    git_state: row.get(6)?,
+                })
+            })?);
+        }
+        Ok(sources)
     }
 
     /// Adds the matching lines of a code file, or of a generic fetched
@@ -890,5 +1027,171 @@ mod tests {
                 [format!("-{days} days")],
             )
             .unwrap();
+    }
+
+    /// A corpus whose one local source is `repo`'s checkout, with each
+    /// file's stored text the file's own and the freshness record an index
+    /// run would take.
+    fn checkout_corpus(repo: &crate::freshness::tests::Repo) -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.db");
+        let mut store = Store::open_read_write(&path).unwrap();
+        let root = repo.root().to_str().unwrap().to_owned();
+        let app = store
+            .upsert_source(&SourceRecord {
+                url: &root,
+                ..source("app", "local", HEAD, true)
+            })
+            .unwrap();
+        let snapshot = crate::freshness::Snapshot::take(repo.root()).unwrap();
+        for file in &snapshot.files {
+            let text = std::fs::read_to_string(repo.root().join(&file.path)).unwrap();
+            store
+                .write_document(app, &code(&file.path, "rust", false, &text))
+                .unwrap();
+        }
+        store.set_freshness(app, Some(&snapshot)).unwrap();
+        store.set_indexed_at(30).unwrap();
+        drop(store);
+        (dir, Store::open_read_only(&path).unwrap())
+    }
+
+    fn checkout() -> crate::freshness::tests::Repo {
+        let repo = crate::freshness::tests::Repo::new();
+        repo.write("src/token.rs", "fn issue_token() {}\nfn revoke() {}\n");
+        repo.write("src/session.rs", "// sessions\nfn refresh_session() {}\n");
+        repo.write(
+            "web/check.ts",
+            "export function check() {\r\n  return x;\r\n}\r\n",
+        );
+        repo.write("docs/notes.md", "Tokens are issued once.\n");
+        repo.commit();
+        repo
+    }
+
+    #[test]
+    fn rg_prefilters_an_unchanged_checkout_with_the_same_matches() {
+        let Some(rg) = prefilter::tests::rg() else {
+            return;
+        };
+        let repo = checkout();
+        let (_dir, store) = checkout_corpus(&repo);
+        let shapes = [
+            query("fn "),
+            query("no_such_thing_anywhere"),
+            query("x;$"),
+            query(r"^fn \w+_session"),
+            GrepQuery {
+                fixed: true,
+                ..query("issue_token()")
+            },
+            GrepQuery {
+                ignore_case: true,
+                ..query("TOKENS")
+            },
+            GrepQuery {
+                path: Some("src/*"),
+                ..query("fn")
+            },
+            GrepQuery {
+                limit: 1,
+                ..query("fn")
+            },
+        ];
+        for q in &shapes {
+            let (plain, used, _) = store.grep_with(q, None, false).unwrap();
+            assert!(!used);
+            let (filtered, used, _) = store.grep_with(q, Some(rg), true).unwrap();
+            assert!(used, "rg was not applied to {:?}", q.pattern);
+            assert_eq!(filtered, plain, "{:?}", q.pattern);
+        }
+        // The CRLF file holds a \r, so rg lists it and `$` still matches.
+        let (found, _, _) = store.grep_with(&query("x;$"), Some(rg), true).unwrap();
+        assert_eq!(found.len(), 1);
+    }
+
+    #[test]
+    fn a_changed_checkout_is_scanned_whole() {
+        let Some(rg) = prefilter::tests::rg() else {
+            return;
+        };
+        let repo = checkout();
+        let (_dir, store) = checkout_corpus(&repo);
+        // The checkout no longer holds the line; the stored text, which grep
+        // answers from, still does.
+        repo.write("src/token.rs", "fn renamed() {}\n");
+        repo.touch("src/token.rs");
+        let (found, used, _) = store
+            .grep_with(&query("issue_token"), Some(rg), true)
+            .unwrap();
+        assert!(!used);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].citation.ends_with("src/token.rs#L1"));
+    }
+
+    #[test]
+    fn a_missing_rg_falls_back_to_the_stored_scan() {
+        let repo = checkout();
+        let (_dir, store) = checkout_corpus(&repo);
+        let missing = Path::new("/nonexistent/rg");
+        let (found, used, _) = store
+            .grep_with(&query("refresh_session"), Some(missing), true)
+            .unwrap();
+        assert!(!used);
+        assert_eq!(found.len(), 1);
+    }
+
+    #[test]
+    fn a_whole_file_pattern_is_scanned_without_rg() {
+        let Some(rg) = prefilter::tests::rg() else {
+            return;
+        };
+        let repo = checkout();
+        let (_dir, store) = checkout_corpus(&repo);
+        // `\A` is the line's start to grep and the file's to rg.
+        let (found, used, _) = store
+            .grep_with(&query(r"\Afn issue"), Some(rg), true)
+            .unwrap();
+        assert!(!used);
+        assert_eq!(found.len(), 1);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_grep_that_fills_its_limit_early_never_starts_rg() {
+        use std::os::unix::fs::PermissionsExt;
+        let repo = checkout();
+        let (dir, store) = checkout_corpus(&repo);
+        // A stand-in rg that leaves a mark when it runs.
+        let mark = dir.path().join("rg-ran");
+        let fake = dir.path().join("rg");
+        std::fs::write(&fake, format!("#!/bin/sh\ntouch '{}'\n", mark.display())).unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (found, used, started) = store
+            .grep_with(
+                &GrepQuery {
+                    limit: 1,
+                    ..query("fn")
+                },
+                Some(&fake),
+                false,
+            )
+            .unwrap();
+        assert_eq!(found.len(), 1);
+        assert!(!used);
+        assert!(
+            !started,
+            "rg started for a grep its first document answered"
+        );
+        assert!(!mark.exists());
+    }
+
+    #[test]
+    fn only_sources_of_some_size_are_prefiltered() {
+        let repo = checkout();
+        let (_dir, store) = checkout_corpus(&repo);
+        // The checkout holds 7 files.
+        assert_eq!(store.prefilter_sources(7).unwrap().len(), 1);
+        assert!(store.prefilter_sources(8).unwrap().is_empty());
     }
 }
