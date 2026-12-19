@@ -156,6 +156,56 @@ agent that shells out pays it on every call.
   repository, the share right per class, the index cost, and a per-class p50
   table for each large one.
 
+## Quick tier: did a change make codecite faster or slower? (#460)
+
+`run` answers "what does a lookup cost with each tool" and takes hours: every
+tool, Linux, three states, a quiet machine. To check one change, compare two
+codecite binaries instead:
+
+```sh
+git worktree add ../base origin/main && (cd ../base && cargo build --release --locked -p codecite)
+cargo build --release --locked -p codecite
+cd experiments/search-speed
+uv run search-speed compare --base ../../../base/target/release/codecite \
+  --head ../../target/release/codecite
+```
+
+- **Interleaved, so the machine can be in use.** Every call runs once with
+  each binary, back to back, in an order that is drawn per call and flips
+  every round, so each binary goes first equally often. A load swing lands on
+  both arms of a pair, and the change is the median of the pairs' head/base
+  ratios. There is no wait for a quiet machine; the report gives the load at
+  the start and the end.
+- **codecite's tools only.** `codecite search`, `grep` and `def`. rg and git
+  grep don't change between two codecite binaries, so they aren't re-timed.
+- **Each binary has its own index**, built from scratch by that binary into
+  `RUN_DIR/compare/<base|head>/`, so a change to indexing or the schema is
+  measured too.
+- **The tree settles before indexing.** codecite's freshness check hashes, on
+  every query, each file modified within 2 s of the index run, as git does for
+  racily clean entries. A tree indexed straight after its checkout would pay
+  that on every call, which no real checkout does, and an arm indexed a few
+  seconds later wouldn't, so one arm would look several times faster than the
+  other. `compare` refreshes git's index, waits until nothing in the tree is
+  that recent, and only then indexes both arms.
+- **What runs by default.** Warm on the five small history repositories,
+  Keycloak and Kubernetes; cold on the five small ones only. Five timed rounds
+  after an untimed one. Linux, and cold on a large repository, stay in `run`
+  (`--repo` and `--state` pick others: a large repository named with
+  `--repo` runs cold too).
+- **Bounded.** `--budget` (default 900 s) stops the comparison between two
+  (repository, state) steps once it has gone over, and the report names what
+  wasn't measured. `--call-timeout` kills a stuck call and records it as
+  failed.
+- **What it reports.** For the small repositories pooled and each large one,
+  per state and tool: both p50s over matched pairs, the change, how many pairs
+  got faster and slower, and a two-sided sign test. A line is **faster** or
+  **slower** when p < 0.01 and the change is at least 2%, else the same. Every
+  question whose share of right answers differs between the arms is listed,
+  and so is every failed call. `report.md`, `calls.jsonl` and `metadata.json`
+  go to `RUN_DIR/compare/results/<time>/` (`--out` picks another), and the
+  report is printed.
+
 ## Rerun
 
 ```sh
