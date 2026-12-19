@@ -194,11 +194,41 @@ def remove_index(ctx, adapter):
             path.unlink()
 
 
+# codecite's freshness check hashes, on every query, each file modified within 2 s of its
+# index run's snapshot (`RACY_NS`, crates/codecite-core/src/freshness.rs). A tree indexed
+# straight after its checkout pays that on every timed call, which no real checkout does
+# (Keycloak: about 130 ms a call instead of 20), so codecite indexes only once the tree's
+# newest mtime is this far behind (#461).
+RACY_SECONDS = 2.5
+
+
+def settle(tree):
+    """Make `tree` look like a checkout that has sat a while: git's index refreshed, so no
+    later refresh moves the stat codecite records (which would send every check to git's full
+    listing), and nothing outside `.git` modified within RACY_SECONDS of now."""
+    tree = Path(tree)
+    subprocess.run(['git', 'status', '--porcelain'], cwd=tree, capture_output=True)
+    newest = 0.0
+    for root, dirs, files in os.walk(tree):
+        if Path(root) == tree:
+            dirs[:] = [d for d in dirs if d != '.git']
+        for name in [*files, *dirs, '.']:
+            try:
+                newest = max(newest, os.lstat(Path(root) / name).st_mtime)
+            except FileNotFoundError:
+                continue
+    wait = newest + RACY_SECONDS - time.time()
+    if wait > 0:
+        log(f'{tree.name}: waiting {wait:.1f} s for the tree to settle')
+        time.sleep(wait)
+
+
 def index_repo(ctx, names, out, timeout=INDEX_TIMEOUT, fresh=True, memory=None):
     """Build each tool's index (from scratch when `fresh`); returns {tool: None or why it can't
     run}. Wall time, CPU time, peak RSS and the index's size on disk go to out/index.json.
     codecite indexes last, after every other tool has written into the tree, so its freshness
-    check sees the tree as it stays. With `memory`, each build step runs in its own systemd
+    check sees the tree as it stays, and only once the tree has settled (`settle`). With
+    `memory`, each build step runs in its own systemd
     scope holding at most that many bytes (`capped`), and one killed there counts as failed;
     where no user scope starts the builds run without the limit. Either way index.json's
     `memory_limit` says what held each build: the bytes, or null."""
@@ -217,6 +247,8 @@ def index_repo(ctx, names, out, timeout=INDEX_TIMEOUT, fresh=True, memory=None):
             continue
         if not steps:
             continue
+        if name.startswith('codecite'):
+            settle(ctx.tree)
         log(f'{ctx.corpus}: index {name}')
         cost = dict(seconds=0.0, cpu_seconds=0.0, peak_rss_kb=0)
         try:

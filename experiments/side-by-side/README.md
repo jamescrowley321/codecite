@@ -177,7 +177,13 @@ objects of `~/.cache/codecite/history/<repo>` or `~/repos/<repo>`, else
 cloned), codecite's data home, CodeGraph's HOME and zoekt's shards. Tools
 that index into the tree (CodeGraph, Codanna) have their directories
 added to the tree's `.git/info/exclude`, and codecite indexes last, so no
-tool searches another's index.
+tool searches another's index. Before codecite indexes, `index_repo` settles
+the tree (`settle`, #461): it refreshes git's index and waits until nothing in
+the tree was modified in the last 2.5 s. codecite's freshness check hashes, on
+every query, each file modified within 2 s of its index run, so a tree indexed
+straight after its checkout paid that on every timed call, which no real
+checkout does: on Keycloak, about 130 ms a warm call instead of 20. Results
+measured before 2026-12-19 overstate codecite's warm and hot latency by that.
 
 `tools.py` holds only the adapters (command line, environment, index steps,
 output parser), so other harnesses can import it: #427 (search-speed) and #423

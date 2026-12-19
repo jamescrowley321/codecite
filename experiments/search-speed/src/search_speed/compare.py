@@ -20,6 +20,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from side_by_side import run as side_run
 from side_by_side import tools
 
 from search_speed import adapters, bench, results
@@ -35,11 +36,6 @@ DEFAULT_STATES = ('warm', 'cold')
 STATES = ('warm', 'cold')
 # A line is called faster or slower when the sign test over its pairs is below this and the
 # median change is at least MIN_CHANGE; otherwise it is the same.
-# codecite's freshness check hashes, on every query, each file whose mtime was within 2 s of
-# the index run's snapshot (`RACY_NS` in crates/codecite-core/src/freshness.rs). A tree
-# indexed straight after its checkout pays that on every call, and a real checkout doesn't:
-# so no index is built until the tree's newest mtime is this far behind.
-RACY_SECONDS = 2.5
 ALPHA = 0.01
 MIN_CHANGE = 0.02
 
@@ -308,25 +304,13 @@ def write(out, rows, meta):
 # --- preparing ------------------------------------------------------------------------------
 
 def settle(tree):
-    """Make the tree look like a checkout that has sat a while: git's index refreshed (a
-    later refresh would move its stat, and send codecite's check to git's full listing), and
-    no file or directory modified within RACY_SECONDS of now. A dirty tree is refused."""
+    """Refuse a dirty tree, then settle it as the full run does before codecite indexes
+    (side-by-side's `settle`, #461): git's index refreshed and nothing in the tree modified
+    within RACY_SECONDS."""
     tree = Path(tree)
     if bench.git('status', '--porcelain', cwd=tree):
         raise bench.BenchError(f'{tree} is dirty')
-    newest = 0.0
-    for root, dirs, files in os.walk(tree):
-        if Path(root) == tree:
-            dirs[:] = [d for d in dirs if d != '.git']
-        for name in [*files, *dirs, '.']:
-            try:
-                newest = max(newest, os.lstat(Path(root) / name).st_mtime)
-            except FileNotFoundError:
-                continue
-    wait = newest + RACY_SECONDS - time.time()
-    if wait > 0:
-        bench.log(f'{tree.name}: waiting {wait:.1f} s for the tree to settle')
-        time.sleep(wait)
+    side_run.settle(tree)
 
 
 def index(arm, repo, tree):

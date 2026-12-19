@@ -1,7 +1,6 @@
 """The quick tier: two codecite binaries interleaved call by call (#460)."""
 
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -234,30 +233,13 @@ def test_write_keeps_calls_metadata_and_report(tmp_path):
     assert 'base' in Path(tmp_path, 'report.md').read_text()
 
 
-def test_settle_refreshes_git_and_waits_out_the_racy_window(monkeypatch, tmp_path):
-    ran, slept = [], []
-    monkeypatch.setattr(compare.bench, 'git', lambda *a, cwd: ran.append(a) or '')
-    monkeypatch.setattr(compare.time, 'time', lambda: 100.5)
-    monkeypatch.setattr(compare.time, 'sleep', slept.append)
-    (tmp_path / 'f').write_text('')
-    os.utime(tmp_path / 'f', (99.5, 99.5))
-    os.utime(tmp_path, (50.0, 50.0))
-    compare.settle(tmp_path)
-    assert ('status', '--porcelain') in ran
-    # The newest mtime is 99.5 s; nothing may be within RACY_SECONDS of the snapshot.
-    assert slept == [pytest.approx(99.5 + compare.RACY_SECONDS - 100.5)]
-
-
-def test_settle_does_not_wait_when_the_tree_is_old(monkeypatch, tmp_path):
+def test_settle_checks_the_tree_is_clean_then_settles_it_as_the_full_run_does(
+        monkeypatch, tmp_path):
+    settled = []
     monkeypatch.setattr(compare.bench, 'git', lambda *a, cwd: '')
-    monkeypatch.setattr(compare.time, 'time', lambda: 1000.0)
-    slept = []
-    monkeypatch.setattr(compare.time, 'sleep', slept.append)
-    (tmp_path / 'f').write_text('')
-    os.utime(tmp_path / 'f', (10.0, 10.0))
-    os.utime(tmp_path, (10.0, 10.0))
+    monkeypatch.setattr(compare.side_run, 'settle', settled.append)
     compare.settle(tmp_path)
-    assert slept == []
+    assert settled == [tmp_path]
 
 
 def test_settle_refuses_a_dirty_tree(monkeypatch, tmp_path):

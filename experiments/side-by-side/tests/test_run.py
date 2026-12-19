@@ -1,7 +1,10 @@
 """Runner pieces that need no tools: the memory cap, the timed sample, merged calls."""
 
 import json
+import os
 from pathlib import Path
+
+import pytest
 
 from side_by_side import run, tools
 from side_by_side.questions import Question
@@ -166,6 +169,7 @@ def test_index_repo_records_a_failed_removal_and_goes_on(tmp_path, monkeypatch):
 
 
 def test_index_repo_builds_a_shared_index_its_base_was_not_asked_for(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, 'settle', lambda tree: None)
     built = []
     monkeypatch.setattr(run, 'measured', lambda step, *a, **k: built.append(step) or
                         run.Measured(0, b'', b'', 1.0, 1.0, 1, False))
@@ -296,3 +300,44 @@ def test_a_partial_run_updates_only_its_own_programs_versions(tmp_path, monkeypa
     run.record_versions(tmp_path, {'rg': '/bin/rg', 'codanna': '/bin/codanna'}, ['rg-l'])
     got = json.loads((tmp_path / 'versions.json').read_text())['versions']
     assert got == {'codanna': 'codanna 0.18.0', 'rg': 'rg new'}
+
+
+def test_index_repo_settles_the_tree_right_before_codecite_indexes(tmp_path, monkeypatch):
+    # codecite hashes, on every query, each file modified within 2 s of its
+    # index run: a tree indexed straight after checkout pays that on every
+    # timed call, which no real checkout does.
+    events = []
+    monkeypatch.setattr(run, 'settle', lambda tree: events.append('settle'))
+    monkeypatch.setattr(run, 'measured', lambda step, *a, **k: events.append(step[0]) or
+                        run.Measured(0, b'', b'', 1.0, 1.0, 1, False))
+    ctx = tools.Context(tree=tmp_path, corpus='r', run=tmp_path / 'run',
+                        programs=dict(codecite='/bin/codecite', codegraph='/bin/codegraph'))
+    run.index_repo(ctx, ['codecite-search', 'codegraph-query'], tmp_path, fresh=False)
+    assert events == ['/bin/codegraph', 'settle', '/bin/codecite']
+
+
+def test_settle_refreshes_git_and_waits_out_the_racy_window(tmp_path, monkeypatch):
+    ran, slept = [], []
+    monkeypatch.setattr(run.subprocess, 'run', lambda cmd, **k: ran.append(cmd))
+    monkeypatch.setattr(run.time, 'time', lambda: 100.5)
+    monkeypatch.setattr(run.time, 'sleep', slept.append)
+    (tmp_path / 'f').write_text('')
+    os.utime(tmp_path / 'f', (99.5, 99.5))
+    os.utime(tmp_path, (50.0, 50.0))
+    run.settle(tmp_path)
+    assert ran == [['git', 'status', '--porcelain']]
+    assert slept == [pytest.approx(99.5 + run.RACY_SECONDS - 100.5)]
+
+
+def test_settle_does_not_wait_for_an_old_tree_or_look_inside_git(tmp_path, monkeypatch):
+    monkeypatch.setattr(run.subprocess, 'run', lambda cmd, **k: None)
+    monkeypatch.setattr(run.time, 'time', lambda: 1000.0)
+    slept = []
+    monkeypatch.setattr(run.time, 'sleep', slept.append)
+    (tmp_path / '.git').mkdir()
+    (tmp_path / '.git' / 'index').write_text('')  # just written, and ignored
+    (tmp_path / 'f').write_text('')
+    os.utime(tmp_path / 'f', (10.0, 10.0))
+    os.utime(tmp_path, (10.0, 10.0))
+    run.settle(tmp_path)
+    assert slept == []
