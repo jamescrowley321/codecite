@@ -1,18 +1,19 @@
 """search-speed: time codecite and the code-search tools an agent might reach for instead, and
 check each call for the labelled answer (#335, #427).
 
-    uv run search-speed prepare | label | validate | measure | summarize | run
+    uv run search-speed prepare | label | validate | measure | summarize | run | compare
 """
 
 import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import click
 
-from search_speed import bench, docs, labels, mcp, results
+from search_speed import bench, compare, docs, labels, mcp, results
 
 RUN_DIR = click.option(
     '--run-dir', type=click.Path(file_okay=False, path_type=Path, resolve_path=True),
@@ -210,6 +211,48 @@ def docs_command(out, page, check):
         return
     page.write_text(new)
     click.echo(f'wrote {page}')
+
+
+EXISTING_BINARY = dict(type=click.Path(exists=True, dir_okay=False, path_type=Path,
+                                       resolve_path=True), required=True)
+
+
+@main.command('compare', help='The quick tier: time two codecite binaries interleaved, call '
+              'by call, on codecite\'s own tools, and report what got faster, slower or '
+              'changed its answer. Needs no quiet machine.')
+@RUN_DIR
+@click.option('--base', **EXISTING_BINARY, help='The binary to compare against.')
+@click.option('--head', **EXISTING_BINARY, help='The binary under test.')
+@click.option('--out', type=click.Path(file_okay=False, path_type=Path, resolve_path=True),
+              help='Where calls, metadata and report.md go [default: RUN_DIR/compare/'
+                   'results/<time>].')
+@click.option('--repo', 'repos', multiple=True, type=click.Choice(bench.REPOS),
+              help='A repository to run (repeatable). Default: the five small ones, Keycloak '
+                   'and Kubernetes, cold on the small ones only.')
+@click.option('--state', 'states', multiple=True, type=click.Choice(compare.STATES),
+              help='A state to measure (repeatable; default warm and cold).')
+@click.option('--rounds', default=5, show_default=True, type=click.IntRange(min=1),
+              help='Timed warm rounds.')
+@click.option('--cold-rounds', default=5, show_default=True, type=click.IntRange(min=1),
+              help='Timed cold rounds.')
+@click.option('--budget', default=900, show_default=True, type=click.IntRange(min=1),
+              help='Seconds the whole comparison may take; what is left when it runs out is '
+                   'named in the report, not measured.')
+@click.option('--call-timeout', type=click.IntRange(min=1), default=60, show_default=True,
+              help='Kill a call after this many seconds; it is recorded as failed.')
+def compare_command(run_dir, base, head, out, repos, states, rounds, cold_rounds, budget,
+                    call_timeout):
+    out = out or run_dir / 'compare' / 'results' / time.strftime('%Y%m%d-%H%M%S')
+    try:
+        bench.own_run_dir(run_dir)
+        path = compare.compare(run_dir, base, head, out, repos=list(repos) or None,
+                               states=list(states) or None, rounds=rounds,
+                               cold_rounds=cold_rounds, budget=budget,
+                               call_timeout=call_timeout)
+    except FAILURES as error:
+        fail(error)
+    click.echo(path.read_text())
+    click.echo(f'wrote {path.parent}')
 
 
 def detach_process(log_path):
