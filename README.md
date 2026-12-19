@@ -59,8 +59,8 @@ questions, each tool through its own CLI, on 10 repositories:
 | CodeGraph (`query`) | 0.34 | 0.94 | 0.36 | 157 ms | 613 ms |
 | `rg -l` (agent's keywords) | 0.28 | 0.74 | 0.15 | 8.2 ms | 91 ms |
 
-**Where it loses:** Semble finds more on plain-English questions, at about
-80 times the time per call. `rg` is faster on small repositories and for a
+**Where it loses:** Semble finds more on plain-English questions, though it
+is far slower per call. `rg` is faster on small repositories and for a
 literal string you already know. [Full comparison, losses and transcripts →](docs/how-it-works.md#how-it-compares-with-other-tools)
 
 ## Install
