@@ -12,6 +12,7 @@ const GITHUB = 'https://github.com/jamescrowley321/codecite';
 // Each published file's URL under /docs, by its path in the repository.
 const DOC_SLUGS: Record<string, string> = {
   'README.md': '/',
+  'docs/why.md': '/why',
   'docs/usage.md': '/usage',
   'docs/how-it-works.md': '/how-it-works',
   'docs/reference.md': '/reference',
@@ -45,7 +46,7 @@ const config: Config = {
     },
     // The docs live under /docs, and the landing page at /. The published
     // files carry no front matter for the site, so their URLs are set here:
-    // /docs, /docs/usage, /docs/how-it-works, /docs/reference, /docs/specs,
+    // /docs, /docs/why, /docs/usage, /docs/how-it-works, /docs/reference, /docs/specs,
     // /docs/roadmap, /docs/design and /docs/evals.
     parseFrontMatter: async (params) => {
       const result = await params.defaultParseFrontMatter(params);
@@ -110,6 +111,7 @@ const config: Config = {
           path: '..',
           include: [
             'README.md',
+            'docs/why.md',
             'docs/usage.md',
             'docs/how-it-works.md',
             'docs/reference.md',

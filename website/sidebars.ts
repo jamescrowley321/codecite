@@ -6,8 +6,9 @@ import type {SidebarsConfig} from '@docusaurus/plugin-content-docs';
 const sidebars: SidebarsConfig = {
   docs: [
     {type: 'doc', id: 'README', label: 'Overview'},
-    {type: 'doc', id: 'docs/usage', label: 'Using codecite'},
+    {type: 'doc', id: 'docs/why', label: 'The problem'},
     {type: 'doc', id: 'docs/how-it-works', label: 'How it works'},
+    {type: 'doc', id: 'docs/usage', label: 'Using codecite'},
     {type: 'doc', id: 'docs/reference', label: 'Reference'},
     {type: 'doc', id: 'docs/specs', label: 'Specs'},
     {type: 'doc', id: 'docs/roadmap', label: 'Roadmap'},
