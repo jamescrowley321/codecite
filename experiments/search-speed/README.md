@@ -178,10 +178,16 @@ uv run search-speed compare --base ../../../base/target/release/codecite \
   the start and the end.
 - **codecite's tools only.** `codecite search`, `grep` and `def`. rg and git
   grep don't change between two codecite binaries, so they aren't re-timed.
-- **Each binary has its own index**, built by that binary into
+- **Each binary has its own index**, built from scratch by that binary into
   `RUN_DIR/compare/<base|head>/`, so a change to indexing or the schema is
-  measured too. An index is reused while the same binary at the same commit
-  built it.
+  measured too.
+- **The tree settles before indexing.** codecite's freshness check hashes, on
+  every query, each file modified within 2 s of the index run, as git does for
+  racily clean entries. A tree indexed straight after its checkout would pay
+  that on every call, which no real checkout does, and an arm indexed a few
+  seconds later wouldn't, so one arm would look several times faster than the
+  other. `compare` refreshes git's index, waits until nothing in the tree is
+  that recent, and only then indexes both arms.
 - **What runs by default.** Warm on the five small history repositories,
   Keycloak and Kubernetes; cold on the five small ones only. Five timed rounds
   after an untimed one. Linux, and cold on a large repository, stay in `run`
