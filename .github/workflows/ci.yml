@@ -102,6 +102,10 @@ jobs:
           rustup toolchain install
           rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # grep's rg prefilter tests, the superset property test among them,
+      # skip without rg on PATH.
+      - name: Install ripgrep
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
       - run: cargo test --workspace --locked
       # Again with the embeddings feature: its tests (the model never
       # downloaded by assist or the hooks, quiet and BM25 on a model that
