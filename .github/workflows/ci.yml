@@ -206,7 +206,7 @@ jobs:
         run: uv run --locked python -m codecite_evals.spec_questions
         working-directory: evals
       # The history benchmark: codecite against git grep and the popular-files
-      # floor on each mined repository (evals/README.md). A loss on any
+      # floor on each mined repository (evals/benchmarks.md). A loss on any
       # repository is a finding.
       - name: Install ripgrep
         run: sudo apt-get update && sudo apt-get install -y ripgrep
@@ -301,7 +301,7 @@ jobs:
           target/release/codecite-bench --compare "$RUNNER_TEMP/history-baseline" evals/history/results |
             tee -a "$GITHUB_STEP_SUMMARY"
       # This run's reports, to commit as the new baseline when a PR means to
-      # move the numbers (evals/README.md, The bench gate).
+      # move the numbers (evals/benchmarks.md, The bench gate).
       - name: Keep this run's history reports
         if: ${{ !cancelled() && steps.history.outcome == 'success' }}
         run: cp evals/history/results/*.json evals/history/results/*.txt evals/history/results/scorecard.md "$RUNNER_TEMP/bench/"

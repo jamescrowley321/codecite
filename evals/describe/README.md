@@ -197,7 +197,7 @@ scorecard's embedding time there is not a full index's.
 The scorecard's `## Comparators` table sets codecite's BM25 and hybrid arms
 beside plain BM25 over whole files, scored with every run from the history
 clones, and the zoekt and Semble reports committed in `comparators/`, run by
-hand (`evals/README.md`, Comparators). None of them decides anything.
+hand (`evals/benchmarks.md`, Comparators). None of them decides anything.
 
 ## The benchmark
 

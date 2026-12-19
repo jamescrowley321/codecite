@@ -1,6 +1,6 @@
 name: Evals
 
-# The A/B agent eval (evals/README.md). The quick tier, the gate run, runs
+# The A/B agent eval (evals/agent-eval.md). The quick tier, the gate run, runs
 # when a PR gets the `eval` label, once: pushes don't rerun it, so take the label off and
 # put it back, or dispatch, to run it again. It runs one job per task in the
 # eval job's matrix and posts their scorecards as one PR comment, updated in
@@ -14,7 +14,7 @@ name: Evals
 # variable, default 6) start in any 24 hours; the budget job refuses the rest,
 # and a dispatch can pass ignore_daily_cap to run anyway. A dispatch with `arms: baseline`
 # calibrates its task: the quick panel on the baseline arm alone, reported with
-# no verdict (evals/README.md). A task with a size dial (house-rules) takes
+# no verdict (evals/agent-eval.md). A task with a size dial (house-rules) takes
 # `corpus`, its corpus size: s, m or l, empty for its default. Advisory, like
 # `bench`: never a required check.
 on:
