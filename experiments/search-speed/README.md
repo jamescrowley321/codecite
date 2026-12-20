@@ -72,6 +72,9 @@ agent that shells out pays it on every call.
   with side-by-side's `index_repo` and records its wall and CPU seconds, peak
   RSS and size on disk in `results/index.json`. A codecite index that fails
   stops the run; another tool's is recorded there and its calls are skipped.
+  codecite's index is built only once the tree has settled (side-by-side's
+  `settle`, #461), so its calls don't re-hash files the checkout just wrote;
+  results from before 2026-12-19 overstate codecite's latency by that.
 - **Work trees.** Each repository is a private detached clone at its pin
   under the run directory, indexed by codecite (as a `local` source, into the
   run's own `XDG_DATA_HOME`) and by `codegraph init`.
@@ -187,7 +190,8 @@ uv run search-speed compare --base ../../../base/target/release/codecite \
   that on every call, which no real checkout does, and an arm indexed a few
   seconds later wouldn't, so one arm would look several times faster than the
   other. `compare` refreshes git's index, waits until nothing in the tree is
-  that recent, and only then indexes both arms.
+  that recent (side-by-side's `settle`, which `run` uses too), and only then
+  indexes both arms.
 - **What runs by default.** Warm on the five small history repositories,
   Keycloak and Kubernetes; cold on the five small ones only. Five timed rounds
   after an untimed one. Linux, and cold on a large repository, stay in `run`
