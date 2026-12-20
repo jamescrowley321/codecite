@@ -329,7 +329,7 @@ def test_settle_refreshes_git_and_waits_out_the_racy_window(tmp_path, monkeypatc
     os.utime(tmp_path / 'f', (99.5, 99.5))
     os.utime(tmp_path, (50.0, 50.0))
     run.settle(tmp_path)
-    assert ran == [['git', 'status', '--porcelain']]
+    assert ran == [['git', 'update-index', '-q', '--refresh']]
     assert slept == [pytest.approx(99.5 + run.RACY_SECONDS - 100.5)]
 
 
@@ -401,4 +401,33 @@ def test_a_settle_failure_keeps_the_indexes_already_measured(tmp_path, monkeypat
     got = json.loads((tmp_path / 'index.json').read_text())['r']
     assert got['codegraph-query']['seconds'] == 1.0
     assert got['codecite-search']['error'] == 'git status failed'
+
+
+def commit_one_file(tree):
+    def git(*args):
+        subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *args],
+                       cwd=tree, check=True, capture_output=True)
+    git('init', '-q')
+    (tree / 'f').write_text('a')
+    git('add', 'f')
+    git('commit', '-qm', 'one')
+
+
+def test_settle_refreshes_a_clean_real_checkout(tmp_path, monkeypatch):
+    commit_one_file(tmp_path)
+    os.utime(tmp_path / 'f', (1000.0, 1000.0))  # the index must be rewritten
+    monkeypatch.setattr(run.time, 'sleep', lambda s: None)
+    run.settle(tmp_path)
+    assert not (tmp_path / '.git' / 'index.lock').exists()
+
+
+def test_settle_stops_the_run_when_another_git_holds_the_index_lock(tmp_path, monkeypatch):
+    # Real git: `git status` exits 0 here without refreshing the index;
+    # `git update-index --refresh` fails because it must write it.
+    commit_one_file(tmp_path)
+    os.utime(tmp_path / 'f', (1000.0, 1000.0))  # its stat no longer matches the index
+    (tmp_path / '.git' / 'index.lock').write_text('')
+    monkeypatch.setattr(run.time, 'sleep', lambda s: pytest.fail('settled a locked tree'))
+    with pytest.raises(run.RunError, match='index.lock'):
+        run.settle(tmp_path)
 

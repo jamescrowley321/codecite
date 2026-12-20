@@ -212,14 +212,20 @@ def settle(tree):
     stops the run, since an unrefreshed index brings back the cost settle removes."""
     tree = Path(tree)
     if (tree / '.git').exists():
+        # Not `git status`: it skips the write when it can't take index.lock and still exits 0.
+        # update-index fails then (128); with -q a modified file doesn't fail it.
         try:
-            git = subprocess.run(['git', 'status', '--porcelain'], cwd=tree, capture_output=True)
+            git = subprocess.run(['git', 'update-index', '-q', '--refresh'], cwd=tree,
+                                 capture_output=True)
         except OSError as error:
             raise RunError(f'{tree.name}: could not run git to refresh its index: '
                            f'{error}') from error
         if git.returncode != 0:
-            raise RunError(f'{tree.name}: git status failed, so its index is not refreshed: '
-                           f'{git.stderr.decode(errors="replace").strip()}')
+            # -q also silences the lock message, so name the lock when it's there.
+            lock = tree / '.git' / 'index.lock'
+            why = (git.stderr.decode(errors='replace').strip()
+                   or (f'{lock} exists' if lock.exists() else f'exit {git.returncode}'))
+            raise RunError(f'{tree.name}: git could not refresh its index: {why}')
     newest, newest_path = 0.0, tree
     for root, dirs, files in os.walk(tree):
         if Path(root) == tree:
