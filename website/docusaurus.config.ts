@@ -62,6 +62,11 @@ const config: Config = {
         .split(path.sep)
         .join('/');
       const slug = DOC_SLUGS[relative];
+      // `include` publishes every docs/reference/*.md, so a new page that
+      // isn't listed above fails the build instead of landing at the wrong URL.
+      if (slug === undefined && relative.startsWith('docs/reference/')) {
+        throw new Error(`${relative} is published but has no entry in DOC_SLUGS (website/docusaurus.config.ts)`);
+      }
       if (slug !== undefined && result.frontMatter.slug === undefined) {
         result.frontMatter.slug = slug;
       }
@@ -121,6 +126,8 @@ const config: Config = {
             'docs/usage.md',
             'docs/how-it-works.md',
             'docs/reference.md',
+            // Each page here needs a DOC_SLUGS entry and a sidebars.ts
+            // item; the build fails without them.
             'docs/reference/*.md',
             'docs/specs.md',
             'docs/roadmap.md',
