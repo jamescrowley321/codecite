@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 import click
+from side_by_side import run as side_run
 
 from search_speed import bench, compare, docs, labels, mcp, results
 
@@ -69,11 +70,12 @@ def rounds_options(func):
     return func
 
 
-# What a run can fail with besides a bug: a reported error, a git command, an MCP server or
-# its reply, or the file system (a missing or unreadable file, a full disk; the message names
-# the path). Each becomes one error line instead of a traceback; a KeyError, a bug, keeps its.
-FAILURES = (bench.BenchError, subprocess.CalledProcessError, mcp.McpError, json.JSONDecodeError,
-            labels.LabelError, OSError)
+# What a run can fail with besides a bug: a reported error (ours or side-by-side's, such as a
+# tree that won't settle), a git command, an MCP server or its reply, or the file system (a
+# missing or unreadable file, a full disk; the message names the path). Each becomes one error
+# line instead of a traceback; a KeyError, a bug, keeps its.
+FAILURES = (bench.BenchError, side_run.RunError, subprocess.CalledProcessError, mcp.McpError,
+            json.JSONDecodeError, labels.LabelError, OSError)
 
 
 def fail(error):

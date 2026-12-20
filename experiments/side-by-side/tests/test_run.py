@@ -1,7 +1,11 @@
 """Runner pieces that need no tools: the memory cap, the timed sample, merged calls."""
 
 import json
+import os
+import subprocess
 from pathlib import Path
+
+import pytest
 
 from side_by_side import run, tools
 from side_by_side.questions import Question
@@ -166,6 +170,7 @@ def test_index_repo_records_a_failed_removal_and_goes_on(tmp_path, monkeypatch):
 
 
 def test_index_repo_builds_a_shared_index_its_base_was_not_asked_for(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, 'settle', lambda tree: None)
     built = []
     monkeypatch.setattr(run, 'measured', lambda step, *a, **k: built.append(step) or
                         run.Measured(0, b'', b'', 1.0, 1.0, 1, False))
@@ -296,3 +301,139 @@ def test_a_partial_run_updates_only_its_own_programs_versions(tmp_path, monkeypa
     run.record_versions(tmp_path, {'rg': '/bin/rg', 'codanna': '/bin/codanna'}, ['rg-l'])
     got = json.loads((tmp_path / 'versions.json').read_text())['versions']
     assert got == {'codanna': 'codanna 0.18.0', 'rg': 'rg new'}
+
+
+def test_index_repo_settles_the_tree_right_before_codecite_indexes(tmp_path, monkeypatch):
+    # codecite hashes, on every query, each file modified within 2 s of its
+    # index run: a tree indexed straight after checkout pays that on every
+    # timed call, which no real checkout does.
+    events = []
+    monkeypatch.setattr(run, 'settle', lambda tree: events.append('settle'))
+    monkeypatch.setattr(run, 'measured', lambda step, *a, **k: events.append(step[0]) or
+                        run.Measured(0, b'', b'', 1.0, 1.0, 1, False))
+    ctx = tools.Context(tree=tmp_path, corpus='r', run=tmp_path / 'run',
+                        programs=dict(codecite='/bin/codecite', codegraph='/bin/codegraph'))
+    run.index_repo(ctx, ['codecite-search', 'codegraph-query'], tmp_path, fresh=False)
+    assert events == ['/bin/codegraph', 'settle', '/bin/codecite']
+
+
+def test_settle_refreshes_git_and_waits_out_the_racy_window(tmp_path, monkeypatch):
+    # The wait comes first, so git writes its index after every file is RACY_SECONDS old
+    # and no entry is racily clean.
+    events = []
+    monkeypatch.setattr(run.subprocess, 'run', lambda cmd, **k: events.append(cmd) or
+                        subprocess.CompletedProcess(cmd, 0, b'', b''))
+    monkeypatch.setattr(run.time, 'time', lambda: 100.5)
+    monkeypatch.setattr(run.time, 'sleep', events.append)
+    (tmp_path / '.git').mkdir()
+    os.utime(tmp_path / '.git', (50.0, 50.0))
+    (tmp_path / 'f').write_text('')
+    os.utime(tmp_path / 'f', (99.5, 99.5))
+    os.utime(tmp_path, (50.0, 50.0))
+    run.settle(tmp_path)
+    assert events == [pytest.approx(99.5 + run.RACY_SECONDS - 100.5),
+                      ['git', 'update-index', '-q', '--refresh']]
+
+
+def test_settle_does_not_wait_for_an_old_tree_or_look_inside_git(tmp_path, monkeypatch):
+    monkeypatch.setattr(run.subprocess, 'run', lambda cmd, **k:
+                        subprocess.CompletedProcess(cmd, 0, b'', b''))
+    monkeypatch.setattr(run.time, 'time', lambda: 1000.0)
+    slept = []
+    monkeypatch.setattr(run.time, 'sleep', slept.append)
+    (tmp_path / '.git').mkdir()
+    (tmp_path / '.git' / 'index').write_text('')  # just written, and ignored
+    (tmp_path / 'f').write_text('')
+    os.utime(tmp_path / 'f', (10.0, 10.0))
+    os.utime(tmp_path, (10.0, 10.0))
+    run.settle(tmp_path)
+    assert slept == []
+
+
+def test_settle_stops_the_run_when_git_cannot_refresh_its_index(tmp_path, monkeypatch):
+    # An unrefreshed index would move the stat codecite records on the next refresh,
+    # bringing back the latency settle exists to remove, so a git failure is not ignored.
+    monkeypatch.setattr(run.subprocess, 'run', lambda cmd, **k: subprocess.CompletedProcess(
+        cmd, 128, b'', b'fatal: Unable to create index.lock: File exists'))
+    monkeypatch.setattr(run.time, 'sleep', lambda s: None)
+    (tmp_path / '.git').mkdir()
+    with pytest.raises(run.RunError, match='index.lock'):
+        run.settle(tmp_path)
+
+
+def test_settle_skips_git_for_a_tree_that_is_not_a_repository(tmp_path, monkeypatch):
+    monkeypatch.setattr(run.subprocess, 'run', lambda cmd, **k: pytest.fail(f'ran {cmd}'))
+    monkeypatch.setattr(run.time, 'time', lambda: 1000.0)
+    (tmp_path / 'f').write_text('')
+    os.utime(tmp_path / 'f', (10.0, 10.0))
+    os.utime(tmp_path, (10.0, 10.0))
+    run.settle(tmp_path)
+
+
+def test_settle_names_git_when_it_is_not_installed(tmp_path, monkeypatch):
+    def missing(cmd, **k):
+        raise FileNotFoundError(2, 'No such file or directory', 'git')
+    monkeypatch.setattr(run.subprocess, 'run', missing)
+    monkeypatch.setattr(run.time, 'sleep', lambda s: None)
+    (tmp_path / '.git').mkdir()
+    with pytest.raises(run.RunError, match='could not run git'):
+        run.settle(tmp_path)
+
+
+def test_settle_refuses_a_tree_modified_in_the_future(tmp_path, monkeypatch):
+    # A future mtime keeps codecite's racy window open however long we wait.
+    monkeypatch.setattr(run.time, 'time', lambda: 1000.0)
+    monkeypatch.setattr(run.time, 'sleep', lambda s: pytest.fail(f'slept {s} s'))
+    (tmp_path / 'f').write_text('')
+    os.utime(tmp_path / 'f', (5000.0, 5000.0))
+    os.utime(tmp_path, (10.0, 10.0))
+    with pytest.raises(run.RunError, match='in the future'):
+        run.settle(tmp_path)
+
+
+def test_a_settle_failure_keeps_the_indexes_already_measured(tmp_path, monkeypatch):
+    def broken(tree):
+        raise run.RunError('git status failed')
+    monkeypatch.setattr(run, 'settle', broken)
+    monkeypatch.setattr(run, 'measured', lambda step, *a, **k:
+                        run.Measured(0, b'', b'', 1000.0, 500.0, 1024, False))
+    ctx = tools.Context(tree=tmp_path, corpus='r', run=tmp_path / 'run',
+                        programs=dict(codecite='/bin/codecite', codegraph='/bin/codegraph'))
+    status = run.index_repo(ctx, ['codecite-search', 'codegraph-query'], tmp_path, fresh=False)
+    assert status['codecite-search'] == 'index failed: git status failed'
+    got = json.loads((tmp_path / 'index.json').read_text())['r']
+    assert got['codegraph-query']['seconds'] == 1.0
+    assert got['codecite-search']['error'] == 'git status failed'
+
+
+def commit_one_file(tree):
+    def git(*args):
+        subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *args],
+                       cwd=tree, check=True, capture_output=True)
+    git('init', '-q')
+    (tree / 'f').write_text('a')
+    git('add', 'f')
+    git('commit', '-qm', 'one')
+
+
+def test_settle_refreshes_a_clean_real_checkout(tmp_path, monkeypatch):
+    commit_one_file(tmp_path)
+    os.utime(tmp_path / 'f', (1000.0, 1000.0))  # the index must be rewritten
+    monkeypatch.setattr(run.time, 'sleep', lambda s: None)
+    run.settle(tmp_path)
+    cached = subprocess.run(['git', 'ls-files', '--debug', 'f'], cwd=tmp_path, check=True,
+                            capture_output=True, text=True).stdout
+    assert 'mtime: 1000:0' in cached  # the index now holds f's new stat
+    assert not (tmp_path / '.git' / 'index.lock').exists()
+
+
+def test_settle_stops_the_run_when_another_git_holds_the_index_lock(tmp_path, monkeypatch):
+    # Real git: `git status` exits 0 here without refreshing the index;
+    # `git update-index --refresh` fails because it must write it.
+    commit_one_file(tmp_path)
+    os.utime(tmp_path / 'f', (1000.0, 1000.0))  # its stat no longer matches the index
+    (tmp_path / '.git' / 'index.lock').write_text('')
+    monkeypatch.setattr(run.time, 'sleep', lambda s: None)
+    with pytest.raises(run.RunError, match='index.lock'):
+        run.settle(tmp_path)
+
