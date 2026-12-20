@@ -379,6 +379,5 @@ codecite: stale: myservice (myservice: src/dpop/proof.rs changed); run codecite 
   like a plain miss.
 - The exit code stays 1 either way.
 - Run `codecite index` again to clear it.
-- An index that holds a git, document or guidance source and is older than
-  `max_age_days` is refused
-  instead, unless you pass `--allow-stale`.
+- Any index except one that holds only local checkouts is refused once it
+  is older than `max_age_days` instead, unless you pass `--allow-stale`.
