@@ -190,12 +190,12 @@ def summarize(out):
     click.echo(f'wrote {results.write_summary(out)}')
 
 
-@main.command('docs', help="Write the performance section of docs/how-it-works.md from the "
+@main.command('docs', help="Write the performance section of docs/comparison.md from the "
               "results, between its search-speed markers.")
 @OUT
 @click.option('--page', type=click.Path(dir_okay=False, path_type=Path),
-              default=bench.REPO_ROOT / 'docs' / 'how-it-works.md',
-              show_default='docs/how-it-works.md', help='The page holding the markers.')
+              default=bench.REPO_ROOT / 'docs' / 'comparison.md',
+              show_default='docs/comparison.md', help='The page holding the markers.')
 @click.option('--check', is_flag=True, help='Write nothing; fail if the page is out of date.')
 def docs_command(out, page, check):
     try:

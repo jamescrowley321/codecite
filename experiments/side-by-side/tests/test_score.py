@@ -120,12 +120,12 @@ def test_docs_section_and_splice(tmp_path, monkeypatch):
     zoekt = [row('d1', 'zoekt', ['a.py']), row('d2', 'zoekt', ['b.py'])]
     text = docs.section(write_results(tmp_path / 'results', extra=zoekt))
     assert 'Test CPU, 8 threads, 32 GB of memory, Linux 6' in text
-    assert 'ripgrep 15.1.0' in text and 'each after a quiet wait' in text
+    assert 'ripgrep 15.1.0' in text and 'each repository after a quiet wait' in text
     assert 'Recall@10' in text and '| `codecite-search` | 0.50 (0.50) | 1.00 (0.00) |' in text
     assert "describe (plain English): codecite's best 0.50 against `zoekt` 1.00" in text
     assert '`semble` 1 of 2' in text
     assert '`codanna` (not installed)' in text
-    assert '#### Where codecite loses' in text and '#### From ' not in text
+    assert '### Where codecite loses' in text and '### From ' not in text
     page = f'intro\n{docs.BEGIN}\nold\n{docs.END}\nrest\n'
     new = docs.splice(page, text)
     assert new.startswith('intro\n') and new.endswith(f'{docs.END}\nrest\n')
