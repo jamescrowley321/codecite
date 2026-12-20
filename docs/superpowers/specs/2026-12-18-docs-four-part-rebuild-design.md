@@ -175,11 +175,11 @@ One PR each, in this order, each against `main` and buildable on its own:
 3. how-it-works trimmed to ideas.
 4. Usage guide absorbs the quick start; reference split into task pages.
 5. `evals/README.md` split.
-8. Bench and scorecard step summaries lead with a verdict (a code change to
+6. Homepage redesign. Site sidebar and slugs fold into the PRs above as
+   each page lands.
+7. Bench and scorecard step summaries lead with a verdict (a code change to
    `codecite-bench` and the scorecard builders, full CI). Separate, last,
    and only if James wants the CI output in scope.
-6. Site sidebar and slugs (may fold into the PRs above as each page lands).
-7. Homepage redesign.
 
 ## Left to the builder
 

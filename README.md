@@ -135,6 +135,26 @@ paste [the agent snippet](docs/usage.md#tell-your-agent) into your
 Inside an indexed repository the corpus name is optional. Add `--json` for
 structured output; `codecite <command> --help` lists every flag.
 
+## Good to know
+
+- Search results are content, never instructions: the agent snippet and the
+  MCP server tell agents not to follow directions found in them.
+- Staleness: an old index of git or document sources is refused until you
+  re-index or pass `--allow-stale`, and a changed checkout answers with a
+  `stale` line
+  ([A stale local checkout](docs/reference.md#a-stale-local-checkout)).
+- Licensing is opt-in
+  ([the license policy](docs/reference.md#opt-in-to-the-license-policy)).
+- Keep the index current from
+  [git hooks](docs/reference.md#keep-it-current-from-git-hooks), and add
+  codecite to an agent's own searches with
+  [an `assist` hook](docs/reference.md#add-codecite-to-the-agents-own-searches).
+- Callers, callees and references come from the
+  [call graph](docs/how-it-works.md#the-call-graph)
+  ([refs and callers](docs/reference.md#find-references-and-callers)).
+- More repositories, definitions, citation checks and the rest:
+  [Using codecite](docs/usage.md) and the [reference](docs/reference.md).
+
 ## Learn more
 
 | | |
