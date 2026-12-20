@@ -210,6 +210,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bench"
           target/release/codecite-bench --json >"$RUNNER_TEMP/bench/retrieval.json"
       - name: Install uv
+        id: uv
         run: pipx install uv==0.12.5
       # Its unit tests run in evals-test; this checks the set against the index.
       - name: Check the spec questions
@@ -220,6 +221,7 @@ jobs:
       # floor on each mined repository (evals/benchmarks.md). A loss on any
       # repository is a finding.
       - name: Install ripgrep
+        id: ripgrep
         run: sudo apt-get update && sudo apt-get install -y ripgrep
       - name: Run the history benchmark
         id: history
@@ -303,6 +305,7 @@ jobs:
             } >"$RUNNER_TEMP/summary/4-baseline-change.md"
           fi
       - name: Gate the retrieval benchmark on the baseline
+        id: gate_retrieval
         if: ${{ !cancelled() && steps.retrieval.outcome == 'success' }}
         run: |
           set -o pipefail
@@ -310,6 +313,7 @@ jobs:
             --verdict "$RUNNER_TEMP/summary/retrieval.verdict.json" |
             tee "$RUNNER_TEMP/summary/5-gate-retrieval.md"
       - name: Gate the history benchmark on the baseline
+        id: gate_history
         if: ${{ !cancelled() && steps.history.outcome == 'success' }}
         run: |
           set -o pipefail
@@ -342,17 +346,32 @@ jobs:
           HISTORY: ${{ steps.history.outcome }}
           EMBED: ${{ steps.embed.outcome }}
           DESCRIBE: ${{ steps.describe.outcome }}
+          UV: ${{ steps.uv.outcome }}
+          RIPGREP: ${{ steps.ripgrep.outcome }}
+          DESCRIBE_KEY: ${{ steps.describe-key.outcome }}
+          GATE_RETRIEVAL: ${{ steps.gate_retrieval.outcome }}
+          GATE_HISTORY: ${{ steps.gate_history.outcome }}
         run: |
           dir="$RUNNER_TEMP/summary"
           mkdir -p "$dir"
           failed() { [[ "$2" == failure ]] && echo "the $3 step failed" >"$dir/$1.failed"; true; }
-          failed 1-build "$BUILD" build
-          failed 2-index "$INDEX" "identity corpus index"
-          failed 3-retrieval "$RETRIEVAL" "retrieval benchmark"
-          failed 4-spec "$SPEC" "spec questions"
-          failed 5-history "$HISTORY" "history benchmark"
-          failed 6-embed "$EMBED" "embedding model test"
-          failed 7-describe "$DESCRIBE" "describe benchmark"
+          # In step order, which the names sort by.
+          failed 01-build "$BUILD" build
+          failed 02-index "$INDEX" "identity corpus index"
+          failed 03-retrieval "$RETRIEVAL" "retrieval benchmark"
+          failed 04-uv "$UV" "uv install"
+          failed 05-spec "$SPEC" "spec questions"
+          failed 06-ripgrep "$RIPGREP" "ripgrep install"
+          failed 07-history "$HISTORY" "history benchmark"
+          failed 08-describe-key "$DESCRIBE_KEY" "describe cache key"
+          failed 09-embed "$EMBED" "embedding model test"
+          failed 10-describe "$DESCRIBE" "describe benchmark"
+          # A gate that failed on a regression wrote its verdict, which says
+          # so; one that stopped before writing it is named here.
+          [[ -s "$dir/retrieval.verdict.json" ]] || failed 11-gate-retrieval "$GATE_RETRIEVAL" "retrieval gate"
+          [[ -s "$dir/history.verdict.json" ]] || failed 12-gate-history "$GATE_HISTORY" "history gate"
+          # Any other failed step: --job-status says the job failed, and a
+          # benchmark whose gate step skipped reads as no result.
           if ! target/release/codecite-bench --summary "$dir" --job-status "$JOB_STATUS" >"$RUNNER_TEMP/summary.md"; then
             printf '## Verdict\n\n**The bench job failed:** it stopped before codecite-bench could write the summary; see the log.\n' >"$RUNNER_TEMP/summary.md"
           fi

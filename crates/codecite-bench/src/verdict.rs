@@ -211,8 +211,16 @@ pub fn summary(dir: &Path, job_ok: bool) -> String {
         }
     }
     let from_gates = failures.len();
+    let regressed = verdicts.iter().any(|v| !v.passed);
+    let no_result = BENCHMARKS
+        .iter()
+        .any(|(key, _)| !verdicts.iter().any(|v| v.benchmark == *key));
+    let named = !steps.is_empty();
     failures.extend(steps.into_iter().map(|(_, text)| text));
-    if failures.is_empty() && !job_ok {
+    // A red job that no named step and no regression explains: a step CI
+    // doesn't name failed (installing uv, say), and a benchmark with no
+    // result is its effect, not its cause.
+    if !job_ok && !named && (!regressed || no_result) {
         failures.push("a step outside the gates failed; see the log".to_owned());
     }
     let mut s = String::from("## Verdict\n\n");
@@ -519,6 +527,38 @@ mod tests {
                 "**The bench job failed:** the history benchmark has no result; \
                  the spec questions step failed."
             ),
+            "{s}"
+        );
+    }
+
+    #[test]
+    fn a_failed_job_with_a_missing_verdict_names_the_job_not_the_gate() {
+        // Install uv failed, say: no marker, the history steps skipped.
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "retrieval.verdict.json", &passing("retrieval"));
+        let s = summary(dir.path(), false);
+        assert!(
+            s.contains(
+                "**The bench job failed:** the history benchmark has no result; \
+                 a step outside the gates failed; see the log."
+            ),
+            "{s}"
+        );
+    }
+
+    #[test]
+    fn a_regression_alone_explains_a_failed_job() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "retrieval.verdict.json", &passing("retrieval"));
+        let failed = gate(vec![comparison("r", "baseline", 0, 6)]).verdict("history");
+        write(
+            dir.path(),
+            "history.verdict.json",
+            &serde_json::to_string(&failed).unwrap(),
+        );
+        let s = summary(dir.path(), false);
+        assert!(
+            s.contains("**The bench gate failed:** the history benchmark failed.\n"),
             "{s}"
         );
     }
