@@ -128,8 +128,8 @@ const POINTS: {title: string; body: ReactNode}[] = [
       <>
         On every change, CI runs benchmarks that give the same answer each
         time: retrieval recall on labelled queries, and file history against{' '}
-        <code>git grep</code>. They don&rsquo;t block a merge yet.
-        Speed against <code>rg</code> is measured on large and small
+        <code>git grep</code>. The job flags a regression, but it isn&rsquo;t
+        a required check yet. Speed against <code>rg</code> is measured on large and small
         repositories. Where codecite loses, the results say so.
       </>
     ),
