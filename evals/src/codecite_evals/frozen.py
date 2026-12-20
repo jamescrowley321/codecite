@@ -126,5 +126,5 @@ def main():
     for line in found:
         print(line, file=sys.stderr)
     if found:
-        sys.exit("a frozen task's files changed: give the changed task a new id instead (evals/README.md)")
+        sys.exit("a frozen task's files changed: give the changed task a new id instead (evals/agent-eval.md)")
     print("frozen tasks unchanged")

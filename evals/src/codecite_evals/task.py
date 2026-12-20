@@ -6,7 +6,7 @@ codecite_evals/<name>:
     uv run inspect eval codecite_evals/fastapi_middleware --model openrouter/openai/gpt-6.1-sol -M strict_tools=false --epochs 2
 
 `-T arms=baseline` runs only the baseline arm, to calibrate a task's
-difficulty without watching codecite's (evals/README.md).
+difficulty without watching codecite's (evals/agent-eval.md).
 
 The sandbox image holds one task's project and corpus: stage it with
 `inspect/prepare.sh <task-id>` before building. Each sample is one arm; epochs
@@ -23,7 +23,7 @@ A task with a size dial (task.json kind "corpus", house-rules) takes
 `-T arms=aa` runs an A/A round instead: two baseline arms with the same prompt
 and sandbox, labelled apart, so the scorecard shows what noise alone does.
 `-T arms=baseline` runs only the baseline arm, to calibrate a task's
-difficulty without watching codecite's (evals/README.md).
+difficulty without watching codecite's (evals/agent-eval.md).
 """
 
 import hashlib
