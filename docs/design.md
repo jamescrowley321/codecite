@@ -240,7 +240,7 @@ The source kinds:
 - `document` reads a page pinned by sha256. Several versions of one name can be pinned, and exactly one is current.
 - `guidance` reads a team's rules. Its rules are what `context` returns for a file.
 
-Unknown keys are errors, and every error names the source and the field. Every field is documented in the [reference](reference.md#write-a-manifest).
+Unknown keys are errors, and every error names the source and the field. Every field is documented in the [reference](reference/manifest.md#write-a-manifest).
 
 - A shared manifest lists URLs and revisions only. Each user fetches the sources themselves.
 

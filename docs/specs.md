@@ -9,13 +9,13 @@ codecite then:
   cites them by section: `rfc9449@sha256:2d8657f07291#section-4.3`;
 - reads the citations people write: `RFC 9449 §4.3`,
   `OIDC Core §3.1.3.7 step 13`, or a spec URL with its anchor (the
-  [read reference](reference.md#read) lists every form);
+  [read reference](reference/queries.md#read) lists every form);
 - lists a section's MUST and SHOULD rules (`requirements`), and what changed
   between two pinned versions of a spec (`diff`).
 
 Pin a spec as a `document` source with `adapter = "spec"`
 (without the adapter a page is a generic document), as the
-[manifest reference](reference.md#write-a-manifest) shows. `search --only spec`
+[manifest reference](reference/manifest.md#write-a-manifest) shows. `search --only spec`
 and `grep --only spec` keep spec results only.
 
 ## Search a spec in its own terms
