@@ -73,7 +73,7 @@ def losses(summary, base='codecite-search'):
 
 def in_short(me):
     """The one-line verdict on `codecite-search`'s summary row, saying only what was measured:
-    no stale share when none was judged, no update time when every update failed."""
+    no stale share when none was judged, and no claim of an update when every update failed."""
     if not me or me['post_fresh'][0] is None:
         return None
     said = [f"found {me['post_fresh'][0]:.0%} of new or moved definitions"]
@@ -82,6 +82,9 @@ def in_short(me):
     if me['update_ms'] is not None:
         said.append(f"updated in {score.ms(me['update_ms'])} ms at the median")
     text = said[0] if len(said) == 1 else ', '.join(said[:-1]) + ', and ' + said[-1]
+    if me['update_ms'] is None:
+        return (f"**In short.** No `codecite-search` update succeeded; with the index as it "
+                f'was, it {text}.')
     return f'**In short.** After its update, `codecite-search` {text}.'
 
 

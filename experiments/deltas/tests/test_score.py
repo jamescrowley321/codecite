@@ -147,8 +147,8 @@ def test_in_short_states_only_what_was_measured():
     # Every update failed: no update time, and no claim that it updated.
     failed = dict(post_fresh=(0.9, 10), post_stale=(None, 0), update_ms=None)
     assert docs.in_short(failed) == (
-        '**In short.** After its update, `codecite-search` found 90% of new or moved '
-        'definitions.')
+        "**In short.** No `codecite-search` update succeeded; with the index as it was, it "
+        'found 90% of new or moved definitions.')
     assert docs.in_short(dict(post_fresh=(None, 0), post_stale=(None, 0), update_ms=None)) \
         is None
     assert docs.in_short(None) is None
