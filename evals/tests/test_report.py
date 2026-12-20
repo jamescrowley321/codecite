@@ -1039,3 +1039,45 @@ def test_a_calibration_and_an_aa_round_have_no_verdict_lines(monkeypatch, tmp_pa
     aa = log(GATED, [sample(arm, e, passed=True) for arm in ("baseline-a", "baseline-b") for e in range(1, EPOCHS + 1)], arms="aa")
     out = scorecard([aa], "quick")
     assert "**Verdict" not in out and out.startswith("**Quick tier**")
+
+
+def channels_log(slow=(), short=()):
+    """A channels-set log on a gating model: every arm passes both runs in
+    60 s, except the arms in slow (78 s, a loss on time) and in short (one
+    run, so incomplete)."""
+    samples = []
+    for arm in ("baseline", "codecite", "agents-md", "assist", "plugin"):
+        for e in (1, 2) if arm not in short else (1,):
+            s = sample(arm, e, passed=True, calls=[bash("codecite search eval x")] if arm == "agents-md" else None)
+            if arm == "assist":
+                s.events = []
+                s.store = {"assist_calls": 3, "assist_blocks": 2, "assist_bytes": 400}
+            if arm in slow:
+                s.total_time = 78.0
+            samples.append(s)
+    return log("claude-code/m", samples, arms="channels", epochs=2)
+
+
+def test_a_model_with_two_gated_pairs_fails_when_either_fails_and_names_each():
+    (line,) = verdict_lines(scorecard([channels_log(slow=("assist",))]))
+    assert line.startswith("- **claude-code/m**: fails: codecite vs baseline passes, no loss (")
+    assert "; assist vs baseline fails, loses on time (" in line
+
+
+def test_a_model_with_two_gated_pairs_passes_only_when_both_do():
+    (line,) = verdict_lines(scorecard([channels_log()]))
+    assert line.startswith("- **claude-code/m**: passes: codecite vs baseline passes, no loss (")
+    assert "; assist vs baseline passes, no loss (" in line
+    (line,) = verdict_lines(scorecard([channels_log(short=("assist",))]))
+    assert line.startswith("- **claude-code/m**: no verdict, so not a pass: codecite vs baseline passes")
+    assert "; assist vs baseline no verdict, so not a pass: incomplete (" in line
+
+
+def test_no_logs_at_all_still_give_each_expected_model_no_verdict():
+    out = scorecard([], "quick", expect=["claude-code/a", "claude-code/b"])
+    assert out.startswith("**Verdict**, per gating model:\n\n")
+    assert verdict_lines(out) == [
+        "- **claude-code/a**: no verdict, so not a pass: no log.",
+        "- **claude-code/b**: no verdict, so not a pass: no log.",
+    ]
+    assert verdict_lines(scorecard([])) == ["- No logs, so no verdict: not a pass."]

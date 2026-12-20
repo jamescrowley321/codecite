@@ -224,6 +224,22 @@ A smaller loss is listed and still counts as a drop for review
 
 - **Out of the gate:** latency, cost and the describe benchmark.
 
+### The summary
+
+The job summary leads with the verdict, and the tables follow:
+
+- **The line on the job:** the gate passed, or what failed: a gate that
+  regressed, a benchmark whose run or gate stopped before a verdict (no
+  result), or any other step that failed. A red job never sums up as a pass.
+- **A bullet per benchmark:** per corpus or repository, Recall@10 against
+  the baseline and, for history, against `git grep` and the popular-files
+  floor, with up to five of the queries that flipped named. The gate table
+  below lists them all. A floor's flips are named only when codecite loses
+  to it.
+- **How:** each gate writes its verdict with `codecite-bench --compare …
+  --verdict FILE`. The last step joins the verdicts and the tables with
+  `codecite-bench --summary DIR --job-status STATUS`.
+
 ### Refreshing the baseline
 
 Either run it locally, from the repository root:

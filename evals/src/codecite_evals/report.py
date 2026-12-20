@@ -537,10 +537,31 @@ def ruling(verdict):
     return "no verdict, so not a pass: " + verdict
 
 
+def model_ruling(found):
+    """One gating model's line from its gated pairs, (label, verdict) each.
+    With more than one pair, the line opens with the model's outcome: fails
+    when any pair fails, no verdict when any has none, passes only when
+    every one passes; then each pair, named."""
+    if len(found) == 1:
+        return ruling(found[0][1])
+    rulings = [ruling(v) for _, v in found]
+    if any(r.startswith("fails") for r in rulings):
+        overall = "fails"
+    elif all(r.startswith("passes") for r in rulings):
+        overall = "passes"
+    else:
+        overall = "no verdict, so not a pass"
+    return f"{overall}: " + "; ".join(f"{label} {r}" for (label, _), r in zip(found, rulings))
+
+
 def gate_verdicts(planned, arms, ruled, expect):
     """The scorecard's first lines: per task, a line per gating model (any
     model outside UNGATED). A model with no gated pair, or named in expect
-    with no log, gets no pass. An A/A round has no verdict to give."""
+    with no log, gets no pass; with no logs at all, every expected model
+    reads so. An A/A round has no verdict to give."""
+    if not planned:
+        lines = [f"- **{model}**: no verdict, so not a pass: no log." for model in sorted(set(expect))]
+        return ["**Verdict**, per gating model:", ""] + (lines or ["- No logs, so no verdict: not a pass."]) + [""]
     out = []
     for name in sorted({k[0] for k in planned}):
         pairs_run = {model: pair for (task, model), pair in arms.items() if task == name}
@@ -556,7 +577,7 @@ def gate_verdicts(planned, arms, ruled, expect):
             if model not in pairs_run:
                 line = "no verdict, so not a pass: no log for this task"
             elif found := ruled.get((name, model)):
-                line = "; ".join(ruling(v) for v in found)
+                line = model_ruling(found)
             else:
                 line = "no verdict, so not a pass: no gated pair"
             out.append(f"- **{model}**: {line}.")
@@ -724,7 +745,7 @@ def table(rng, name, runs, planned, arms, ruled=None):
                 verdict += ", reported, not gated"
             verdicts[b_label].append((f"vs {a_label}: " if len(pair) > 2 else "") + verdict)
             if ruled is not None and is_gate and not aa and not model.startswith(UNGATED):
-                ruled[(name, model)].append(verdict)
+                ruled[(name, model)].append((f"{b_label} vs {a_label}", verdict))
         for arm, _ in pair:
             r = arm_runs[arm]
             cells = (

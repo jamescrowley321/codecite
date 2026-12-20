@@ -281,3 +281,44 @@ fn the_summary_leads_with_each_gate_s_verdict() {
     assert!(s.contains("- **History benchmark: no result.**"), "{s}");
     assert!(s.contains("## Gate: retrieval benchmark (FAIL)"), "{s}");
 }
+
+#[test]
+fn a_failed_job_never_sums_up_as_a_pass() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |args: &[&Path], verdict: &str| {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_codecite-bench"))
+            .arg("--compare")
+            .args(args)
+            .arg("--verdict")
+            .arg(dir.path().join(verdict))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", stdout(&out));
+    };
+    // Both gates pass: the same report, and the same history results.
+    let report_file = dir.path().join("r.json");
+    fs::write(&report_file, report(10, 5)).unwrap();
+    run(&[&report_file, &report_file], "retrieval.verdict.json");
+    let results = dir.path().join("results");
+    fs::create_dir(&results).unwrap();
+    fs::write(results.join("r-codecite.json"), report(10, 5)).unwrap();
+    run(&[&results, &results], "history.verdict.json");
+
+    let summary = |status: &str| {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_codecite-bench"))
+            .arg("--summary")
+            .arg(dir.path())
+            .args(["--job-status", status])
+            .output()
+            .unwrap();
+        stdout(&out)
+    };
+    assert!(summary("success").contains("**The bench gate passed.**"));
+    // Another step failed (describe, say): the gates passed, the job didn't.
+    let failed = summary("failure");
+    assert!(
+        failed.contains("**The bench job failed:** a step outside the gates failed; see the log."),
+        "{failed}"
+    );
+    assert!(!failed.contains("gate passed"), "{failed}");
+}

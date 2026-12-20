@@ -135,6 +135,16 @@ struct Cli {
         conflicts_with_all = ["queries", "class", "json", "codecite"]
     )]
     summary: Option<PathBuf>,
+    /// With `--summary`: the job's status so far (`${{ job.status }}`);
+    /// anything but `success` means a step failed, so the verdict can't
+    /// read as a pass.
+    #[arg(
+        long,
+        value_name = "STATUS",
+        requires = "summary",
+        default_value = "success"
+    )]
+    job_status: String,
 }
 
 /// The queries file.
@@ -225,7 +235,7 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
     if let Some(dir) = &cli.summary {
-        print!("{}", verdict::summary(dir));
+        print!("{}", verdict::summary(dir, cli.job_status == "success"));
         return Ok(());
     }
     if let Some(dir) = &cli.describe {

@@ -148,12 +148,16 @@ impl Gate {
 }
 
 /// The job summary from what the CI steps left in `dir`: `## Verdict`, a
-/// line on the whole gate, a bullet per benchmark, then every `*.md` part
+/// line on the whole job, a bullet per benchmark, then every `*.md` part
 /// in name order. `dir` may be missing: then nothing ran, and the gate
-/// failed.
-pub fn summary(dir: &Path) -> String {
+/// failed. Each `*.failed` file names a step outside the gates that
+/// failed; with `job_ok` false and nothing else to blame, the line still
+/// says the job failed. The line reads as a pass only when every gate
+/// passed and nothing else failed.
+pub fn summary(dir: &Path, job_ok: bool) -> String {
     let mut verdicts: Vec<Verdict> = Vec::new();
     let mut parts: Vec<std::path::PathBuf> = Vec::new();
+    let mut steps: Vec<(String, String)> = Vec::new();
     if let Ok(entries) = std::fs::read_dir(dir) {
         for entry in entries.flatten() {
             let path = entry.path();
@@ -168,10 +172,20 @@ pub fn summary(dir: &Path) -> String {
                 }
             } else if name.ends_with(".md") {
                 parts.push(path);
+            } else if name.ends_with(".failed") {
+                let text = std::fs::read_to_string(&path).unwrap_or_default();
+                let text = text.lines().next().unwrap_or("").trim();
+                let text = if text.is_empty() {
+                    format!("the {} step failed", name.trim_end_matches(".failed"))
+                } else {
+                    text.trim_end_matches('.').to_owned()
+                };
+                steps.push((name, text));
             }
         }
     }
     parts.sort();
+    steps.sort();
 
     let mut bullets = Vec::new();
     let mut failures = Vec::new();
@@ -196,11 +210,22 @@ pub fn summary(dir: &Path) -> String {
             }
         }
     }
+    let from_gates = failures.len();
+    failures.extend(steps.into_iter().map(|(_, text)| text));
+    if failures.is_empty() && !job_ok {
+        failures.push("a step outside the gates failed; see the log".to_owned());
+    }
     let mut s = String::from("## Verdict\n\n");
     if failures.is_empty() {
         s.push_str("**The bench gate passed.**\n\n");
     } else {
-        let _ = writeln!(s, "**The bench gate failed:** {}.\n", failures.join("; "));
+        // Only the gates failed: the gate line. Anything else: the job's.
+        let what = if failures.len() == from_gates {
+            "gate"
+        } else {
+            "job"
+        };
+        let _ = writeln!(s, "**The bench {what} failed:** {}.\n", failures.join("; "));
     }
     for b in bullets {
         s.push_str(&b);
@@ -391,7 +416,7 @@ mod tests {
         write(dir.path(), "history.verdict.json", &passing("history"));
         write(dir.path(), "2-history.md", "# History table\n");
         write(dir.path(), "1-retrieval.md", "## Retrieval table");
-        let s = summary(dir.path());
+        let s = summary(dir.path(), true);
         assert!(
             s.starts_with("## Verdict\n\n**The bench gate passed.**\n\n- **Retrieval benchmark: passed.**\n  - `r`: level with"),
             "{s}"
@@ -409,7 +434,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), "retrieval.verdict.json", &passing("retrieval"));
         write(dir.path(), "history.verdict.json", "{ not json");
-        let s = summary(dir.path());
+        let s = summary(dir.path(), true);
         assert!(!s.contains("gate passed"), "{s}");
         assert!(
             s.contains("**The bench gate failed:** the history benchmark has no result."),
@@ -418,7 +443,7 @@ mod tests {
         assert!(s.contains("- **History benchmark: no result.**"), "{s}");
 
         // Nothing ran at all.
-        let s = summary(&dir.path().join("missing"));
+        let s = summary(&dir.path().join("missing"), true);
         assert!(
             s.contains(
                 "**The bench gate failed:** the retrieval benchmark has no result; \
@@ -438,11 +463,63 @@ mod tests {
             "history.verdict.json",
             &serde_json::to_string(&failed).unwrap(),
         );
-        let s = summary(dir.path());
+        let s = summary(dir.path(), true);
         assert!(
             s.contains("**The bench gate failed:** the history benchmark failed."),
             "{s}"
         );
         assert!(s.contains("- **History benchmark: failed.**"), "{s}");
+    }
+
+    #[test]
+    fn a_failed_step_outside_the_gates_fails_the_headline() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "retrieval.verdict.json", &passing("retrieval"));
+        write(dir.path(), "history.verdict.json", &passing("history"));
+        write(
+            dir.path(),
+            "describe.failed",
+            "the describe benchmark step failed\n",
+        );
+        let s = summary(dir.path(), true);
+        assert!(!s.contains("passed.**\n\n-"), "{s}");
+        assert!(
+            s.starts_with(
+                "## Verdict\n\n**The bench job failed:** the describe benchmark step failed.\n\n"
+            ),
+            "{s}"
+        );
+        // The gates' own bullets still say what they found.
+        assert!(s.contains("- **History benchmark: passed.**"), "{s}");
+    }
+
+    #[test]
+    fn a_failed_job_with_no_named_step_never_reads_as_a_pass() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "retrieval.verdict.json", &passing("retrieval"));
+        write(dir.path(), "history.verdict.json", &passing("history"));
+        let s = summary(dir.path(), false);
+        assert!(
+            s.starts_with(
+                "## Verdict\n\n**The bench job failed:** a step outside the gates failed; see the log.\n\n"
+            ),
+            "{s}"
+        );
+        assert!(!s.contains("gate passed"), "{s}");
+    }
+
+    #[test]
+    fn a_failed_step_is_named_beside_a_failed_gate() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "retrieval.verdict.json", &passing("retrieval"));
+        write(dir.path(), "spec.failed", "the spec questions step failed");
+        let s = summary(dir.path(), false);
+        assert!(
+            s.contains(
+                "**The bench job failed:** the history benchmark has no result; \
+                 the spec questions step failed."
+            ),
+            "{s}"
+        );
     }
 }

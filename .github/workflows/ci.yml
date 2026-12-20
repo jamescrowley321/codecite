@@ -195,8 +195,12 @@ jobs:
       # verdict: GitHub shows step summaries in step order, and the gate,
       # which the verdict reports, runs last.
       - run: mkdir -p "$RUNNER_TEMP/summary"
-      - run: cargo build --release --locked -p codecite -p codecite-bench --features codecite/embeddings
-      - run: target/release/codecite index identity-bench --manifest evals/retrieval/identity-bench.toml
+      - name: Build codecite and codecite-bench
+        id: build
+        run: cargo build --release --locked -p codecite -p codecite-bench --features codecite/embeddings
+      - name: Index the identity corpus
+        id: index
+        run: target/release/codecite index identity-bench --manifest evals/retrieval/identity-bench.toml
       - name: Run the retrieval benchmark
         id: retrieval
         run: |
@@ -209,6 +213,7 @@ jobs:
         run: pipx install uv==0.12.5
       # Its unit tests run in evals-test; this checks the set against the index.
       - name: Check the spec questions
+        id: spec
         run: uv run --locked python -m codecite_evals.spec_questions
         working-directory: evals
       # The history benchmark: codecite against git grep and the popular-files
@@ -247,9 +252,11 @@ jobs:
             ~/.cache/codecite-describe
           key: ${{ steps.describe-key.outputs.key }}
       - name: Test the embedding model
+        id: embed
         if: steps.describe-cache.outputs.cache-hit == 'true'
         run: CODECITE_EMBED_MODEL_DIR="$HOME/.cache/codecite/models" cargo test --release --locked -p codecite-embed -- --ignored
       - name: Run the describe benchmark
+        id: describe
         timeout-minutes: 60
         env:
           CACHE_HIT: ${{ steps.describe-cache.outputs.cache-hit }}
@@ -321,12 +328,33 @@ jobs:
           path: ${{ runner.temp }}/bench
       # The verdict first, then the parts above. A benchmark whose run or
       # gate stopped before its verdict reads as a failed gate, and so does
-      # a job that failed before codecite-bench was built.
+      # a job that failed before codecite-bench was built. A step outside
+      # the gates that failed is named, and the job's status catches any
+      # other, so a red job never sums up as a pass.
       - name: Write the job summary
         if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+          BUILD: ${{ steps.build.outcome }}
+          INDEX: ${{ steps.index.outcome }}
+          RETRIEVAL: ${{ steps.retrieval.outcome }}
+          SPEC: ${{ steps.spec.outcome }}
+          HISTORY: ${{ steps.history.outcome }}
+          EMBED: ${{ steps.embed.outcome }}
+          DESCRIBE: ${{ steps.describe.outcome }}
         run: |
-          if ! target/release/codecite-bench --summary "$RUNNER_TEMP/summary" >"$RUNNER_TEMP/summary.md"; then
-            printf '## Verdict\n\n**The bench gate failed:** the job stopped before any benchmark gave a verdict; see the log.\n' >"$RUNNER_TEMP/summary.md"
+          dir="$RUNNER_TEMP/summary"
+          mkdir -p "$dir"
+          failed() { [[ "$2" == failure ]] && echo "the $3 step failed" >"$dir/$1.failed"; true; }
+          failed 1-build "$BUILD" build
+          failed 2-index "$INDEX" "identity corpus index"
+          failed 3-retrieval "$RETRIEVAL" "retrieval benchmark"
+          failed 4-spec "$SPEC" "spec questions"
+          failed 5-history "$HISTORY" "history benchmark"
+          failed 6-embed "$EMBED" "embedding model test"
+          failed 7-describe "$DESCRIBE" "describe benchmark"
+          if ! target/release/codecite-bench --summary "$dir" --job-status "$JOB_STATUS" >"$RUNNER_TEMP/summary.md"; then
+            printf '## Verdict\n\n**The bench job failed:** it stopped before codecite-bench could write the summary; see the log.\n' >"$RUNNER_TEMP/summary.md"
           fi
           cat "$RUNNER_TEMP/summary.md" >>"$GITHUB_STEP_SUMMARY"
 
