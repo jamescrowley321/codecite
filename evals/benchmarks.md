@@ -99,15 +99,15 @@ row, since some classes hold only a few queries.
 
 ### Running it
 
-Build first, with ripgrep installed:
+Build first, with ripgrep installed. From the repository root:
 
 ```
 cargo build --release --locked -p codecite -p codecite-bench
-history/run.sh [repo ...]
+evals/history/run.sh [repo ...]
 ```
 
 - **Writes** each engine's report, the cost report and
-  `history/results/scorecard.md`.
+  `evals/history/results/scorecard.md`.
 - **A cost step that fails:** the repository keeps its recall rows; the
   failure, from `<repo>.cost-failed.txt`, is a row of the cost table, and it
   leaves the exit status alone.
@@ -230,7 +230,7 @@ Either run it locally, from the repository root:
 
 ```
 cargo build --release --locked -p codecite -p codecite-bench --features codecite/embeddings
-codecite index identity-bench --manifest evals/retrieval/identity-bench.toml
+target/release/codecite index identity-bench --manifest evals/retrieval/identity-bench.toml
 target/release/codecite-bench --json >evals/retrieval/baseline.json
 evals/history/run.sh
 ```
