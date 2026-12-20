@@ -101,7 +101,7 @@ const POINTS: {title: string; body: ReactNode}[] = [
     title: 'A short list, not every match',
     body: (
       <>
-        A search returns the top five results by default, each with a capped
+        A search returns a few results by default, each with a short
         snippet, so a common name doesn&rsquo;t print thousands of lines.
         Agents use it over the CLI, an MCP server or the Claude Code plugin.
         It doesn&rsquo;t yet cut an agent&rsquo;s total tokens: in the A/B
@@ -126,10 +126,10 @@ const POINTS: {title: string; body: ReactNode}[] = [
     title: 'Measured, losses included',
     body: (
       <>
-        CI reports benchmarks that give the same answer every run on each
-        code change: retrieval recall on labelled queries and file history
-        against <code>git grep</code>. They don&rsquo;t block a merge yet.
-        Speed against <code>rg</code> is measured on large and small
+        On every change, CI runs benchmarks that give the same answer each
+        time: retrieval recall on labelled queries, and file history against{' '}
+        <code>git grep</code>. The job flags a regression, but it isn&rsquo;t
+        a required check yet. Speed against <code>rg</code> is measured on large and small
         repositories. Where codecite loses, the results say so.
       </>
     ),
@@ -140,7 +140,7 @@ const DOCS: {to: string; title: string; body: string}[] = [
   {
     to: '/docs',
     title: 'Overview and quick start',
-    body: 'What codecite does, how to install it, and a four-step quick start.',
+    body: 'What codecite does, how to install it, and a quick start.',
   },
   {
     to: '/docs/usage',
@@ -181,11 +181,10 @@ export default function Home(): ReactNode {
               Search your code and docs. Get exact references back.
             </h1>
             <p className={styles.lede}>
-              codecite indexes a repository and answers with the functions,
-              types and doc sections whose words match, ranked. Every hit cites
-              its file, commit and lines, and <code>read</code> turns that
-              citation back into the exact text. Below, it searches the Linux
-              kernel.
+              Ask where something lives in a codebase and get back the few
+              places that answer it, ranked. Each one is pinned to a file,
+              commit and line range that you, or your AI agent, can open and
+              check. Here it is on the Linux kernel.
             </p>
             <div className={styles.actions}>
               <Link className="button button--primary button--lg" to="/docs">
@@ -202,8 +201,7 @@ export default function Home(): ReactNode {
               label="codecite searching the Linux kernel for vfs_read, then reading its definition"
             />
             <p className={styles.caption}>
-              Every result is a citation pinned to a commit, and <code>read</code>{' '}
-              turns it back into the exact lines.
+              Searching for <code>vfs_read</code>, then reading the top hit.
             </p>
           </div>
         </header>
@@ -231,10 +229,10 @@ export default function Home(): ReactNode {
               No guessing
             </h2>
             <p className={styles.prose}>
-              When a name has several definitions, codecite counts them, lists
-              them (up to 50 by default) and marks the name ambiguous, rather than picking
-              one. A citation that doesn&rsquo;t name exactly one span is an
-              error, never a guess, and lists the candidates it can find.
+              When a name has several definitions, codecite lists them and
+              marks the name ambiguous instead of picking one. A citation that
+              matches more than one place is an error, never a guess, and the
+              error lists the candidates.
             </p>
             <Terminal names={['def-probe']} label="codecite def listing the definitions of probe, marked ambiguous" />
           </div>
