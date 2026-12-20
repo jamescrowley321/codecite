@@ -43,7 +43,7 @@
 # as its installer sets it up with and without its prompt hook, and codecite
 # with a CodeGraph-style directive, logged to
 # inspect/logs/<tier>-adoption/<task>/), or baseline (a calibration,
-# evals/README.md: quick tier only, logged to inspect/logs/calibration/<task>/
+# evals/agent-eval.md: quick tier only, logged to inspect/logs/calibration/<task>/
 # and reported with no verdict). CORPUS picks a size-dial task's corpus size
 # (task.json kind "corpus": s, m or l, default the task's own; stage the image
 # at the same size, CORPUS=<size> prepare.sh <task-id>): it runs with

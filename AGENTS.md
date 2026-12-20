@@ -14,7 +14,7 @@ results over a CLI, which AI agents also use, and an MCP server. Read `docs/desi
 | --- | --- |
 | Why and what: goals, architecture, decisions | `docs/design.md` — living, edited in place |
 | How to use it: the everyday guide | `docs/usage.md` — living, edited in place; keep it short |
-| Every manifest field, command option, MCP tool and hook recipe | `docs/reference.md` — living, edited in place |
+| Every manifest field, command option, MCP tool and hook recipe | `docs/reference/` — one page per task, indexed by `docs/reference.md`; living, edited in place |
 | Specs: section citations, `requirements`, `diff`, example corpora | `docs/specs.md` — living, edited in place |
 | What each index is, what it costs and where it stops, for users | `docs/how-it-works.md` — living, edited in place |
 | Where codecite is going, in what order and why | `docs/roadmap.md` — living, edited in place; progress stays in the milestones |
@@ -26,7 +26,7 @@ results over a CLI, which AI agents also use, and an MCP server. Read `docs/desi
 | Experiments and spikes, with their scripts and results | `experiments/<topic>/` — kept for re-running or scaling up |
 | Autonomous loop over the open issues | `ralph/` (see `ralph/README.md`) |
 | Working issues in Claude Code cloud sessions | `docs/cloud-sessions.md` |
-| Documentation site, published to <https://jamescrowley321.github.io/codecite/> | `website/` — renders `README.md`, `docs/usage.md`, `docs/how-it-works.md`, `docs/reference.md`, `docs/specs.md`, `docs/roadmap.md`, `docs/design.md` and `evals/README.md` in place, so edit those files, never a copy |
+| Documentation site, published to <https://jamescrowley321.github.io/codecite/> | `website/` — renders `README.md`, `docs/usage.md`, `docs/how-it-works.md`, `docs/reference.md`, `docs/reference/*.md`, `docs/specs.md`, `docs/roadmap.md`, `docs/design.md`, `evals/README.md`, `evals/benchmarks.md` and `evals/agent-eval.md` in place, so edit those files, never a copy |
 
 Specs and plans are committed with the PR that implements them and frozen once
 it merges. Do not go back and update them; update `docs/design.md` instead.
@@ -111,7 +111,7 @@ loop.
    (recall@10) and history benchmark (against git grep and the popular-files
    floor) report: the job's gate compares both with the committed baseline,
    lists the queries that flipped and fails on a loss beyond a paired sign
-   test (`evals/README.md`, The bench gate). A smaller drop it lists still
+   test (`evals/benchmarks.md`, The bench gate). A smaller drop it lists still
    blocks the merge until it is fixed or James accepts it, and a `bench` job
    that fails to run counts as a drop. A PR that means to move a number
    commits the new baseline in the same diff. For speed, run
@@ -123,7 +123,7 @@ loop.
    rerun it on a new head, take the label off and put it back. At most
    `EVALS_DAILY_MAX` runs (default 6) start in any 24 hours. OpenRouter bills
    per token and runs only on a dispatch with `openrouter: true`, never on a
-   PR's label (`evals/README.md`, Spend limits). A quick loss is rerun at the
+   PR's label (`evals/agent-eval.md`, Spend limits). A quick loss is rerun at the
    full tier's epochs (10 by default) before it blocks (the workflow
    dispatched with `tier: full` on the losing task), so say so on the PR.
    Tokens are reported and never decide the verdict.

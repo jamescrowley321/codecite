@@ -72,7 +72,7 @@ Sessions never merge.
 
 - **The A/B eval.** A cloud machine has about 4 vCPU and 16 GB, too little
   for a panel, and it holds no eval credentials. Run the eval through the eval
-  workflow or on the operator's machine (`evals/README.md`).
+  workflow or on the operator's machine (`evals/agent-eval.md`).
 - **Ralph as a long loop.** A loop dies when an idle cloud machine is
   reclaimed. To run Ralph in the cloud, make it a scheduled task (`/schedule`,
   at most hourly) that runs one iteration, and keep its state in the repo or
