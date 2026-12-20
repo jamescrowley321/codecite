@@ -105,6 +105,9 @@ def test_section_and_splice(tmp_path):
     assert text.startswith(docs.NOTE)
     assert 'ripgrep 15.1.0; semble 0.9.0.' in text
     assert '3 deltas, 3 questions' in text and score.HEADLINE in text
+    # Verdict first, then the tables, then the method as a list.
+    assert text.index('**In short.**') < text.index(score.HEADLINE) < text.index('**Method.**')
+    assert '- Measured 2026-12-12 on CPU, 4 threads, 8 GB of memory, Linux' in text
     page = f'intro\n{docs.BEGIN}\nSTALE_BLOCK\n{docs.END}\nafter\n'
     new = docs.splice(page, text)
     assert 'STALE_BLOCK' not in new and new.endswith(f'{docs.END}\nafter\n')
@@ -133,3 +136,19 @@ def test_section_splits_not_practical_from_failed(tmp_path):
     assert 'index failed' not in practical and 'not installed' not in practical
     assert '`codecite-search`, r: index failed' in failed
     assert '`rg-l`, r: not installed' in failed
+
+
+def test_in_short_states_only_what_was_measured():
+    me = dict(post_fresh=(0.9, 10), post_stale=(0.1, 10), update_ms=42.0)
+    assert docs.in_short(me) == (
+        '**In short.** After its update, `codecite-search` found 90% of new or moved '
+        'definitions, returned a stale file on 10% of questions, and updated in 42.0 ms at the '
+        'median.')
+    # Every update failed: no update time, and no claim that it updated.
+    failed = dict(post_fresh=(0.9, 10), post_stale=(None, 0), update_ms=None)
+    assert docs.in_short(failed) == (
+        "**In short.** No `codecite-search` update succeeded; with the index as it was, it "
+        'found 90% of new or moved definitions.')
+    assert docs.in_short(dict(post_fresh=(None, 0), post_stale=(None, 0), update_ms=None)) \
+        is None
+    assert docs.in_short(None) is None

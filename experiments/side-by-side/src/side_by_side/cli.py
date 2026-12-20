@@ -155,12 +155,12 @@ def transcripts_command(out, ids):
     click.echo(f'wrote {transcripts.write(out, list(ids) or None)}')
 
 
-@main.command('docs', help='Write the side-by-side section of docs/how-it-works.md from the '
+@main.command('docs', help='Write the side-by-side section of docs/comparison.md from the '
               'results, between its side-by-side markers.')
 @OUT
 @click.option('--page', type=click.Path(dir_okay=False, path_type=Path),
-              default=qs.REPO_ROOT / 'docs' / 'how-it-works.md',
-              show_default='docs/how-it-works.md')
+              default=qs.REPO_ROOT / 'docs' / 'comparison.md',
+              show_default='docs/comparison.md')
 @click.option('--check', is_flag=True, help='Write nothing; fail if the page is out of date.')
 def docs_command(out, page, check):
     try:

@@ -33,6 +33,7 @@ const sidebars: SidebarsConfig = {
     {type: 'doc', id: 'README', label: 'Overview'},
     {type: 'doc', id: 'docs/why', label: 'The problem'},
     {type: 'doc', id: 'docs/how-it-works', label: 'How it works'},
+    {type: 'doc', id: 'docs/comparison', label: 'How it compares'},
     {type: 'doc', id: 'docs/usage', label: 'Using codecite'},
     {
       type: 'category',

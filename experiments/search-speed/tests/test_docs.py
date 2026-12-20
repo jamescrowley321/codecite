@@ -111,7 +111,7 @@ def test_splice_refuses_missing_or_repeated_markers(doc):
 
 def test_the_committed_page_matches_the_committed_results():
     # A rerun that changes results/ without `search-speed docs` fails here.
-    page = (ROOT / 'docs/how-it-works.md').read_text()
+    page = (ROOT / 'docs/comparison.md').read_text()
     want = docs.splice(page, docs.section(results.read_calls(RESULTS),
                                           docs.read_meta(RESULTS)))
     assert page == want, 'run `uv run search-speed docs` in experiments/search-speed'

@@ -214,7 +214,7 @@ go install github.com/sourcegraph/zoekt/cmd/zoekt-webserver@v0.0.0-2026121102520
 cd experiments/search-speed
 uv run search-speed label             # only when questions.json changes; validate checks it
 uv run search-speed run --detach      # prints the pid and the log path
-uv run search-speed docs              # docs/how-it-works.md's "Speed per lookup"
+uv run search-speed docs              # docs/comparison.md's "Speed per lookup"
 uv run pytest && uv run ruff check
 ```
 
@@ -222,7 +222,7 @@ zoekt, `zoekt-index`, Semble, Codanna and Probe are installed as
 `../side-by-side/README.md` says; `zoekt-webserver` comes from the same zoekt
 module (above) and is what the hot state needs for zoekt.
 
-`docs` writes the "Speed per lookup" section of `docs/how-it-works.md` from
+`docs` writes the "Speed per lookup" section of `docs/comparison.md` from
 `results/`, between its `search-speed:begin` and `search-speed:end` markers, so a
 rerun updates the page and none of its numbers is copied by hand; `--check`
 writes nothing and fails when the page is out of date, and so does a test in
@@ -252,7 +252,7 @@ Linux from `~/repos/<name>`.
 These were measured before #427, with the earlier command lines
 (`rg -n -w -F -- T`, `codecite search <corpus> T` at its default limit,
 `codegraph query T -p <tree>`), without zoekt, Semble, Codanna and Probe,
-and without scoring, so `summary.md` and `docs/how-it-works.md` show no share
+and without scoring, so `summary.md` and `docs/comparison.md` show no share
 right until a rerun replaces them.
 
 Measured 2026-12-03 on one machine, each repository after a quiet wait

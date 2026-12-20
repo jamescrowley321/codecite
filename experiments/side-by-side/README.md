@@ -12,7 +12,7 @@ Two products: `results/scorecard.md`, the numbers, and
 every other repository, with each tool's exact command and the first lines it
 printed (tree paths shown relative to the tree). `docs` puts both, shortened
 and with the first three transcripts only, into
-`docs/how-it-works.md`.
+`docs/comparison.md`.
 
 ## Questions
 
@@ -164,7 +164,7 @@ uv run side-by-side run --detach            # the five small repositories
 uv run side-by-side run --large --detach    # Linux, Keycloak, Django, ripgrep, Excalidraw
 uv run side-by-side score                   # results/scorecard.md
 uv run side-by-side transcripts             # results/transcripts.md
-uv run side-by-side docs                    # docs/how-it-works.md's block
+uv run side-by-side docs                    # docs/comparison.md's block
 uv run pytest && uv run ruff check
 ```
 
