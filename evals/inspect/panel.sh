@@ -234,10 +234,15 @@ for pid in "${pids[@]}"; do
   wait "$pid" || status=$?
 done
 minutes=$(((SECONDS - start) / 60))
-# The scorecard shows what finished even when a model's run failed. CI posts
-# the copy in the log directory.
+# The scorecard shows what finished even when a model's run failed, and
+# leads with a verdict per gating model: one with no log reads as no
+# verdict, never a pass. CI posts the copy in the log directory.
+expect=()
+for model in "${CLAUDE_MODELS[@]}"; do
+  expect+=(--expect "$model")
+done
 {
-  uv run --locked codecite-eval-report --tier "$TIER" "$LOG_DIR"
+  uv run --locked codecite-eval-report --tier "$TIER" "$LOG_DIR" "${expect[@]}"
   printf '\n%s, arms %s: %s models, %s epochs per sample, at most %s sandboxes: Inspect ran %s min (exit %s).\n' \
     "$LOG_TASK" "$ARMS" "$((${#CLAUDE_MODELS[@]} + ${#OPENROUTER_MODELS[@]}))" "$EPOCHS" "$MAX_SANDBOXES" "$minutes" "$status"
 } | tee "$LOG_DIR/scorecard.md"

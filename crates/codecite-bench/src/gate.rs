@@ -36,6 +36,22 @@ const FLOORS: [&str; 2] = ["grep", "popular"];
 #[derive(Deserialize)]
 struct Report {
     outcomes: Vec<Outcome>,
+    /// The scores over every query, when the report has them; the verdict
+    /// quotes its Recall@10, the number the report's own table prints.
+    #[serde(default)]
+    all: Option<All>,
+}
+
+/// What the verdict reads of a report's scores over every query.
+#[derive(Deserialize)]
+struct All {
+    recall_at_10: f64,
+}
+
+/// A report as the gate reads it.
+struct Run {
+    outcomes: Vec<Outcome>,
+    recall: Option<f64>,
 }
 
 /// One query's outcome in a report.
@@ -82,6 +98,17 @@ pub struct Comparison {
     /// For a floor comparison, whether the baseline already lost to it, so
     /// a loss now is not new.
     pub lost_before: bool,
+    /// The corpus label or repository compared, such as `identity-model`.
+    pub subject: String,
+    /// What the side under test is held to: `baseline`, or a floor engine
+    /// (`grep`, `popular`).
+    pub against: &'static str,
+    /// The query class compared, or `None` for every query.
+    pub class: Option<String>,
+    /// Recall@10 of the side compared against and of the side under test,
+    /// as their reports state it, when both do and the comparison covers
+    /// every query.
+    pub recall: Option<(f64, f64)>,
 }
 
 impl Comparison {
@@ -149,6 +176,10 @@ fn compare(
         lost: Vec::new(),
         floor: false,
         lost_before: false,
+        subject: String::new(),
+        against: "baseline",
+        class: None,
+        recall: None,
     };
     let ids: BTreeSet<&str> = before.keys().chain(after.keys()).copied().collect();
     for id in ids {
@@ -175,8 +206,10 @@ fn compare(
 /// both runs have. A class only one run has (added, removed or renamed) has
 /// nothing to pair, so it gets a note; its queries still count in `all`.
 fn compare_reports(label: &str, baseline: &[Outcome], head: &[Outcome]) -> Gate {
+    let mut all = compare(format!("{label}: all"), baseline, head, |_| true);
+    all.subject = label.to_owned();
     let mut gate = Gate {
-        comparisons: vec![compare(format!("{label}: all"), baseline, head, |_| true)],
+        comparisons: vec![all],
         errors: Vec::new(),
         notes: Vec::new(),
     };
@@ -196,10 +229,12 @@ fn compare_reports(label: &str, baseline: &[Outcome], head: &[Outcome]) -> Gate 
             ));
             continue;
         }
-        gate.comparisons
-            .push(compare(format!("{label}: {class}"), baseline, head, |o| {
-                &o.class == class
-            }));
+        let mut c = compare(format!("{label}: {class}"), baseline, head, |o| {
+            &o.class == class
+        });
+        c.subject = label.to_owned();
+        c.class = Some(class.clone());
+        gate.comparisons.push(c);
     }
     gate
 }
@@ -292,8 +327,8 @@ impl Gate {
     }
 }
 
-/// Reads a report's outcomes.
-fn read(path: &Path) -> anyhow::Result<Vec<Outcome>> {
+/// Reads a report's outcomes and its Recall@10.
+fn read(path: &Path) -> anyhow::Result<Run> {
     let text =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
     let report: Report =
@@ -304,7 +339,10 @@ fn read(path: &Path) -> anyhow::Result<Vec<Outcome>> {
             bail!("{}: duplicate query id `{}`", path.display(), o.id);
         }
     }
-    Ok(report.outcomes)
+    Ok(Run {
+        outcomes: report.outcomes,
+        recall: report.all.map(|a| a.recall_at_10),
+    })
 }
 
 /// Fails every comparison where nothing paired though there was something
@@ -330,11 +368,12 @@ pub fn run(baseline: &Path, head: &Path) -> anyhow::Result<Gate> {
             let label = head
                 .file_stem()
                 .map_or("retrieval".into(), |s| s.to_string_lossy());
-            Ok(require_pairs(compare_reports(
-                &label,
-                &read(baseline)?,
-                &read(head)?,
-            )))
+            let (baseline, head) = (read(baseline)?, read(head)?);
+            let mut gate = compare_reports(&label, &baseline.outcomes, &head.outcomes);
+            if let (Some(before), Some(after)) = (baseline.recall, head.recall) {
+                gate.comparisons[0].recall = Some((before, after));
+            }
+            Ok(require_pairs(gate))
         }
         (true, true) => history(baseline, head).map(require_pairs),
         _ => bail!(
@@ -384,28 +423,40 @@ fn history(baseline: &Path, head: &Path) -> anyhow::Result<Gate> {
         let file = |dir: &Path, engine: &str| dir.join(format!("{repo}-{engine}.json"));
         let base = read(&file(baseline, "codecite"))?;
         let now = read(&file(head, "codecite"))?;
-        gate.comparisons.push(compare(
+        let mut c = compare(
             format!("{repo}: codecite vs baseline"),
-            &base,
-            &now,
+            &base.outcomes,
+            &now.outcomes,
             |_| true,
-        ));
+        );
+        c.subject = repo.clone();
+        c.recall = base.recall.zip(now.recall);
+        gate.comparisons.push(c);
         for floor in FLOORS {
             let floor_now = file(head, floor);
             if !floor_now.exists() {
                 continue;
             }
+            let floor_run = read(&floor_now)?;
             let mut c = compare(
                 format!("{repo}: codecite vs {floor}"),
-                &read(&floor_now)?,
-                &now,
+                &floor_run.outcomes,
+                &now.outcomes,
                 |_| true,
             );
             c.floor = true;
+            c.subject = repo.clone();
+            c.against = floor;
+            c.recall = floor_run.recall.zip(now.recall);
             let floor_before = file(baseline, floor);
             if floor_before.exists() {
-                c.lost_before =
-                    compare(String::new(), &read(&floor_before)?, &base, |_| true).loses();
+                c.lost_before = compare(
+                    String::new(),
+                    &read(&floor_before)?.outcomes,
+                    &base.outcomes,
+                    |_| true,
+                )
+                .loses();
             }
             gate.comparisons.push(c);
         }

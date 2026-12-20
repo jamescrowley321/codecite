@@ -705,7 +705,20 @@ criteria), and the scorecard states it above each task's tables:
 - A pi model's verdict ends `reported, not gated`.
 - The `"gate"` key that older replay tasks' `task.json` carry is ignored.
 
-**The tables.** `codecite-eval-report` prints three tables per task (a
+**The verdict.** `codecite-eval-report` opens with a line per task and
+gating (Claude Code) model:
+
+- `passes` when the gated pair has no loss, and `fails` when it loses;
+- `no verdict, so not a pass` when the pair is incomplete or not measured,
+  or when a model `panel.sh` names with `--expect` left no log (also when no
+  log was written at all);
+- with more than one gated pair (the channels set), the line fails if any
+  pair fails and passes only if every pair passes, and it names each pair.
+
+Calibrations and A/A rounds have no verdict lines, and pi's models are left
+out of them.
+
+**The tables.** `codecite-eval-report` then prints three tables per task (a
 calibration prints one):
 
 1. **Per arm:** runs, how many used the arm's tool (`used codecite`, or

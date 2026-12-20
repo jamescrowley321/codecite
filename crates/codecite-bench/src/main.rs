@@ -11,6 +11,7 @@ mod cost;
 mod describe;
 mod gate;
 mod grep;
+mod verdict;
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -30,7 +31,7 @@ const DEPTH: u32 = 10;
 #[derive(Parser)]
 #[command(about)]
 #[command(group(ArgGroup::new("baseline").args(["grep", "popular", "bm25"])))]
-#[command(group(ArgGroup::new("mode").args(["grep", "popular", "bm25", "cost", "assist", "describe", "compare"])))]
+#[command(group(ArgGroup::new("mode").args(["grep", "popular", "bm25", "cost", "assist", "describe", "compare", "summary"])))]
 struct Cli {
     /// The labelled queries.
     #[arg(long, default_value = "evals/retrieval/queries.toml")]
@@ -121,6 +122,29 @@ struct Cli {
         conflicts_with_all = ["queries", "class", "json", "codecite"]
     )]
     compare: Vec<PathBuf>,
+    /// With `--compare`: also write the gate's verdict to this file, as
+    /// JSON, for `--summary` to put first.
+    #[arg(long, value_name = "FILE", requires = "compare")]
+    verdict: Option<PathBuf>,
+    /// Print the `bench` job's summary from the parts its steps left in
+    /// this directory: the verdict (every `*.verdict.json`; a benchmark
+    /// with none reads as a failed gate), then each `*.md` in name order.
+    #[arg(
+        long,
+        value_name = "DIR",
+        conflicts_with_all = ["queries", "class", "json", "codecite"]
+    )]
+    summary: Option<PathBuf>,
+    /// With `--summary`: the job's status so far (`${{ job.status }}`);
+    /// anything but `success` means a step failed, so the verdict can't
+    /// read as a pass.
+    #[arg(
+        long,
+        value_name = "STATUS",
+        requires = "summary",
+        default_value = "success"
+    )]
+    job_status: String,
 }
 
 /// The queries file.
@@ -195,15 +219,23 @@ fn main() -> anyhow::Result<()> {
     };
     if let [baseline, head] = cli.compare.as_slice() {
         let gate = gate::run(baseline, head)?;
-        let title = if baseline.is_dir() {
-            "history benchmark"
+        let (benchmark, title) = if baseline.is_dir() {
+            ("history", "history benchmark")
         } else {
-            "retrieval benchmark"
+            ("retrieval", "retrieval benchmark")
         };
+        if let Some(path) = &cli.verdict {
+            let verdict = serde_json::to_string_pretty(&gate.verdict(benchmark))?;
+            std::fs::write(path, verdict).with_context(|| format!("writing {}", path.display()))?;
+        }
         print!("{}", gate.markdown(title));
         if gate.fails() {
             std::process::exit(1);
         }
+        return Ok(());
+    }
+    if let Some(dir) = &cli.summary {
+        print!("{}", verdict::summary(dir, cli.job_status == "success"));
         return Ok(());
     }
     if let Some(dir) = &cli.describe {
