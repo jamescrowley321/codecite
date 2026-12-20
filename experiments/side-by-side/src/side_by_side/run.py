@@ -205,27 +205,12 @@ MAX_SETTLE_SECONDS = 2 * RACY_SECONDS
 
 
 def settle(tree):
-    """Make `tree` look like a checkout that has sat a while: git's index refreshed, so no
-    later refresh moves the stat codecite records (which would send every check to git's full
-    listing), and nothing outside `.git` modified within RACY_SECONDS of now. A tree with no
+    """Make `tree` look like a checkout that has sat a while: wait until nothing outside `.git`
+    was modified within RACY_SECONDS, then refresh git's index, so no later refresh moves the
+    stat codecite records (which would send every check to git's full listing). A tree with no
     `.git` of its own (a test fixture) has no index to refresh; a git failure in one that has
     stops the run, since an unrefreshed index brings back the cost settle removes."""
     tree = Path(tree)
-    if (tree / '.git').exists():
-        # Not `git status`: it skips the write when it can't take index.lock and still exits 0.
-        # update-index fails then (128); with -q a modified file doesn't fail it.
-        try:
-            git = subprocess.run(['git', 'update-index', '-q', '--refresh'], cwd=tree,
-                                 capture_output=True)
-        except OSError as error:
-            raise RunError(f'{tree.name}: could not run git to refresh its index: '
-                           f'{error}') from error
-        if git.returncode != 0:
-            # -q also silences the lock message, so name the lock when it's there.
-            lock = tree / '.git' / 'index.lock'
-            why = (git.stderr.decode(errors='replace').strip()
-                   or (f'{lock} exists' if lock.exists() else f'exit {git.returncode}'))
-            raise RunError(f'{tree.name}: git could not refresh its index: {why}')
     newest, newest_path = 0.0, tree
     for root, dirs, files in os.walk(tree):
         if Path(root) == tree:
@@ -246,6 +231,23 @@ def settle(tree):
     if wait > 0:
         log(f'{tree.name}: waiting {wait:.1f} s for the tree to settle')
         time.sleep(wait)
+    # After the wait, so git writes its index once every file is RACY_SECONDS old and no
+    # entry is racily clean.
+    if (tree / '.git').exists():
+        # Not `git status`: it skips the write when it can't take index.lock and still exits 0.
+        # update-index fails then (128); with -q a modified file doesn't fail it.
+        try:
+            git = subprocess.run(['git', 'update-index', '-q', '--refresh'], cwd=tree,
+                                 capture_output=True)
+        except OSError as error:
+            raise RunError(f'{tree.name}: could not run git to refresh its index: '
+                           f'{error}') from error
+        if git.returncode != 0:
+            # -q also silences the lock message, so name the lock when it's there.
+            lock = tree / '.git' / 'index.lock'
+            why = (git.stderr.decode(errors='replace').strip()
+                   or (f'{lock} exists' if lock.exists() else f'exit {git.returncode}'))
+            raise RunError(f'{tree.name}: git could not refresh its index: {why}')
 
 
 def index_repo(ctx, names, out, timeout=INDEX_TIMEOUT, fresh=True, memory=None):

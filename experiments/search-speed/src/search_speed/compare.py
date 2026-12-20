@@ -305,8 +305,8 @@ def write(out, rows, meta):
 
 def settle(tree):
     """Refuse a dirty tree, then settle it as the full run does before codecite indexes
-    (side-by-side's `settle`, #461): git's index refreshed and nothing in the tree modified
-    within RACY_SECONDS."""
+    (side-by-side's `settle`, #461): nothing in the tree modified within RACY_SECONDS, then
+    git's index refreshed."""
     tree = Path(tree)
     if bench.git('status', '--porcelain', cwd=tree):
         raise bench.BenchError(f'{tree} is dirty')

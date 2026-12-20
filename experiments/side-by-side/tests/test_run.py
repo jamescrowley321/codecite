@@ -318,19 +318,21 @@ def test_index_repo_settles_the_tree_right_before_codecite_indexes(tmp_path, mon
 
 
 def test_settle_refreshes_git_and_waits_out_the_racy_window(tmp_path, monkeypatch):
-    ran, slept = [], []
-    monkeypatch.setattr(run.subprocess, 'run', lambda cmd, **k: ran.append(cmd) or
+    # The wait comes first, so git writes its index after every file is RACY_SECONDS old
+    # and no entry is racily clean.
+    events = []
+    monkeypatch.setattr(run.subprocess, 'run', lambda cmd, **k: events.append(cmd) or
                         subprocess.CompletedProcess(cmd, 0, b'', b''))
     monkeypatch.setattr(run.time, 'time', lambda: 100.5)
-    monkeypatch.setattr(run.time, 'sleep', slept.append)
+    monkeypatch.setattr(run.time, 'sleep', events.append)
     (tmp_path / '.git').mkdir()
     os.utime(tmp_path / '.git', (50.0, 50.0))
     (tmp_path / 'f').write_text('')
     os.utime(tmp_path / 'f', (99.5, 99.5))
     os.utime(tmp_path, (50.0, 50.0))
     run.settle(tmp_path)
-    assert ran == [['git', 'update-index', '-q', '--refresh']]
-    assert slept == [pytest.approx(99.5 + run.RACY_SECONDS - 100.5)]
+    assert events == [pytest.approx(99.5 + run.RACY_SECONDS - 100.5),
+                      ['git', 'update-index', '-q', '--refresh']]
 
 
 def test_settle_does_not_wait_for_an_old_tree_or_look_inside_git(tmp_path, monkeypatch):
@@ -353,7 +355,7 @@ def test_settle_stops_the_run_when_git_cannot_refresh_its_index(tmp_path, monkey
     # bringing back the latency settle exists to remove, so a git failure is not ignored.
     monkeypatch.setattr(run.subprocess, 'run', lambda cmd, **k: subprocess.CompletedProcess(
         cmd, 128, b'', b'fatal: Unable to create index.lock: File exists'))
-    monkeypatch.setattr(run.time, 'sleep', lambda s: pytest.fail('settled a broken tree'))
+    monkeypatch.setattr(run.time, 'sleep', lambda s: None)
     (tmp_path / '.git').mkdir()
     with pytest.raises(run.RunError, match='index.lock'):
         run.settle(tmp_path)
@@ -372,6 +374,7 @@ def test_settle_names_git_when_it_is_not_installed(tmp_path, monkeypatch):
     def missing(cmd, **k):
         raise FileNotFoundError(2, 'No such file or directory', 'git')
     monkeypatch.setattr(run.subprocess, 'run', missing)
+    monkeypatch.setattr(run.time, 'sleep', lambda s: None)
     (tmp_path / '.git').mkdir()
     with pytest.raises(run.RunError, match='could not run git'):
         run.settle(tmp_path)
@@ -418,6 +421,9 @@ def test_settle_refreshes_a_clean_real_checkout(tmp_path, monkeypatch):
     os.utime(tmp_path / 'f', (1000.0, 1000.0))  # the index must be rewritten
     monkeypatch.setattr(run.time, 'sleep', lambda s: None)
     run.settle(tmp_path)
+    cached = subprocess.run(['git', 'ls-files', '--debug', 'f'], cwd=tmp_path, check=True,
+                            capture_output=True, text=True).stdout
+    assert 'mtime: 1000:0' in cached  # the index now holds f's new stat
     assert not (tmp_path / '.git' / 'index.lock').exists()
 
 
@@ -427,7 +433,7 @@ def test_settle_stops_the_run_when_another_git_holds_the_index_lock(tmp_path, mo
     commit_one_file(tmp_path)
     os.utime(tmp_path / 'f', (1000.0, 1000.0))  # its stat no longer matches the index
     (tmp_path / '.git' / 'index.lock').write_text('')
-    monkeypatch.setattr(run.time, 'sleep', lambda s: pytest.fail('settled a locked tree'))
+    monkeypatch.setattr(run.time, 'sleep', lambda s: None)
     with pytest.raises(run.RunError, match='index.lock'):
         run.settle(tmp_path)
 
