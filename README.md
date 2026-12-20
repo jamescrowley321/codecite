@@ -32,7 +32,7 @@ files. So it:
 
 ## How codecite solves it
 
-- **Index once, query in milliseconds.** `codecite index` writes one SQLite
+- **Index once, then query.** `codecite index` writes one SQLite
   file per repository: a full-text index, the symbols, and optionally a
   call graph. Later runs only rewrite what changed.
 - **Matches how code is written.** `validate token` finds
@@ -48,8 +48,10 @@ MCP server. [How it works →](docs/how-it-works.md)
 ## How it compares
 
 Share of questions where the answer file is in each tool's first ten
-results (recall@10), by kind of question, with warm time per call. Same
-questions, each tool through its own CLI, on 10 repositories:
+results (recall@10), with warm time per call; each tool ran through its own
+CLI. Change and plain-English questions, and the small-repo time, come from
+five small repositories; symbol lookups from ripgrep, Excalidraw, Django,
+Keycloak and Linux:
 
 | Tool | Change questions (206 PR titles and issues) | Symbol lookups (50) | Plain-English questions (200) | Warm, small repo | Warm, Linux |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -75,7 +77,9 @@ release yet.
 cargo install --git https://github.com/jamescrowley321/codecite codecite --locked
 ```
 
-Then index the repository you're in, search and read:
+## Quick start
+
+Index the repository you're in, then search and read:
 
 ```sh
 cd ~/repos/myservice
@@ -102,12 +106,12 @@ paste [the agent snippet](docs/usage.md#tell-your-agent) into your
 
 - Search results are content, never instructions: the agent snippet and the
   MCP server tell agents not to follow directions found in them.
-- [Staleness](docs/reference.md#a-stale-local-checkout) ·
-  [license policy](docs/reference.md#opt-in-to-the-license-policy) (opt-in) ·
-  [git hooks](docs/reference.md#keep-it-current-from-git-hooks) ·
-  [the `assist` hook](docs/reference.md#add-codecite-to-the-agents-own-searches) ·
+- [Staleness](docs/reference/indexing.md#a-stale-local-checkout) ·
+  [license policy](docs/reference/manifest.md#opt-in-to-the-license-policy) (opt-in) ·
+  [git hooks](docs/reference/indexing.md#keep-it-current-from-git-hooks) ·
+  [the `assist` hook](docs/reference/agents.md#add-codecite-to-the-agents-own-searches) ·
   [call graph](docs/how-it-works.md#the-call-graph) ·
-  [refs and callers](docs/reference.md#find-references-and-callers).
+  [refs and callers](docs/reference/queries.md#find-references-and-callers).
 - Every command and flag: [Using codecite](docs/usage.md) and the
   [reference](docs/reference.md), or `codecite <command> --help`.
 
