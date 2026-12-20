@@ -36,8 +36,7 @@ blind-peer-review@39e9e62aacec:scripts/compose-prompt.cjs#L1-L8 · window · // 
 
 Each line is a citation the agent can read with `codecite read` and a
 reviewer can check. The full transcript, with every tool's output, is on
-[How it compares](how-it-works.md#how-it-compares-with-other-tools), under
-"A plain-English question".
+[How it compares](comparison.md#a-plain-english-question-blind-peer-review-blind-peer-review-d02).
 
 ## What codecite is for, and what it isn't
 
@@ -52,7 +51,7 @@ answer more often. Warm on Linux, zoekt (44 ms) and `rg -l` (91 ms) are as
 fast as `codecite search` (93 ms) or faster. Cold, `rg` and `git grep` beat
 it on small repositories and on large ones (Linux: 1,032 ms and 790 ms
 against 1,803 ms).
-[How it compares](how-it-works.md#how-it-compares-with-other-tools) has the
+[How it compares](comparison.md) has the
 numbers, losses included.
 
 **Next:** [How it works](how-it-works.md) · [Get started](usage.md)
