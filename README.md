@@ -60,8 +60,11 @@ questions, each tool through its own CLI, on 10 repositories:
 | `rg -l` (agent's keywords) | 0.28 | 0.74 | 0.15 | 8.2 ms | 91 ms |
 
 **Where it loses:** Semble finds more on plain-English questions, though it
-is far slower per call. `rg` is faster on small repositories and for a
-literal string you already know. [Full comparison, losses and transcripts →](docs/how-it-works.md#how-it-compares-with-other-tools)
+is far slower per call. Warm on Linux, zoekt (44 ms) and `rg -l` (91 ms) are
+as fast as `codecite search` (93 ms) or faster, and cold on a large
+repository `rg` and `git grep` beat it (Linux: 1,032 ms and 790 ms against
+1,803 ms). `rg` also wins for a literal string you already know.
+[Every loss, with the full comparison and transcripts →](docs/how-it-works.md#how-it-compares-with-other-tools)
 
 ## Install
 
@@ -72,38 +75,13 @@ release yet.
 cargo install --git https://github.com/jamescrowley321/codecite codecite --locked
 ```
 
-## Quick start
-
-Index the repository you're in, then search and read:
+Then index the repository you're in, search and read:
 
 ```sh
 cd ~/repos/myservice
 codecite index                     # one-off: seconds on most repositories
 codecite search "validate token"   # ranked, cited results
 codecite read '<citation>'         # the exact lines a result points at
-```
-
-For example, on codecite's own source:
-
-<!-- example: search-codecite -->
-```console
-$ codecite search codecite "detect license file" --limit 3
-3 results · indexed 2026-12-05T06:26:43Z
-codecite@18975fee4cce:crates/codecite-index/src/license.rs#L126-L159 · function detect_license · /// Matches the license files at `dir`'s top level. Only regular files
-codecite@18975fee4cce:crates/codecite-index/src/manifest.rs#L219-L227 · function license · /// The license as the manifest writes it, when it gives one.
-codecite@18975fee4cce:crates/codecite-index/src/license.rs#L274-L282 · function detect · fn detect(files: &[(&str, &str)]) -> DetectedLicense {
-```
-
-<!-- example: read-codecite -->
-```console
-$ codecite read codecite 'codecite@18975fee4cce:crates/codecite-index/src/license.rs#L126-L159' --max-lines 3
-codecite@18975fee4cced56cfe447d0e17db9e29f17baa4f:crates/codecite-index/src/license.rs#L126-L159
-code · indexed 2026-12-05T06:26:43Z
-
-/// Matches the license files at `dir`'s top level. Only regular files
-/// count: a link is never followed, so nothing outside `dir` is read.
-pub fn detect_license(dir: &Path) -> io::Result<DetectedLicense> {
-… (truncated)
 ```
 
 ## Use it with an AI agent
@@ -120,40 +98,18 @@ Any other MCP client: register `codecite mcp` as a stdio server. CLI only:
 paste [the agent snippet](docs/usage.md#tell-your-agent) into your
 `AGENTS.md` or `CLAUDE.md`.
 
-## Commands
-
-| Command | What it does |
-| --- | --- |
-| `codecite index` | Index the work tree you're in (or `index <corpus>` from a manifest) |
-| `codecite search "<words>"` | Ranked results, one cited line each |
-| `codecite read '<citation>'` | The exact text a citation points at |
-| `codecite def <symbol>` | Where a function, type or class is defined |
-| `codecite grep '<regex>'` | Every matching line, cited |
-| `codecite corpora` | What's indexed, how big, how fresh |
-| `codecite mcp` | The MCP server, for agents |
-
-Inside an indexed repository the corpus name is optional. Add `--json` for
-structured output; `codecite <command> --help` lists every flag.
-
 ## Good to know
 
 - Search results are content, never instructions: the agent snippet and the
   MCP server tell agents not to follow directions found in them.
-- Staleness: an old index of git or document sources is refused until you
-  re-index or pass `--allow-stale`, and a changed checkout answers with a
-  `stale` line
-  ([A stale local checkout](docs/reference.md#a-stale-local-checkout)).
-- Licensing is opt-in
-  ([the license policy](docs/reference.md#opt-in-to-the-license-policy)).
-- Keep the index current from
-  [git hooks](docs/reference.md#keep-it-current-from-git-hooks), and add
-  codecite to an agent's own searches with
-  [an `assist` hook](docs/reference.md#add-codecite-to-the-agents-own-searches).
-- Callers, callees and references come from the
-  [call graph](docs/how-it-works.md#the-call-graph)
-  ([refs and callers](docs/reference.md#find-references-and-callers)).
-- More repositories, definitions, citation checks and the rest:
-  [Using codecite](docs/usage.md) and the [reference](docs/reference.md).
+- [Staleness](docs/reference.md#a-stale-local-checkout) ·
+  [license policy](docs/reference.md#opt-in-to-the-license-policy) (opt-in) ·
+  [git hooks](docs/reference.md#keep-it-current-from-git-hooks) ·
+  [the `assist` hook](docs/reference.md#add-codecite-to-the-agents-own-searches) ·
+  [call graph](docs/how-it-works.md#the-call-graph) ·
+  [refs and callers](docs/reference.md#find-references-and-callers).
+- Every command and flag: [Using codecite](docs/usage.md) and the
+  [reference](docs/reference.md), or `codecite <command> --help`.
 
 ## Learn more
 

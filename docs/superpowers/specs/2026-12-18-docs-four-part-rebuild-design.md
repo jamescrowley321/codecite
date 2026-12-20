@@ -92,7 +92,9 @@ James picked A with the homepage last.
 
 ### README
 
-At most about 120 lines:
+At most about 145 lines (first set at 120; relaxed in review, because the
+comparison table, its losses and the pointers to the old "Good to know"
+topics don't fit in 120):
 
 1. One-line pitch and the `vfs_read` console example (kept).
 2. **The problem**, three bullets.
