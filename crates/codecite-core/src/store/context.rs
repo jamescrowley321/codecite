@@ -794,6 +794,55 @@ mod tests {
     }
 
     #[test]
+    fn more_than_50_rules_need_a_raised_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("many.db");
+        let mut store = Store::open_read_write(&path).unwrap();
+        let id = store
+            .upsert_source(&SourceRecord {
+                name: "many",
+                kind: "document",
+                url: "u",
+                revision: RULES,
+                is_current: true,
+                obsoleted_by: None,
+                updated_by: None,
+                role_globs: None,
+            })
+            .unwrap();
+        // 70 short rules, far inside the byte budget.
+        let numbers: Vec<String> = (1..=70).map(|n| n.to_string()).collect();
+        let chunks: Vec<ChunkRecord<'_>> = numbers
+            .iter()
+            .map(|n| rule(n, "You MUST.", &[Keyword::Must]))
+            .collect();
+        store
+            .write_document(
+                id,
+                &DocumentRecord {
+                    path: "many",
+                    language: None,
+                    content_hash: b"x",
+                    size_bytes: 1,
+                    dirty: false,
+                    text: None,
+                    chunks,
+                },
+            )
+            .unwrap();
+        store.set_guidance(id, &[]).unwrap();
+        store.set_indexed_at(30).unwrap();
+        let target = || ContextTarget::describe("a.rs".into(), None, None);
+        let context = ask(&store, target());
+        assert_eq!((context.total, context.rules.len()), (70, 50));
+        assert_eq!(context.omitted.len(), 20);
+        store.set_max_results(100).unwrap();
+        let context = ask(&store, target());
+        assert_eq!((context.total, context.rules.len()), (70, 70));
+        assert!(context.omitted.is_empty());
+    }
+
+    #[test]
     fn guidance_is_cleared_only_on_purpose() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("demo.db");

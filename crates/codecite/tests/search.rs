@@ -410,11 +410,10 @@ fn the_manifests_max_results_caps_a_call() {
     let lowered = "limit 4 is over corpus `demo`'s max_results of 3";
     refused(&["search", "demo", "gizmo", "--limit", "4"], lowered);
     refused(&["grep", "demo", "gizmo", "--limit", "4"], lowered);
-    // The default limit, 5, is over it too, and says so.
-    refused(
-        &["search", "demo", "gizmo"],
-        "limit 5 is over corpus `demo`'s max_results of 3",
-    );
+    // With no `--limit`, the default of 5 comes down to the cap: only a
+    // limit the caller set is refused.
+    assert_eq!(demo.json(&["gizmo"]).len(), 3);
+    assert_eq!(grep(&demo, &["gizmo"]).len(), 3);
 
     // Raised, it takes more than the default did: a new file's 70 lines
     // and the 40 there were.

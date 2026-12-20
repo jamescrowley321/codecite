@@ -243,7 +243,9 @@ pub fn requirements_on(
         language: None,
         path: Some(&glob),
         only: Some(Scope::Spec),
-        limit: TOPIC_HITS,
+        // The search is this function's own, so a corpus whose cap is
+        // under it lowers it instead of refusing the lookup.
+        limit: store.limit_within_cap(TOPIC_HITS)?,
         allow_stale: options.allow_stale,
         dense: None,
     })?;
@@ -902,13 +904,22 @@ mod tests {
 
     #[test]
     fn a_topic_in_a_document_picks_the_section() {
-        let (store, _dir) = fixture();
+        let (store, dir) = fixture();
         let options = RequirementsOptions::default();
         let r = requirements_on(&store, "decrypt signature", "Logout", &options).unwrap();
         assert_eq!(r.citation, format!("{PINNED}#section-2.2"));
         let err = requirements_on(&store, "zebra", "logout-1_0", &options).unwrap_err();
         assert_eq!(err.kind(), "no_section_on_topic");
         assert!(err.to_string().contains(PINNED), "{err}");
+        // A corpus whose `max_results` is under the ten hits the lookup
+        // reads still answers: nobody asked for ten.
+        Store::open_read_write(&dir.path().join("demo.db"))
+            .unwrap()
+            .set_max_results(3)
+            .unwrap();
+        assert_eq!(store.max_results().unwrap(), 3);
+        let r = requirements_on(&store, "decrypt signature", "Logout", &options).unwrap();
+        assert_eq!(r.citation, format!("{PINNED}#section-2.2"));
         let err = requirements_on(&store, "decrypt", "Nope", &options).unwrap_err();
         assert_eq!(err.kind(), "unknown_source");
     }

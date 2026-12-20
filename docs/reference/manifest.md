@@ -73,9 +73,12 @@ max_results = 200
 ```
 
 - `search` and `grep` refuse a `--limit` (the MCP tools' `limit`) above it,
-  with an error that names the corpus and its cap. Their default of 5
-  doesn't change, so a corpus whose cap is under 5 needs `--limit` on every
-  search.
+  with an error that names the corpus and its cap. With no `--limit` they
+  return 5, or the cap when it is under 5: only a limit the caller set is
+  refused.
+- What codecite searches for on its own, such as `requirements` finding a
+  topic's section or the hook's lookups, is lowered to the cap and never
+  refused.
 - `def`, `refs`, `graph callers`, `graph callees`, `context`'s rules and
   each of `diff`'s lists stop at it; `total` still counts everything.
 - The index run records it in the corpus, so a change takes effect at the

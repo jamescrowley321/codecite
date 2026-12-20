@@ -57,7 +57,8 @@ codecite search identity "token_type_hint" --only spec
 - A query matches identifiers however they are written: `validate token`
   finds `validateToken`, `validate_token` and `validate-token`.
 - Results rank by BM25, weighting symbol names over paths over body text.
-- `--limit` (default 5) is how many results print. The most it takes is the
+- `--limit` is how many results print: 5 when left out, or the corpus's cap
+  when that is under 5. The most it takes is the
   corpus's `max_results`: 50 unless the manifest sets it, from 1 to 500
   (see [Set the most results per call](manifest.md#set-the-most-results-per-call)).
   A larger `--limit` is refused with an error naming the corpus and its

@@ -6,10 +6,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use codecite_core::{
-    Answer, Context, ContextQuery, ContextTarget, Corpora, DEFAULT_MAX_LINES, DEFAULT_SEARCH_LIMIT,
-    Definitions, Direction, Graph, GraphQuery, GrepQuery, GrepResults, MAX_CONFIDENCE,
-    MAX_GRAPH_DEPTH, MAX_READ_LINES, MAX_RESULTS_CEILING, PinReader, ReadOptions, ReadResult,
-    References, Scope, SearchQuery, SearchResults, Store,
+    Answer, Context, ContextQuery, ContextTarget, Corpora, DEFAULT_MAX_LINES, Definitions,
+    Direction, Graph, GraphQuery, GrepQuery, GrepResults, MAX_CONFIDENCE, MAX_GRAPH_DEPTH,
+    MAX_READ_LINES, MAX_RESULTS_CEILING, PinReader, ReadOptions, ReadResult, References, Scope,
+    SearchQuery, SearchResults, Store,
 };
 use codecite_spec::{DiffOptions, DiffResult, Requirements, RequirementsOptions};
 use rmcp::handler::server::router::tool::ToolRouter;
@@ -43,10 +43,10 @@ pub struct SearchParams {
     pub only: Option<Scope>,
     /// The most results to return, at most the corpus's `max_results`
     /// (default 50, which `corpora` reports); more is a `limit_too_large`
-    /// error.
-    #[serde(default = "default_limit", deserialize_with = "search_limit")]
+    /// error. Omitted, 5, or the corpus's `max_results` when that is less.
+    #[serde(default, deserialize_with = "search_limit")]
     #[schemars(range(min = 1, max = MAX_RESULTS_CEILING))]
-    pub limit: NonZeroU32,
+    pub limit: Option<NonZeroU32>,
     /// Search an index older than its maximum age instead of refusing it.
     #[serde(default)]
     pub allow_stale: bool,
@@ -81,10 +81,10 @@ pub struct GrepParams {
     pub only: Option<Scope>,
     /// The most matches to return, at most the corpus's `max_results`
     /// (default 50, which `corpora` reports); more is a `limit_too_large`
-    /// error.
-    #[serde(default = "default_limit", deserialize_with = "search_limit")]
+    /// error. Omitted, 5, or the corpus's `max_results` when that is less.
+    #[serde(default, deserialize_with = "search_limit")]
     #[schemars(range(min = 1, max = MAX_RESULTS_CEILING))]
-    pub limit: NonZeroU32,
+    pub limit: Option<NonZeroU32>,
     /// Grep an index older than its maximum age instead of refusing it.
     #[serde(default)]
     pub allow_stale: bool,
@@ -253,12 +253,6 @@ pub struct RequirementsParams {
     pub allow_stale: bool,
 }
 
-/// `search` and `grep` return [`DEFAULT_SEARCH_LIMIT`] results unless
-/// asked for another number, as the CLI does.
-fn default_limit() -> NonZeroU32 {
-    NonZeroU32::new(DEFAULT_SEARCH_LIMIT).expect("the default is not zero")
-}
-
 /// `read` returns [`DEFAULT_MAX_LINES`] lines unless asked for another
 /// number, as the CLI does.
 fn default_max_lines() -> NonZeroU32 {
@@ -266,10 +260,20 @@ fn default_max_lines() -> NonZeroU32 {
 }
 
 /// A search or grep `limit`: from 1 to [`MAX_RESULTS_CEILING`], the most
-/// any corpus's `max_results` may be. One server serves several corpora, so
-/// the corpus's own cap is checked once its store is open.
-fn search_limit<'de, D: Deserializer<'de>>(de: D) -> Result<NonZeroU32, D::Error> {
-    at_most(de, MAX_RESULTS_CEILING)
+/// any corpus's `max_results` may be, or none. One server serves several
+/// corpora, so the corpus's own cap is checked once its store is open,
+/// where a limit left out becomes the CLI's default
+/// ([`Store::limit_or_default`]).
+fn search_limit<'de, D: Deserializer<'de>>(de: D) -> Result<Option<NonZeroU32>, D::Error> {
+    let Some(n) = Option::<NonZeroU32>::deserialize(de)? else {
+        return Ok(None);
+    };
+    if n.get() > MAX_RESULTS_CEILING {
+        return Err(serde::de::Error::custom(format!(
+            "invalid value: integer `{n}`, expected at most {MAX_RESULTS_CEILING}"
+        )));
+    }
+    Ok(Some(n))
 }
 
 /// A read's `max_lines`: from 1 to [`MAX_READ_LINES`].
@@ -593,7 +597,7 @@ impl Server {
                     language: params.language.as_deref(),
                     path: params.path.as_deref(),
                     only: params.only,
-                    limit: params.limit.get(),
+                    limit: store.limit_or_default(params.limit.map(NonZeroU32::get))?,
                     allow_stale: params.allow_stale,
                     dense: None,
                 };
@@ -623,7 +627,7 @@ impl Server {
                     language: params.language.as_deref(),
                     path: params.path.as_deref(),
                     only: params.only,
-                    limit: params.limit.get(),
+                    limit: store.limit_or_default(params.limit.map(NonZeroU32::get))?,
                     allow_stale: params.allow_stale,
                 })?;
                 Ok(GrepResults { matches })
@@ -1337,7 +1341,9 @@ mod tests {
             assert!(input["properties"].get(field).is_some(), "{field}: {input}");
         }
         // The CLI's default, so a call and the command it mirrors agree.
-        assert_eq!(input["properties"]["limit"]["default"], 5);
+        // No fixed default: left out, it is the CLI's 5 or the corpus's
+        // `max_results` when that is less, which no schema can state.
+        assert_eq!(input["properties"]["limit"]["default"], Value::Null);
         assert_eq!(input["properties"]["limit"]["minimum"], 1);
         assert_eq!(input["properties"]["limit"]["maximum"], 500);
         assert!(answer(&output, "results"), "{output}");
@@ -1352,7 +1358,7 @@ mod tests {
         for field in ["corpus", "fixed", "ignore_case", "language", "path", "only"] {
             assert!(input["properties"].get(field).is_some(), "{field}: {input}");
         }
-        assert_eq!(input["properties"]["limit"]["default"], 5);
+        assert_eq!(input["properties"]["limit"]["default"], Value::Null);
         assert_eq!(input["properties"]["limit"]["maximum"], 500);
         assert!(answer(&output, "matches"), "{output}");
         let (input, output) = schema("definition");
@@ -1945,6 +1951,17 @@ mod tests {
         session
             .ok("search", json!({"query": "validate", "limit": 2}))
             .await;
+        // With no `limit`, the default of 5 comes down to the cap, so the
+        // call is answered; two lines of the fixture say `token`, which shows the cut.
+        session.ok("search", json!({"query": "validate"})).await;
+        let all = session
+            .ok("grep", json!({"pattern": "token", "limit": 2}))
+            .await;
+        assert_eq!(all["matches"].as_array().unwrap().len(), 2);
+        cap(1);
+        let cut = session.ok("grep", json!({"pattern": "token"})).await;
+        assert_eq!(cut["matches"].as_array().unwrap().len(), 1);
+        session.ok("search", json!({"query": "validate"})).await;
         // A raised cap takes more than the default did.
         cap(120);
         for (tool, arguments) in [

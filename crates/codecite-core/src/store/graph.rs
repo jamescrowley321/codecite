@@ -784,6 +784,62 @@ mod tests {
         let graph = walk(&store, "relogin", Direction::Callees, MAX_GRAPH_DEPTH);
         assert_eq!((graph.total, graph.results.len()), (6, 1));
         assert_eq!(graph.results[0].name, "login");
+        // Raised again, both list everything.
+        store.set_max_results(200).unwrap();
+        let found = store.references("Client.issuer", 0, false).unwrap();
+        assert_eq!((found.total, found.results.len()), (2, 2));
+        let graph = walk(&store, "relogin", Direction::Callees, MAX_GRAPH_DEPTH);
+        assert_eq!((graph.total, graph.results.len()), (6, 6));
+    }
+
+    #[test]
+    fn references_and_callees_past_50_need_a_raised_cap() {
+        let (_dir, mut store, id) = app();
+        store.write_scip(id, &index()).unwrap();
+        // 60 more lines that reference `issuer`, in the file that holds its
+        // two, and 60 symbols outside the corpus that `check` calls.
+        let issuer = store.references("Client.issuer", 0, false).unwrap().id;
+        let document: i64 = store
+            .conn
+            .query_row(
+                "SELECT document_id FROM occurrence WHERE symbol_id = ?1 LIMIT 1",
+                [&issuer],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let check = scip("client/check().");
+        for i in 0..60_u32 {
+            store
+                .conn
+                .execute(
+                    "INSERT INTO occurrence (symbol_id, document_id, start_line, end_line, roles,
+                                             enclosing, provider, confidence)
+                     VALUES (?1, ?2, ?3, ?3, 0, NULL, 'scip', 3)",
+                    params![issuer, document, 1000 + i],
+                )
+                .unwrap();
+            store
+                .conn
+                .execute(
+                    "INSERT INTO edge (src, dst, kind, provider, confidence, evidence_doc,
+                                       evidence_line)
+                     VALUES (?1, ?2, 'calls', 'scip', 3, 1, 1)",
+                    params![check, format!("ext . . . callee{i:02}().")],
+                )
+                .unwrap();
+        }
+        let found = store.references("Client.issuer", 0, false).unwrap();
+        assert_eq!((found.total, found.results.len()), (62, 50));
+        let graph = walk(&store, &check, Direction::Callees, 1);
+        let total = graph.total;
+        assert!(total >= 60, "{total}");
+        assert_eq!(graph.results.len(), 50);
+
+        store.set_max_results(100).unwrap();
+        let found = store.references("Client.issuer", 0, false).unwrap();
+        assert_eq!((found.total, found.results.len()), (62, 62));
+        let graph = walk(&store, &check, Direction::Callees, 1);
+        assert_eq!((graph.total, graph.results.len()), (total, total));
     }
 
     #[test]
@@ -1099,6 +1155,17 @@ mod tests {
                 scip("client/check().")
             ]
         );
+        // The candidates are cut at the corpus's `max_results` too.
+        store.set_max_results(1).unwrap();
+        let err = refused(&store, "check", Direction::Callees);
+        let Error::AmbiguousSymbol { candidates, .. } = &err else {
+            panic!("{err:?}")
+        };
+        assert_eq!(
+            candidates,
+            &["codecite . app . src/`lib.rs`/check().".to_owned()]
+        );
+        store.set_max_results(50).unwrap();
         let err = store.references("Login", 0, false).unwrap_err();
         let Error::NoSuchSymbol { candidates, .. } = &err else {
             panic!("{err:?}")

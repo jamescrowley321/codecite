@@ -483,6 +483,25 @@ impl Store {
         Ok(())
     }
 
+    /// The limit for a `search` or `grep` whose caller may have left it
+    /// out: `limit` as asked, which the query then checks against
+    /// [`Store::max_results`], or else [`DEFAULT_SEARCH_LIMIT`], lowered to
+    /// the corpus's cap when that is less. So only a limit the caller set
+    /// is ever refused.
+    pub fn limit_or_default(&self, limit: Option<u32>) -> Result<u32> {
+        match limit {
+            Some(limit) => Ok(limit),
+            None => self.limit_within_cap(DEFAULT_SEARCH_LIMIT),
+        }
+    }
+
+    /// `limit`, lowered to the corpus's [`Store::max_results`] when that is
+    /// less: for a caller that searches with a limit of its own, which no
+    /// user asked for and so none should be refused.
+    pub fn limit_within_cap(&self, limit: u32) -> Result<u32> {
+        Ok(limit.min(self.max_results()?))
+    }
+
     /// [`Store::max_results`] as a `usize`, for cutting a listing.
     pub(super) fn max_results_len(&self) -> Result<usize> {
         Ok(usize::try_from(self.max_results()?).unwrap_or(usize::MAX))
@@ -3124,8 +3143,18 @@ mod tests {
         // The same refusal comes before the model is loaded.
         let err = f.store.search_with_model(&over(4), None).unwrap_err();
         assert_eq!(err.kind(), "limit_too_large");
+        // A limit the caller left out is the default, lowered to the cap;
+        // one of the caller's own is lowered to it too.
+        assert_eq!(f.store.limit_or_default(None).unwrap(), 3);
+        assert_eq!(f.store.limit_or_default(Some(4)).unwrap(), 4);
+        assert_eq!(f.store.limit_within_cap(20).unwrap(), 3);
         // Raised, it takes more than the default did.
         set_cap(&f.path(), "200");
+        assert_eq!(
+            f.store.limit_or_default(None).unwrap(),
+            DEFAULT_SEARCH_LIMIT
+        );
+        assert_eq!(f.store.limit_within_cap(20).unwrap(), 20);
         assert!(f.store.search(&over(200)).is_ok());
         assert_eq!(
             f.store.search(&over(201)).unwrap_err().kind(),

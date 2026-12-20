@@ -271,14 +271,16 @@ fn search(
     model: Option<&dyn codecite_core::EmbedQuery>,
     hits: &mut Vec<Hit>,
 ) -> anyhow::Result<Option<String>> {
+    // More than are shown, so dropping what grep found leaves some; held to
+    // the corpus's `max_results`, since the hook's limit is its own.
+    let limit = store.limit_within_cap(4 * MAX_HITS as u32)?;
     let results = store.search_with_model(
         &SearchQuery {
             text: words,
             language: None,
             path: None,
             only: None,
-            // More than are shown, so dropping what grep found leaves some.
-            limit: 4 * MAX_HITS as u32,
+            limit,
             allow_stale: false,
             dense: None,
         },
@@ -712,6 +714,24 @@ mod tests {
         assert_eq!(order(&fused)[0], "src/beta.rs", "{fused}");
         assert_ne!(fused, plain);
         assert_eq!(model.calls(), 1);
+    }
+
+    #[test]
+    fn a_corpus_capped_under_the_hooks_limit_still_answers() {
+        let (_dir, store) = corpus(false);
+        let all = block(&store, None);
+        assert_eq!(order(&all), ["src/alpha.rs", "src/beta.rs"], "{all}");
+        // The hook searches for 20 of its own accord; a cap under that
+        // lowers the search and never refuses it.
+        store.set_max_results(3).unwrap();
+        assert_eq!(block(&store, None), all);
+        store.set_max_results(1).unwrap();
+        let one = block(&store, None);
+        assert_eq!(order(&one), ["src/alpha.rs"], "{one}");
+        // A symbol nothing defines falls back to the same search.
+        let input = ToolInput::parse(r#"{"pattern": "widget"}"#).unwrap();
+        let found = run(&store, "demo", Tool::Grep, &input, "", 4096, None).unwrap();
+        assert_eq!(order(&found), ["src/alpha.rs"], "{found}");
     }
 
     #[test]

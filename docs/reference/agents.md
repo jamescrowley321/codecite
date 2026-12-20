@@ -26,8 +26,8 @@ when it isn't simply "left out".
 | Tool | CLI command | Arguments beyond `corpus?` |
 | --- | --- | --- |
 | `corpora` | `corpora` | (none; takes no `corpus`) |
-| `search` | `search` | `query`, `language?`, `path?` (a glob), `only?` (`spec` or `code`), `limit?` (1 to the corpus's `max_results`, default 5), `allow_stale?` |
-| `grep` | `grep` | `pattern`, `fixed?`, `ignore_case?`, `language?`, `path?` (a glob), `only?` (`spec` or `code`), `limit?` (1 to the corpus's `max_results`, default 5), `allow_stale?` |
+| `search` | `search` | `query`, `language?`, `path?` (a glob), `only?` (`spec` or `code`), `limit?` (1 to the corpus's `max_results`; default 5, or that cap when it is less), `allow_stale?` |
+| `grep` | `grep` | `pattern`, `fixed?`, `ignore_case?`, `language?`, `path?` (a glob), `only?` (`spec` or `code`), `limit?` (1 to the corpus's `max_results`; default 5, or that cap when it is less), `allow_stale?` |
 | `definition` | `def` | `symbol`, `allow_stale?` |
 | `read` | `read` | `citation`, `max_lines?` (1 to 500, default 80), `allow_stale?` |
 | `context` | `context` | `path`, `content?` (the text about to be written, in place of `--stdin`), `root?`, `allow_stale?` |
