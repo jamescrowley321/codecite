@@ -17,6 +17,7 @@ results over a CLI, which AI agents also use, and an MCP server. Read `docs/desi
 | Every manifest field, command option, MCP tool and hook recipe | `docs/reference.md` — living, edited in place |
 | Specs: section citations, `requirements`, `diff`, example corpora | `docs/specs.md` — living, edited in place |
 | What each index is, what it costs and where it stops, for users | `docs/how-it-works.md` — living, edited in place |
+| How codecite compares with other tools, verdict first | `docs/comparison.md` — generated: its blocks come from each experiment's `docs` command (`side-by-side`, `deltas`, `search-speed`); edit the generators, not the blocks |
 | Where codecite is going, in what order and why | `docs/roadmap.md` — living, edited in place; progress stays in the milestones |
 | The docs' examples, regenerated from real runs | `scripts/docs-examples/` (see its `README.md`) — run by hand, never in CI |
 | Work and status | GitHub milestones and issues — the only place status lives |
@@ -26,7 +27,7 @@ results over a CLI, which AI agents also use, and an MCP server. Read `docs/desi
 | Experiments and spikes, with their scripts and results | `experiments/<topic>/` — kept for re-running or scaling up |
 | Autonomous loop over the open issues | `ralph/` (see `ralph/README.md`) |
 | Working issues in Claude Code cloud sessions | `docs/cloud-sessions.md` |
-| Documentation site, published to <https://jamescrowley321.github.io/codecite/> | `website/` — renders `README.md`, `docs/usage.md`, `docs/how-it-works.md`, `docs/reference.md`, `docs/specs.md`, `docs/roadmap.md`, `docs/design.md` and `evals/README.md` in place, so edit those files, never a copy |
+| Documentation site, published to <https://jamescrowley321.github.io/codecite/> | `website/` — renders `README.md`, `docs/usage.md`, `docs/how-it-works.md`, `docs/comparison.md`, `docs/reference.md`, `docs/specs.md`, `docs/roadmap.md`, `docs/design.md` and `evals/README.md` in place, so edit those files, never a copy |
 
 Specs and plans are committed with the PR that implements them and frozen once
 it merges. Do not go back and update them; update `docs/design.md` instead.

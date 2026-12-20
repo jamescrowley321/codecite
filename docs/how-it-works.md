@@ -111,10 +111,13 @@ index again or pass `--allow-stale`. `codecite corpora` also reports
 doesn't hold.
 
 A local checkout is never refused on age. Instead, every query checks
-whether the work tree changed since indexing, and it hashes each file
-modified within 2 s of the index run, since a timestamp that close can't
-prove the file is unchanged. So a query straight after indexing a fresh
-checkout is slower; it settles once those 2 s have passed.
+whether the work tree changed since indexing. A file modified within 2 s
+before the index run started can't be proved unchanged by its timestamp, so
+the index records its content's hash and every query hashes the file again;
+a directory or git listing that recent sends every query to git instead.
+That extra cost lasts until the next index run, not 2 s: indexing straight
+after an edit, a checkout or a clone makes each query a little slower until
+you index again.
 
 ## Chunks
 
