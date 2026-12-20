@@ -1,0 +1,590 @@
+# Queries
+
+Every command that reads a corpus: `search`, `grep`, `read`, `def`, `refs`,
+`graph`, and `codegraph` for a CodeGraph index. Spec-only commands are on
+[Specs](../specs.md).
+
+## Leave the corpus out
+
+Inside a repository you have indexed, leave the corpus out:
+
+```sh
+cd ~/repos/myservice/src
+codecite search "verify proof"
+codecite def validate
+codecite read "myservice@9458d60:src/dpop/proof.rs#L207-L212"
+```
+
+`search`, `grep`, `def`, `read`, `refs`, `graph callers|callees` and
+`context` find the corpus from the current directory: the one whose local
+source holds it, as `codecite corpora --for .` lists them.
+
+| Corpora holding the directory | What happens |
+| --- | --- |
+| None | The command stops and says to run `codecite index` there or name a corpus |
+| One | It is used |
+| Several | The command lists them and asks you to name one |
+
+Naming the corpus first always works, from anywhere.
+
+How the positionals are read:
+
+- `def`, `read`, `refs`, `graph` and `context` take one query word, so two
+  positionals are a corpus and the query.
+- `search` and `grep` join their words into one query
+  (`codecite search verify proof` searches `verify proof`), unless the first
+  word names a corpus that exists, which is then the corpus. Quote a query
+  whose first word is a corpus name, or name the corpus too.
+- A first word that could be a corpus name but names none joins the query
+  with a note on stderr, so a misspelt corpus, or one not indexed yet, never
+  silently searches the directory's corpus instead. Outside every corpus the
+  command stops, saying the word is not a corpus and listing the ones that
+  exist.
+- A corpus file that can't be read is named in the error when no corpus
+  matches the directory, and in a note when one does.
+
+## Search
+
+```sh
+codecite search identity "DPoP proof jti replay"
+codecite search identity "verify proof" --language rust --limit 5
+codecite search identity "nonce" --path "py/src/*" --json
+codecite search identity "token_type_hint" --only spec
+```
+
+### Matching and ranking
+
+- A query matches identifiers however they are written: `validate token`
+  finds `validateToken`, `validate_token` and `validate-token`.
+- Results rank by BM25, weighting symbol names over paths over body text.
+- A chunk's score triples when a word of the query, or the whole query, is
+  its symbol's name, when at most 3 definitions share that name. Java
+  same-name methods, including constructors, count with their enclosing
+  class.
+- Code, prose and specs are ranked together, in one score order, so a spec
+  section comes above a code chunk only when it scores higher. `--only spec`
+  or `--only code` keeps one kind and leaves the order as it is.
+- Spec results come from each document's current version. One whose
+  document also has an older version pinned carries
+  `· older version pinned` on its line, and its JSON lists them in
+  `older_versions` (see
+  [Diff a spec's versions](../specs.md#diff-a-specs-versions)).
+
+How a query becomes ranked results:
+
+```mermaid
+flowchart TD
+  q["query text"] --> terms["terms, split as the index splits them<br/>validateToken → validate, token, validatetoken"]
+  terms --> fts["FTS5 match on any term, current sources,<br/>--language, --path and --only filters"]
+  fts --> bm25["bm25 with column weights<br/>symbol 10 · path 5 · text 1"]
+  bm25 --> role["× the document's role weight<br/>source and spec 1 · docs 0.8<br/>examples 0.6 · tests 0.4"]
+  q --> names["names: each word, and<br/>all the words run together"]
+  names --> few{"shared by 1 to 3<br/>definitions?"}
+  few -- yes --> boost["× 3 for chunks of that symbol"]
+  role --> boost
+  boost --> top["best --limit first, ties ordered by citation<br/>→ one cited line per result"]
+```
+
+### Search output
+
+```text
+2 results · indexed 2026-10-20T22:56:30Z
+rfc9449@sha256:2d8657f07291#section-11.1 · section · 11.1. DPoP Proof Replay
+rfc9449@sha256:2d8657f07291#section-4.3/step-2 · step · Check that the jti has not been used before.
+```
+
+- **Header:** how many results there are, or `no results` when no chunk
+  holds a word of the query. On a corpus with embeddings, results can come
+  from meaning alone: see [With embeddings](#with-embeddings).
+- **One line per result,** best first: its citation, then its kind
+  (`function`, `class`, `variable`, `type_alias`, `section`, `step` or
+  `window`) and symbol, or a heading's title, then the first line of its
+  text.
+- **`--json`** adds each result's score, and a heading section's `title` and
+  `anchor`, which `read` takes in place of the lines.
+- **Index time:** when the results share one, the header gives it once;
+  otherwise each line carries its own, before the text:
+
+```text
+2 results
+rfc9449@sha256:2d8657f07291#section-4.3/step-2 · step · indexed 2026-10-20T22:56:30Z · Check that the jti has not been used before.
+app@0123456789ab:src/dpop.rs#L40-L58 · function check_jti · indexed 2026-10-20T22:56:30Z · pub fn check_jti(&self, jti: &str) -> bool {
+```
+
+To search a spec, see [Specs](../specs.md#search-a-spec-in-its-own-terms).
+
+### With embeddings
+
+A corpus [embedded](indexing.md#embed-the-chunks) with the model this
+codecite embeds with is searched the way its `retrieval` says.
+
+| `retrieval` | Results | Score |
+| --- | --- | --- |
+| `dense` | The dense ranking below alone; a chunk without a vector is not in it | `1/(60 + its dense rank)` |
+| `hybrid` | The BM25 and dense rankings below, fused | `1/(60 + its BM25 rank) + 0.5/(60 + its dense rank)` |
+
+The two rankings:
+
+- **BM25:** the first 50 results in the order above, role weights and name
+  boosts applied.
+- **Dense:** the 200 current chunks whose vectors are nearest the query's,
+  by dot product, among those `--language`, `--path` and `--only` keep.
+  The query is embedded with the model's query prefix.
+
+How `hybrid` fuses them:
+
+- Ranks are counted from 1; a ranking a chunk isn't in adds nothing.
+- The best `--limit` come first.
+- A chunk without a vector still ranks by its BM25 share, and one BM25
+  doesn't match can come from the dense side alone.
+- The score `--json` prints is the fused one, at most 1.5/61 (about 0.025),
+  not BM25's.
+- The same weights hold for every corpus and language.
+
+Each chunk names its vector by the hash an index run that embeds stores on
+it, so search reads no chunk text for the dense side. A chunk in a corpus
+embedded before codecite stored that hash has no dense rank until the next
+run that embeds, which stores it without embedding the text again;
+`--if-stale` counts such a corpus stale.
+
+#### When search stays BM25
+
+Search is BM25 alone, as above, whatever the corpus's `retrieval`, when:
+
+- the corpus records no model or another one (`bm25`, or embedded by
+  another model);
+- it holds no vectors for the model;
+- codecite was built without the `embeddings` feature.
+
+A corpus with vectors never makes search fail. Only when it will use the
+vectors does search load the model, once per process; the MCP server loads
+it on the first such search and keeps it. A model that can't be loaded
+leaves search to BM25 and says so on stderr:
+
+```text
+codecite: loading the embedding model from /home/me/.cache/codecite/models: ...; searching by BM25 alone
+```
+
+## Grep
+
+`grep` finds the lines that match a regular expression, or exact text, in
+everything the corpus indexed: the literal strings `search` is weak at, such
+as a claim name, an error message, a header name or a parameter pattern.
+
+```sh
+codecite grep identity '"jti"' --fixed
+codecite grep identity 'token_type_hint=\w+'
+codecite grep identity 'invalid_dpop_proof' -i --only spec
+codecite grep identity '^pub fn ' --language rust --path 'rust/src/*' --limit 20 --json
+```
+
+| Option | Effect |
+| --- | --- |
+| (pattern) | [`regex` crate syntax](https://docs.rs/regex/latest/regex/#syntax), matched against one line at a time, so `^` and `$` are a line's ends |
+| `--fixed` (`-F`) | Reads the pattern as exact text |
+| `--ignore-case` (`-i`) | Matches any case |
+| `--language`, `--path`, `--only`, `--limit` | As for `search` |
+
+### Grep output
+
+```text
+$ codecite grep identity invalid_dpop_proof -i --only spec --limit 3
+3 matches · indexed 2026-10-20T22:56:30Z
+rfc9449@sha256:2d8657f07291#section-5: The DPoP HTTP header field MUST contain a valid DPoP proof JWT. If the DPoP proof is invalid, the authorization server i…
+rfc9449@sha256:2d8657f07291#section-7.1: - An error parameter ([RFC6750], Section 3) SHOULD be included to indicate the reason why the request was declined, if t…
+rfc9449@sha256:2d8657f07291#section-12.2: invalid_dpop_proof
+```
+
+- **Header:** how many matches there are, or `no matches`, with the index
+  time when every match shares it, as search's does.
+- **One line per match,** `citation: text`, as `rg` prints
+  `path:line:text`:
+  - a code or document line cites itself (`repo@sha:path#L12`,
+    `notes@sha256:1a2b3c4d5e6f#L12`);
+  - a spec line cites the step or section that holds it, so `read` turns
+    any match back into its text.
+- **Order:** index order, unscored: each source in the manifest's order, its
+  files by path, then lines. So a grep over code and specs lists code first
+  when the manifest does; `--only spec` keeps specs.
+
+### Errors and limits
+
+- An invalid regex is an error that says what is wrong with it.
+- So is an empty pattern, or one that holds a newline (`\n`), since each
+  line is matched on its own.
+- Appendices, whose sections have no canonical citation yet, are not
+  grepped.
+
+## Read
+
+`read` prints the exact text a citation points at and always names the pinned
+version it came from.
+
+```sh
+codecite read identity "OIDC Core §3.1.3.7 step 11"
+codecite read identity "RFC 9449 §4.3" --max-lines 20
+codecite read identity "identity-model@9458d60:rust/src/dpop/proof.rs#L207-L212"
+```
+
+It accepts:
+
+| Form | Example |
+| --- | --- |
+| Code citation (a commit may be abbreviated) | `identity-model@9458d60:rust/src/dpop/proof.rs#L207-L212` |
+| Spec citation | `rfc9449@sha256:2d8657f07291#section-4.3` |
+| Spec step | `openid-connect-core-1_0@sha256:4d016752a645#section-3.1.3.7/step-11` |
+| Written forms, with the manifest's aliases | `RFC 9449 §4.3`, `RFC9449 Section 4.3`, `OIDC Core §3.1.3.7 step 13`, `Core 3.1.3.7(13)` |
+| A bare section, when only one current document has it | `§3.1.3.7 step 11` |
+| A spec URL with its anchor | `https://www.rfc-editor.org/rfc/rfc9449.html#section-4.3` |
+| Lines of a fetched document | `notes@sha256:71aef1acbd81#L5-L7` |
+| A heading, by its anchor, in a file or a fetched document | `myservice@9458d60:README.md#install-linux`, `notes@sha256:71aef1acbd81#usage` |
+
+### Headings
+
+A heading's anchor is its GitHub anchor (lowercase, punctuation dropped,
+spaces as `-`, `-1` on a repeat) or an HTML heading's `id`. `read` answers
+with the heading's lines, so the citation it prints is the canonical one:
+
+```text
+$ codecite read mywork "notes@sha256:71aef1acbd81#usage"
+notes@sha256:71aef1acbd81#L5-L7
+section · Usage · #usage · indexed 2026-10-30T06:00:23Z
+
+## Usage
+
+Run it.
+```
+
+An anchor the file or document doesn't have is an error naming the closest
+ones it does.
+
+### Older versions
+
+Text from the current version of a document with an older version pinned
+ends with a line naming it,
+`older version pinned: <pinned version> (codecite diff shows what changed)`;
+its JSON lists them in `older_versions`.
+
+### No guesses
+
+A citation that doesn't resolve to exactly one span is an error that lists the
+candidates, never a guess:
+
+```text
+$ codecite read identity "§4.3"
+Error: §4.3 names no document and is not in exactly one current document; name one: rfc6749@sha256:535362fa3b4c#section-4.3, rfc9449@sha256:2d8657f07291#section-4.3, …
+```
+
+The order `read` tries the forms in, and where each ends:
+
+```mermaid
+flowchart TD
+  c["citation text"] --> canon{"canonical form?"}
+  canon -- "repo@sha:path#L…" --> code["the file at that commit<br/>(abbreviated commit allowed)"]
+  canon -- "doc@sha256:…#L… or #section-…" --> ver["that pinned document version"]
+  canon -- no --> anchor{"heading anchor?<br/>…:README.md#install"}
+  anchor -- yes --> heading["the heading's lines"]
+  anchor -- no --> written{"written spec form?<br/>RFC 9449 §4.3, manifest aliases"}
+  written -- yes --> cur["the document's current version, or<br/>the one current document with that §"]
+  written -- no --> nac["error: not a citation"]
+  code & ver & heading & cur --> one{"exactly one span?"}
+  one -- yes --> text["the text, under its<br/>canonical pinned citation"]
+  one -- no --> cands["error with candidates: nearest<br/>sections, anchors or documents"]
+```
+
+## Find a definition
+
+`def` prints where a symbol is defined, from the definitions tree-sitter found
+when the corpus was indexed.
+
+```sh
+codecite def identity validate
+codecite def identity Client.callback
+codecite def identity DPoPProof --json
+```
+
+### Matching
+
+- The name is matched exactly, case and all, as the code writes it.
+- Only when nothing has that name, a dotted name such as `Client.callback`
+  finds the `callback` defined inside `Client`.
+- A name with several definitions lists them all, never one guess, and says
+  it is ambiguous.
+- Order: source files first, then docs, examples and tests, each by source,
+  path and line, so a file's definitions come top to bottom. At most 50.
+
+```text
+3 definitions of callback · ambiguous · indexed 2026-10-20T22:56:30Z
+app@0123456789ab:src/client.rs#L4-L6 · method callback · source · pub fn callback(&self) -> bool {
+app@0123456789ab:src/server.rs#L4 · method callback · source · pub fn callback(&self) {}
+app@0123456789ab:tests/callback.rs#L1-L3 · function callback · test · fn callback() {
+```
+
+### Definition output
+
+- One line per definition: its citation, kind, symbol and role, then the
+  first line of its text.
+- A header gives the index time once when the definitions share it.
+- `read` a definition's citation for its whole text.
+- `--json` prints `{"symbol", "ambiguous", "total", "results"}`. Each result
+  also carries `id`, the symbol ID the graph tools take, and `providers` and
+  `confidence`:
+
+| Definition from | `providers` | `confidence` | `id` |
+| --- | --- | --- | --- |
+| tree-sitter alone | `["treesitter"]` | 2 | codecite's own ID |
+| the source's SCIP index | `["scip", "treesitter"]` | 3 | the SCIP ID |
+
+A name nothing defines is an error that lists the names differing from it
+only in case, `_` or `-`:
+
+```text
+$ codecite def identity callBack
+Error: the corpus defines no symbol `callBack`; did you mean: callback
+```
+
+## Find references and callers
+
+`refs` and `graph` answer where a symbol is used and what calls it, from a
+SCIP index: the file a precise indexer writes for a repository. codecite reads
+the file; it doesn't run the indexer.
+
+### Give a source a SCIP index
+
+Produce one in the repository, then name it with `scip` on the source and
+index again:
+
+```sh
+rust-analyzer scip .                                  # Rust: writes index.scip
+scip-python index . --project-name myservice          # Python
+scip-typescript index                                 # TypeScript and JavaScript
+```
+
+- The index must be of the files the source indexes: a `local` source's
+  working tree, or a `git` source's pinned commit. A git source's checkout
+  is cleaned on every run, so keep its index outside it.
+- Paths in the index are read from the source's root.
+- A file the source didn't index, and a line past the end of its file, are
+  skipped and counted on the `scip` line of the index summary, so an index
+  built from other files degrades instead of citing wrong lines. Rebuild it
+  when the summary reports them:
+
+```text
+scip myservice: 2 documents, 6 symbols given SCIP IDs, 3 added, 24 occurrences, 13 edges
+```
+
+- A missing or unreadable index stops the run before anything is written,
+  and so does one whose hash isn't its `scip_sha256`.
+- Pin an index you didn't build yourself: its definitions and edges reach
+  agents as exact, so a stale or altered file would mislead them.
+
+### How SCIP data merges
+
+- A SCIP definition takes over the tree-sitter symbol in the same file with
+  the same name whose lines hold it, so `def` keeps citing the same lines
+  and reports both providers.
+- A definition tree-sitter doesn't chunk, such as a struct field, is a
+  symbol of its own, which `refs` and `graph` find but `def` doesn't list.
+- Two sources whose indexes define the same SCIP ID (two checkouts of one
+  crate and version) can't both hold it:
+  - a definition on a tree-sitter symbol of the same name wins over one
+    only SCIP found, and otherwise the source listed first keeps it;
+  - the summary's `IDs already defined by <source>` names the other;
+  - the losing source's references stay but are no longer inside that
+    definition.
+- Since a walk from one source can reach a definition in another this way, a
+  `graph` result whose definition is in another source than the asked
+  symbol (its definition's, or for a symbol outside the corpus its first
+  call site's) says `defined in <source>` (`defined_in` in JSON), however
+  many calls away it is.
+- Symbols and names holding control or invisible format characters, and
+  symbols in codecite's own `codecite` scheme, are skipped.
+- A reference inside a function to that same function is a call from the
+  function to itself.
+
+### List references
+
+```sh
+codecite refs mywork Client.validate
+codecite graph callers mywork check --depth 3
+codecite graph callees mywork login --json
+```
+
+Name a symbol as `def` does, as written or dotted, or by the SCIP ID another
+result printed. `refs` lists every line that references it, source files
+first, at most 50:
+
+```text
+2 references to rust-analyzer cargo app 0.1.0 client/Client#issuer. · indexed 2026-11-16T22:30:00Z
+app@0123456789ab:src/client.rs#L10 · in new · write · issuer: String::new(),
+app@0123456789ab:src/client.rs#L16 · in validate · read · check(token) && !self.issuer.is_empty()
+```
+
+Each line: the citation, the definition the reference is inside, what the
+indexer says it does (`import`, `write`, `read`), and the line.
+
+### Walk callers and callees
+
+`graph callers` and `graph callees` walk the calls out to `--depth`
+(default 1, at most 10), each symbol once at its nearest distance, at most
+50:
+
+```text
+3 callers of rust-analyzer cargo app 0.1.0 client/check(). within 3 calls
+1 · app@0123456789ab:src/client.rs#L14-L17 · method validate · calls check at app@0123456789ab:src/client.rs#L16
+2 · app@0123456789ab:src/lib.rs#L7-L11 · function login · calls validate at app@0123456789ab:src/lib.rs#L10
+3 · app@0123456789ab:src/lib.rs#L13-L16 · function relogin · calls login at app@0123456789ab:src/lib.rs#L15
+```
+
+- A callee outside the corpus, such as a standard library function, is
+  listed by its SCIP ID, with no citation.
+- A reference inside another definition counts as a call when the source
+  right after it opens an argument list (`check(`, `check::<T>(`,
+  `check?.(`), to a method or to a value holding a function such as an
+  arrow function.
+- A function passed or assigned as a value, `handler = check`, is a
+  reference, and an import is an import.
+- `--min-confidence` keeps only edges at least that sure (3 exact, 2
+  extracted, 1 inferred, 0 ambiguous); SCIP's are exact.
+
+### JSON
+
+| Command | Object | Each result |
+| --- | --- | --- |
+| `refs` | `{"symbol", "id", "total", "results"}` | `citation`, `enclosing`, `access`, `role`, `text`, `truncated`, `indexed_at`, `dirty`, `providers` and `confidence` |
+| `graph` | `{"symbol", "id", "direction", "depth", "total", "results"}` | `id`, `name`, `kind`, `distance`, `citation`, `via`, `call_site`, `providers`, `confidence`, `indexed_at` and `defined_in` |
+
+### Ambiguous names and missing data
+
+- A name that several symbols the graph tools can walk from have is an error
+  listing their IDs, rather than a merged answer; pass one of them.
+- Parameters and type parameters never count toward a name, so a parameter
+  named `check` doesn't make `check` ambiguous.
+- A name that only one of them has resolves to it, even when tree-sitter has
+  other definitions of it.
+- A definition the index didn't name but that holds references it found,
+  such as a function SCIP and tree-sitter name differently, keeps codecite's
+  own ID and still answers `callees`. Nothing the index found refers to or
+  calls it, so `references` and `callers` on it are `no_graph`.
+- A symbol with no SCIP data at all is a `no_graph` error, never an empty
+  list that would read as "nothing calls this":
+
+```text
+$ codecite refs mywork helper
+Error: no SCIP index covers `helper`, so codecite has no references or calls for it; name a SCIP index with `scip` on its source in the manifest and index again
+```
+
+## Read a CodeGraph index
+
+A repository that [CodeGraph](https://github.com/colbymchenry/codegraph)
+has indexed holds its graph in `.codegraph/codegraph.db`.
+`codecite codegraph` reads that file where it is, at query time:
+
+- it copies nothing into a corpus, so `search`, `def` and `graph` are
+  unchanged by it;
+- it never runs CodeGraph.
+
+```sh
+codecite codegraph status
+codecite codegraph schema
+codecite codegraph search "token validate" --kind function --kind method
+codecite codegraph callers validate_token
+codecite codegraph callees 'Client::validate' --json
+codecite codegraph sql 'SELECT kind, count(*) FROM edges GROUP BY kind'
+```
+
+### Finding and opening the index
+
+- The index is looked for in `--path DIR` (default: the current directory)
+  and each directory above it up to its git repository root, the first
+  holding `.git`.
+- With none, every subcommand says `no CodeGraph index here` and exits 1.
+- The file is opened read-only (`SQLITE_OPEN_READ_ONLY`, then
+  `PRAGMA query_only`), with `ATTACH` disabled.
+- Its schema version, the highest in `schema_versions`, must be one codecite
+  reads: 9, which CodeGraph 1.6 writes. Any other is refused, naming the
+  version found and the versions supported.
+- In WAL mode SQLite keeps its reader marks in `codegraph.db-shm`, as it
+  does for any reader; the database file itself is never written.
+
+### Subcommands
+
+| Subcommand | Prints |
+| --- | --- |
+| `status` | The path, schema version, when the newest file was indexed, the file count and how many changed since, and nodes and edges counted by kind |
+| `schema` | One line per table or view, `name(column type, ...)`, with `· virtual` on virtual tables, from SQLite itself |
+| `search <QUERY>` | Symbols ranked by CodeGraph's full-text table `nodes_fts`, one line each: `<path>:<start>-<end> · <kind> <qualified name>` |
+| `callers <SYMBOL>` | The symbols whose `calls` edges reach the symbol, one line each, with every call site's line and CodeGraph's confidence: `... · calls at L93 (0.65), L96 (0.65)` |
+| `callees <SYMBOL>` | The symbols the symbol's `calls` edges reach, `... · called at L83 (0.70)`, after a `note:` that CodeGraph's callees are often wrong |
+| `sql <STATEMENT>` | The rows of one read-only statement, tab-separated under a header of column names; `NULL` for null, `<blob N bytes>` for a blob |
+
+```text
+2 callers of function helper (src/a.py:1-3)
+src/b.py:5-9 · function run · calls at L7 (0.90), L8 (0.90)
+src/b.py:13-15 · method Client::run · calls at L14
+```
+
+### CodeGraph search
+
+- Words are taken literally: FTS5 syntax isn't interpreted, and each word
+  matches as a prefix.
+- Symbols that match every word come first. For a question of several
+  words, symbols matching any of them fill the rest, leaving out glue words
+  (`how`, `the`, `for`) and adding a short stem of each word (`entries` also
+  finds `entry`).
+- Ranking, in order:
+  1. a name or qualified name equal to the query as written;
+  2. then equal in another case;
+  3. then a name that starts with it;
+  4. then the rest.
+
+  Within the first three, definitions (class, interface, struct, trait,
+  enum, type, function, method) come before fields, variables and
+  constants. Then full-text rank, where name weighs most, then qualified
+  name, signature and docstring. So `TokenManager` lists the interface and
+  classes before the fields named `tokenManager`.
+- `import` and `file` nodes are left out unless `--kind` asks for them;
+  `--kind` repeats.
+
+### Symbols and call sites
+
+- **A symbol** is a CodeGraph node ID (`method:5cf3dc...`, as
+  `search --json` and the ambiguity error print it), or else a qualified
+  name or a name, `import` and `file` nodes aside.
+- A name several symbols share is an error listing each one's ID, citation,
+  kind and qualified name, never a merged answer; a name nothing has is an
+  error too.
+- **Call sites** on one line print once with a count, `L127 ×2 (0.70)`; a
+  range of confidences, `(0.65–0.70)`, when they differ. JSON keeps every
+  call with its column.
+- **Callers, not callees.** `experiments/graph-reuse/` found CodeGraph's
+  stored callers precise (1.00, recall 0.85) and its callees not (0.76): a
+  call to `Ok` or `get` binds by bare name to an unrelated definition. Every
+  `callees` answer says so, in a `note:` line and in JSON's `caveat`.
+- **Freshness.** A result whose file differs from what CodeGraph recorded in
+  `files` (size, or modification time to the millisecond), is gone, or isn't
+  in `files`, is marked `· stale` (`"stale": true`). Run `codegraph sync` to
+  catch it up; codecite doesn't.
+
+### SQL
+
+- `sql` runs one statement that starts with `SELECT`, `WITH`, `VALUES` or
+  `EXPLAIN`, or a pragma that only reads (`PRAGMA table_info(nodes)`,
+  `PRAGMA user_version`; the `pragma_*` functions work inside a `SELECT`).
+- Anything else, more than one statement, or a statement SQLite reports
+  isn't read-only (`sqlite3_stmt_readonly`) is refused before it runs.
+
+### Limits and JSON
+
+`--limit` caps `search`, `callers` and `callees` at 50 by default and `sql`
+at 100 rows, at most 10000; a cut answer says so.
+
+`--json` works on every subcommand:
+
+| Subcommand | Object |
+| --- | --- |
+| `status` | `{"path", "schema_version", "files", "stale_files", "nodes", "edges", "indexed_at"}` |
+| `schema` | `{"tables": [{"name", "type", "columns": [{"name", "type", "notnull", "pk"}]}]}` |
+| `search` | `{"query", "results", "more"}`, each result with `id`, `kind`, `name`, `qualified_name`, `path`, `start_line`, `end_line`, `citation` and `stale` |
+| `callers`, `callees` | `{"symbol", "direction", "total", "results", "more", "caveat"}`, each result a symbol as in `search` plus `calls`, each with `line`, `col` and `confidence` |
+| `sql` | `{"columns", "rows", "more"}` |
