@@ -342,7 +342,7 @@ resolved). Each entry also has `local_root`, the matched root, and
 
 | Source | Stale when | Then |
 | --- | --- | --- |
-| git or document | The index is older than the manifest's `max_age_days` | Queries refuse the corpus unless allowed |
+| git, document or guidance | The index is older than the manifest's `max_age_days` | Queries refuse the whole corpus unless allowed, its local checkouts included |
 | local checkout | HEAD moves or a file changes after indexing, however old the index | Queries still answer and say so (see [A stale local checkout](#a-stale-local-checkout)) |
 
 `pins_stale` is true when the manifest the corpus was last indexed from now
@@ -379,5 +379,6 @@ codecite: stale: myservice (myservice: src/dpop/proof.rs changed); run codecite 
   like a plain miss.
 - The exit code stays 1 either way.
 - Run `codecite index` again to clear it.
-- An index of git or document sources older than `max_age_days` is refused
+- An index that holds a git, document or guidance source and is older than
+  `max_age_days` is refused
   instead, unless you pass `--allow-stale`.
