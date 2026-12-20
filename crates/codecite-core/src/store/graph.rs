@@ -10,7 +10,7 @@ use serde::Serialize;
 use super::definition::{names_in_file, qualified, rank};
 use super::read::{byte_prefix, file_lines};
 use super::scip::ROLE_DEFINITION;
-use super::search::{MAX_SEARCH_LIMIT, MAX_SNIPPET_BYTES, code_citation};
+use super::search::{DEFAULT_MAX_RESULTS, MAX_SNIPPET_BYTES, code_citation};
 use super::{Store, stored_role};
 use crate::{Error, Result, Role};
 
@@ -40,8 +40,8 @@ pub struct References {
     /// How many lines reference it, which may be more than `results`
     /// holds.
     pub total: usize,
-    /// The references, at most 50 (`MAX_SEARCH_LIMIT`): source first, then
-    /// docs, examples and tests, each in citation order.
+    /// The references, at most the corpus's `max_results` (default 50):
+    /// source first, then docs, examples and tests, each in citation order.
     pub results: Vec<Reference>,
 }
 
@@ -116,7 +116,8 @@ pub struct Graph {
     /// How many symbols it reached, which may be more than `results`
     /// holds.
     pub total: usize,
-    /// The symbols, nearest first, at most 50 (`MAX_SEARCH_LIMIT`).
+    /// The symbols, nearest first, at most the corpus's `max_results`
+    /// (default 50).
     pub results: Vec<GraphNode>,
 }
 
@@ -180,7 +181,7 @@ impl Store {
     /// that matches several symbols is [`Error::AmbiguousSymbol`] with their
     /// IDs, one that matches none [`Error::NoSuchSymbol`], and one whose
     /// definition no SCIP index covers [`Error::NoGraph`]. Definitions
-    /// aren't references; at most [`MAX_SEARCH_LIMIT`] are returned, by role
+    /// aren't references; at most [`Store::max_results`] are returned, by role
     /// and then citation.
     pub fn references(
         &self,
@@ -250,7 +251,7 @@ impl Store {
             same
         });
         let total = sites.len();
-        let limit = usize::try_from(MAX_SEARCH_LIMIT).unwrap_or(usize::MAX);
+        let limit = self.max_results_len()?;
         let mut texts: HashMap<i64, String> = HashMap::new();
         let mut results = Vec::new();
         for site in sites.into_iter().take(limit) {
@@ -294,7 +295,7 @@ impl Store {
     /// asked symbol is never in the results. Each result names the symbol
     /// one edge nearer (`via`) and that call's line. The symbol resolves as
     /// [`Store::references`] resolves it, with the same errors. At most
-    /// [`MAX_SEARCH_LIMIT`] are returned, nearest first.
+    /// [`Store::max_results`] are returned, nearest first.
     pub fn graph(&self, query: &GraphQuery<'_>) -> Result<Graph> {
         let walk = match query.direction {
             Direction::Callers => Walk::Callers,
@@ -327,7 +328,7 @@ impl Store {
         // Only the nearest distances that fill the results are looked up:
         // every symbol at a distance, since they sort by where they are
         // defined, until there are enough.
-        let limit = usize::try_from(MAX_SEARCH_LIMIT).unwrap_or(usize::MAX);
+        let limit = self.max_results_len()?;
         let mut by_distance: Vec<(u32, &String)> = distances
             .iter()
             .filter(|&(_, &d)| d > 0)
@@ -599,7 +600,10 @@ impl Store {
             }),
             1 => Ok(walkable.remove(0)),
             _ => {
-                let limit = usize::try_from(MAX_SEARCH_LIMIT).unwrap_or(usize::MAX);
+                // A fixed bound, not the corpus's `max_results`: the caller
+                // picks one of these IDs, so a corpus capped at 1 must
+                // still list them.
+                let limit = usize::try_from(DEFAULT_MAX_RESULTS).unwrap_or(usize::MAX);
                 walkable.sort();
                 walkable.truncate(limit);
                 Err(Error::AmbiguousSymbol {
@@ -773,6 +777,75 @@ mod tests {
     }
 
     #[test]
+    fn references_and_callees_cut_at_the_corpus_cap() {
+        let (_dir, mut store, id) = app();
+        store.write_scip(id, &index()).unwrap();
+        store.set_max_results(1).unwrap();
+        let found = store.references("Client.issuer", 0, false).unwrap();
+        assert_eq!((found.total, found.results.len()), (2, 1));
+        assert_eq!(found.results[0].citation, line("src/client.rs", 10));
+        let graph = walk(&store, "relogin", Direction::Callees, MAX_GRAPH_DEPTH);
+        assert_eq!((graph.total, graph.results.len()), (6, 1));
+        assert_eq!(graph.results[0].name, "login");
+        // Raised again, both list everything.
+        store.set_max_results(200).unwrap();
+        let found = store.references("Client.issuer", 0, false).unwrap();
+        assert_eq!((found.total, found.results.len()), (2, 2));
+        let graph = walk(&store, "relogin", Direction::Callees, MAX_GRAPH_DEPTH);
+        assert_eq!((graph.total, graph.results.len()), (6, 6));
+    }
+
+    #[test]
+    fn references_and_callees_past_50_need_a_raised_cap() {
+        let (_dir, mut store, id) = app();
+        store.write_scip(id, &index()).unwrap();
+        // 60 more lines that reference `issuer`, in the file that holds its
+        // two, and 60 symbols outside the corpus that `check` calls.
+        let issuer = store.references("Client.issuer", 0, false).unwrap().id;
+        let document: i64 = store
+            .conn
+            .query_row(
+                "SELECT document_id FROM occurrence WHERE symbol_id = ?1 LIMIT 1",
+                [&issuer],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let check = scip("client/check().");
+        for i in 0..60_u32 {
+            store
+                .conn
+                .execute(
+                    "INSERT INTO occurrence (symbol_id, document_id, start_line, end_line, roles,
+                                             enclosing, provider, confidence)
+                     VALUES (?1, ?2, ?3, ?3, 0, NULL, 'scip', 3)",
+                    params![issuer, document, 1000 + i],
+                )
+                .unwrap();
+            store
+                .conn
+                .execute(
+                    "INSERT INTO edge (src, dst, kind, provider, confidence, evidence_doc,
+                                       evidence_line)
+                     VALUES (?1, ?2, 'calls', 'scip', 3, 1, 1)",
+                    params![check, format!("ext . . . callee{i:02}().")],
+                )
+                .unwrap();
+        }
+        let found = store.references("Client.issuer", 0, false).unwrap();
+        assert_eq!((found.total, found.results.len()), (62, 50));
+        let graph = walk(&store, &check, Direction::Callees, 1);
+        let total = graph.total;
+        assert!(total >= 60, "{total}");
+        assert_eq!(graph.results.len(), 50);
+
+        store.set_max_results(100).unwrap();
+        let found = store.references("Client.issuer", 0, false).unwrap();
+        assert_eq!((found.total, found.results.len()), (62, 62));
+        let graph = walk(&store, &check, Direction::Callees, 1);
+        assert_eq!((graph.total, graph.results.len()), (total, total));
+    }
+
+    #[test]
     fn callers_and_callees_walk_to_the_depth_asked() {
         let (_dir, mut store, id) = app();
         store.write_scip(id, &index()).unwrap();
@@ -861,6 +934,16 @@ mod tests {
         assert_eq!(graph.results[0].name, "validate");
         assert_eq!(graph.results[1].name, "caller00");
         assert!(graph.results.iter().all(|n| n.distance == 1));
+
+        // The manifest's `max_results` lowers the cap, or raises it.
+        store.set_max_results(3).unwrap();
+        let graph = walk(&store, &check, Direction::Callers, 2);
+        assert_eq!((graph.total, graph.results.len()), (62, 3));
+        store.set_max_results(100).unwrap();
+        let graph = walk(&store, &check, Direction::Callers, 2);
+        assert_eq!((graph.total, graph.results.len()), (62, 62));
+        assert_eq!(graph.results[61].name, "login");
+        assert_eq!(graph.results[61].distance, 2);
     }
 
     #[test]
@@ -1075,6 +1158,21 @@ mod tests {
                 scip("client/check().")
             ]
         );
+        // The candidates are not cut at the corpus's `max_results`: a
+        // corpus capped at 1 still lists every ID to choose from.
+        store.set_max_results(1).unwrap();
+        let err = refused(&store, "check", Direction::Callees);
+        let Error::AmbiguousSymbol { candidates, .. } = &err else {
+            panic!("{err:?}")
+        };
+        assert_eq!(
+            candidates,
+            &[
+                "codecite . app . src/`lib.rs`/check().".to_owned(),
+                scip("client/check().")
+            ]
+        );
+        store.set_max_results(50).unwrap();
         let err = store.references("Login", 0, false).unwrap_err();
         let Error::NoSuchSymbol { candidates, .. } = &err else {
             panic!("{err:?}")

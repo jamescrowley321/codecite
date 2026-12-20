@@ -6,7 +6,10 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use codecite_core::{Retrieval, RoleGlobs, RoleRules, RuleScope, SectionNumber};
+use codecite_core::{
+    DEFAULT_MAX_RESULTS, MAX_RESULTS_CEILING, Retrieval, RoleGlobs, RoleRules, RuleScope,
+    SectionNumber,
+};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -21,6 +24,10 @@ pub struct Manifest {
     /// or `hybrid` or `dense`, which make `codecite index` embed every
     /// chunk too. The index run records it in the corpus.
     pub retrieval: Retrieval,
+    /// The most results one call on the corpus returns (`max_results`),
+    /// from 1 to [`MAX_RESULTS_CEILING`]; [`DEFAULT_MAX_RESULTS`] when the
+    /// manifest leaves it out. The index run records it in the corpus.
+    pub max_results: u32,
     /// The sources, in manifest order.
     pub sources: Vec<Source>,
     /// The sha256 of the manifest's text, in hex, which each index run
@@ -247,6 +254,10 @@ pub enum ManifestError {
     )]
     Embeddings,
 
+    /// `max_results` is outside 1 to [`MAX_RESULTS_CEILING`].
+    #[error("`max_results` must be from 1 to {MAX_RESULTS_CEILING}, got {0}")]
+    MaxResults(i64),
+
     /// A source has an unknown kind, a missing or unknown key, or a value of
     /// the wrong type.
     #[error("source {source_name}: {message}")]
@@ -344,6 +355,7 @@ struct RawManifest {
     max_age_days: u32,
     #[serde(default)]
     retrieval: Retrieval,
+    max_results: Option<i64>,
     /// The field `retrieval` replaced, taken only to name its successor.
     embeddings: Option<toml::Value>,
     #[serde(default)]
@@ -357,6 +369,26 @@ fn default_max_age_days() -> u32 {
     codecite_core::DEFAULT_MAX_AGE_DAYS
 }
 
+/// A `.codecite.toml`'s `max_results`, checked as a manifest's is.
+pub(crate) fn deserialize_max_results<'de, D>(de: D) -> Result<u32, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    max_results(Some(i64::deserialize(de)?)).map_err(serde::de::Error::custom)
+}
+
+/// A manifest's `max_results`, checked: [`DEFAULT_MAX_RESULTS`] when left
+/// out, else from 1 to [`MAX_RESULTS_CEILING`].
+pub(crate) fn max_results(value: Option<i64>) -> Result<u32, ManifestError> {
+    match value {
+        None => Ok(DEFAULT_MAX_RESULTS),
+        Some(n) => u32::try_from(n)
+            .ok()
+            .filter(|n| (1..=MAX_RESULTS_CEILING).contains(n))
+            .ok_or(ManifestError::MaxResults(n)),
+    }
+}
+
 impl Manifest {
     /// Parses and validates a manifest's TOML text.
     pub fn parse(text: &str) -> Result<Self, ManifestError> {
@@ -364,6 +396,7 @@ impl Manifest {
         if raw.embeddings.is_some() {
             return Err(ManifestError::Embeddings);
         }
+        let max_results = max_results(raw.max_results)?;
         let home = std::env::home_dir();
         let sources = raw
             .source
@@ -376,6 +409,7 @@ impl Manifest {
             name: raw.name,
             max_age_days: raw.max_age_days,
             retrieval: raw.retrieval,
+            max_results,
             sources,
             sha256: crate::fetch::hex(&Sha256::digest(text)),
         })
@@ -769,6 +803,27 @@ updated_by = "openid-connect-core-1_0-errata2"
     }
 
     #[test]
+    fn max_results_sets_the_cap_from_1_to_500() {
+        let m = Manifest::parse("name = \"m\"\n").unwrap();
+        assert_eq!(m.max_results, 50);
+        for n in [1, 7, 50, 200, 500] {
+            let m = Manifest::parse(&format!("name = \"m\"\nmax_results = {n}\n")).unwrap();
+            assert_eq!(m.max_results, n);
+        }
+        for n in ["0", "501", "-1", "4294967297"] {
+            let err = Manifest::parse(&format!("name = \"m\"\nmax_results = {n}\n")).unwrap_err();
+            assert!(matches!(err, ManifestError::MaxResults(_)), "{n}: {err:?}");
+            assert_eq!(
+                err.to_string(),
+                format!("`max_results` must be from 1 to 500, got {n}")
+            );
+        }
+        // Not a number at all is the TOML's error.
+        let err = Manifest::parse("name = \"m\"\nmax_results = \"lots\"\n").unwrap_err();
+        assert!(matches!(err, ManifestError::Toml(_)), "{err:?}");
+    }
+
+    #[test]
     fn the_old_embeddings_field_names_retrieval() {
         for value in ["true", "false"] {
             let err =
@@ -784,6 +839,7 @@ updated_by = "openid-connect-core-1_0-errata2"
         let m = Manifest::parse("name = \"empty\"").unwrap();
         assert_eq!(m.max_age_days, 30);
         assert_eq!(m.retrieval, Retrieval::Bm25);
+        assert_eq!(m.max_results, 50);
         assert!(m.sources.is_empty());
 
         let m = Manifest::parse(&manifest(&format!(

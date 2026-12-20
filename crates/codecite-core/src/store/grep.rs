@@ -136,10 +136,13 @@ impl Store {
     /// A pattern that is empty, holds a newline (or `\n`, `\r`) or is not a
     /// valid regular expression is [`Error::BadPattern`]. An index older than
     /// its maximum age is [`Error::StaleIndex`] unless `query.allow_stale`
-    /// is set.
+    /// is set. Then a `query.limit` above the corpus's
+    /// [`Store::max_results`] is [`Error::LimitTooLarge`].
     pub fn grep(&self, query: &GrepQuery<'_>) -> Result<Vec<GrepMatch>> {
         let re = pattern(query)?;
+        // Freshness first: a stale corpus says so whatever the limit.
         self.check_fresh(query.allow_stale)?;
+        self.check_limit(query.limit)?;
         let only_spec = query.only.map(|scope| scope == Scope::Spec);
         let limit = usize::try_from(query.limit).unwrap_or(usize::MAX);
         let mut matches = Vec::new();
@@ -827,6 +830,66 @@ mod tests {
             ..query("jti")
         };
         assert!(!f.grep(&stale).is_empty());
+        // Staleness is reported before a limit over the cap is.
+        let over = GrepQuery {
+            limit: 51,
+            ..query("jti")
+        };
+        assert_eq!(f.store.grep(&over).unwrap_err().kind(), "stale_index");
+        let over_stale = GrepQuery {
+            allow_stale: true,
+            ..over
+        };
+        let err = f.store.grep(&over_stale).unwrap_err();
+        assert_eq!(err.kind(), "limit_too_large");
+    }
+
+    #[test]
+    fn a_limit_over_the_corpus_cap_is_refused() {
+        let f = fixture();
+        let path = f.dir.path().join("demo.db");
+        let capped = |limit| GrepQuery {
+            limit,
+            ..query("jti")
+        };
+        assert!(f.store.grep(&capped(50)).is_ok());
+        let err = f.store.grep(&capped(51)).unwrap_err();
+        assert!(
+            matches!(
+                &err,
+                Error::LimitTooLarge {
+                    limit: 51,
+                    max_results: 50,
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+        let set_cap = |cap: u32| {
+            rusqlite::Connection::open(&path)
+                .unwrap()
+                .execute(
+                    "INSERT OR REPLACE INTO meta (key, value) VALUES ('max_results', ?1)",
+                    [cap.to_string()],
+                )
+                .unwrap();
+        };
+        set_cap(2);
+        assert_eq!(f.grep(&capped(2)).len(), 2);
+        let err = f.store.grep(&capped(3)).unwrap_err();
+        assert!(
+            matches!(
+                &err,
+                Error::LimitTooLarge {
+                    limit: 3,
+                    max_results: 2,
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+        set_cap(120);
+        assert!(f.store.grep(&capped(120)).is_ok());
     }
 
     #[test]

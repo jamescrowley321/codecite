@@ -25,9 +25,17 @@ pub const MAX_SNIPPET_BYTES: usize = 4 * 1024;
 /// the CLI's `--limit` and the MCP `search` tool's `limit` default.
 pub const DEFAULT_SEARCH_LIMIT: u32 = 5;
 
-/// The most results a search may ask for: the CLI's `--limit` and the MCP
-/// `search` tool's `limit` refuse more.
-pub const MAX_SEARCH_LIMIT: u32 = 50;
+/// The most results one call returns when the corpus's manifest doesn't
+/// set `max_results`: `search` and `grep` refuse a larger `limit`, and the
+/// listings (`def`, `references`, `callers`, `callees`, `context`'s rules,
+/// `diff`'s changes) cut there. See [`Store::max_results`].
+pub const DEFAULT_MAX_RESULTS: u32 = 50;
+
+/// The largest `max_results` a manifest may set, and so the largest
+/// `limit` the CLI and the MCP tools take before a corpus is opened. At
+/// the 4 KiB snippet cap, this many results hold at most 2 MiB of
+/// snippets.
+pub const MAX_RESULTS_CEILING: u32 = 500;
 
 /// How many days an index stays fresh when its manifest doesn't say.
 pub const DEFAULT_MAX_AGE_DAYS: u32 = 30;
@@ -334,10 +342,30 @@ impl Store {
     ///
     /// A query with no letter or digit is [`Error::EmptyQuery`]. An index
     /// older than its maximum age is [`Error::StaleIndex`] unless
-    /// `query.allow_stale` is set.
+    /// `query.allow_stale` is set. Then a `query.limit` above the corpus's
+    /// [`Store::max_results`] is [`Error::LimitTooLarge`].
     pub fn search(&self, query: &SearchQuery<'_>) -> Result<Vec<SearchResult>> {
+        self.search_as(query, true)
+    }
+
+    /// [`Store::search`] for a lookup codecite makes on its own to answer
+    /// something else, such as finding the section a topic names: the
+    /// corpus's [`Store::max_results`] does not apply. That cap is for a
+    /// limit a caller set and for a list a caller receives, and what such
+    /// a lookup finally returns has its own bounds.
+    pub fn search_internal(&self, query: &SearchQuery<'_>) -> Result<Vec<SearchResult>> {
+        self.search_as(query, false)
+    }
+
+    /// [`Store::search`], holding `query.limit` to the corpus's cap only
+    /// when `capped`.
+    fn search_as(&self, query: &SearchQuery<'_>, capped: bool) -> Result<Vec<SearchResult>> {
         let fts = fts_query(query.text).ok_or(Error::EmptyQuery)?;
+        // Freshness first: a stale corpus says so whatever the limit.
         self.check_fresh(query.allow_stale)?;
+        if capped {
+            self.check_limit(query.limit)?;
+        }
         let names = self.boosted_names(query.text)?;
         let model = match query.dense {
             Some(_) => self.dense_model()?,
@@ -367,26 +395,54 @@ impl Store {
         query: &SearchQuery<'_>,
         model: Option<&dyn crate::EmbedQuery>,
     ) -> Result<Vec<SearchResult>> {
+        self.search_with_model_as(query, model, true)
+    }
+
+    /// [`Store::search_with_model`] for a lookup codecite makes on its own,
+    /// as [`Store::search_internal`] is to [`Store::search`]: the corpus's
+    /// [`Store::max_results`] does not apply.
+    pub fn search_with_model_internal(
+        &self,
+        query: &SearchQuery<'_>,
+        model: Option<&dyn crate::EmbedQuery>,
+    ) -> Result<Vec<SearchResult>> {
+        self.search_with_model_as(query, model, false)
+    }
+
+    /// [`Store::search_with_model`], holding `query.limit` to the corpus's
+    /// cap only when `capped`.
+    fn search_with_model_as(
+        &self,
+        query: &SearchQuery<'_>,
+        model: Option<&dyn crate::EmbedQuery>,
+        capped: bool,
+    ) -> Result<Vec<SearchResult>> {
         let mode = self.retrieval()?;
         let Some(model) = model.filter(|_| mode.embeds()) else {
-            return self.search(query);
+            return self.search_as(query, capped);
         };
         let id = model.model_id();
         if self.dense_model()?.as_deref() != Some(id) || !self.has_embeddings(id)? {
-            return self.search(query);
+            return self.search_as(query, capped);
         }
         // What `search` refuses, it refuses before the model is loaded.
         fts_query(query.text).ok_or(Error::EmptyQuery)?;
         self.check_fresh(query.allow_stale)?;
+        if capped {
+            self.check_limit(query.limit)?;
+        }
         let Ok(vector) = model.embed_query(query.text) else {
-            return self.search(query);
+            return self.search_as(query, capped);
         };
         match mode {
             Retrieval::Dense => self.dense_search(query, &vector, id),
-            _ => self.search(&SearchQuery {
-                dense: Some(&vector),
-                ..*query
-            }),
+            _ => self.search_as(
+                &SearchQuery {
+                    dense: Some(&vector),
+                    ..*query
+                },
+                capped,
+            ),
         }
     }
 
@@ -445,6 +501,65 @@ impl Store {
         Ok(())
     }
 
+    /// The most results one call on this corpus returns, as `meta`'s
+    /// `max_results` records it: set by an index run from its manifest's
+    /// `max_results`. A corpus with no record, or a value outside 1 to
+    /// [`MAX_RESULTS_CEILING`], has [`DEFAULT_MAX_RESULTS`].
+    pub fn max_results(&self) -> Result<u32> {
+        let recorded: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'max_results'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(recorded
+            .and_then(|n| n.parse::<u32>().ok())
+            .filter(|n| (1..=MAX_RESULTS_CEILING).contains(n))
+            .unwrap_or(DEFAULT_MAX_RESULTS))
+    }
+
+    /// Records the most results one call returns ([`Store::max_results`]).
+    pub fn set_max_results(&self, max_results: u32) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('max_results', ?1)",
+            [max_results.to_string()],
+        )?;
+        Ok(())
+    }
+
+    /// The limit for a `search` or `grep` whose caller may have left it
+    /// out: `limit` as asked, which the query then checks against
+    /// [`Store::max_results`], or else [`DEFAULT_SEARCH_LIMIT`], lowered to
+    /// the corpus's cap when that is less. So only a limit the caller set
+    /// is ever refused.
+    pub fn limit_or_default(&self, limit: Option<u32>) -> Result<u32> {
+        match limit {
+            Some(limit) => Ok(limit),
+            None => Ok(DEFAULT_SEARCH_LIMIT.min(self.max_results()?)),
+        }
+    }
+
+    /// [`Store::max_results`] as a `usize`, for cutting a listing.
+    pub(super) fn max_results_len(&self) -> Result<usize> {
+        Ok(usize::try_from(self.max_results()?).unwrap_or(usize::MAX))
+    }
+
+    /// Refuses a `limit` above the corpus's [`Store::max_results`] with
+    /// [`Error::LimitTooLarge`].
+    pub(super) fn check_limit(&self, limit: u32) -> Result<()> {
+        let max_results = self.max_results()?;
+        if limit > max_results {
+            return Err(Error::LimitTooLarge {
+                limit,
+                corpus: self.corpus_name(),
+                max_results,
+            });
+        }
+        Ok(())
+    }
+
     /// The model whose vectors the dense ranking reads: the one the corpus
     /// records, when its schema has the chunk hashes the ranking joins on
     /// (a file at an older, read-compatible schema has none).
@@ -495,8 +610,9 @@ impl Store {
 
     /// The dense ranking: the [`FUSE_DENSE`] current chunks passing
     /// `query`'s filters whose `model` vector has the largest dot product
-    /// with `vector`, best first, in one pass over [`DENSE`]. A chunk with
-    /// no vector, or one of another length, is left out.
+    /// with `vector`, or `query.limit` when that is more, best first, in
+    /// one pass over [`DENSE`]. A chunk with no vector, or one of another
+    /// length, is left out.
     fn dense_ranked(
         &self,
         vector: &[i8],
@@ -507,9 +623,12 @@ impl Store {
         let mut stmt = self.conn.prepare_cached(DENSE)?;
         let only = query.only.map(|scope| scope == Scope::Spec);
         let mut rows = stmt.query(params![model, query.language, query.path, only])?;
+        // A corpus whose `max_results` is above the shortlist still gets
+        // as many results as it asks for.
+        let keep = FUSE_DENSE.max(usize::try_from(query.limit).unwrap_or(usize::MAX));
         // The worst of the shortlist on top, to be dropped first.
         let mut best: std::collections::BinaryHeap<Reverse<DenseHit>> =
-            std::collections::BinaryHeap::with_capacity(FUSE_DENSE + 1);
+            std::collections::BinaryHeap::with_capacity(keep + 1);
         while let Some(row) = rows.next()? {
             let rusqlite::types::ValueRef::Blob(stored) = row.get_ref(5)? else {
                 continue;
@@ -518,8 +637,7 @@ impl Store {
                 continue;
             }
             let dot = dot_bytes(stored, vector);
-            if best.len() == FUSE_DENSE && best.peek().is_some_and(|Reverse(worst)| dot < worst.dot)
-            {
+            if best.len() == keep && best.peek().is_some_and(|Reverse(worst)| dot < worst.dot) {
                 continue;
             }
             best.push(Reverse(DenseHit {
@@ -530,7 +648,7 @@ impl Store {
                 end: Reverse(row.get(4)?),
                 id: Reverse(row.get(0)?),
             }));
-            if best.len() > FUSE_DENSE {
+            if best.len() > keep {
                 best.pop();
             }
         }
@@ -3001,6 +3119,88 @@ mod tests {
         }
     }
 
+    /// Sets the fixture corpus's `max_results` record through a raw
+    /// connection, as an index run would.
+    fn set_cap(path: &Path, cap: &str) {
+        rusqlite::Connection::open(path)
+            .unwrap()
+            .execute(
+                "INSERT OR REPLACE INTO meta (key, value) VALUES ('max_results', ?1)",
+                [cap],
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn the_max_results_record_defaults_to_50_and_is_read() {
+        let f = fixture();
+        assert_eq!(f.store.max_results().unwrap(), DEFAULT_MAX_RESULTS);
+        assert_eq!(DEFAULT_MAX_RESULTS, 50);
+        for cap in ["1", "7", "500"] {
+            set_cap(&f.path(), cap);
+            assert_eq!(f.store.max_results().unwrap().to_string(), cap);
+        }
+        // A record this build can't use reads as the default.
+        for cap in ["0", "501", "-3", "many"] {
+            set_cap(&f.path(), cap);
+            assert_eq!(f.store.max_results().unwrap(), 50, "{cap}");
+        }
+    }
+
+    #[test]
+    fn a_limit_over_the_corpus_cap_is_refused() {
+        let f = fixture();
+        let over = |limit| SearchQuery {
+            limit,
+            ..query("validate")
+        };
+        // The default cap: 50 is taken, 51 is refused.
+        assert!(f.store.search(&over(50)).is_ok());
+        let err = f.store.search(&over(51)).unwrap_err();
+        assert!(
+            matches!(
+                &err,
+                Error::LimitTooLarge { limit: 51, corpus, max_results: 50 } if corpus == "demo"
+            ),
+            "{err:?}"
+        );
+        // Lowered, the cap refuses what the default took.
+        set_cap(&f.path(), "3");
+        assert!(f.store.search(&over(3)).is_ok());
+        let err = f.store.search(&over(4)).unwrap_err();
+        assert!(
+            matches!(
+                &err,
+                Error::LimitTooLarge {
+                    limit: 4,
+                    max_results: 3,
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+        // The same refusal comes before the model is loaded.
+        let err = f.store.search_with_model(&over(4), None).unwrap_err();
+        assert_eq!(err.kind(), "limit_too_large");
+        // A limit the caller left out is the default, lowered to the cap.
+        assert_eq!(f.store.limit_or_default(None).unwrap(), 3);
+        assert_eq!(f.store.limit_or_default(Some(4)).unwrap(), 4);
+        // A lookup codecite makes on its own is not held to the cap.
+        assert!(f.store.search_internal(&over(4)).is_ok());
+        assert!(f.store.search_with_model_internal(&over(4), None).is_ok());
+        // Raised, it takes more than the default did.
+        set_cap(&f.path(), "200");
+        assert_eq!(
+            f.store.limit_or_default(None).unwrap(),
+            DEFAULT_SEARCH_LIMIT
+        );
+        assert!(f.store.search(&over(200)).is_ok());
+        assert_eq!(
+            f.store.search(&over(201)).unwrap_err().kind(),
+            "limit_too_large"
+        );
+    }
+
     #[test]
     fn a_stale_index_is_refused_unless_allowed() {
         let f = fixture();
@@ -3019,6 +3219,22 @@ mod tests {
         };
         let results = f.store.search(&stale).unwrap();
         assert!(!results.is_empty());
+        // Staleness is reported before a limit over the cap is.
+        let over = SearchQuery {
+            limit: 51,
+            ..query("validate")
+        };
+        assert_eq!(f.store.search(&over).unwrap_err().kind(), "stale_index");
+        let err = f.store.search_with_model(&over, None).unwrap_err();
+        assert_eq!(err.kind(), "stale_index");
+        let err = f.store.search_internal(&over).unwrap_err();
+        assert_eq!(err.kind(), "stale_index");
+        let over_stale = SearchQuery {
+            allow_stale: true,
+            ..over
+        };
+        let err = f.store.search(&over_stale).unwrap_err();
+        assert_eq!(err.kind(), "limit_too_large");
 
         backdate(&f.path(), 29);
         assert!(f.store.search(&query("validate")).is_ok());

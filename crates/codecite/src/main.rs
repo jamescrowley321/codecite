@@ -18,7 +18,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use codecite_core::{
     Answer, CheckOptions, CiteOptions, CiteResult, Context, ContextQuery, ContextTarget,
     DEFAULT_MAX_LINES, DEFAULT_SEARCH_LIMIT, Definitions, GrepMatch, GrepQuery, GrepResults,
-    MAX_READ_LINES, MAX_SEARCH_LIMIT, ReadOptions, ReadResult, Retrieval, Scope, SearchQuery,
+    MAX_READ_LINES, MAX_RESULTS_CEILING, ReadOptions, ReadResult, Retrieval, Scope, SearchQuery,
     SearchResult, SearchResults, Store, escape_controls, is_corpus_name,
 };
 use codecite_index::{
@@ -175,9 +175,11 @@ Pass a printed citation to `read` for the full text."
         /// specs. Without it, both.
         #[arg(long, value_enum)]
         only: Option<Only>,
-        /// The most results to print, at most 50.
-        #[arg(long, default_value_t = DEFAULT_SEARCH_LIMIT, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_SEARCH_LIMIT)))]
-        limit: u32,
+        /// The most results to print, at most the corpus's `max_results`
+        /// (default 50). Left out, 5, or the corpus's `max_results` when
+        /// that is less.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_RESULTS_CEILING)))]
+        limit: Option<u32>,
         /// Print the results as JSON: `{"results": [...]}`, as the MCP
         /// `search` tool returns them.
         #[arg(long)]
@@ -225,9 +227,11 @@ when every match shares it, then one line per match, in index order:
         /// specs. Without it, both.
         #[arg(long, value_enum)]
         only: Option<Only>,
-        /// The most matches to print, at most 50.
-        #[arg(long, default_value_t = DEFAULT_SEARCH_LIMIT, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_SEARCH_LIMIT)))]
-        limit: u32,
+        /// The most matches to print, at most the corpus's `max_results`
+        /// (default 50). Left out, 5, or the corpus's `max_results` when
+        /// that is less.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_RESULTS_CEILING)))]
+        limit: Option<u32>,
         /// Print the matches as JSON: `{"matches": [...]}`, as the MCP
         /// `grep` tool returns them.
         #[arg(long)]
@@ -584,11 +588,12 @@ fn main() -> anyhow::Result<()> {
                 language: language.as_deref(),
                 path: path.as_deref(),
                 only: only.map(Scope::from),
-                limit,
+                // `search` sets it once the corpus is open.
+                limit: DEFAULT_SEARCH_LIMIT,
                 allow_stale,
                 dense: None,
             };
-            search(&corpus, &query, json)
+            search(&corpus, &query, limit, json)
         }
         Command::Grep {
             words,
@@ -609,10 +614,11 @@ fn main() -> anyhow::Result<()> {
                 language: language.as_deref(),
                 path: path.as_deref(),
                 only: only.map(Scope::from),
-                limit,
+                // `grep` sets it once the corpus is open.
+                limit: DEFAULT_SEARCH_LIMIT,
                 allow_stale,
             };
-            grep(&corpus, &query, json)
+            grep(&corpus, &query, limit, json)
         }
         Command::Def {
             words,
@@ -1360,23 +1366,39 @@ fn check_corpus_name(corpus: &str) -> anyhow::Result<()> {
 }
 
 /// `codecite search`: opens the corpus read-only and prints its results,
-/// as JSON or in a short human form.
-fn search(corpus: &str, query: &SearchQuery<'_>, json: bool) -> anyhow::Result<()> {
+/// as JSON or in a short human form. `limit` is `--limit`, which replaces
+/// `query`'s: left out, the default or the corpus's `max_results` when that
+/// is less, so only a limit the caller set is refused.
+fn search(
+    corpus: &str,
+    query: &SearchQuery<'_>,
+    limit: Option<u32>,
+    json: bool,
+) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
     let model = query_model(&dirs, ModelAccess::Fetch);
+    let query = SearchQuery {
+        limit: store.limit_or_default(limit)?,
+        ..query.clone()
+    };
     let (results, stale) = stale_beside(&store, corpus, || {
-        Ok(store.search_with_model(query, model.as_deref())?)
+        Ok(store.search_with_model(&query, model.as_deref())?)
     })?;
     to_stdout(|out| write_results(out, results, json, stale.as_deref()))
 }
 
 /// `codecite grep`: opens the corpus read-only and prints the matching
-/// lines, as JSON or in a short human form.
-fn grep(corpus: &str, query: &GrepQuery<'_>, json: bool) -> anyhow::Result<()> {
+/// lines, as JSON or in a short human form. `limit` is `--limit`, taken as
+/// `search` takes it.
+fn grep(corpus: &str, query: &GrepQuery<'_>, limit: Option<u32>, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let (matches, stale) = stale_beside(&store, corpus, || Ok(store.grep(query)?))?;
+    let query = GrepQuery {
+        limit: store.limit_or_default(limit)?,
+        ..query.clone()
+    };
+    let (matches, stale) = stale_beside(&store, corpus, || Ok(store.grep(&query)?))?;
     to_stdout(|out| write_matches(out, matches, json, stale.as_deref()))
 }
 
@@ -2696,7 +2718,7 @@ mod tests {
             panic!("not search");
         };
         assert_eq!(words, ["identity", "validate token"]);
-        assert_eq!((language, path, only, limit), (None, None, None, 5));
+        assert_eq!((language, path, only, limit), (None, None, None, None));
         assert!(!json && !allow_stale);
         let cli = Cli::try_parse_from([
             "codecite",
@@ -2730,14 +2752,14 @@ mod tests {
         assert_eq!(language.as_deref(), Some("rust"));
         assert_eq!(path.as_deref(), Some("src/*"));
         assert_eq!(only.map(Scope::from), Some(Scope::Spec));
-        assert_eq!(limit, 3);
+        assert_eq!(limit, Some(3));
         assert!(json && allow_stale);
         // From 1 to the cap the MCP tool has too.
-        for limit in ["0", "51", "4000000000"] {
+        for limit in ["0", "501", "4000000000"] {
             let args = ["codecite", "search", "identity", "jti", "--limit", limit];
             assert!(Cli::try_parse_from(args).is_err(), "{limit}");
         }
-        let most = ["codecite", "search", "identity", "jti", "--limit", "50"];
+        let most = ["codecite", "search", "identity", "jti", "--limit", "500"];
         assert!(Cli::try_parse_from(most).is_ok());
         let other = ["codecite", "search", "identity", "jti", "--only", "docs"];
         assert!(Cli::try_parse_from(other).is_err());
@@ -3337,7 +3359,7 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
         };
         assert_eq!(words, ["identity", r"jti=\w+"]);
         assert!(!fixed && !ignore_case && !json && !allow_stale);
-        assert_eq!((language, path, only, limit), (None, None, None, 5));
+        assert_eq!((language, path, only, limit), (None, None, None, None));
         for args in [["--fixed", "--ignore-case"], ["-F", "-i"]] {
             let mut all = vec!["codecite", "grep", "identity", "jti"];
             all.extend(args);
@@ -3382,9 +3404,9 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
         assert_eq!(language.as_deref(), Some("rust"));
         assert_eq!(path.as_deref(), Some("src/*"));
         assert_eq!(only.map(Scope::from), Some(Scope::Code));
-        assert_eq!(limit, 50);
+        assert_eq!(limit, Some(50));
         assert!(json && allow_stale);
-        for limit in ["0", "51"] {
+        for limit in ["0", "501"] {
             let args = ["codecite", "grep", "identity", "jti", "--limit", limit];
             assert!(Cli::try_parse_from(args).is_err(), "{limit}");
         }

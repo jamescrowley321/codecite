@@ -147,7 +147,8 @@ codecite context mywork lib/x.ts --root ~/repos/myservice --json
 ### Limits
 
 - Each rule's text is cut as a search snippet is, at 40 lines and 4 KiB.
-- At most 50 rules and 64 KiB of rule text come back; `total` counts every
+- At most the corpus's `max_results` rules (default 50) and 64 KiB of rule
+  text come back; `total` counts every
   match and `omitted` cites the rest.
 - A corpus with no guidance prints `no rules for <path>`.
 

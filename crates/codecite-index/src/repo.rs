@@ -256,6 +256,7 @@ impl RepoCorpus {
             name: name.clone(),
             max_age_days: DEFAULT_MAX_AGE_DAYS,
             retrieval: config.retrieval,
+            max_results: config.max_results,
             sources: vec![Source::Local(LocalSource {
                 name: Some(name),
                 path: root.clone(),
@@ -313,7 +314,7 @@ pub enum NamedBy {
 }
 
 /// The settings `.codecite.toml` may hold; every field is optional.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RepoConfig {
     /// The corpus name; the root directory's name when absent.
@@ -340,6 +341,33 @@ pub struct RepoConfig {
     /// (the default), `hybrid` or `dense`.
     #[serde(default)]
     pub retrieval: Retrieval,
+    /// The most results one call returns, as a manifest's `max_results`:
+    /// from 1 to 500, 50 when left out.
+    #[serde(
+        default = "default_max_results",
+        deserialize_with = "crate::manifest::deserialize_max_results"
+    )]
+    pub max_results: u32,
+}
+
+fn default_max_results() -> u32 {
+    codecite_core::DEFAULT_MAX_RESULTS
+}
+
+impl Default for RepoConfig {
+    /// What a work tree with no `.codecite.toml` gets.
+    fn default() -> Self {
+        RepoConfig {
+            name: None,
+            include: Vec::new(),
+            exclude: Vec::new(),
+            roles: RoleGlobs::default(),
+            include_generated: false,
+            max_file_size: None,
+            retrieval: Retrieval::default(),
+            max_results: default_max_results(),
+        }
+    }
 }
 
 impl RepoConfig {
@@ -590,6 +618,7 @@ mod tests {
         let (config, text) = RepoConfig::load(dir.path()).unwrap();
         assert_eq!(config, RepoConfig::default());
         assert!(config.roles.is_default());
+        assert_eq!(config.max_results, 50);
         assert_eq!(text, None);
     }
 
@@ -605,6 +634,21 @@ mod tests {
         assert_eq!(config.roles.test, Some(vec!["checks/**".to_owned()]));
         assert_eq!(config.retrieval, Retrieval::Bm25);
         assert_eq!(read.as_deref(), Some(text));
+    }
+
+    #[test]
+    fn max_results_is_read_and_checked() {
+        assert_eq!(load_text("max_results = 120\n").unwrap().max_results, 120);
+        assert_eq!(load_text("max_results = 1\n").unwrap().max_results, 1);
+        for n in ["0", "501", "-2"] {
+            let err = load_text(&format!("max_results = {n}\n")).unwrap_err();
+            assert!(matches!(err, RepoError::Config { .. }), "{err}");
+            let message = err.to_string();
+            assert!(
+                message.contains(&format!("`max_results` must be from 1 to 500, got {n}")),
+                "{message}"
+            );
+        }
     }
 
     #[test]
@@ -718,11 +762,12 @@ mod tests {
     #[test]
     fn discover_takes_the_config() {
         let repo = named("mine");
-        let text = "name = \"other\"\nretrieval = \"hybrid\"\ninclude = [\"src/**\"]\nexclude = [\"vendor/**\"]\n\n[roles]\ndocs = [\"notes/**\"]\n";
+        let text = "name = \"other\"\nretrieval = \"hybrid\"\nmax_results = 80\ninclude = [\"src/**\"]\nexclude = [\"vendor/**\"]\n\n[roles]\ndocs = [\"notes/**\"]\n";
         repo.write(CONFIG_FILE, text);
         let corpus = RepoCorpus::discover(repo.path()).unwrap();
         assert_eq!(corpus.manifest.name, "other");
         assert_eq!(corpus.manifest.retrieval, Retrieval::Hybrid);
+        assert_eq!(corpus.manifest.max_results, 80);
         assert_eq!(
             corpus.config_path,
             Some(canon(repo.path()).join(CONFIG_FILE))

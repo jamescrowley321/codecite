@@ -487,7 +487,7 @@ fn index_sources(
     }
     summary.removed_sources = store.delete_sources_except(&keep)?;
     store.set_aliases(aliases.iter())?;
-    store.set_indexed_at(manifest.max_age_days)?;
+    store.set_indexed_at_and_max_results(manifest.max_age_days, manifest.max_results)?;
     summary.elapsed = started.elapsed();
     Ok(summary)
 }
@@ -1617,6 +1617,7 @@ mod tests {
         Manifest {
             name: "test".into(),
             max_age_days: 30,
+            max_results: codecite_core::DEFAULT_MAX_RESULTS,
             retrieval: Retrieval::Bm25,
             sources,
             sha256: String::new(),
@@ -1920,6 +1921,26 @@ mod tests {
             )
             .unwrap();
         assert_eq!(unstamped, 0);
+    }
+
+    #[test]
+    fn a_run_records_the_manifests_max_results() {
+        let repo = fixture();
+        let corpus = Corpus::new();
+        let mut run = manifest(vec![local(&repo, Some("app"))]);
+        corpus.index(&run);
+        let cap = || {
+            Store::open_read_only(&corpus.path())
+                .unwrap()
+                .max_results()
+                .unwrap()
+        };
+        assert_eq!(cap(), 50);
+        for n in [7, 300, 50] {
+            run.max_results = n;
+            corpus.index(&run);
+            assert_eq!(cap(), n);
+        }
     }
 
     #[test]

@@ -157,6 +157,19 @@ pub enum Error {
     #[error("the query has no words to search for")]
     EmptyQuery,
 
+    /// A `limit` larger than the corpus's `max_results`.
+    #[error(
+        "limit {limit} is over corpus `{corpus}`'s max_results of {max_results}; ask for at most {max_results}, or raise max_results in its manifest"
+    )]
+    LimitTooLarge {
+        /// The limit asked for.
+        limit: u32,
+        /// The corpus's name.
+        corpus: String,
+        /// The corpus's `max_results`.
+        max_results: u32,
+    },
+
     /// A grep pattern that is not a valid regular expression.
     #[error("invalid pattern {pattern:?}: {reason}")]
     BadPattern {
@@ -396,6 +409,7 @@ impl Error {
             Error::StaleIndex { .. } => "stale_index",
             Error::Git { .. } => "git",
             Error::EmptyQuery => "empty_query",
+            Error::LimitTooLarge { .. } => "limit_too_large",
             Error::BadPattern { .. } => "bad_pattern",
             Error::NotACitation { .. } => "not_a_citation",
             Error::NotASpecCitation { .. } => "not_a_spec_citation",
@@ -673,6 +687,20 @@ mod tests {
         assert_eq!(
             err.to_string(),
             "corpus `identity` was indexed at 2026-09-01T00:00:00Z, more than 30 days ago; re-run codecite index, or allow a stale index"
+        );
+    }
+
+    #[test]
+    fn limit_too_large_names_the_corpus_and_its_cap() {
+        let err = Error::LimitTooLarge {
+            limit: 51,
+            corpus: "identity".into(),
+            max_results: 20,
+        };
+        assert_eq!(err.kind(), "limit_too_large");
+        assert_eq!(
+            err.to_string(),
+            "limit 51 is over corpus `identity`'s max_results of 20; ask for at most 20, or raise max_results in its manifest"
         );
     }
 

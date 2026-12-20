@@ -5,7 +5,7 @@ use rusqlite::params;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::search::{MAX_SEARCH_LIMIT, code_citation, name_key, snippet};
+use super::search::{code_citation, name_key, snippet};
 use super::{Store, stored_role};
 use crate::{Error, Result, Role};
 
@@ -39,8 +39,9 @@ pub struct Definitions {
     /// How many definitions matched, which may be more than `results`
     /// holds.
     pub total: usize,
-    /// The definitions, at most 50 (`MAX_SEARCH_LIMIT`): source first, then
-    /// docs, examples and tests, each by source, path and line.
+    /// The definitions, at most the corpus's `max_results` (default 50):
+    /// source first, then docs, examples and tests, each by source, path
+    /// and line.
     pub results: Vec<Definition>,
 }
 
@@ -104,7 +105,7 @@ impl Store {
     /// (`Client#callback().`). Several matches are all returned, never one
     /// guess: by role (source, then docs, examples and tests), then by
     /// source, path, starting and ending line, and symbol ID, at most
-    /// [`MAX_SEARCH_LIMIT`] of them.
+    /// [`Store::max_results`] of them.
     ///
     /// A symbol that is empty or only whitespace is [`Error::EmptyQuery`],
     /// and one with no match is [`Error::NoSuchSymbol`], with the names
@@ -153,7 +154,7 @@ impl Store {
             ))
         });
         let total = found.len();
-        let limit = usize::try_from(MAX_SEARCH_LIMIT).unwrap_or(usize::MAX);
+        let limit = self.max_results_len()?;
         let results: Vec<Definition> = found
             .into_iter()
             .take(limit)
@@ -691,6 +692,15 @@ mod tests {
         assert_eq!(found.results.len(), 50);
         assert!(found.results[0].citation.contains(":src/m00.rs#"));
         assert!(found.results[49].citation.contains(":src/m49.rs#"));
+
+        // The manifest's `max_results` lowers the cap, or raises it.
+        store.set_max_results(7).unwrap();
+        let found = store.definition("callback", false).unwrap();
+        assert_eq!((found.total, found.results.len()), (60, 7));
+        store.set_max_results(55).unwrap();
+        let found = store.definition("callback", false).unwrap();
+        assert_eq!((found.total, found.results.len()), (60, 55));
+        assert!(found.results[54].citation.contains(":src/m54.rs#"));
     }
 
     /// A store holding `docs` in one current source, `app`.

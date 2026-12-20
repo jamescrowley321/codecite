@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use codecite_core::{
-    ChunkRecord, DocumentRecord, Keyword, MAX_READ_BYTES, MAX_SEARCH_LIMIT, MAX_SNIPPET_BYTES,
+    ChunkRecord, DEFAULT_MAX_RESULTS, DocumentRecord, Keyword, MAX_READ_BYTES, MAX_SNIPPET_BYTES,
     RuleScope, SourceRecord, Store, SymbolRecord,
 };
 use serde_json::{Value, json};
@@ -544,13 +544,13 @@ fn mcp_cuts_a_mebibyte_line_as_the_cli_does() {
 
     let mut session = Session::start(home.path());
     session.initialize();
-    let limit = MAX_SEARCH_LIMIT.to_string();
+    let limit = DEFAULT_MAX_RESULTS.to_string();
     let citation = "app@0123456:dist/bundle.txt#L1";
     session.call_matches_cli(
         home.path(),
         2,
         "search",
-        json!({"query": "token", "limit": MAX_SEARCH_LIMIT}),
+        json!({"query": "token", "limit": DEFAULT_MAX_RESULTS}),
         &["search", "big", "token", "--limit", &limit, "--json"],
     );
     session.call_matches_cli(
