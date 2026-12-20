@@ -32,7 +32,7 @@ Each term is defined here before the rest of the page uses it.
 A **corpus** is one SQLite file holding everything codecite indexed from a
 set of sources: the files' text, the pieces search returns, the names
 defined in them and, when there is one, the call graph. A corpus has a
-name, and every query names the corpus it asks.
+name, and every query asks one corpus.
 
 A **manifest** is the TOML file that names a corpus and lists its sources.
 `codecite index` reads the manifest and writes the corpus; queries read
@@ -77,7 +77,7 @@ rather than a matching line.
 ### Roles
 
 Every file has a **role**, taken from its path: `source`, `docs`, `example`
-or `test`. Search weighs a match by it, so a function's definition ranks
+or `test`. A fetched document in a spec layout has its own, `spec`. Search weighs a match by it, so a function's definition ranks
 above the test that calls it. Results show the role, and a source can
 [set its own conventions](reference/manifest.md#set-a-sources-roles).
 
@@ -99,14 +99,15 @@ graph.
 ### Freshness
 
 A corpus is a copy, so it can fall behind what it copied. A corpus is
-**stale** when it has. Each kind of source is judged by its own rule:
+**stale** when it has. Two rules decide that:
 
-- **Pinned sources, by age.** A `git` or `document` source can't change
-  under the corpus, but the pin can grow old. Past a maximum age, queries
-  are refused until you index again.
-- **A local checkout, by change.** The work tree moves as you edit. Every
-  query checks whether it moved since the index run, says so if it did, and
-  still answers.
+- **By age.** A `git`, `document` or `guidance` source can't change under
+  the corpus, but what it holds can grow old. A corpus with any such source
+  has a maximum age, and past it every query on the corpus is refused until
+  you index again, queries about a local checkout in it included.
+- **By change.** A local checkout moves as you edit. Every query checks
+  whether it moved since the index run, says so if it did, and still
+  answers. A corpus of local checkouts alone is judged only this way.
 
 ## The pipeline at a glance
 
@@ -193,13 +194,13 @@ A citation names the commit because line numbers only mean something at
 one commit. The short form a search prints is enough to read it back; the
 full one comes back in the header.
 
-**Freshness.** A corpus that holds a `git` or `document` source has a
-maximum age, `max_age_days` in the manifest (30 by default). A query on an
+**Freshness.** A corpus that holds any source other than a local checkout
+(`git`, `document` or `guidance`) has a maximum age, `max_age_days` in the manifest (30 by default). A query on an
 older one is refused until you index again or pass `--allow-stale`.
 `codecite corpora` also reports `pins_stale` when the manifest now pins a
 commit or document the corpus doesn't hold.
 
-A local checkout is never refused on age. Instead, every query checks
+A corpus of local checkouts alone is never refused on age. Instead, every query checks
 whether the work tree changed since indexing: an index run snapshots each
 file's size and modification time before it walks, and a query compares
 them. When something moved, the query prints
