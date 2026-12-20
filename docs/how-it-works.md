@@ -1,9 +1,9 @@
 # How it works
 
-`codecite index` reads a repository once and writes everything it learns
-into one SQLite file, the corpus. Every other command opens that file
-read-only, answers and exits. Nothing runs between commands: no server, no
-watcher, no background job.
+codecite reads a repository once and writes what it learns into one SQLite
+file. Every query opens that file read-only, prints ranked results that each
+name the exact commit, file and lines they came from, and exits. Nothing
+runs between commands: no server, no watcher, no background job.
 
 ```mermaid
 flowchart LR
@@ -17,11 +17,115 @@ flowchart LR
   DB --> Q[search · grep · read · def<br/>refs · graph · cite]
 ```
 
-This page goes through what the corpus holds, one index at a time: what it is, when it is built, which commands read it, what it costs
-and where it stops. The examples and numbers come from indexing the Linux kernel at
-commit `7d0a66e4bb90`, which is large enough to show where each index
+This page starts with the terms, then the pipeline in four steps, then
+each index in depth: what it is, when it is built, which commands read it,
+what it costs and where it stops. [Limits](#limits-and-where-they-are-tracked)
+come last. For how codecite does against `rg`, `git grep` and other
+indexers, losses included, see [How codecite compares](comparison.md).
+
+## Concepts
+
+Each term is defined here before the rest of the page uses it.
+
+### Corpus and manifest
+
+A **corpus** is one SQLite file holding everything codecite indexed from a
+set of sources: the files' text, the pieces search returns, the names
+defined in them and, when there is one, the call graph. A corpus has a
+name, and every query asks one corpus.
+
+A **manifest** is the TOML file that names a corpus and lists its sources.
+`codecite index` reads the manifest and writes the corpus; queries read
+only the corpus. A work tree can also be indexed
+[without a manifest](reference/indexing.md#index-a-work-tree-without-a-manifest).
+Every field is in the [manifest reference](reference/manifest.md).
+
+### Sources
+
+A **source** is one thing a corpus is built from. There are four kinds:
+
+| Kind | What it is | What the corpus holds |
+| --- | --- | --- |
+| `local` | A checkout on this machine | Its `HEAD` plus your uncommitted changes |
+| `git` | A repository at a commit the manifest names | Exactly that commit |
+| `document` | A fetched page, such as an RFC | The bytes whose sha256 the manifest names |
+| `guidance` | A team's rules in Markdown | One rule per heading |
+
+### Pins and citations
+
+A **pin** fixes what a source means: a commit for code, a sha256 for a
+document. A pinned source gives the same answers until the manifest
+changes.
+
+A **citation** is the address of some lines at a pin:
+
+```text
+linux@7d0a66e4bb90:fs/read_write.c#L552-L581
+```
+
+That is source, commit, path and lines. Every result starts with one, and
+a citation can be read back or checked later, because line numbers only
+mean something at one commit.
+
+### Chunk
+
+A **chunk** is the piece of a file that search returns: a whole function,
+struct or class in a language codecite parses, a section under a heading in
+a document, or a window of lines in anything else. A hit is a whole unit
+rather than a matching line.
+
+### Roles
+
+Every file has a **role**, taken from its path: `source`, `docs`, `example`
+or `test`. A fetched document in a spec layout has its own, `spec`. Search weighs a match by it, so a function's definition ranks
+above the test that calls it. Results show the role, and a source can
+[set its own conventions](reference/manifest.md#set-a-sources-roles).
+
+### Symbol and definition
+
+A **symbol** is a named thing in code: a function, a method, a type. Its
+**definition** is the place that declares it, with its kind, name and
+lines. codecite finds definitions with tree-sitter, a parser that needs
+nothing from the repository's build.
+
+### Call graph and SCIP
+
+The **call graph** records which definition references or calls which.
+Knowing that takes a compiler's view of the code, so codecite reads it from
+a **SCIP index**: a file a precise indexer such as `rust-analyzer scip`
+writes for a repository. Without one, a corpus has definitions and no
+graph.
+
+### Freshness
+
+A corpus is a copy, so it can fall behind what it copied. A corpus is
+**stale** when it has. Two rules decide that:
+
+- **By age.** A `git`, `document` or `guidance` source can't change under
+  the corpus, but what it holds can grow old. A corpus with any such source
+  has a maximum age, and past it every query on the corpus is refused until
+  you index again, queries about a local checkout in it included.
+- **By change.** A local checkout moves as you edit. Every query checks
+  whether it moved since the index run, says so if it did, and still
+  answers. A corpus of local checkouts alone is judged only this way.
+
+## The pipeline at a glance
+
+| Step | What happens | Commands |
+| --- | --- | --- |
+| Index | Walk the sources, split each file into chunks, and write the text index, the symbols and the call graph into the corpus | `index` |
+| Query | Ask one index and get ranked or listed results | `search` reads the text index, `grep` the stored text, `def` the symbols, `refs` and `graph` the call graph |
+| Cite | Every result starts with a citation; a citation someone wrote down can be checked against the corpus | `cite` |
+| Read | Turn a citation back into the exact lines | `read` |
+
+Indexing is the only step that writes.
+
+## The indexes in depth
+
+The examples and numbers in this part come from indexing the Linux kernel
+at commit `7d0a66e4bb90`, which is large enough to show where each index
 helps. The commands and their output are real; `scripts/docs-examples/`
-regenerates them.
+regenerates them. The manifest is short:
 
 ```toml
 # corpora/linux.toml
@@ -46,21 +150,7 @@ elapsed: 242.95s
 On Linux that is 90,962 files in about four minutes (247 s wall), into a
 2.6 GB file. A second run rewrites only the files that changed.
 
-## How it compares with other tools
-
-The comparison with `rg`, `git grep`, zoekt, CodeGraph, Semble, Codanna and
-Probe, losses included, has its own page:
-[How codecite compares](comparison.md).
-
-### When the repository changes
-
-See [When the repository changes](comparison.md#when-the-repository-changes).
-
-### Speed per lookup
-
-See [Speed per lookup](comparison.md#speed-per-lookup).
-
-## Files and citations
+### Files and citations
 
 **What it is.** The list of files in the corpus, each stored with the
 commit it came from and the hash of its contents. Every result codecite
@@ -104,22 +194,30 @@ A citation names the commit because line numbers only mean something at
 one commit. The short form a search prints is enough to read it back; the
 full one comes back in the header.
 
-**Freshness.** Each corpus has a maximum age, `max_age_days` in the
-manifest (30 by default). A query on an older corpus is refused until you
-index again or pass `--allow-stale`. `codecite corpora` also reports
-`pins_stale` when the manifest now pins a commit or document the corpus
-doesn't hold.
+**Freshness.** A corpus that holds any source other than a local checkout
+(`git`, `document` or `guidance`) has a maximum age, `max_age_days` in the manifest (30 by default). A query on an
+older one is refused until you index again or pass `--allow-stale`.
+`codecite corpora` also reports `pins_stale` when the manifest now pins a
+commit or document the corpus doesn't hold.
 
-A local checkout is never refused on age. Instead, every query checks
-whether the work tree changed since indexing. A file modified within 2 s
-before the index run started can't be proved unchanged by its timestamp, so
-the index records its content's hash and every query hashes the file again;
-a directory or git listing that recent sends every query to git instead.
-That extra cost lasts until the next index run, not 2 s: indexing straight
-after an edit, a checkout or a clone makes each query a little slower until
-you index again.
+A corpus of local checkouts alone is never refused on age. Instead, every query checks
+whether the work tree changed since indexing: an index run snapshots each
+file's size and modification time before it walks, and a query compares
+them. When something moved, the query prints
+`codecite: stale: <corpus> (<reason>); run codecite index` on stderr and
+still answers.
 
-## Chunks
+A timestamp can't prove a file unchanged when the file was modified too
+close to the snapshot. Such a file is racy: one modified within 2 s of the
+snapshot, or after it. The index records the hash of a racy file's content
+and every query hashes the file again. A racy file over 8 MiB is never
+hashed and counts as changed. A directory or git listing that recent sends
+every query to git instead. All of this lasts until the next index run,
+not 2 s: indexing straight after an edit, a checkout or a clone makes each
+query a little slower, and reports a large file just written as changed,
+until you index again.
+
+### Chunks
 
 **What it is.** Each file split into the pieces search returns. tree-sitter
 splits Rust, Python, TypeScript, JavaScript, Go, C, C# and Java at their
@@ -138,7 +236,7 @@ search hit prints one.
 always a whole unit. A language codecite doesn't parse falls back to
 windows, which cut a definition wherever line 60 falls.
 
-## The text index
+### The text index
 
 **What it is.** A SQLite FTS5 index over every chunk, ranked by BM25.
 Identifiers are split before they are indexed, so `validateToken` is stored
@@ -181,7 +279,7 @@ With the cache evicted, searches by name took 3.2 s at p50 and 5.4 s at p95
 puts the definition first; a question in plain words that shares no name
 with the answer ranks it low.
 
-## Grep
+### Grep
 
 **What it is.** No separate index: `grep` scans the stored text of each
 file line by line, with a Rust regex, and cites each matching line. Matches
@@ -205,7 +303,7 @@ the corpus holds sources you don't have checked out. A trigram index for
 grep (#256) is on the [roadmap](roadmap.md#search-speed), only if the
 benchmark shows `codecite grep` losing to `rg` at scale.
 
-## Symbols
+### Symbols
 
 **What it is.** Every definition tree-sitter finds, with its kind, name and
 lines. A SCIP index, when there is one, adds definitions tree-sitter
@@ -257,7 +355,7 @@ linux@7d0a66e4bb90:drivers/gpu/drm/tyr/driver.rs#L103-L152 · method probe · so
 A dotted name, such as `Client.callback`, finds a method inside a type, and
 a name nothing defines suggests near misses.
 
-## The call graph
+### The call graph
 
 **What it is.** Who references and calls what, read from a SCIP index: the
 file a precise indexer such as `rust-analyzer scip` or `scip-python` writes
@@ -297,7 +395,7 @@ read as "nothing calls this". Linux has none: `scip-clang` needs a
 configured kernel build. Edges from tree-sitter, which need nothing from
 the repository, are on the [roadmap](roadmap.md#m6-scip-provider-and-graph-tools).
 
-## Spec sections and guidance rules
+### Spec sections and guidance rules
 
 Specs and house rules are documents split by their own structure, then
 indexed as sections, so `search`, `grep`, `read` and `cite` work on them
@@ -308,16 +406,7 @@ unchanged.
   list its MUST and SHOULD rules. See [Specs](specs.md).
 - **Guidance.** A team's rules in Markdown, one rule per heading, each with
   the paths, languages or imports it applies to. `context` prints the rules
-  for a file. See [Write guidance](reference.md#write-guidance).
-
-## Licensing is opt-in
-
-The index holds no license data, and results carry none. A corpus that needs
-licensing opts in with `[policy] license = true` in its manifest, and then
-the policy acts only at index time: a source marked `use = "excluded"` is
-never indexed, `use = "adapt"` is refused for a license that forbids it, and
-`codecite add` writes each repository's detected license. See
-[Opt in to the license policy](reference.md#opt-in-to-the-license-policy).
+  for a file. See [Write guidance](reference/house-rules.md#write-guidance).
 
 ## Limits, and where they are tracked
 
@@ -339,3 +428,24 @@ never indexed, `use = "adapt"` is refused for a license that forbids it, and
   `evals/describe/README.md`).
 - There is no live language-server provider; it is parked
   ([LSP live provider](https://github.com/jamescrowley321/codecite/milestone/7)).
+
+## Where each section lives
+
+Each heading below is a section this page used to hold; it points at the
+page that holds it now, so older links still land.
+
+### How it compares with other tools
+
+See [How codecite compares](comparison.md).
+
+### When the repository changes
+
+See [When the repository changes](comparison.md#when-the-repository-changes).
+
+### Speed per lookup
+
+See [Speed per lookup](comparison.md#speed-per-lookup).
+
+### Licensing is opt-in
+
+See [Manifest: Opt in to the license policy](reference/manifest.md#opt-in-to-the-license-policy).
