@@ -7,7 +7,7 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
-use codecite_core::{MAX_READ_BYTES, MAX_SEARCH_LIMIT, MAX_SNIPPET_BYTES};
+use codecite_core::{DEFAULT_MAX_RESULTS, MAX_READ_BYTES, MAX_SNIPPET_BYTES};
 
 /// The one indexed file: five lines, the third a lone `}` that no chunk
 /// holds.
@@ -229,7 +229,7 @@ fn wide_line() -> String {
 fn a_mebibyte_line_is_cut_to_the_byte_budgets() {
     let line = mebibyte_line();
     let demo = Demo::with(&[("dist/bundle.txt", &line)]);
-    let limit = MAX_SEARCH_LIMIT.to_string();
+    let limit = DEFAULT_MAX_RESULTS.to_string();
     let results = demo.json(&["search", "demo", "token", "--json", "--limit", &limit]);
     let results = results["results"].as_array().unwrap();
     assert!(!results.is_empty());

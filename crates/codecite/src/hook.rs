@@ -508,6 +508,7 @@ mod tests {
             indexed_at: None,
             age_days: None,
             max_age_days: None,
+            max_results: None,
             stale: None,
             stale_reason: None,
             pins_stale: None,

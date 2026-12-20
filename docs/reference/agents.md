@@ -26,8 +26,8 @@ when it isn't simply "left out".
 | Tool | CLI command | Arguments beyond `corpus?` |
 | --- | --- | --- |
 | `corpora` | `corpora` | (none; takes no `corpus`) |
-| `search` | `search` | `query`, `language?`, `path?` (a glob), `only?` (`spec` or `code`), `limit?` (1 to 50, default 5), `allow_stale?` |
-| `grep` | `grep` | `pattern`, `fixed?`, `ignore_case?`, `language?`, `path?` (a glob), `only?` (`spec` or `code`), `limit?` (1 to 50, default 5), `allow_stale?` |
+| `search` | `search` | `query`, `language?`, `path?` (a glob), `only?` (`spec` or `code`), `limit?` (1 to the corpus's `max_results`, default 5), `allow_stale?` |
+| `grep` | `grep` | `pattern`, `fixed?`, `ignore_case?`, `language?`, `path?` (a glob), `only?` (`spec` or `code`), `limit?` (1 to the corpus's `max_results`, default 5), `allow_stale?` |
 | `definition` | `def` | `symbol`, `allow_stale?` |
 | `read` | `read` | `citation`, `max_lines?` (1 to 500, default 80), `allow_stale?` |
 | `context` | `context` | `path`, `content?` (the text about to be written, in place of `--stdin`), `root?`, `allow_stale?` |
@@ -40,6 +40,15 @@ when it isn't simply "left out".
 - Every tool but `corpora` takes an optional `corpus`. Left out or empty, it
   is the only corpus in the data directory.
 - The `limit` and `max_lines` caps hold for the tools and the CLI alike.
+- The most results one call returns is the corpus's `max_results`, which its
+  manifest sets (default 50, from 1 to 500; see
+  [Set the most results per call](manifest.md#set-the-most-results-per-call)).
+  `corpora` reports each corpus's. A `limit` above it is a `limit_too_large`
+  tool error naming the corpus and its cap, and `definition`, `references`,
+  `callers`, `callees` and `context` stop at it with `total` counting all.
+- One server serves every corpus, so the `limit` schema's `maximum` is 500,
+  the most any corpus may set, and the descriptions say "the corpus's
+  `max_results`", never a number a manifest may have changed.
 
 ### Byte caps
 

@@ -14,6 +14,7 @@ This example shows every kind of source. `kind` is `git` when left out.
 name = "mywork"
 max_age_days = 30              # queries refuse an older index of git or document sources unless --allow-stale
 retrieval = "bm25"             # optional: "bm25" (default), "hybrid" or "dense" (see Embed the chunks)
+max_results = 50               # optional: the most results one call returns, 1 to 500 (see Set the most results per call)
 
 # A checkout on this machine, indexed as its HEAD plus uncommitted changes.
 [[source]]
@@ -58,7 +59,33 @@ imports = ["requests", "httpx"]
 | `name` | | The corpus name |
 | `max_age_days` | 30 | Queries refuse an index of git or document sources older than this, unless `--allow-stale` |
 | `retrieval` | `"bm25"` | How search ranks the corpus: `"bm25"`, `"hybrid"` or `"dense"` (see [Embed the chunks](indexing.md#embed-the-chunks)) |
+| `max_results` | 50 | The most results one call returns, from 1 to 500 (see [Set the most results per call](#set-the-most-results-per-call)) |
 | `[policy]` | | The license opt-in (see [Opt in to the license policy](#opt-in-to-the-license-policy)) |
+
+### Set the most results per call
+
+`max_results` is the most results one call on the corpus returns. Left out,
+it is 50. It takes a whole number from 1 to 500; anything else is a manifest
+error that names the field and the range, and nothing is indexed.
+
+```toml
+max_results = 200
+```
+
+- `search` and `grep` refuse a `--limit` (the MCP tools' `limit`) above it,
+  with an error that names the corpus and its cap. Their default of 5
+  doesn't change, so a corpus whose cap is under 5 needs `--limit` on every
+  search.
+- `def`, `refs`, `graph callers`, `graph callees`, `context`'s rules and
+  each of `diff`'s lists stop at it; `total` still counts everything.
+- The index run records it in the corpus, so a change takes effect at the
+  next `codecite index`. `codecite corpora` prints each corpus's
+  `max_results`.
+- A work tree's `.codecite.toml` takes the same field (see
+  [Index a work tree without a manifest](indexing.md#index-a-work-tree-without-a-manifest)).
+- 500 is the ceiling so that one call stays bounded: each result's text is
+  still capped (a snippet at 40 lines and 4 KiB), which makes 500 results
+  at most 2 MiB of snippets.
 
 ### Source fields
 

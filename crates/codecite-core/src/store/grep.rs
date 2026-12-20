@@ -139,6 +139,7 @@ impl Store {
     /// is set.
     pub fn grep(&self, query: &GrepQuery<'_>) -> Result<Vec<GrepMatch>> {
         let re = pattern(query)?;
+        self.check_limit(query.limit)?;
         self.check_fresh(query.allow_stale)?;
         let only_spec = query.only.map(|scope| scope == Scope::Spec);
         let limit = usize::try_from(query.limit).unwrap_or(usize::MAX);
@@ -827,6 +828,54 @@ mod tests {
             ..query("jti")
         };
         assert!(!f.grep(&stale).is_empty());
+    }
+
+    #[test]
+    fn a_limit_over_the_corpus_cap_is_refused() {
+        let f = fixture();
+        let path = f.dir.path().join("demo.db");
+        let capped = |limit| GrepQuery {
+            limit,
+            ..query("jti")
+        };
+        assert!(f.store.grep(&capped(50)).is_ok());
+        let err = f.store.grep(&capped(51)).unwrap_err();
+        assert!(
+            matches!(
+                &err,
+                Error::LimitTooLarge {
+                    limit: 51,
+                    max_results: 50,
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+        let set_cap = |cap: u32| {
+            rusqlite::Connection::open(&path)
+                .unwrap()
+                .execute(
+                    "INSERT OR REPLACE INTO meta (key, value) VALUES ('max_results', ?1)",
+                    [cap.to_string()],
+                )
+                .unwrap();
+        };
+        set_cap(2);
+        assert_eq!(f.grep(&capped(2)).len(), 2);
+        let err = f.store.grep(&capped(3)).unwrap_err();
+        assert!(
+            matches!(
+                &err,
+                Error::LimitTooLarge {
+                    limit: 3,
+                    max_results: 2,
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+        set_cap(120);
+        assert!(f.store.grep(&capped(120)).is_ok());
     }
 
     #[test]

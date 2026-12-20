@@ -65,6 +65,11 @@ pub struct CorpusInfo {
     /// The manifest's `max_age_days` at that run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_age_days: Option<u32>,
+    /// The most results one call on it returns, as the manifest's
+    /// `max_results` set it at that run (default 50): `search` and `grep`
+    /// refuse a larger `limit`, and the listings cut there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_results: Option<u32>,
     /// Whether any source is stale by its own rule: a git or document
     /// source when the index is older than its maximum age, which queries
     /// refuse without `allow_stale`; a local source when its checkout
@@ -223,6 +228,7 @@ fn describe(dir: &Path, corpus: String, pins: Option<PinReader>) -> Result<Corpu
         indexed_at: None,
         age_days: None,
         max_age_days: None,
+        max_results: None,
         stale: None,
         stale_reason: None,
         pins_stale: None,
@@ -244,14 +250,16 @@ fn describe(dir: &Path, corpus: String, pins: Option<PinReader>) -> Result<Corpu
             store.source_count()?,
             stale_pins,
             store.schema_warning().map(str::to_owned),
+            store.max_results()?,
         ))
     });
     match described {
-        Ok((freshness, staleness, sources, stale_pins, warning)) => {
+        Ok((freshness, staleness, sources, stale_pins, warning, max_results)) => {
             info.stale = Some(staleness.stale);
             info.stale_reason = staleness.reason;
             info.age_days = Some((freshness.age_days * 100.0).round() / 100.0);
             info.max_age_days = Some(freshness.max_age_days);
+            info.max_results = Some(max_results);
             info.indexed_at = Some(freshness.indexed_at);
             info.sources = Some(sources);
             info.pins_stale = stale_pins.as_ref().map(|s| !s.is_empty());
@@ -420,6 +428,10 @@ mod tests {
     fn each_corpus_has_its_age_size_sources_and_staleness() {
         let dir = tempfile::tempdir().unwrap();
         indexed(dir.path(), "specs", &["rfc9449"]);
+        Store::open_read_write(&dir.path().join("specs.db"))
+            .unwrap()
+            .set_max_results(200)
+            .unwrap();
         indexed(dir.path(), "app", &["app", "lib"]);
         // Indexed 40 days ago, past its maximum age of 30.
         indexed(dir.path(), "old", &["app"]);
@@ -444,6 +456,8 @@ mod tests {
         assert_eq!(app.stale, Some(false));
         assert_eq!(app.age_days, Some(0.0));
         assert_eq!(app.max_age_days, Some(30));
+        // A corpus whose manifest leaves `max_results` out has the default.
+        assert_eq!(app.max_results, Some(50));
         assert!(app.indexed_at.as_deref().unwrap().ends_with('Z'));
         assert_eq!(
             app.size_bytes,
@@ -456,6 +470,7 @@ mod tests {
         assert_eq!(old.stale, Some(true));
         assert_eq!(old.age_days, Some(40.0));
         assert_eq!(listed[2].sources, Some(1));
+        assert_eq!(listed[2].max_results, Some(200));
     }
 
     #[test]
@@ -501,6 +516,7 @@ mod tests {
             indexed_at: None,
             age_days: None,
             max_age_days: None,
+            max_results: None,
             stale: None,
             stale_reason: None,
             pins_stale: None,
@@ -521,6 +537,7 @@ mod tests {
             indexed_at: Some("2026-10-20T06:00:00Z".into()),
             age_days: Some(1.25),
             max_age_days: Some(30),
+            max_results: Some(50),
             stale: Some(false),
             stale_reason: None,
             pins_stale: None,
@@ -533,7 +550,7 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_string(&info).unwrap(),
-            r#"{"corpus":"app","size_bytes":4096,"indexed_at":"2026-10-20T06:00:00Z","age_days":1.25,"max_age_days":30,"stale":false,"sources":2}"#
+            r#"{"corpus":"app","size_bytes":4096,"indexed_at":"2026-10-20T06:00:00Z","age_days":1.25,"max_age_days":30,"max_results":50,"stale":false,"sources":2}"#
         );
     }
 

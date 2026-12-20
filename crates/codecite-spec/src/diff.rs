@@ -10,8 +10,8 @@ use std::fmt;
 use std::sync::LazyLock;
 
 use codecite_core::{
-    DocumentVersion, Error, Keyword, MAX_READ_BYTES, MAX_SEARCH_LIMIT, MAX_SNIPPET_BYTES, Result,
-    SectionNumber, Store, byte_prefix,
+    DocumentVersion, Error, Keyword, MAX_READ_BYTES, MAX_SNIPPET_BYTES, Result, SectionNumber,
+    Store, byte_prefix,
 };
 use regex::Regex;
 use schemars::JsonSchema;
@@ -49,17 +49,19 @@ pub struct DiffResult {
     /// When the newer version was last indexed.
     pub indexed_at: String,
     /// The normative statements added, removed or changed, in the newer
-    /// version's order, at most 50.
+    /// version's order, at most the corpus's `max_results` (default 50).
     pub changes: Vec<VersionChange>,
     /// Normative statements whose wording changed but not their content:
-    /// a date in a reference, a spelling fix. At most 50.
+    /// a date in a reference, a spelling fix. At most the corpus's
+    /// `max_results` (default 50).
     pub reworded: Vec<VersionChange>,
     /// How many changes there are, listed or not.
     pub total: usize,
     /// How many rewordings there are, listed or not.
     pub reworded_total: usize,
     /// Whether `changes` or `reworded` stops short of all of them: each
-    /// lists at most 50, and their texts together hold at most 64 KiB.
+    /// lists at most the corpus's `max_results`, and their texts together
+    /// hold at most 64 KiB.
     pub truncated: bool,
 }
 
@@ -597,10 +599,9 @@ fn cap_texts(c: &mut VersionChange) -> usize {
 }
 
 /// Keeps the entries of `list` that fit in the limits: at most
-/// [`MAX_SEARCH_LIMIT`] entries, and texts within `budget` bytes, which it
-/// spends. Returns whether any were dropped.
-fn keep_within(list: &mut Vec<VersionChange>, budget: &mut usize) -> bool {
-    let max = MAX_SEARCH_LIMIT as usize;
+/// `max` entries (the corpus's `max_results`), and texts within `budget`
+/// bytes, which it spends. Returns whether any were dropped.
+fn keep_within(list: &mut Vec<VersionChange>, max: usize, budget: &mut usize) -> bool {
     let mut kept = 0;
     for c in list.iter_mut() {
         let size = cap_texts(c);
@@ -846,8 +847,9 @@ pub fn diff(store: &Store, document: &str, options: &DiffOptions<'_>) -> Result<
     }
     let (total, reworded_total) = (changes.len(), reworded.len());
     let mut budget = MAX_DIFF_BYTES;
-    let changes_cut = keep_within(&mut changes, &mut budget);
-    let reworded_cut = keep_within(&mut reworded, &mut budget);
+    let max = usize::try_from(store.max_results()?).unwrap_or(usize::MAX);
+    let changes_cut = keep_within(&mut changes, max, &mut budget);
+    let reworded_cut = keep_within(&mut reworded, max, &mut budget);
     Ok(DiffResult {
         document: name,
         from: from_pin,
@@ -1599,6 +1601,15 @@ mod tests {
         assert!(first.to_text.as_deref().unwrap().len() <= MAX_SNIPPET_BYTES);
         assert_eq!(d.total, 201);
         assert!(d.truncated);
+        assert_eq!(d.changes.len(), 50);
+        // The corpus's `max_results` lowers the count, or raises it.
+        store.set_max_results(10).unwrap();
+        let fewer = super::diff(&store, DOC, &DiffOptions::default()).unwrap();
+        assert_eq!((fewer.total, fewer.changes.len()), (201, 10));
+        store.set_max_results(120).unwrap();
+        let more = super::diff(&store, DOC, &DiffOptions::default()).unwrap();
+        assert_eq!((more.total, more.changes.len()), (201, 120));
+        store.set_max_results(50).unwrap();
         let bytes: usize = d
             .changes
             .iter()

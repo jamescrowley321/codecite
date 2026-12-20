@@ -57,6 +57,11 @@ codecite search identity "token_type_hint" --only spec
 - A query matches identifiers however they are written: `validate token`
   finds `validateToken`, `validate_token` and `validate-token`.
 - Results rank by BM25, weighting symbol names over paths over body text.
+- `--limit` (default 5) is how many results print. The most it takes is the
+  corpus's `max_results`: 50 unless the manifest sets it, from 1 to 500
+  (see [Set the most results per call](manifest.md#set-the-most-results-per-call)).
+  A larger `--limit` is refused with an error naming the corpus and its
+  cap.
 - A chunk's score triples when a word of the query, or the whole query, is
   its symbol's name, when at most 3 definitions share that name. Java
   same-name methods, including constructors, count with their enclosing
@@ -134,7 +139,9 @@ The two rankings:
 How `hybrid` fuses them:
 
 - Ranks are counted from 1; a ranking a chunk isn't in adds nothing.
-- The best `--limit` come first.
+- The best `--limit` come first. A `--limit` above 50 or 200 widens that
+  ranking to as many, so a corpus with a raised `max_results` still gets
+  what it asks for.
 - A chunk without a vector still ranks by its BM25 share, and one BM25
   doesn't match can come from the dense side alone.
 - The score `--json` prints is the fused one, at most 1.5/61 (about 0.025),
@@ -209,6 +216,8 @@ rfc9449@sha256:2d8657f07291#section-12.2: invalid_dpop_proof
 
 ### Errors and limits
 
+- A `--limit` above the corpus's `max_results` is refused, as `search`
+  refuses it.
 - An invalid regex is an error that says what is wrong with it.
 - So is an empty pattern, or one that holds a newline (`\n`), since each
   line is matched on its own.
@@ -311,7 +320,8 @@ codecite def identity DPoPProof --json
 - A name with several definitions lists them all, never one guess, and says
   it is ambiguous.
 - Order: source files first, then docs, examples and tests, each by source,
-  path and line, so a file's definitions come top to bottom. At most 50.
+  path and line, so a file's definitions come top to bottom. At most the
+  corpus's `max_results` (default 50).
 
 ```text
 3 definitions of callback · ambiguous · indexed 2026-10-20T22:56:30Z
@@ -412,7 +422,7 @@ codecite graph callees mywork login --json
 
 Name a symbol as `def` does, as written or dotted, or by the SCIP ID another
 result printed. `refs` lists every line that references it, source files
-first, at most 50:
+first, at most the corpus's `max_results` (default 50):
 
 ```text
 2 references to rust-analyzer cargo app 0.1.0 client/Client#issuer. · indexed 2026-11-16T22:30:00Z
@@ -427,7 +437,7 @@ indexer says it does (`import`, `write`, `read`), and the line.
 
 `graph callers` and `graph callees` walk the calls out to `--depth`
 (default 1, at most 10), each symbol once at its nearest distance, at most
-50:
+the corpus's `max_results` (default 50):
 
 ```text
 3 callers of rust-analyzer cargo app 0.1.0 client/check(). within 3 calls

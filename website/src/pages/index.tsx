@@ -232,7 +232,7 @@ export default function Home(): ReactNode {
             </h2>
             <p className={styles.prose}>
               When a name has several definitions, codecite counts them, lists
-              them (up to 50) and marks the name ambiguous, rather than picking
+              them (up to 50 by default) and marks the name ambiguous, rather than picking
               one. A citation that doesn&rsquo;t name exactly one span is an
               error, never a guess, and lists the candidates it can find.
             </p>

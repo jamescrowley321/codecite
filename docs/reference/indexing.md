@@ -254,6 +254,7 @@ exclude = ["vendor/**"]     # skip these paths
 include_generated = false   # true indexes lockfiles, generated, vendored and minified files
 max_file_size = "20 MB"     # larger files are skipped; default and maximum 1 GB
 retrieval = "bm25"          # how search ranks: "bm25" (default), "hybrid" or "dense"
+max_results = 50            # the most results one call returns, 1 to 500
 
 [roles]                     # as a manifest source's roles (see the manifest's `[source.roles]`)
 test = ["spec/**"]
@@ -267,6 +268,7 @@ test = ["spec/**"]
 | `include_generated` | `true` indexes lockfiles, minified files and files `.gitattributes` marks generated or vendored, which are skipped by default |
 | `max_file_size` | Files larger than this are skipped as `oversized`: bytes, or a size such as `"20 MB"`. Default and maximum 1 GB |
 | `retrieval` | How search ranks the corpus: `"bm25"` (default), `"hybrid"` or `"dense"`, as in a manifest (see [Embed the chunks](#embed-the-chunks)) |
+| `max_results` | The most results one call returns: 1 to 500, default 50, as in a manifest (see [Set the most results per call](manifest.md#set-the-most-results-per-call)) |
 | `[roles]` | `test`, `example` and `docs` globs that replace the path conventions (see [Set a source's roles](manifest.md#set-a-sources-roles)) |
 
 `scip` and `scip_sha256` are refused here. A SCIP indexer runs project code,
@@ -325,7 +327,7 @@ codecite corpora
 ```
 
 ```json
-{"corpora":[{"age_days":0.0,"corpus":"identity","indexed_at":"2026-10-20T22:56:30Z","max_age_days":30,"pins_stale":false,"size_bytes":41594880,"sources":40,"stale":false}]}
+{"corpora":[{"age_days":0.0,"corpus":"identity","indexed_at":"2026-10-20T22:56:30Z","max_age_days":30,"max_results":50,"pins_stale":false,"size_bytes":41594880,"sources":40,"stale":false}]}
 ```
 
 `codecite corpora --for <path>` lists only the corpora with a local source

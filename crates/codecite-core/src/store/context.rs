@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Store;
 use super::read::source_row;
-use super::search::{MAX_SEARCH_LIMIT, MAX_SNIPPET_BYTES, snippet};
+use super::search::{MAX_SNIPPET_BYTES, snippet};
 use crate::{Keyword, Language, Result, imports, imports_dependency};
 
 /// The most rule text one answer holds, over all its rules: `read`'s byte
@@ -322,11 +322,11 @@ pub struct Context {
     /// holds.
     pub total: usize,
     /// The rules, MUST before SHOULD before MAY, then by document and in
-    /// document order: at most 50 (`MAX_SEARCH_LIMIT`), and as many as fit
-    /// in 64 KiB of text.
+    /// document order: at most the corpus's `max_results` (default 50), and
+    /// as many as fit in 64 KiB of text.
     pub rules: Vec<Rule>,
     /// The citations of the rules left out to stay in budget, in the same
-    /// order, at most 50. `read` one for its text.
+    /// order, at most the corpus's `max_results`. `read` one for its text.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub omitted: Vec<String>,
 }
@@ -368,7 +368,7 @@ impl Store {
     /// `REQUIRED`, `SHALL` and `SHALL NOT`, then `SHOULD`, `SHOULD NOT`,
     /// `RECOMMENDED` and `NOT RECOMMENDED`, then `MAY` and `OPTIONAL`), then
     /// by document name and in document order. At most
-    /// [`MAX_SEARCH_LIMIT`] rules and [`MAX_CONTEXT_BYTES`] of their text
+    /// [`Store::max_results`] rules and [`MAX_CONTEXT_BYTES`] of their text
     /// are returned: they stop at the first rule that doesn't fit, and it
     /// and every rule after it are cited in `omitted`.
     ///
@@ -387,7 +387,7 @@ impl Store {
         // A stable sort keeps document order within each strength.
         rows.sort_by_key(|row| level(&row.strength));
         let total = rows.len();
-        let limit = usize::try_from(MAX_SEARCH_LIMIT).unwrap_or(usize::MAX);
+        let limit = self.max_results_len()?;
         let (mut rules, mut omitted, mut bytes) = (Vec::new(), Vec::new(), 0);
         // Once one rule doesn't fit, every later one is left out too, so a
         // short SHOULD never comes back in place of a MUST.
@@ -783,6 +783,14 @@ mod tests {
         assert_eq!(context.omitted.len(), 5);
         assert_eq!(context.omitted[0], "big@sha256:1a2b3c4d5e6f#section-17");
         assert_eq!(context.omitted[4], "big@sha256:1a2b3c4d5e6f#section-21");
+
+        // The corpus's `max_results` cuts the rules, and the citations of
+        // those left out, before the byte budget does.
+        store.set_max_results(4).unwrap();
+        let context = ask(&store, ContextTarget::describe("a.rs".into(), None, None));
+        assert_eq!((context.total, context.rules.len()), (21, 4));
+        assert_eq!(context.omitted.len(), 4);
+        assert_eq!(context.omitted[0], "big@sha256:1a2b3c4d5e6f#section-5");
     }
 
     #[test]

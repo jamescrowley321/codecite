@@ -356,6 +356,95 @@ fn errors_name_the_problem() {
     }
 }
 
+/// Rewrites the demo manifest with `max_results = <value>` and returns the
+/// `codecite index demo` run.
+fn index_with_max_results(demo: &Demo, value: &str) -> Output {
+    let path = demo.tmp.path().join("work/corpora/demo.toml");
+    let text = fs::read_to_string(&path).unwrap();
+    let rest: String = text
+        .lines()
+        .filter(|line| !line.starts_with("max_results"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    fs::write(
+        &path,
+        rest.replacen('\n', &format!("\nmax_results = {value}\n"), 1),
+    )
+    .unwrap();
+    demo.run(&["index", "demo"])
+}
+
+/// The corpus's `max_results`, as `codecite corpora` reports it.
+fn reported_max_results(demo: &Demo) -> serde_json::Value {
+    let output = demo.run(&["corpora"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let printed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    printed["corpora"][0]["max_results"].clone()
+}
+
+#[test]
+fn the_manifests_max_results_caps_a_call() {
+    let demo = Demo::many_matches();
+    let refused = |args: &[&str], want: &str| {
+        let output = demo.run(args);
+        assert!(!output.status.success(), "{args:?}");
+        assert!(
+            stderr(&output).contains(want),
+            "{args:?}: {}",
+            stderr(&output)
+        );
+    };
+    // Left out of the manifest, the cap is 50.
+    assert_eq!(reported_max_results(&demo), 50);
+    assert_eq!(demo.json(&["gizmo", "--limit", "50"]).len(), 40);
+    let default = "limit 51 is over corpus `demo`'s max_results of 50; ask for at most 50, or raise max_results in its manifest";
+    refused(&["search", "demo", "gizmo", "--limit", "51"], default);
+    refused(&["grep", "demo", "gizmo", "--limit", "51"], default);
+
+    // Lowered, it refuses what the default took.
+    let indexed = index_with_max_results(&demo, "3");
+    assert!(indexed.status.success(), "{}", stderr(&indexed));
+    assert_eq!(reported_max_results(&demo), 3);
+    assert_eq!(demo.json(&["gizmo", "--limit", "3"]).len(), 3);
+    assert_eq!(grep(&demo, &["gizmo", "--limit", "3"]).len(), 3);
+    let lowered = "limit 4 is over corpus `demo`'s max_results of 3";
+    refused(&["search", "demo", "gizmo", "--limit", "4"], lowered);
+    refused(&["grep", "demo", "gizmo", "--limit", "4"], lowered);
+    // The default limit, 5, is over it too, and says so.
+    refused(
+        &["search", "demo", "gizmo"],
+        "limit 5 is over corpus `demo`'s max_results of 3",
+    );
+
+    // Raised, it takes more than the default did: a new file's 70 lines
+    // and the 40 there were.
+    fs::write(
+        demo.tmp.path().join("app/src/many.rs"),
+        "gizmo();\n".repeat(70),
+    )
+    .unwrap();
+    let indexed = index_with_max_results(&demo, "120");
+    assert!(indexed.status.success(), "{}", stderr(&indexed));
+    assert_eq!(reported_max_results(&demo), 120);
+    assert!(demo.json(&["gizmo", "--limit", "120"]).len() > 40);
+    assert_eq!(grep(&demo, &["gizmo", "--limit", "120"]).len(), 110);
+    refused(
+        &["search", "demo", "gizmo", "--limit", "121"],
+        "limit 121 is over corpus `demo`'s max_results of 120",
+    );
+
+    // Out of range, the manifest is refused and the corpus keeps its cap.
+    for value in ["0", "501"] {
+        let indexed = index_with_max_results(&demo, value);
+        assert!(!indexed.status.success(), "{value}");
+        let want = format!("`max_results` must be from 1 to 500, got {value}");
+        assert!(stderr(&indexed).contains(&want), "{}", stderr(&indexed));
+        assert_eq!(reported_max_results(&demo), 120);
+    }
+    // No `--limit` is over the ceiling a manifest may set.
+    refused(&["search", "demo", "gizmo", "--limit", "501"], "501");
+}
+
 /// Runs `codecite grep demo <args> --json` and returns the matches it
 /// prints, `{"matches": [...]}`.
 fn grep(demo: &Demo, args: &[&str]) -> Vec<serde_json::Value> {

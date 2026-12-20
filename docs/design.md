@@ -96,7 +96,7 @@ Each corpus is one SQLite file in WAL mode, at `<data dir>/codecite/<corpus>.db`
 
 | Table | Holds |
 | --- | --- |
-| `meta` | Schema version, `indexed_at`, `max_age_days`, the manifest's hash and path, the FTS tokenizer |
+| `meta` | Schema version, `indexed_at`, `max_age_days`, `max_results`, the manifest's hash and path, the FTS tokenizer |
 | `index_run` | One row per index run: status, counts, codecite, chunker and terms versions, and the error if it failed |
 | `source` | A checkout, git repository or document version: its revision and the run that published it |
 | `source_freshness` | What the last run saw of a local checkout, for the stale check |
@@ -197,7 +197,7 @@ Search is BM25 over code-aware terms by default. How a corpus is ranked is a set
 
 ### Version diff
 
-Models learn from every version of a spec, and code follows whichever version its author read. `diff` lists the normative statements that differ between two pinned versions of one document, using the chunks already stored. Sections pair by anchor, then by number. Statements pair first by exact content, then by word overlap. A pair is `strength_changed` when its requirement keywords differ, `reworded` when only spelling or tooltips moved, and `changed` otherwise. Unpaired statements are `added` or `removed`. The rules lean toward reporting a change. Output is capped at 50 changes and 64 KiB.
+Models learn from every version of a spec, and code follows whichever version its author read. `diff` lists the normative statements that differ between two pinned versions of one document, using the chunks already stored. Sections pair by anchor, then by number. Statements pair first by exact content, then by word overlap. A pair is `strength_changed` when its requirement keywords differ, `reworded` when only spelling or tooltips moved, and `changed` otherwise. Unpaired statements are `added` or `removed`. The rules lean toward reporting a change. Output is capped at the corpus's `max_results` changes per list (default 50) and 64 KiB.
 
 ### Freshness
 
@@ -276,7 +276,7 @@ The CLI and the MCP server expose the same operations and return the same JSON, 
 
 - **The corpus comes from the current directory.** Left out, it is the one corpus whose local source holds the current directory. If none or several match, the error says what to do.
 - **Citations have one canonical spelling.** Code is `repo@sha:path#L10-L42`, a generic document `notes@sha256:1a2b3c4d5e6f#L3-L9`, and a spec section `rfc9449@sha256:1a2b3c4d5e6f#section-4.3`, optionally with `/step-13`. `read` and `cite` also accept the forms people write (`RFC 9449 §4.3`, a heading anchor, a spec URL with its anchor) and answer with the canonical form.
-- **Output is bounded.** A snippet is capped at 40 lines and 4 KiB, and `read` at 500 lines and 64 KiB. Search returns at most 50 results. A cut keeps an exact prefix and says it was cut, and the agent calls `read` for more.
+- **Output is bounded.** A snippet is capped at 40 lines and 4 KiB, and `read` at 500 lines and 64 KiB. One call returns at most the corpus's `max_results` results: a manifest field, 50 by default and from 1 to 500, which the index run records in the corpus. `search` and `grep` refuse a larger `limit`, and `def`, `refs`, `graph`, `context` and `diff` stop there while `total` counts everything. The cap is configured in the manifest, never by a flag or an environment variable, and the per-result caps don't move with it. A cut keeps an exact prefix and says it was cut, and the agent calls `read` for more.
 - **Errors are typed and carry candidates.** An unknown corpus, a stale index, a citation the corpus lacks or a symbol nothing defines comes back as an error listing the nearest real options. It never comes back as an empty success or a guess. A search with no match is an empty list. An ambiguous symbol name returns every match with `ambiguous: true`.
 
 Every result has the same shape:

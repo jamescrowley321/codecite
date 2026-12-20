@@ -148,8 +148,8 @@ keywords differ: OPTIONAL → REQUIRED, SHOULD → MUST), with the statement's
 citation in each version (or, for one added or removed, the section it is
 missing from), its text and its keywords. Statements whose wording changed but
 not their content, such as a reference's date or a spelling fix, are listed
-apart as `reworded`; prose without a keyword is left out. At most 50 of each
-are listed, with their texts held to 64 KiB in all and 4 KiB each; `total` and
+apart as `reworded`; prose without a keyword is left out. At most the corpus's
+`max_results` (default 50) of each are listed, with their texts held to 64 KiB in all and 4 KiB each; `total` and
 `reworded_total` count them all, `truncated` says a list was cut, and a cut
 text sets its change's `text_truncated`: `read` its citation for the whole
 statement. A document with no older version,

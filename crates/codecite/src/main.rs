@@ -18,7 +18,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use codecite_core::{
     Answer, CheckOptions, CiteOptions, CiteResult, Context, ContextQuery, ContextTarget,
     DEFAULT_MAX_LINES, DEFAULT_SEARCH_LIMIT, Definitions, GrepMatch, GrepQuery, GrepResults,
-    MAX_READ_LINES, MAX_SEARCH_LIMIT, ReadOptions, ReadResult, Retrieval, Scope, SearchQuery,
+    MAX_READ_LINES, MAX_RESULTS_CEILING, ReadOptions, ReadResult, Retrieval, Scope, SearchQuery,
     SearchResult, SearchResults, Store, escape_controls, is_corpus_name,
 };
 use codecite_index::{
@@ -175,8 +175,9 @@ Pass a printed citation to `read` for the full text."
         /// specs. Without it, both.
         #[arg(long, value_enum)]
         only: Option<Only>,
-        /// The most results to print, at most 50.
-        #[arg(long, default_value_t = DEFAULT_SEARCH_LIMIT, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_SEARCH_LIMIT)))]
+        /// The most results to print, at most the corpus's `max_results`
+        /// (default 50).
+        #[arg(long, default_value_t = DEFAULT_SEARCH_LIMIT, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_RESULTS_CEILING)))]
         limit: u32,
         /// Print the results as JSON: `{"results": [...]}`, as the MCP
         /// `search` tool returns them.
@@ -225,8 +226,9 @@ when every match shares it, then one line per match, in index order:
         /// specs. Without it, both.
         #[arg(long, value_enum)]
         only: Option<Only>,
-        /// The most matches to print, at most 50.
-        #[arg(long, default_value_t = DEFAULT_SEARCH_LIMIT, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_SEARCH_LIMIT)))]
+        /// The most matches to print, at most the corpus's `max_results`
+        /// (default 50).
+        #[arg(long, default_value_t = DEFAULT_SEARCH_LIMIT, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_RESULTS_CEILING)))]
         limit: u32,
         /// Print the matches as JSON: `{"matches": [...]}`, as the MCP
         /// `grep` tool returns them.
@@ -2733,11 +2735,11 @@ mod tests {
         assert_eq!(limit, 3);
         assert!(json && allow_stale);
         // From 1 to the cap the MCP tool has too.
-        for limit in ["0", "51", "4000000000"] {
+        for limit in ["0", "501", "4000000000"] {
             let args = ["codecite", "search", "identity", "jti", "--limit", limit];
             assert!(Cli::try_parse_from(args).is_err(), "{limit}");
         }
-        let most = ["codecite", "search", "identity", "jti", "--limit", "50"];
+        let most = ["codecite", "search", "identity", "jti", "--limit", "500"];
         assert!(Cli::try_parse_from(most).is_ok());
         let other = ["codecite", "search", "identity", "jti", "--only", "docs"];
         assert!(Cli::try_parse_from(other).is_err());
@@ -3384,7 +3386,7 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
         assert_eq!(only.map(Scope::from), Some(Scope::Code));
         assert_eq!(limit, 50);
         assert!(json && allow_stale);
-        for limit in ["0", "51"] {
+        for limit in ["0", "501"] {
             let args = ["codecite", "grep", "identity", "jti", "--limit", limit];
             assert!(Cli::try_parse_from(args).is_err(), "{limit}");
         }
