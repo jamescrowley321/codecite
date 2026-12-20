@@ -41,7 +41,15 @@ const sidebars: SidebarsConfig = {
     },
     {type: 'doc', id: 'docs/specs', label: 'Specs'},
     {type: 'doc', id: 'docs/roadmap', label: 'Roadmap'},
-    {type: 'doc', id: 'evals/README', label: 'Evaluation'},
+    {
+      type: 'category',
+      label: 'Evaluation',
+      items: [
+        {type: 'doc', id: 'evals/README', label: 'Overview'},
+        {type: 'doc', id: 'evals/benchmarks', label: 'Benchmarks'},
+        {type: 'doc', id: 'evals/agent-eval', label: 'Agent eval'},
+      ],
+    },
     {
       type: 'category',
       label: 'Project',

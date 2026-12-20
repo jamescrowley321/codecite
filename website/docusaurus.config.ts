@@ -26,6 +26,8 @@ const DOC_SLUGS: Record<string, string> = {
   'docs/roadmap.md': '/roadmap',
   'docs/design.md': '/design',
   'evals/README.md': '/evals',
+  'evals/benchmarks.md': '/evals/benchmarks',
+  'evals/agent-eval.md': '/evals/agent-eval',
 };
 
 const config: Config = {
@@ -53,8 +55,8 @@ const config: Config = {
     // The docs live under /docs, and the landing page at /. The published
     // files carry no front matter for the site, so their URLs are set here:
     // /docs, /docs/usage, /docs/how-it-works, /docs/reference and its pages
-    // under /docs/reference/, /docs/specs, /docs/roadmap, /docs/design and
-    // /docs/evals.
+    // under /docs/reference/, /docs/specs, /docs/roadmap, /docs/design,
+    // /docs/evals, /docs/evals/benchmarks and /docs/evals/agent-eval.
     parseFrontMatter: async (params) => {
       const result = await params.defaultParseFrontMatter(params);
       const relative = path
@@ -133,6 +135,8 @@ const config: Config = {
             'docs/roadmap.md',
             'docs/design.md',
             'evals/README.md',
+            'evals/benchmarks.md',
+            'evals/agent-eval.md',
           ],
           exclude: ['**/node_modules/**', 'website/**', 'docs/superpowers/**'],
           routeBasePath: 'docs',
@@ -183,7 +187,7 @@ const config: Config = {
           position: 'left',
           activeBaseRegex: '/docs/how-it-works/?$',
         },
-        {to: '/docs/evals', label: 'Evaluation', position: 'left', activeBaseRegex: '/docs/evals/?$'},
+        {to: '/docs/evals', label: 'Evaluation', position: 'left', activeBaseRegex: '/docs/evals(/|$)'},
         {to: '/docs/design', label: 'Design', position: 'left', activeBaseRegex: '/docs/design/?$'},
         {href: GITHUB, label: 'GitHub', position: 'right'},
       ],
