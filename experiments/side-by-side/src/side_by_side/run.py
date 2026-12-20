@@ -200,6 +200,8 @@ def remove_index(ctx, adapter):
 # (Keycloak: about 130 ms a call instead of 20), so codecite indexes only once the tree's
 # newest mtime is this far behind (#461).
 RACY_SECONDS = 2.5
+# The longest settle waits; a longer wait means an mtime in the future, so settle refuses it.
+MAX_SETTLE_SECONDS = 2 * RACY_SECONDS
 
 
 def settle(tree):
@@ -210,20 +212,31 @@ def settle(tree):
     stops the run, since an unrefreshed index brings back the cost settle removes."""
     tree = Path(tree)
     if (tree / '.git').exists():
-        git = subprocess.run(['git', 'status', '--porcelain'], cwd=tree, capture_output=True)
+        try:
+            git = subprocess.run(['git', 'status', '--porcelain'], cwd=tree, capture_output=True)
+        except OSError as error:
+            raise RunError(f'{tree.name}: could not run git to refresh its index: '
+                           f'{error}') from error
         if git.returncode != 0:
             raise RunError(f'{tree.name}: git status failed, so its index is not refreshed: '
                            f'{git.stderr.decode(errors="replace").strip()}')
-    newest = 0.0
+    newest, newest_path = 0.0, tree
     for root, dirs, files in os.walk(tree):
         if Path(root) == tree:
             dirs[:] = [d for d in dirs if d != '.git']
         for name in [*files, *dirs, '.']:
             try:
-                newest = max(newest, os.lstat(Path(root) / name).st_mtime)
+                mtime = os.lstat(Path(root) / name).st_mtime
             except FileNotFoundError:
                 continue
+            if mtime > newest:
+                newest, newest_path = mtime, Path(root) / name
     wait = newest + RACY_SECONDS - time.time()
+    if wait > MAX_SETTLE_SECONDS:
+        # Clock skew or a restore that kept timestamps: waiting can't help, as the racy window
+        # stays open until the clock passes that mtime.
+        raise RunError(f'{newest_path} was modified {wait - RACY_SECONDS:.0f} s in the future; '
+                       'touch it or fix the clock')
     if wait > 0:
         log(f'{tree.name}: waiting {wait:.1f} s for the tree to settle')
         time.sleep(wait)
@@ -253,11 +266,13 @@ def index_repo(ctx, names, out, timeout=INDEX_TIMEOUT, fresh=True, memory=None):
             continue
         if not steps:
             continue
-        if name.startswith('codecite'):
-            settle(ctx.tree)
-        log(f'{ctx.corpus}: index {name}')
         cost = dict(seconds=0.0, cpu_seconds=0.0, peak_rss_kb=0)
         try:
+            # Inside the try, so a tree that won't settle fails codecite's index like any
+            # other index failure and keeps the records already measured.
+            if name.startswith('codecite'):
+                settle(ctx.tree)
+            log(f'{ctx.corpus}: index {name}')
             if fresh:
                 remove_index(ctx, adapter)
             for step in steps:

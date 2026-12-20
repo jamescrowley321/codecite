@@ -366,3 +366,39 @@ def test_settle_skips_git_for_a_tree_that_is_not_a_repository(tmp_path, monkeypa
     os.utime(tmp_path / 'f', (10.0, 10.0))
     os.utime(tmp_path, (10.0, 10.0))
     run.settle(tmp_path)
+
+
+def test_settle_names_git_when_it_is_not_installed(tmp_path, monkeypatch):
+    def missing(cmd, **k):
+        raise FileNotFoundError(2, 'No such file or directory', 'git')
+    monkeypatch.setattr(run.subprocess, 'run', missing)
+    (tmp_path / '.git').mkdir()
+    with pytest.raises(run.RunError, match='could not run git'):
+        run.settle(tmp_path)
+
+
+def test_settle_refuses_a_tree_modified_in_the_future(tmp_path, monkeypatch):
+    # A future mtime keeps codecite's racy window open however long we wait.
+    monkeypatch.setattr(run.time, 'time', lambda: 1000.0)
+    monkeypatch.setattr(run.time, 'sleep', lambda s: pytest.fail(f'slept {s} s'))
+    (tmp_path / 'f').write_text('')
+    os.utime(tmp_path / 'f', (5000.0, 5000.0))
+    os.utime(tmp_path, (10.0, 10.0))
+    with pytest.raises(run.RunError, match='in the future'):
+        run.settle(tmp_path)
+
+
+def test_a_settle_failure_keeps_the_indexes_already_measured(tmp_path, monkeypatch):
+    def broken(tree):
+        raise run.RunError('git status failed')
+    monkeypatch.setattr(run, 'settle', broken)
+    monkeypatch.setattr(run, 'measured', lambda step, *a, **k:
+                        run.Measured(0, b'', b'', 1000.0, 500.0, 1024, False))
+    ctx = tools.Context(tree=tmp_path, corpus='r', run=tmp_path / 'run',
+                        programs=dict(codecite='/bin/codecite', codegraph='/bin/codegraph'))
+    status = run.index_repo(ctx, ['codecite-search', 'codegraph-query'], tmp_path, fresh=False)
+    assert status['codecite-search'] == 'index failed: git status failed'
+    got = json.loads((tmp_path / 'index.json').read_text())['r']
+    assert got['codegraph-query']['seconds'] == 1.0
+    assert got['codecite-search']['error'] == 'git status failed'
+
