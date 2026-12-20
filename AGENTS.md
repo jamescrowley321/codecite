@@ -14,7 +14,7 @@ results over a CLI, which AI agents also use, and an MCP server. Read `docs/desi
 | --- | --- |
 | Why and what: goals, architecture, decisions | `docs/design.md` — living, edited in place |
 | How to use it: the everyday guide | `docs/usage.md` — living, edited in place; keep it short |
-| Every manifest field, command option, MCP tool and hook recipe | `docs/reference.md` — living, edited in place |
+| Every manifest field, command option, MCP tool and hook recipe | `docs/reference/` — one page per task, indexed by `docs/reference.md`; living, edited in place |
 | Specs: section citations, `requirements`, `diff`, example corpora | `docs/specs.md` — living, edited in place |
 | What each index is, what it costs and where it stops, for users | `docs/how-it-works.md` — living, edited in place |
 | Where codecite is going, in what order and why | `docs/roadmap.md` — living, edited in place; progress stays in the milestones |
@@ -26,7 +26,7 @@ results over a CLI, which AI agents also use, and an MCP server. Read `docs/desi
 | Experiments and spikes, with their scripts and results | `experiments/<topic>/` — kept for re-running or scaling up |
 | Autonomous loop over the open issues | `ralph/` (see `ralph/README.md`) |
 | Working issues in Claude Code cloud sessions | `docs/cloud-sessions.md` |
-| Documentation site, published to <https://jamescrowley321.github.io/codecite/> | `website/` — renders `README.md`, `docs/usage.md`, `docs/how-it-works.md`, `docs/reference.md`, `docs/specs.md`, `docs/roadmap.md`, `docs/design.md`, `evals/README.md`, `evals/benchmarks.md` and `evals/agent-eval.md` in place, so edit those files, never a copy |
+| Documentation site, published to <https://jamescrowley321.github.io/codecite/> | `website/` — renders `README.md`, `docs/usage.md`, `docs/how-it-works.md`, `docs/reference.md`, `docs/reference/*.md`, `docs/specs.md`, `docs/roadmap.md`, `docs/design.md`, `evals/README.md`, `evals/benchmarks.md` and `evals/agent-eval.md` in place, so edit those files, never a copy |
 
 Specs and plans are committed with the PR that implements them and frozen once
 it merges. Do not go back and update them; update `docs/design.md` instead.
