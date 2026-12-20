@@ -487,8 +487,7 @@ fn index_sources(
     }
     summary.removed_sources = store.delete_sources_except(&keep)?;
     store.set_aliases(aliases.iter())?;
-    store.set_indexed_at(manifest.max_age_days)?;
-    store.set_max_results(manifest.max_results)?;
+    store.set_indexed_at_and_max_results(manifest.max_age_days, manifest.max_results)?;
     summary.elapsed = started.elapsed();
     Ok(summary)
 }

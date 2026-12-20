@@ -77,8 +77,10 @@ max_results = 200
   return 5, or the cap when it is under 5: only a limit the caller set is
   refused.
 - What codecite searches for on its own, such as `requirements` finding a
-  topic's section or the hook's lookups, is lowered to the cap and never
-  refused.
+  topic's section or the hook's lookups, is not held to the cap: what those
+  print has its own bounds.
+- An ambiguous symbol's error lists up to 50 candidate IDs whatever the cap,
+  since the caller picks one of them.
 - `def`, `refs`, `graph callers`, `graph callees`, `context`'s rules and
   each of `diff`'s lists stop at it; `total` still counts everything.
 - The index run records it in the corpus, so a change takes effect at the

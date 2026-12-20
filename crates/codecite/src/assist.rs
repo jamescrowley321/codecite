@@ -271,16 +271,16 @@ fn search(
     model: Option<&dyn codecite_core::EmbedQuery>,
     hits: &mut Vec<Hit>,
 ) -> anyhow::Result<Option<String>> {
-    // More than are shown, so dropping what grep found leaves some; held to
-    // the corpus's `max_results`, since the hook's limit is its own.
-    let limit = store.limit_within_cap(4 * MAX_HITS as u32)?;
-    let results = store.search_with_model(
+    // A lookup of the hook's own, so the corpus's `max_results` does not
+    // apply: the hook shows at most `MAX_HITS` of what this finds.
+    let results = store.search_with_model_internal(
         &SearchQuery {
             text: words,
             language: None,
             path: None,
             only: None,
-            limit,
+            // More than are shown, so dropping what grep found leaves some.
+            limit: 4 * MAX_HITS as u32,
             allow_stale: false,
             dense: None,
         },
@@ -721,17 +721,22 @@ mod tests {
         let (_dir, store) = corpus(false);
         let all = block(&store, None);
         assert_eq!(order(&all), ["src/alpha.rs", "src/beta.rs"], "{all}");
-        // The hook searches for 20 of its own accord; a cap under that
-        // lowers the search and never refuses it.
+        // The hook searches for 20 of its own accord, whatever the cap,
+        // and shows its own five at most.
         store.set_max_results(3).unwrap();
         assert_eq!(block(&store, None), all);
         store.set_max_results(1).unwrap();
-        let one = block(&store, None);
-        assert_eq!(order(&one), ["src/alpha.rs"], "{one}");
+        assert_eq!(block(&store, None), all);
         // A symbol nothing defines falls back to the same search.
         let input = ToolInput::parse(r#"{"pattern": "widget"}"#).unwrap();
         let found = run(&store, "demo", Tool::Grep, &input, "", 4096, None).unwrap();
-        assert_eq!(order(&found), ["src/alpha.rs"], "{found}");
+        assert_eq!(order(&found), ["src/alpha.rs", "src/beta.rs"], "{found}");
+        // What grep already showed fills the first `max_results` hits; the
+        // hook still shows the next one.
+        let input = ToolInput::parse(r#"{"pattern": "widget\\(\\)"}"#).unwrap();
+        let grepped = "src/alpha.rs:1:fn alpha() { widget(); widget(); widget(); }\n";
+        let rest = run(&store, "demo", Tool::Grep, &input, grepped, 4096, None).unwrap();
+        assert_eq!(order(&rest), ["src/beta.rs"], "{rest}");
     }
 
     #[test]

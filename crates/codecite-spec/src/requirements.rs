@@ -238,14 +238,14 @@ pub fn requirements_on(
         });
     };
     let glob = glob_literal(name);
-    let results = store.search(&SearchQuery {
+    // A lookup of this function's own, so the corpus's `max_results` does
+    // not apply: under it, the hits kept could all be appendices.
+    let results = store.search_internal(&SearchQuery {
         text: topic,
         language: None,
         path: Some(&glob),
         only: Some(Scope::Spec),
-        // The search is this function's own, so a corpus whose cap is
-        // under it lowers it instead of refusing the lookup.
-        limit: store.limit_within_cap(TOPIC_HITS)?,
+        limit: TOPIC_HITS,
         allow_stale: options.allow_stale,
         dense: None,
     })?;
@@ -912,7 +912,8 @@ mod tests {
         assert_eq!(err.kind(), "no_section_on_topic");
         assert!(err.to_string().contains(PINNED), "{err}");
         // A corpus whose `max_results` is under the ten hits the lookup
-        // reads still answers: nobody asked for ten.
+        // reads still answers: nobody asked for ten, and they are read
+        // whatever the cap.
         Store::open_read_write(&dir.path().join("demo.db"))
             .unwrap()
             .set_max_results(3)
@@ -938,7 +939,7 @@ mod tests {
 
     #[test]
     fn a_topic_skips_hits_that_have_no_citation_form() {
-        let (store, _dir) = fixture();
+        let (store, dir) = fixture();
         let options = RequirementsOptions::default();
         // Only the appendix holds "zigzag".
         let err = requirements_on(&store, "zigzag", "Logout", &options).unwrap_err();
@@ -946,6 +947,15 @@ mod tests {
         // The appendix ranks first for "zigzag token"; sections with "token" follow.
         let r = requirements_on(&store, "zigzag token", "Logout", &options).unwrap();
         assert!(r.citation.starts_with(PINNED), "{}", r.citation);
+        // On a corpus capped at 1, the one hit the cap would keep is that
+        // appendix; the lookup still reads its ten and finds the section.
+        Store::open_read_write(&dir.path().join("demo.db"))
+            .unwrap()
+            .set_max_results(1)
+            .unwrap();
+        assert_eq!(store.max_results().unwrap(), 1);
+        let capped = requirements_on(&store, "zigzag token", "Logout", &options).unwrap();
+        assert_eq!(capped.citation, r.citation);
     }
 
     #[test]

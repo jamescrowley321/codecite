@@ -21,9 +21,12 @@ most results one call returns without a flag or an environment variable.
 - **Where it is enforced.** In `codecite-core`, so the CLI and the MCP
   server refuse alike. `search` and `grep` refuse a `limit` above the
   corpus's cap with a new error, `limit_too_large`, naming the limit, the
-  corpus and its cap. `def`, `references`, `callers`, `callees`, the list of
-  candidates an ambiguous symbol names, `context`'s rules and `diff`'s
-  changes cut at the cap, with `total` still counting all.
+  corpus and its cap. `def`, `references`, `callers`, `callees`, `context`'s
+  rules and `diff`'s changes cut at the cap, with `total` still counting
+  all. The candidates an ambiguous symbol's error lists keep a fixed bound
+  of 50, since the caller picks one of them, and the searches codecite
+  runs on its own (a topic's section, the hook's lookups) are not held to
+  the cap. A limit left out is 5, or the cap when that is less.
 - **The CLI's `--limit`.** Clap's range becomes 1 to 500, the ceiling, since
   the corpus isn't known while arguments parse; the corpus's cap is checked
   when the store is open.

@@ -498,6 +498,27 @@ impl Store {
         Ok(())
     }
 
+    /// What an index run records as it ends, in one statement so that a
+    /// corpus is never marked fresh with the last run's cap: when it was
+    /// indexed and the manifest's `max_age_days`, as
+    /// [`Store::set_indexed_at`] does, and the manifest's `max_results`
+    /// ([`Store::max_results`]).
+    pub fn set_indexed_at_and_max_results(
+        &mut self,
+        max_age_days: u32,
+        max_results: u32,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO meta (key, value)
+             VALUES ('indexed_at', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+                    ('max_age_days', ?1),
+                    ('max_results', ?2)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            [max_age_days.to_string(), max_results.to_string()],
+        )?;
+        Ok(())
+    }
+
     /// Replaces the stored document aliases with `aliases`, so `read` can
     /// resolve `OIDC Core §3.1` without the manifest.
     pub fn set_aliases<'a>(

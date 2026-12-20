@@ -136,11 +136,13 @@ impl Store {
     /// A pattern that is empty, holds a newline (or `\n`, `\r`) or is not a
     /// valid regular expression is [`Error::BadPattern`]. An index older than
     /// its maximum age is [`Error::StaleIndex`] unless `query.allow_stale`
-    /// is set.
+    /// is set. Then a `query.limit` above the corpus's
+    /// [`Store::max_results`] is [`Error::LimitTooLarge`].
     pub fn grep(&self, query: &GrepQuery<'_>) -> Result<Vec<GrepMatch>> {
         let re = pattern(query)?;
-        self.check_limit(query.limit)?;
+        // Freshness first: a stale corpus says so whatever the limit.
         self.check_fresh(query.allow_stale)?;
+        self.check_limit(query.limit)?;
         let only_spec = query.only.map(|scope| scope == Scope::Spec);
         let limit = usize::try_from(query.limit).unwrap_or(usize::MAX);
         let mut matches = Vec::new();
@@ -828,6 +830,18 @@ mod tests {
             ..query("jti")
         };
         assert!(!f.grep(&stale).is_empty());
+        // Staleness is reported before a limit over the cap is.
+        let over = GrepQuery {
+            limit: 51,
+            ..query("jti")
+        };
+        assert_eq!(f.store.grep(&over).unwrap_err().kind(), "stale_index");
+        let over_stale = GrepQuery {
+            allow_stale: true,
+            ..over
+        };
+        let err = f.store.grep(&over_stale).unwrap_err();
+        assert_eq!(err.kind(), "limit_too_large");
     }
 
     #[test]

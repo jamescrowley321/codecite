@@ -140,9 +140,10 @@ The two rankings:
 How `hybrid` fuses them:
 
 - Ranks are counted from 1; a ranking a chunk isn't in adds nothing.
-- The best `--limit` come first. A `--limit` above 50 or 200 widens that
-  ranking to as many, so a corpus with a raised `max_results` still gets
-  what it asks for.
+- The best `--limit` come first. A `--limit` above 50 widens BM25's
+  shortlist to as many, and one above 200 widens the dense shortlist to as
+  many, so a corpus with a raised `max_results` still gets what it asks
+  for.
 - A chunk without a vector still ranks by its BM25 share, and one BM25
   doesn't match can come from the dense side alone.
 - The score `--json` prints is the fused one, at most 1.5/61 (about 0.025),

@@ -10,7 +10,7 @@ use serde::Serialize;
 use super::definition::{names_in_file, qualified, rank};
 use super::read::{byte_prefix, file_lines};
 use super::scip::ROLE_DEFINITION;
-use super::search::{MAX_SNIPPET_BYTES, code_citation};
+use super::search::{DEFAULT_MAX_RESULTS, MAX_SNIPPET_BYTES, code_citation};
 use super::{Store, stored_role};
 use crate::{Error, Result, Role};
 
@@ -600,7 +600,10 @@ impl Store {
             }),
             1 => Ok(walkable.remove(0)),
             _ => {
-                let limit = self.max_results_len()?;
+                // A fixed bound, not the corpus's `max_results`: the caller
+                // picks one of these IDs, so a corpus capped at 1 must
+                // still list them.
+                let limit = usize::try_from(DEFAULT_MAX_RESULTS).unwrap_or(usize::MAX);
                 walkable.sort();
                 walkable.truncate(limit);
                 Err(Error::AmbiguousSymbol {
@@ -1155,7 +1158,8 @@ mod tests {
                 scip("client/check().")
             ]
         );
-        // The candidates are cut at the corpus's `max_results` too.
+        // The candidates are not cut at the corpus's `max_results`: a
+        // corpus capped at 1 still lists every ID to choose from.
         store.set_max_results(1).unwrap();
         let err = refused(&store, "check", Direction::Callees);
         let Error::AmbiguousSymbol { candidates, .. } = &err else {
@@ -1163,7 +1167,10 @@ mod tests {
         };
         assert_eq!(
             candidates,
-            &["codecite . app . src/`lib.rs`/check().".to_owned()]
+            &[
+                "codecite . app . src/`lib.rs`/check().".to_owned(),
+                scip("client/check().")
+            ]
         );
         store.set_max_results(50).unwrap();
         let err = store.references("Login", 0, false).unwrap_err();
