@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -318,9 +319,12 @@ def test_index_repo_settles_the_tree_right_before_codecite_indexes(tmp_path, mon
 
 def test_settle_refreshes_git_and_waits_out_the_racy_window(tmp_path, monkeypatch):
     ran, slept = [], []
-    monkeypatch.setattr(run.subprocess, 'run', lambda cmd, **k: ran.append(cmd))
+    monkeypatch.setattr(run.subprocess, 'run', lambda cmd, **k: ran.append(cmd) or
+                        subprocess.CompletedProcess(cmd, 0, b'', b''))
     monkeypatch.setattr(run.time, 'time', lambda: 100.5)
     monkeypatch.setattr(run.time, 'sleep', slept.append)
+    (tmp_path / '.git').mkdir()
+    os.utime(tmp_path / '.git', (50.0, 50.0))
     (tmp_path / 'f').write_text('')
     os.utime(tmp_path / 'f', (99.5, 99.5))
     os.utime(tmp_path, (50.0, 50.0))
@@ -330,7 +334,8 @@ def test_settle_refreshes_git_and_waits_out_the_racy_window(tmp_path, monkeypatc
 
 
 def test_settle_does_not_wait_for_an_old_tree_or_look_inside_git(tmp_path, monkeypatch):
-    monkeypatch.setattr(run.subprocess, 'run', lambda cmd, **k: None)
+    monkeypatch.setattr(run.subprocess, 'run', lambda cmd, **k:
+                        subprocess.CompletedProcess(cmd, 0, b'', b''))
     monkeypatch.setattr(run.time, 'time', lambda: 1000.0)
     slept = []
     monkeypatch.setattr(run.time, 'sleep', slept.append)
@@ -341,3 +346,23 @@ def test_settle_does_not_wait_for_an_old_tree_or_look_inside_git(tmp_path, monke
     os.utime(tmp_path, (10.0, 10.0))
     run.settle(tmp_path)
     assert slept == []
+
+
+def test_settle_stops_the_run_when_git_cannot_refresh_its_index(tmp_path, monkeypatch):
+    # An unrefreshed index would move the stat codecite records on the next refresh,
+    # bringing back the latency settle exists to remove, so a git failure is not ignored.
+    monkeypatch.setattr(run.subprocess, 'run', lambda cmd, **k: subprocess.CompletedProcess(
+        cmd, 128, b'', b'fatal: Unable to create index.lock: File exists'))
+    monkeypatch.setattr(run.time, 'sleep', lambda s: pytest.fail('settled a broken tree'))
+    (tmp_path / '.git').mkdir()
+    with pytest.raises(run.RunError, match='index.lock'):
+        run.settle(tmp_path)
+
+
+def test_settle_skips_git_for_a_tree_that_is_not_a_repository(tmp_path, monkeypatch):
+    monkeypatch.setattr(run.subprocess, 'run', lambda cmd, **k: pytest.fail(f'ran {cmd}'))
+    monkeypatch.setattr(run.time, 'time', lambda: 1000.0)
+    (tmp_path / 'f').write_text('')
+    os.utime(tmp_path / 'f', (10.0, 10.0))
+    os.utime(tmp_path, (10.0, 10.0))
+    run.settle(tmp_path)

@@ -205,9 +205,15 @@ RACY_SECONDS = 2.5
 def settle(tree):
     """Make `tree` look like a checkout that has sat a while: git's index refreshed, so no
     later refresh moves the stat codecite records (which would send every check to git's full
-    listing), and nothing outside `.git` modified within RACY_SECONDS of now."""
+    listing), and nothing outside `.git` modified within RACY_SECONDS of now. A tree with no
+    `.git` of its own (a test fixture) has no index to refresh; a git failure in one that has
+    stops the run, since an unrefreshed index brings back the cost settle removes."""
     tree = Path(tree)
-    subprocess.run(['git', 'status', '--porcelain'], cwd=tree, capture_output=True)
+    if (tree / '.git').exists():
+        git = subprocess.run(['git', 'status', '--porcelain'], cwd=tree, capture_output=True)
+        if git.returncode != 0:
+            raise RunError(f'{tree.name}: git status failed, so its index is not refreshed: '
+                           f'{git.stderr.decode(errors="replace").strip()}')
     newest = 0.0
     for root, dirs, files in os.walk(tree):
         if Path(root) == tree:
