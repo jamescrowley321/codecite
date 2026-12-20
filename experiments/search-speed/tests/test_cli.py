@@ -5,6 +5,7 @@ import subprocess
 
 import pytest
 from click.testing import CliRunner
+from side_by_side import run as side_run
 
 from search_speed import cli, mcp
 
@@ -13,6 +14,7 @@ from search_speed import cli, mcp
     subprocess.CalledProcessError(128, ['git', 'clone']),
     mcp.McpError('initialize failed'),
     json.JSONDecodeError('Expecting value', '', 0),
+    side_run.RunError('git status failed'),  # settle, through prepare and compare
 ])
 def test_measure_reports_failures_cleanly(monkeypatch, tmp_path, error):
     def boom(*args, **kwargs):

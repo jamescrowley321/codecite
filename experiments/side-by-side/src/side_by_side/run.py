@@ -194,11 +194,68 @@ def remove_index(ctx, adapter):
             path.unlink()
 
 
+# codecite's freshness check hashes, on every query, each file modified within 2 s of its
+# index run's snapshot (`RACY_NS`, crates/codecite-core/src/freshness.rs). A tree indexed
+# straight after its checkout pays that on every timed call, which no real checkout does
+# (Keycloak: about 130 ms a call instead of 20), so codecite indexes only once the tree's
+# newest mtime is this far behind (#461).
+RACY_SECONDS = 2.5
+# The longest settle waits; a longer wait means an mtime in the future, so settle refuses it.
+MAX_SETTLE_SECONDS = 2 * RACY_SECONDS
+
+
+def settle(tree):
+    """Make `tree` look like a checkout that has sat a while: wait until nothing outside `.git`
+    was modified within RACY_SECONDS, then refresh git's index, so no later refresh moves the
+    stat codecite records (which would send every check to git's full listing). A tree with no
+    `.git` of its own (a test fixture) has no index to refresh; a git failure in one that has
+    stops the run, since an unrefreshed index brings back the cost settle removes."""
+    tree = Path(tree)
+    newest, newest_path = 0.0, tree
+    for root, dirs, files in os.walk(tree):
+        if Path(root) == tree:
+            dirs[:] = [d for d in dirs if d != '.git']
+        for name in [*files, *dirs, '.']:
+            try:
+                mtime = os.lstat(Path(root) / name).st_mtime
+            except FileNotFoundError:
+                continue
+            if mtime > newest:
+                newest, newest_path = mtime, Path(root) / name
+    wait = newest + RACY_SECONDS - time.time()
+    if wait > MAX_SETTLE_SECONDS:
+        # Clock skew or a restore that kept timestamps: waiting can't help, as the racy window
+        # stays open until the clock passes that mtime.
+        raise RunError(f'{newest_path} was modified {wait - RACY_SECONDS:.0f} s in the future; '
+                       'touch it or fix the clock')
+    if wait > 0:
+        log(f'{tree.name}: waiting {wait:.1f} s for the tree to settle')
+        time.sleep(wait)
+    # After the wait, so git writes its index once every file is RACY_SECONDS old and no
+    # entry is racily clean.
+    if (tree / '.git').exists():
+        # Not `git status`: it skips the write when it can't take index.lock and still exits 0.
+        # update-index fails then (128); with -q a modified file doesn't fail it.
+        try:
+            git = subprocess.run(['git', 'update-index', '-q', '--refresh'], cwd=tree,
+                                 capture_output=True)
+        except OSError as error:
+            raise RunError(f'{tree.name}: could not run git to refresh its index: '
+                           f'{error}') from error
+        if git.returncode != 0:
+            # -q also silences the lock message, so name the lock when it's there.
+            lock = tree / '.git' / 'index.lock'
+            why = (git.stderr.decode(errors='replace').strip()
+                   or (f'{lock} exists' if lock.exists() else f'exit {git.returncode}'))
+            raise RunError(f'{tree.name}: git could not refresh its index: {why}')
+
+
 def index_repo(ctx, names, out, timeout=INDEX_TIMEOUT, fresh=True, memory=None):
     """Build each tool's index (from scratch when `fresh`); returns {tool: None or why it can't
     run}. Wall time, CPU time, peak RSS and the index's size on disk go to out/index.json.
     codecite indexes last, after every other tool has written into the tree, so its freshness
-    check sees the tree as it stays. With `memory`, each build step runs in its own systemd
+    check sees the tree as it stays, and only once the tree has settled (`settle`). With
+    `memory`, each build step runs in its own systemd
     scope holding at most that many bytes (`capped`), and one killed there counts as failed;
     where no user scope starts the builds run without the limit. Either way index.json's
     `memory_limit` says what held each build: the bytes, or null."""
@@ -217,9 +274,13 @@ def index_repo(ctx, names, out, timeout=INDEX_TIMEOUT, fresh=True, memory=None):
             continue
         if not steps:
             continue
-        log(f'{ctx.corpus}: index {name}')
         cost = dict(seconds=0.0, cpu_seconds=0.0, peak_rss_kb=0)
         try:
+            # Inside the try, so a tree that won't settle fails codecite's index like any
+            # other index failure and keeps the records already measured.
+            if name.startswith('codecite'):
+                settle(ctx.tree)
+            log(f'{ctx.corpus}: index {name}')
             if fresh:
                 remove_index(ctx, adapter)
             for step in steps:
