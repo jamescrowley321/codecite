@@ -12,7 +12,7 @@ This example shows every kind of source. `kind` is `git` when left out.
 
 ```toml
 name = "mywork"
-max_age_days = 30              # queries refuse an older index of git or document sources unless --allow-stale
+max_age_days = 30              # queries refuse an older index that holds any source but a local checkout, unless --allow-stale
 retrieval = "bm25"             # optional: "bm25" (default), "hybrid" or "dense" (see Embed the chunks)
 max_results = 50               # optional: the most results one call returns, 1 to 500 (see Set the most results per call)
 
@@ -57,7 +57,7 @@ imports = ["requests", "httpx"]
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `name` | | The corpus name |
-| `max_age_days` | 30 | Queries refuse an index of git or document sources older than this, unless `--allow-stale` |
+| `max_age_days` | 30 | Queries refuse an index older than this when it holds any source other than a local checkout (git, document or guidance), unless `--allow-stale` |
 | `retrieval` | `"bm25"` | How search ranks the corpus: `"bm25"`, `"hybrid"` or `"dense"` (see [Embed the chunks](indexing.md#embed-the-chunks)) |
 | `max_results` | 50 | The most results one call returns, from 1 to 500 (see [Set the most results per call](#set-the-most-results-per-call)) |
 | `[policy]` | | The license opt-in (see [Opt in to the license policy](#opt-in-to-the-license-policy)) |
