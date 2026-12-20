@@ -190,13 +190,19 @@ jobs:
         with:
           path: ~/.cache/codecite
           key: bench-sources-${{ hashFiles('evals/retrieval/identity-bench.toml', 'evals/history/*/manifest.toml') }}
+      # Each step below writes its part of the job summary to
+      # $RUNNER_TEMP/summary, and the last step joins them behind the
+      # verdict: GitHub shows step summaries in step order, and the gate,
+      # which the verdict reports, runs last.
+      - run: mkdir -p "$RUNNER_TEMP/summary"
       - run: cargo build --release --locked -p codecite -p codecite-bench --features codecite/embeddings
       - run: target/release/codecite index identity-bench --manifest evals/retrieval/identity-bench.toml
       - name: Run the retrieval benchmark
         id: retrieval
         run: |
           set -o pipefail
-          target/release/codecite-bench | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo "## Retrieval benchmark"; echo; target/release/codecite-bench; } |
+            tee "$RUNNER_TEMP/summary/1-retrieval.md"
           mkdir -p "$RUNNER_TEMP/bench"
           target/release/codecite-bench --json >"$RUNNER_TEMP/bench/retrieval.json"
       - name: Install uv
@@ -217,8 +223,8 @@ jobs:
           cp -R evals/history/results "$RUNNER_TEMP/history-baseline"
           status=0
           evals/history/run.sh || status=$?
-          cat evals/history/results/scorecard.md >>"$GITHUB_STEP_SUMMARY" ||
-            echo "The history scorecard failed to build; see the log." >>"$GITHUB_STEP_SUMMARY"
+          cat evals/history/results/scorecard.md >"$RUNNER_TEMP/summary/2-history.md" ||
+            echo "The history scorecard failed to build; see the log." >"$RUNNER_TEMP/summary/2-history.md"
           exit "$status"
       # The describe benchmark (evals/describe): BM25, dense and hybrid.
       # Embedding its five corpora from scratch takes hours, so this job only
@@ -248,15 +254,16 @@ jobs:
         env:
           CACHE_HIT: ${{ steps.describe-cache.outputs.cache-hit }}
         run: |
+          part="$RUNNER_TEMP/summary/3-describe.md"
           if [[ "$CACHE_HIT" != true ]]; then
-            echo "The describe cache missed, so dense and hybrid are skipped; dispatch the describe-warm workflow to fill it." >>"$GITHUB_STEP_SUMMARY"
+            echo "The describe cache missed, so dense and hybrid are skipped; dispatch the describe-warm workflow to fill it." >>"$part"
           fi
           status=0
           target/release/codecite-bench --describe evals/describe \
             --results "$RUNNER_TEMP/describe" \
             --embedded "$HOME/.cache/codecite-describe" --cached-only || status=$?
-          cat "$RUNNER_TEMP/describe/scorecard.md" >>"$GITHUB_STEP_SUMMARY" ||
-            echo "The describe scorecard failed to build; see the log." >>"$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/describe/scorecard.md" >>"$part" ||
+            echo "The describe scorecard failed to build; see the log." >>"$part"
           exit "$status"
       # The gate: each comparison lists the queries whose Recall@10 hit
       # flipped and fails only on a loss a one-sided sign test calls
@@ -274,7 +281,7 @@ jobs:
           paths=(evals/retrieval evals/history)
           if ! git fetch --quiet --depth=1 origin "refs/heads/$BASE_REF"; then
             echo "::warning::Could not fetch $BASE_REF, so a change to the bench baseline is not checked."
-            echo "**Warning:** could not fetch \`$BASE_REF\`; a change to the bench baseline or queries is not checked." >>"$GITHUB_STEP_SUMMARY"
+            echo "**Warning:** could not fetch \`$BASE_REF\`; a change to the bench baseline or queries is not checked." >"$RUNNER_TEMP/summary/4-baseline-change.md"
             exit 0
           fi
           # Committed trees only: run.sh has rewritten the working copy.
@@ -286,20 +293,22 @@ jobs:
               echo '```'
               git diff --stat FETCH_HEAD HEAD -- "${paths[@]}"
               echo '```'
-            } >>"$GITHUB_STEP_SUMMARY"
+            } >"$RUNNER_TEMP/summary/4-baseline-change.md"
           fi
       - name: Gate the retrieval benchmark on the baseline
         if: ${{ !cancelled() && steps.retrieval.outcome == 'success' }}
         run: |
           set -o pipefail
-          target/release/codecite-bench --compare evals/retrieval/baseline.json "$RUNNER_TEMP/bench/retrieval.json" |
-            tee -a "$GITHUB_STEP_SUMMARY"
+          target/release/codecite-bench --compare evals/retrieval/baseline.json "$RUNNER_TEMP/bench/retrieval.json" \
+            --verdict "$RUNNER_TEMP/summary/retrieval.verdict.json" |
+            tee "$RUNNER_TEMP/summary/5-gate-retrieval.md"
       - name: Gate the history benchmark on the baseline
         if: ${{ !cancelled() && steps.history.outcome == 'success' }}
         run: |
           set -o pipefail
-          target/release/codecite-bench --compare "$RUNNER_TEMP/history-baseline" evals/history/results |
-            tee -a "$GITHUB_STEP_SUMMARY"
+          target/release/codecite-bench --compare "$RUNNER_TEMP/history-baseline" evals/history/results \
+            --verdict "$RUNNER_TEMP/summary/history.verdict.json" |
+            tee "$RUNNER_TEMP/summary/6-gate-history.md"
       # This run's reports, to commit as the new baseline when a PR means to
       # move the numbers (evals/README.md, The bench gate).
       - name: Keep this run's history reports
@@ -310,6 +319,16 @@ jobs:
         with:
           name: bench-reports
           path: ${{ runner.temp }}/bench
+      # The verdict first, then the parts above. A benchmark whose run or
+      # gate stopped before its verdict reads as a failed gate, and so does
+      # a job that failed before codecite-bench was built.
+      - name: Write the job summary
+        if: always()
+        run: |
+          if ! target/release/codecite-bench --summary "$RUNNER_TEMP/summary" >"$RUNNER_TEMP/summary.md"; then
+            printf '## Verdict\n\n**The bench gate failed:** the job stopped before any benchmark gave a verdict; see the log.\n' >"$RUNNER_TEMP/summary.md"
+          fi
+          cat "$RUNNER_TEMP/summary.md" >>"$GITHUB_STEP_SUMMARY"
 
   # Not a required check: it proves an eval task's hidden tests and checks
   # pass its references and fail its planted bad solutions. No model key.

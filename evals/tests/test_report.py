@@ -123,7 +123,7 @@ def test_sandbox_errors_are_listed():
 def test_listed_errors_are_short_and_fenced():
     long = "RuntimeError: `docker` said\n" + "x" * 1000
     out = scorecard([log("openrouter/m", [sample("baseline", 1, stopped="sandbox_error", error=long)])])
-    (line,) = [line for line in out.splitlines() if line.startswith("- ")]
+    (line,) = [line for line in out.splitlines() if line.startswith("- m, ")]
     assert line.startswith("- m, baseline, epoch 1: `RuntimeError: 'docker' said xxx")
     assert line.endswith("…`") and len(line) < 300
 
@@ -131,7 +131,7 @@ def test_listed_errors_are_short_and_fenced():
 def test_columns_and_list_add_up_to_the_failures():
     out = scorecard(PANEL)
     _, rows = table(out)
-    listed = [line for line in out.splitlines() if line.startswith("- ")]
+    listed = [line for line in out.splitlines() if line.startswith("- m")]
     assert len(listed) == sum(int(r["sandbox errors"]) for r in rows.values())
     for (model, arm), r in rows.items():
         passes = round(float(r["pass"].rstrip("%")) / 100 * int(r["runs"]))
@@ -153,9 +153,12 @@ def test_old_logs_read_timed_out_as_timeouts():
     assert (rows[("old", "baseline")]["timeouts"], rows[("old", "baseline")]["sandbox errors"]) == ("1", "0")
 
 
-def test_tier_heads_the_scorecard():
-    assert scorecard(PANEL, "quick").startswith("**Quick tier** (the gate run)")
-    assert scorecard(PANEL).startswith("**Task: `fastapi_middleware`**\n\nGate: ")
+def test_the_verdict_then_the_tier_head_the_scorecard():
+    out = scorecard(PANEL, "quick")
+    assert out.startswith("**Verdict on `fastapi_middleware`**, per gating model:\n\n")
+    assert "\n\n**Quick tier** (the gate run)" in out
+    assert out.index("**Verdict on") < out.index("**Quick tier**") < out.index("**Task: ")
+    assert "\n\n**Task: `fastapi_middleware`**\n\nGate: " in scorecard(PANEL)
 
 
 def test_openrouter_model_with_a_vendor_is_labelled_by_its_openrouter_id():
@@ -710,7 +713,9 @@ def test_a_task_without_a_task_json_takes_the_gate():
 
 
 def test_a_task_run_by_id_is_named_by_its_id(monkeypatch, tmp_path):
-    assert scorecard([gated("replay-x", monkeypatch, tmp_path, "replay")]).startswith("**Task: `replay-x`**")
+    out = scorecard([gated("replay-x", monkeypatch, tmp_path, "replay")])
+    assert out.startswith("**Verdict on `replay-x`**")
+    assert "\n\n**Task: `replay-x`**" in out
 
 
 def assist_run(arm, epoch, blocks, calls=4, nbytes=800):
@@ -977,3 +982,60 @@ def test_the_directive_head_to_head_requires_codegraph_adoption_too(unused):
     other = ({"codegraph", "codegraph-nohook"} - {unused}).pop()
     assert verdicts[f"vs {other}"].startswith("reported, not gated (pass"), verdicts
     assert verdicts["vs baseline"].startswith("reported, not gated (pass"), verdicts
+
+
+def verdict_lines(out):
+    """The scorecard's verdict bullets, before the tier line and the tables."""
+    head = out.split("\n\n**Task: ")[0]
+    return [line for line in head.splitlines() if line.startswith("- ")]
+
+
+def test_a_gating_model_with_no_loss_passes(monkeypatch, tmp_path):
+    (line,) = verdict_lines(scorecard([gated("plain", monkeypatch, tmp_path)]))
+    assert line.startswith("- **claude-code/m**: passes, no loss (pass ")
+
+
+def test_a_gating_model_that_loses_fails(monkeypatch, tmp_path):
+    (line,) = verdict_lines(scorecard([gated("plain", monkeypatch, tmp_path, seconds=78.0)]))
+    assert line.startswith("- **claude-code/m**: fails, loses on time (")
+
+
+def test_a_level_pair_passes_as_no_loss_not_a_win(monkeypatch, tmp_path):
+    # Both arms alike: the intervals sit on 0, which the gate reads as no loss.
+    (line,) = verdict_lines(scorecard([gated("plain", monkeypatch, tmp_path)]))
+    assert "no loss (pass +0%..+0%" in line and "win" not in line
+
+
+def test_an_incomplete_or_unmeasured_pair_is_never_a_pass(monkeypatch, tmp_path):
+    (line,) = verdict_lines(scorecard([gated("plain", monkeypatch, tmp_path, code_runs=90)]))
+    assert line.startswith("- **claude-code/m**: no verdict, so not a pass: incomplete (")
+    unmeasured = gated("other", monkeypatch, tmp_path)
+    for s in unmeasured.samples:
+        if s.metadata["arm"] == "codecite":
+            s.events = []
+    (line,) = verdict_lines(scorecard([unmeasured]))
+    assert line.startswith("- **claude-code/m**: no verdict, so not a pass: not measured (")
+    assert "passes" not in line
+
+
+def test_an_expected_gating_model_with_no_log_is_never_a_pass(monkeypatch, tmp_path):
+    out = scorecard([gated("plain", monkeypatch, tmp_path)], expect=["claude-code/m", "claude-code/gone"])
+    lines = verdict_lines(out)
+    assert lines == [
+        "- **claude-code/gone**: no verdict, so not a pass: no log for this task.",
+        lines[1],
+    ]
+    assert lines[1].startswith("- **claude-code/m**: passes, ")
+
+
+def test_pi_models_get_no_verdict_line(monkeypatch, tmp_path):
+    lines = verdict_lines(scorecard(PANEL))
+    assert lines == ["- No gating model ran, so no verdict: not a pass."]
+
+
+def test_a_calibration_and_an_aa_round_have_no_verdict_lines(monkeypatch, tmp_path):
+    calibration = log(GATED, [sample("baseline", e, passed=True) for e in range(1, EPOCHS + 1)], arms="baseline")
+    assert not scorecard([calibration], "quick").startswith("**Verdict")
+    aa = log(GATED, [sample(arm, e, passed=True) for arm in ("baseline-a", "baseline-b") for e in range(1, EPOCHS + 1)], arms="aa")
+    out = scorecard([aa], "quick")
+    assert "**Verdict" not in out and out.startswith("**Quick tier**")

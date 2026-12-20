@@ -440,10 +440,12 @@ def gated(comparison, pair):
     return code[1] == "codecite" and base == pair[0]
 
 
-def scorecard(logs, tier=None):
-    """The scorecard for these eval logs, as markdown, headed by its tier,
-    with tables per task: the A/B (or A/A) tables, or the calibration table
-    when every log ran baseline alone."""
+def scorecard(logs, tier=None, expect=()):
+    """The scorecard for these eval logs, as markdown: a verdict line per
+    gating model and task, then the tier, then tables per task: the A/B (or
+    A/A) tables, or the calibration table when every log ran baseline alone.
+    expect names the gating models that should have run; one with no log
+    gets a verdict line that says so, never a pass."""
     logs = list(logs)
     kinds = {calibrating(log) for log in logs}
     if len(kinds) > 1:
@@ -506,6 +508,7 @@ def scorecard(logs, tier=None):
                 errors[name].append((model, arm, s.metadata.get("question"), s.epoch, metadata.get("sandbox_error") or "unknown error"))
 
     rng = random.Random(SEED)
+    ruled = defaultdict(list)  # (task, model label) -> [gated verdict]
     if kinds == {True}:
         out = [CALIBRATION.format(tier=tier or "this")]
     else:
@@ -518,9 +521,46 @@ def scorecard(logs, tier=None):
         if kinds == {True}:
             out += calibration(name, runs, planned)
         else:
-            out += table(rng, name, runs, planned, arms)
+            out += table(rng, name, runs, planned, arms, ruled)
         out += listed_errors(errors[name])
+    if kinds != {True}:
+        out = gate_verdicts(planned, arms, ruled, expect) + out
     return "\n".join(out)
+
+
+def ruling(verdict):
+    """A gated pair's verdict, led by what it means for the gate."""
+    if verdict.startswith("no loss"):
+        return "passes, " + verdict
+    if verdict.startswith("loses on"):
+        return "fails, " + verdict
+    return "no verdict, so not a pass: " + verdict
+
+
+def gate_verdicts(planned, arms, ruled, expect):
+    """The scorecard's first lines: per task, a line per gating model (any
+    model outside UNGATED). A model with no gated pair, or named in expect
+    with no log, gets no pass. An A/A round has no verdict to give."""
+    out = []
+    for name in sorted({k[0] for k in planned}):
+        pairs_run = {model: pair for (task, model), pair in arms.items() if task == name}
+        if pairs_run and all(len({c for _, c in pair}) == 1 for pair in pairs_run.values()):
+            continue
+        gating = sorted({m for m in pairs_run if not m.startswith(UNGATED)} | set(expect))
+        if out:
+            out.append("")
+        out += [f"**Verdict on `{name}`**, per gating model:", ""]
+        if not gating:
+            out.append("- No gating model ran, so no verdict: not a pass.")
+        for model in gating:
+            if model not in pairs_run:
+                line = "no verdict, so not a pass: no log for this task"
+            elif found := ruled.get((name, model)):
+                line = "; ".join(ruling(v) for v in found)
+            else:
+                line = "no verdict, so not a pass: no gated pair"
+            out.append(f"- **{model}**: {line}.")
+    return out + ([""] if out else [])
 
 
 def counts(r):
@@ -594,9 +634,10 @@ def adoption_shortfall(condition, runs):
         return f"{tool} used in {used} of {len(runs)} runs"
 
 
-def table(rng, name, runs, planned, arms):
+def table(rng, name, runs, planned, arms, ruled=None):
     """One task's tables: per model, the arms and their verdicts; the
-    transcript medians; and every measure's interval."""
+    transcript medians; and every measure's interval. Each gating model's
+    gated verdicts also go to ruled, keyed by task and model."""
     out = [f"**Task: `{name}`**", "", gate_line(), ""]
     tool_header = "used tool" if any(len(pair) > 2 for (task, _), pair in arms.items() if task == name) else "used codecite"
     out += [
@@ -682,6 +723,8 @@ def table(rng, name, runs, planned, arms):
                 # and not measured too.
                 verdict += ", reported, not gated"
             verdicts[b_label].append((f"vs {a_label}: " if len(pair) > 2 else "") + verdict)
+            if ruled is not None and is_gate and not aa and not model.startswith(UNGATED):
+                ruled[(name, model)].append(verdict)
         for arm, _ in pair:
             r = arm_runs[arm]
             cells = (
@@ -737,10 +780,14 @@ def listed_errors(errors):
 def main():
     parser = argparse.ArgumentParser(description="The A/B scorecard.")
     parser.add_argument("--tier", choices=sorted(TIERS))
+    parser.add_argument(
+        "--expect", action="append", default=[], metavar="MODEL",
+        help="a gating model that should have run; one with no log reads as no verdict, never a pass",
+    )
     parser.add_argument("logs", nargs="*", type=Path, help="log directories or files")
     args = parser.parse_args()
     try:
-        print(scorecard(logs(args.logs, args.tier), args.tier))
+        print(scorecard(logs(args.logs, args.tier), args.tier, args.expect))
     except ValueError as e:
         sys.exit(str(e))
 

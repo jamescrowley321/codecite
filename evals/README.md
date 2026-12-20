@@ -143,6 +143,12 @@ committed baseline and fails on a regression:
   repository the baseline has and the run lost fails (a full `run.sh`
   drops the results of a repository whose directory is gone); a new one is
   noted.
+- **The summary** leads with the verdict: whether the gate passed, then
+  per benchmark Recall@10 against the baseline, and for history against
+  `git grep` and the popular-files floor, naming the queries that flipped
+  (`--compare … --verdict FILE`, joined by `codecite-bench --summary DIR`).
+  A benchmark whose run or gate stopped before a verdict reads as a failed
+  gate, never a pass. The tables follow.
 - **Refresh** the baseline after `cargo build --release --locked -p codecite
   -p codecite-bench --features codecite/embeddings`, with the identity
   corpus indexed (`codecite index identity-bench --manifest
@@ -620,7 +626,11 @@ from the default A/B logs, including on retry or resume.
 
 ## The scorecard
 
-`codecite-eval-report` prints three tables per task (a calibration prints one):
+`codecite-eval-report` starts with a verdict line per task and gating
+model: `passes` (no loss), `fails` (a loss), or `no verdict, so not a pass`
+when the pair is incomplete or not measured, or when a model `panel.sh`
+names with `--expect` left no log. A calibration and an A/A round have no
+verdict lines. Then it prints three tables per task (a calibration prints one):
 
 - **Per arm:** runs, how many used the arm's tool (`used codecite`, or `used tool` with the tools arms), pass rate, failures, timeouts, sandbox errors, median
   total tokens and median wall time, and the model's verdict.

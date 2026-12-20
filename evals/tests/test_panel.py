@@ -31,7 +31,7 @@ def test_panel_logs_and_retries_only_its_arm_set(tmp_path, arms, run_name):
     text = calls.read_text()
     assert f"-T arms={arms}" in text
     assert f"--log-dir {directory}/claude-code" in text
-    assert f"codecite-eval-report --tier quick {directory}" in text
+    assert f"codecite-eval-report --tier quick {directory} --expect claude-code/claude-haiku-5-5 --expect claude-code/claude-sonnet-5-5 --expect claude-code/claude-opus-5-5" in text
     assert (tmp_path / directory / "scorecard.md").exists()
     calls.write_text("")
     subprocess.run([script, "quick"], env=env | {"RETRY": "1"}, check=True, capture_output=True, text=True)
