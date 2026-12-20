@@ -71,6 +71,20 @@ def losses(summary, base='codecite-search'):
     return out
 
 
+def in_short(me):
+    """The one-line verdict on `codecite-search`'s summary row, saying only what was measured:
+    no stale share when none was judged, no update time when every update failed."""
+    if not me or me['post_fresh'][0] is None:
+        return None
+    said = [f"found {me['post_fresh'][0]:.0%} of new or moved definitions"]
+    if me['post_stale'][0] is not None:
+        said.append(f"returned a stale file on {me['post_stale'][0]:.0%} of questions")
+    if me['update_ms'] is not None:
+        said.append(f"updated in {score.ms(me['update_ms'])} ms at the median")
+    text = said[0] if len(said) == 1 else ', '.join(said[:-1]) + ', and ' + said[-1]
+    return f'**In short.** After its update, `codecite-search` {text}.'
+
+
 def section(out, data=None):
     data = lb.read() if data is None else data
     meta = score.read_json(Path(out) / 'metadata.json')
@@ -86,11 +100,9 @@ def section(out, data=None):
     when = min(m['measured_at'][:10] for m in meta.values())
     me = {r['tool']: r for r in summary}.get('codecite-search')
     lines = [NOTE, '']
-    if me and me['post_fresh'][0] is not None:
-        lines += [f"**In short.** After its update, `codecite-search` found "
-                  f"{me['post_fresh'][0]:.0%} of new or moved definitions, returned a stale "
-                  f"file on {me['post_stale'][0] or 0:.0%} of questions, and updated in "
-                  f"{score.ms(me['update_ms'])} ms at the median.", '']
+    short = in_short(me)
+    if short:
+        lines += [short, '']
     sad = losses(summary)
     if sad:
         lines += ['**Where codecite loses.**', ''] + [f'- {s}' for s in sad] + ['']

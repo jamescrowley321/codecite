@@ -136,3 +136,19 @@ def test_section_splits_not_practical_from_failed(tmp_path):
     assert 'index failed' not in practical and 'not installed' not in practical
     assert '`codecite-search`, r: index failed' in failed
     assert '`rg-l`, r: not installed' in failed
+
+
+def test_in_short_states_only_what_was_measured():
+    me = dict(post_fresh=(0.9, 10), post_stale=(0.1, 10), update_ms=42.0)
+    assert docs.in_short(me) == (
+        '**In short.** After its update, `codecite-search` found 90% of new or moved '
+        'definitions, returned a stale file on 10% of questions, and updated in 42.0 ms at the '
+        'median.')
+    # Every update failed: no update time, and no claim that it updated.
+    failed = dict(post_fresh=(0.9, 10), post_stale=(None, 0), update_ms=None)
+    assert docs.in_short(failed) == (
+        '**In short.** After its update, `codecite-search` found 90% of new or moved '
+        'definitions.')
+    assert docs.in_short(dict(post_fresh=(None, 0), post_stale=(None, 0), update_ms=None)) \
+        is None
+    assert docs.in_short(None) is None

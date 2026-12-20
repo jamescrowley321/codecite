@@ -40,8 +40,9 @@ def machine_line(meta):
     return f"{m['cpu']}, {m['threads']} threads, {m['memory_gb']} GB of memory, {m['os']}"
 
 
-# The summary table's tools, in this order: codecite against the strongest of each kind.
-SUMMARY_TOOLS = ('codecite-search', 'semble', 'zoekt', 'codegraph-query', 'rg-l')
+# The summary table's tools, in this order: codecite's two tools against the strongest of
+# each kind.
+SUMMARY_TOOLS = ('codecite-search', 'codecite-def', 'semble', 'zoekt', 'codegraph-query', 'rg-l')
 
 
 def load(out):
@@ -66,6 +67,20 @@ def best_codecite_tool(cell, s):
     return max(got, key=lambda g: g[0]) if got else (None, None)
 
 
+def shown(recall):
+    """Recall@10 as the page prints it, two decimals."""
+    return round(recall, 2)
+
+
+NUMBERS = ('no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten')
+
+
+def count(n, noun):
+    """'one question', 'three questions', '12 questions'."""
+    word = NUMBERS[n] if n < len(NUMBERS) else str(n)
+    return f"{word} {noun}{'' if n == 1 else 's'}"
+
+
 def ends(sized_rows):
     """The smallest and the largest repository group, or the only one."""
     groups = score.size_order({r['group'] for r in sized_rows})
@@ -86,8 +101,11 @@ def verdict_lines(rows, questions, card, index):
         mine, by = best_codecite_tool(cell, s)
         if mine is None:
             continue
-        others = sorted(((cell[(s, t)]['r10'], t) for t in score.ORDER
-                         if not t.startswith('codecite') and (s, t) in cell), reverse=True)
+        # Compared as printed, so a tie on the page reads as one; ties keep the table order.
+        mine = shown(mine)
+        others = sorted(((shown(cell[(s, t)]['r10']), t) for t in score.ORDER
+                         if not t.startswith('codecite') and (s, t) in cell),
+                        key=lambda g: (-g[0], score.ORDER.index(g[1])))
         ahead = [(r, t) for r, t in others if r > mine]
         if ahead:
             r, t = ahead[0]
@@ -223,7 +241,7 @@ def section(out):
             continue
         ahead = [f"`{t}` {cell[(s, t)]['r10']:.2f}" for t in tools_
                  if not t.startswith('codecite') and (s, t) in cell
-                 and cell[(s, t)]['r10'] > mine]
+                 and shown(cell[(s, t)]['r10']) > shown(mine)]
         if ahead:
             losses.append(f"{SET_NAMES[s]}: codecite's best {mine:.2f} against "
                           + ', '.join(ahead))
@@ -246,7 +264,8 @@ def section(out):
     if parts:
         lines += ['## Transcripts', '',
                   f'Each tool\'s exact command and the first {TRANSCRIPT_LINES} lines it '
-                  'printed, on three questions; open a tool to see its output. All of them are '
-                  'in `experiments/side-by-side/results/transcripts.md`.', '']
+                  f'printed, on {count(len(parts), "question")}; open a tool to see its '
+                  'output. All of them are in `experiments/side-by-side/results/transcripts.md`.',
+                  '']
         lines += [p.rstrip() + '\n' for p in parts]
     return '\n'.join(lines).rstrip() + '\n'

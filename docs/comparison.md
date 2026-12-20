@@ -42,6 +42,7 @@ Recall@10 per question set (the share of questions with an answer file in the fi
 | tool | history (PR titles and issues) | describe (plain English) | generic, symbols | generic, plain English | warm, five small | warm, linux | first index, linux |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | `codecite-search` | 0.70 | 0.71 | 0.96 | 0.81 | 10.5 ms | 93.0 ms | 5.1 min, 169 MB RSS |
+| `codecite-def` | — | — | 0.98 | — | — | 61.6 ms | `codecite-search`'s index |
 | `semble` | 0.69 | 0.82 | 0.92 | 0.81 | 812 ms | 14,272 ms | 4.3 min, 22.3 GB RSS |
 | `zoekt` | 0.55 | 0.40 | 0.94 | 0.52 | 26.7 ms | 43.6 ms | 2.3 min, 1.1 GB RSS |
 | `codegraph-query` | 0.34 | 0.36 | 0.94 | 0.43 | 157 ms | 613 ms | 9.2 min, 9.3 GB RSS |
