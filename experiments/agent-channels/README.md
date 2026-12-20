@@ -190,7 +190,7 @@ Limits:
 ## Re-run
 
 From the repository root, with Docker and the Claude token set up as in
-`evals/README.md`:
+`evals/agent-eval.md` (Running the A/B eval locally):
 
 ```sh
 experiments/agent-channels/launch.sh            # all four tasks, detached

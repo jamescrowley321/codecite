@@ -16,10 +16,19 @@ const DOC_SLUGS: Record<string, string> = {
   'docs/how-it-works.md': '/how-it-works',
   'docs/comparison.md': '/comparison',
   'docs/reference.md': '/reference',
+  'docs/reference/manifest.md': '/reference/manifest',
+  'docs/reference/indexing.md': '/reference/indexing',
+  'docs/reference/queries.md': '/reference/queries',
+  'docs/reference/house-rules.md': '/reference/house-rules',
+  'docs/reference/agents.md': '/reference/agents',
+  'docs/reference/citations.md': '/reference/citations',
+  'docs/reference/releases.md': '/reference/releases',
   'docs/specs.md': '/specs',
   'docs/roadmap.md': '/roadmap',
   'docs/design.md': '/design',
   'evals/README.md': '/evals',
+  'evals/benchmarks.md': '/evals/benchmarks',
+  'evals/agent-eval.md': '/evals/agent-eval',
 };
 
 const config: Config = {
@@ -46,8 +55,9 @@ const config: Config = {
     },
     // The docs live under /docs, and the landing page at /. The published
     // files carry no front matter for the site, so their URLs are set here:
-    // /docs, /docs/usage, /docs/how-it-works, /docs/comparison, /docs/reference, /docs/specs,
-    // /docs/roadmap, /docs/design and /docs/evals.
+    // /docs, /docs/usage, /docs/how-it-works, /docs/comparison, /docs/reference
+    // and its pages under /docs/reference/, /docs/specs, /docs/roadmap,
+    // /docs/design, /docs/evals, /docs/evals/benchmarks and /docs/evals/agent-eval.
     parseFrontMatter: async (params) => {
       const result = await params.defaultParseFrontMatter(params);
       const relative = path
@@ -55,6 +65,11 @@ const config: Config = {
         .split(path.sep)
         .join('/');
       const slug = DOC_SLUGS[relative];
+      // `include` publishes every docs/reference/*.md, so a new page that
+      // isn't listed above fails the build instead of landing at the wrong URL.
+      if (slug === undefined && relative.startsWith('docs/reference/')) {
+        throw new Error(`${relative} is published but has no entry in DOC_SLUGS (website/docusaurus.config.ts)`);
+      }
       if (slug !== undefined && result.frontMatter.slug === undefined) {
         result.frontMatter.slug = slug;
       }
@@ -115,10 +130,15 @@ const config: Config = {
             'docs/how-it-works.md',
             'docs/comparison.md',
             'docs/reference.md',
+            // Each page here needs a DOC_SLUGS entry and a sidebars.ts
+            // item; the build fails without them.
+            'docs/reference/*.md',
             'docs/specs.md',
             'docs/roadmap.md',
             'docs/design.md',
             'evals/README.md',
+            'evals/benchmarks.md',
+            'evals/agent-eval.md',
           ],
           exclude: ['**/node_modules/**', 'website/**', 'docs/superpowers/**'],
           routeBasePath: 'docs',
@@ -169,7 +189,7 @@ const config: Config = {
           position: 'left',
           activeBaseRegex: '/docs/how-it-works/?$',
         },
-        {to: '/docs/evals', label: 'Evaluation', position: 'left', activeBaseRegex: '/docs/evals/?$'},
+        {to: '/docs/evals', label: 'Evaluation', position: 'left', activeBaseRegex: '/docs/evals(/|$)'},
         {to: '/docs/design', label: 'Design', position: 'left', activeBaseRegex: '/docs/design/?$'},
         {href: GITHUB, label: 'GitHub', position: 'right'},
       ],

@@ -66,7 +66,7 @@ The blind peer review runs in CI (`.github/workflows/claude.yml`) when a PR open
 
 ## History benchmark (judges every change to indexing, search or ranking)
 
-A change to indexing, search, ranking or the CLI's output is judged on the history benchmark (`evals/history/`, see `evals/README.md`). Before the PR, build release (`cargo build --release --locked -p codecite -p codecite-bench`) and run `evals/history/run.sh`; `run.sh` here exports `RG`. Commit `evals/history/results/` with the change. Compare each repository's pooled `all` rows for `codecite` with the committed `scorecard.md` on `origin/<base_branch>`: lower on Recall@1, Recall@10 or MRR on any repository is a loss. A loss → park the issue with both rows in the comment; never open its PR.
+A change to indexing, search, ranking or the CLI's output is judged on the history benchmark (`evals/history/`, see `evals/benchmarks.md`). Before the PR, build release (`cargo build --release --locked -p codecite -p codecite-bench`) and run `evals/history/run.sh`; `run.sh` here exports `RG`. Commit `evals/history/results/` with the change. Compare each repository's pooled `all` rows for `codecite` with the committed `scorecard.md` on `origin/<base_branch>`: lower on Recall@1, Recall@10 or MRR on any repository is a loss. A loss → park the issue with both rows in the comment; never open its PR.
 
 ## Rules
 
