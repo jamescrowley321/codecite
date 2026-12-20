@@ -10,7 +10,7 @@ uv run deltas derive                  # labels.json: deltas and questions, from 
 uv run deltas run --detach            # the five small repositories; log in ~/.cache/deltas/run.log
 uv run deltas run --repo keycloak     # the large one, under the practical budget
 uv run deltas score                   # results/summary.md
-uv run deltas docs                    # the deltas section of docs/how-it-works.md
+uv run deltas docs                    # the deltas section of docs/comparison.md
 uv run pytest && uv run ruff check
 ```
 

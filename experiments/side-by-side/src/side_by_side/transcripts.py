@@ -15,6 +15,7 @@ Paths in the tree that a tool printed in full are shown relative to it, as an ag
 tree's root would read them.
 """
 
+import html
 import re
 from pathlib import Path
 
@@ -115,8 +116,9 @@ def clip(line):
     return line if len(line) <= WIDTH else line[:WIDTH - 1] + '…'
 
 
-def render(label, q, calls, lines=LINES, level='###'):
-    """One question's transcript as Markdown."""
+def render(label, q, calls, lines=LINES, level='###', fold=False):
+    """One question's transcript as Markdown; with `fold`, each tool's output sits in a
+    <details> block whose summary is the tool and its verdict."""
     out = [f'{level} {label}: {q.repo}, `{q.id}`', '',
            f'> {q.text.strip().splitlines()[0]}', '',
            'Answer: ' + ', '.join(f'`{a}`' for a in q.answers[:5])
@@ -125,23 +127,30 @@ def render(label, q, calls, lines=LINES, level='###'):
         row = calls.get(tool)
         if row is None:
             continue
-        out += [f'**{tool}**: {verdict(row, q)}, {row.get("bytes", 0):,} bytes', '',
-                '```console', f'$ {row.get("command", "")}']
+        said = f'{verdict(row, q)}, {row.get("bytes", 0):,} bytes'
+        if fold:
+            out += ['<details>', f'<summary><code>{tool}</code>: {html.escape(said)}</summary>',
+                    '']
+        else:
+            out += [f'**{tool}**: {said}', '']
+        out += ['```console', f'$ {row.get("command", "")}']
         head = row.get('head') or []
         out += [clip(relative_paths(line, q.repo)) for line in head[:lines]]
         if len(head) > lines or row.get('bytes', 0) > sum(len(x) + 1 for x in head[:lines]):
             out.append('…')
         out += ['```', '']
+        if fold:
+            out += ['</details>', '']
     return '\n'.join(out)
 
 
-def build(rows, questions, ids=None, lines=LINES, level='###', every_repo=True):
+def build(rows, questions, ids=None, lines=LINES, level='###', every_repo=True, fold=False):
     by_id = round0(rows)
     chosen = [('Question', i) for i in ids] if ids else pick(rows, questions, every_repo)
     parts = []
     for label, qid in chosen:
         if qid in by_id and qid in questions:
-            parts.append(render(label, questions[qid], by_id[qid], lines, level))
+            parts.append(render(label, questions[qid], by_id[qid], lines, level, fold))
     return parts, chosen
 
 
