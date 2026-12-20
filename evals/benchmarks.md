@@ -1,8 +1,10 @@
 # Benchmarks
 
 The deterministic benchmarks: no model, the same answer on every run. CI's
-`bench` job runs them on every PR, and a ranking or indexing change that
-loses on any repository doesn't merge.
+`bench` job runs the retrieval, history and describe benchmarks and the plain
+BM25 comparator on every PR, and a ranking or indexing change that loses on
+any repository doesn't merge. Assist latency and the zoekt and Semble
+comparators run by hand, locally.
 
 | Benchmark | Question it answers | Gates |
 | --- | --- | --- |

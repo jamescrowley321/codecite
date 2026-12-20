@@ -172,7 +172,7 @@ const config: Config = {
           position: 'left',
           activeBaseRegex: '/docs/how-it-works/?$',
         },
-        {to: '/docs/evals', label: 'Evaluation', position: 'left', activeBaseRegex: '/docs/evals/?$'},
+        {to: '/docs/evals', label: 'Evaluation', position: 'left', activeBaseRegex: '/docs/evals(/|$)'},
         {to: '/docs/design', label: 'Design', position: 'left', activeBaseRegex: '/docs/design/?$'},
         {href: GITHUB, label: 'GitHub', position: 'right'},
       ],

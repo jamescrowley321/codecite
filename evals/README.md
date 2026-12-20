@@ -26,7 +26,8 @@ Two kinds of measurement keep it honest:
 ## Reading the verdicts
 
 - **The bench gate passes:** no comparison lost Recall@10 beyond a paired
-  sign test, and no repository went missing. A smaller drop is still listed and counts as a
+  sign test, no repository newly loses to `git grep` or the popular-files
+  floor, and no repository went missing. A smaller drop is still listed and counts as a
   drop for review. See [The bench gate](benchmarks.md#the-bench-gate).
 - **The bench gate fails:** it names the queries that flipped. Either fix
   the loss, or, when the PR means to move a number, commit the new baseline
