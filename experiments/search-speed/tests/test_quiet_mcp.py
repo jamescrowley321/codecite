@@ -5,7 +5,7 @@ import textwrap
 
 import pytest
 
-from search_speed import mcp, quiet
+from search_speed import mcp, quiet, webserver
 
 
 class Clock:
@@ -127,3 +127,55 @@ def test_session_kills_a_server_that_fails_initialize(tmp_path):
     finally:
         mcp.subprocess.Popen = real
     assert started[0].poll() is not None
+
+
+# zoekt-webserver's stand-in: ready at once, and a search takes as long as its body asks.
+SLOW_HTTP = textwrap.dedent('''
+    import json, sys, time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = 'HTTP/1.1'
+
+        def reply(self, body):
+            data = json.dumps(body).encode()
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            self.reply({})
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            time.sleep(body.get('sleep', 0))
+            self.reply({'Result': {'Files': []}})
+
+        def log_message(self, *args):
+            pass
+
+    ThreadingHTTPServer(('127.0.0.1', int(sys.argv[1])), Handler).serve_forever()
+''')
+
+
+def test_one_zoekt_call_can_wait_less_and_the_sessions_timeout_comes_back(tmp_path):
+    session = webserver.Session(lambda port: [sys.executable, '-c', SLOW_HTTP, str(port)],
+                                cwd=tmp_path, env=None, stderr=tmp_path / 'server.log',
+                                timeout=30, start_timeout=20)
+    try:
+        reply, size, ms = session.call_tool('search', {})
+        assert reply == {'Result': {'Files': []}} and size > 0 and ms > 0
+        # A call given 0.2 s gives up on a 1.5 s reply at 0.2 s, not at the session's 30 s.
+        with pytest.raises(mcp.McpError, match='request failed'):
+            session.call_tool('search', {'sleep': 1.5}, timeout=0.2)
+        # The session's own timeout is back, on the connection and on its socket.
+        assert session.conn.timeout == 30
+        reply, _size, ms = session.call_tool('search', {'sleep': 0.4})
+        assert reply == {'Result': {'Files': []}} and ms >= 400
+        assert session.conn.sock.gettimeout() == 30
+        # And a call that answers inside its own timeout leaves it restored too.
+        assert session.call_tool('search', {}, timeout=5)[0] == {'Result': {'Files': []}}
+        assert session.conn.timeout == 30 and session.conn.sock.gettimeout() == 30
+    finally:
+        session.close()

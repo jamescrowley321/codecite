@@ -35,8 +35,14 @@ everything `run` does counts, from the quiet check through index rebuilds and
 - **A step ends when its share is spent**, wherever in a round that falls. No
   call runs past the end: each call's timeout is the time its step has left
   when that is less than `--call-timeout`, and a call cut off there is
-  dropped, not recorded as a failure. A hot step's server starts count
-  against its share.
+  dropped, not recorded as a failure. For a cold call the time left is read
+  after its eviction, which can take seconds on a large tree; an eviction
+  stops when the step's time is up, and the call after it is then not made.
+  A hot step's server starts count against its share.
+- **A step that never reached a timed call writes nothing.** If a step's
+  share runs out in the untimed round or while a server starts, that state
+  keeps the rows and metadata it had, the log names it as not measured, and
+  the run exits 1.
 - **A slow tool can't take the whole step.** A tool's calls in one step may
   add up to twice an equal split of the step's share among the step's tools
   (with 13 tools and a 70 s step, about 11 s), and never more than
@@ -63,7 +69,8 @@ everything `run` does counts, from the quiet check through index rebuilds and
   work tree that has to be cloned have no timeout of their own. Their time
   counts, so the steps after them get less, and a repository reached with no
   time left is not measured: the run says so, exits 1, and keeps that
-  repository's earlier results.
+  repository's earlier results. The probe of codecite's index waits no
+  longer than the limit has left.
 
 `measure` on its own takes the same `--time-limit` and shares it the same
 way.
@@ -75,11 +82,15 @@ repository: `index reused`, `rebuilding its index: <why>`, or
 `skipped: <why>`.
 
 - **codecite.** Reused when the binary under test can read it: one cheap
-  `codecite search` against the run's corpus must exit 0. It is rebuilt when
-  there is no corpus, or when that search fails naming the corpus's schema
-  version (newer than the binary supports, or older and not
-  read-compatible). An older schema the binary still reads, with its
-  warning, is reused. Any other failure stops the run. A change to indexing
+  `codecite search` against the run's corpus, the command the timed calls
+  run, must exit 0. It is rebuilt when there is no corpus, when that
+  search's error names the corpus's schema version (newer than the binary
+  supports, or older and not read-compatible), or when codecite refuses the
+  corpus as past its age limit. The run's corpora are local sources, which
+  the age rule leaves alone, so that last case is a guard: age never stops a
+  run. An older schema the binary still reads, with its warning, is reused;
+  only the error line is read, not a warning before it. Any other failure
+  stops the run. A change to indexing
   that keeps the schema is therefore not picked up by `run`: rebuild with
   `uv run search-speed prepare --tool codecite-search`.
 - **Every other tool.** Reused when its index is there and the tool's version
@@ -92,8 +103,13 @@ repository: `index reused`, `rebuilding its index: <why>`, or
   the time left when the check starts, and a build is killed at what remains
   of that (or at `--index-timeout`). A tool whose index can't be built in
   that time is skipped and named in the metadata; for codecite the run
-  stops, since nothing can be measured without it. A tool whose last
-  `prepare` build failed is skipped without another try.
+  stops, since nothing can be measured without it. Every repository's
+  codecite index is checked first, and while any needs rebuilding the other
+  tools' builds may use only half of the rebuild time: a slow build of an
+  optional tool gets that tool skipped and cannot leave codecite without
+  time. Within a repository codecite still builds last, after the other
+  tools have written into the tree. A tool whose last `prepare` build failed
+  is skipped without another try.
 - **A rebuild's cost is not the index benchmark's.** It goes to `index.json`
   in the run directory. `results/index.json` is written only by `prepare`.
 

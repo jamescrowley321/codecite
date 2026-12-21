@@ -62,6 +62,9 @@ class BenchError(Exception):
 TAIL_SECONDS = 15
 # The share of the time left that index rebuilds may take before measuring starts.
 REBUILD_SHARE = 0.5
+# The part of the rebuild time kept for codecite's own rebuilds while any is needed: the other
+# tools' builds stop being started, or are killed, before they reach it.
+CODECITE_RESERVE = 0.5
 # How many equal splits of a step's time one non-strict tool may take before it stops for the
 # step: the fast tools use far less than an equal split, so a slow one may use twice its own.
 TOOL_SHARE = 2
@@ -438,12 +441,18 @@ def has_index(tool, ctx):
 # What codecite prints when its corpus has a schema this binary can't read: newer than it
 # supports, or older and not read-compatible (crates/codecite-core's `Store::open_read_only`).
 SCHEMA_ERROR = 'schema version'
+# What it prints when the corpus is past its manifest's `max_age_days` (`Error::StaleIndex`).
+# The run's corpora are local sources, which the age rule leaves alone; a corpus it does
+# refuse is rebuilt, never a reason to stop.
+STALE_ERROR = 'allow a stale index'
 PROBE_TIMEOUT = 60
 
 
 def probe_codecite(ctx, timeout=PROBE_TIMEOUT):
     """(exit code, stderr) of one cheap `codecite search` of the run's corpus with the binary
-    under test: what says whether that binary reads the corpus."""
+    under test: what says whether that binary reads the corpus. The command is the one the
+    timed calls run, with no `--allow-stale`, so the probe is refused exactly when they would
+    be."""
     adapter = adapters.ADAPTERS['codecite-search']
     cmd = adapter.argv(adapters.query_for({'class': 'rare-term', 'text': 'schema'}), ctx)
     try:
@@ -451,24 +460,35 @@ def probe_codecite(ctx, timeout=PROBE_TIMEOUT):
                              text=True, timeout=timeout)
     except subprocess.TimeoutExpired as error:
         raise BenchError(f'{ctx.corpus}: codecite did not answer a probe of its corpus in '
-                         f'{timeout} s') from error
+                         f'{timeout:g} s') from error
     return got.returncode, got.stderr.strip()
 
 
-def codecite_fit(ctx, probe=None):
+def error_line(stderr, code):
+    """The line of codecite's stderr that is its error (`Error: ...`), not a warning before
+    it; the last line when none is marked, `exit N` when it printed nothing."""
+    lines = [line for line in stderr.splitlines() if line.strip()]
+    marked = [line for line in lines if line.lower().startswith('error:')]
+    return (marked or lines or [f'exit {code}'])[-1]
+
+
+def codecite_fit(ctx, probe=None, timeout=PROBE_TIMEOUT):
     """None when the binary under test reads the run's corpus, else why it must be rebuilt:
-    there is none, or its schema is one this binary can't read. An older schema the binary
-    still reads (it warns and answers) fits. Any other failure stops the run: rebuilding
-    would not fix it."""
+    there is none, its schema is one this binary can't read, or codecite refuses it as past
+    its age limit. An older schema the binary still reads (it warns and answers) fits; only
+    the error line decides, so that warning before another error is not read as a schema
+    error. Any other failure stops the run: rebuilding would not fix it."""
     if not db_path(ctx.run, ctx.corpus).is_file():
         return 'no corpus'
-    code, stderr = (probe or probe_codecite)(ctx)
+    code, stderr = (probe or probe_codecite)(ctx, timeout)
     if code == 0:
         return None
-    last = stderr.splitlines()[-1] if stderr else f'exit {code}'
-    if SCHEMA_ERROR in stderr:
-        return f"the binary can't read its schema: {last[:200]}"
-    raise BenchError(f'{ctx.corpus}: codecite cannot search its corpus: {last[:300]}')
+    error = error_line(stderr, code)
+    if SCHEMA_ERROR in error:
+        return f"the binary can't read its schema: {error[:200]}"
+    if STALE_ERROR in error:
+        return f'codecite refuses it as too old: {error[:200]}'
+    raise BenchError(f'{ctx.corpus}: codecite cannot search its corpus: {error[:300]}')
 
 
 def index_fit(tool, ctx, recorded, current):
@@ -488,24 +508,44 @@ def ensure_indexes(run, data, repos, programs, out=RESULTS, tool_names=None, lim
     """Work trees for `repos`, and an index for every installed tool, reusing what the run
     directory holds. An index is rebuilt (from scratch, by side-by-side's `index_repo`) only
     when it is missing or no longer fits: codecite's when the binary under test can't read the
-    corpus's schema (`codecite_fit`), another tool's when its version changed since the index
-    was built (`index_fit`). The log says which were reused and which rebuilt, and why.
+    corpus's schema or codecite refuses it as too old (`codecite_fit`), another tool's when
+    its version changed since the index was built (`index_fit`). The log says which were
+    reused and which rebuilt, and why.
 
     Rebuilds are held to `limit`: together they may take REBUILD_SHARE of the time left when
     this starts, and each build step is killed at what is left of that (or at
     `index_timeout`, if sooner). A tool whose index can't be built in that time is skipped
-    and named; codecite's stops the run. A tool whose last build `prepare` recorded as failed
-    is skipped without another try. A rebuild's cost goes to the run directory's index.json,
-    not to `out`: `out`/index.json is `prepare`'s, the index benchmark.
+    and named; codecite's stops the run. So that an optional tool's slow build can only get
+    itself skipped, every repository's codecite index is checked first, and while any needs
+    rebuilding the other tools' builds may use only the part of that time not kept for
+    codecite (CODECITE_RESERVE). Within a repository codecite still builds last, after every
+    other tool has written into the tree, as a full build orders them. A tool whose last
+    build `prepare` recorded as failed is skipped without another try. A rebuild's cost goes
+    to the run directory's index.json, not to `out`: `out`/index.json is `prepare`'s, the
+    index benchmark.
 
     Returns {repository: {tool: why its calls are skipped}}."""
     current = versions(programs)
     clock = limit.clock if limit else time.monotonic
-    deadline = clock() + limit.left() * REBUILD_SHARE if limit else None
-    skips = {}
+    began = clock()
+    window = limit.left() * REBUILD_SHARE if limit else None
+    deadline = None if window is None else began + window
+    # Every repository's codecite index first: cheap, and it says whether to keep time back.
+    trees, fits = {}, {}
     for repo in repos:
         entry = data['repos'][repo]
-        tree = make_tree(clone_for(repo, entry, roots), run, repo, entry['commit'])
+        trees[repo] = make_tree(clone_for(repo, entry, roots), run, repo, entry['commit'])
+        probe_timeout = min(PROBE_TIMEOUT, limit.left()) if limit else PROBE_TIMEOUT
+        if limit and probe_timeout <= 0:
+            raise BenchError(f'{repo}: the {limit.seconds} s time limit was spent before its '
+                             'codecite index could be checked')
+        fits[repo] = codecite_fit(context(run, repo, programs), timeout=probe_timeout)
+    optional_deadline = deadline
+    if deadline is not None and any(fits.values()):
+        optional_deadline = began + window * (1 - CODECITE_RESERVE)
+    skips = {}
+    for repo in repos:
+        tree = trees[repo]
         ctx = context(run, repo, programs)
         recorded = read_index_versions(run).get(repo, {})
         failed = index_failures(out, repo)
@@ -514,13 +554,11 @@ def ensure_indexes(run, data, repos, programs, out=RESULTS, tool_names=None, lim
                                            'codecite-search'])
                  if installed(t, programs) and index_steps(t, ctx) != []]
         skip, rebuilt = {}, False
-        # codecite last, as `index_repo` orders a full build: after every other tool has
-        # written into the tree.
         for tool in sorted(names, key=lambda n: (n.startswith('codecite'), n)):
             strict = tool in adapters.STRICT
             version = tool_version(tool, current)
             if strict:
-                why = codecite_fit(ctx)
+                why = fits[repo]
             elif tool in failed:
                 skip[tool] = f'its last index build failed ({failed[tool]}); run prepare'
                 log(f'{repo}: {tool}: skipped: {skip[tool]}')
@@ -539,7 +577,8 @@ def ensure_indexes(run, data, repos, programs, out=RESULTS, tool_names=None, lim
                 skip[tool] = f'{why}, and the program that builds one is not installed'
                 log(f'{repo}: {tool}: skipped: {skip[tool]}')
                 continue
-            allowed = None if deadline is None else (deadline - clock()) / len(steps)
+            until = deadline if strict else optional_deadline
+            allowed = None if until is None else (until - clock()) / len(steps)
             if allowed is not None and allowed < 1:
                 message = (f'{why}, and no time left inside the time limit to build one; run '
                            'prepare')
@@ -745,10 +784,18 @@ def runtime_files(executable):
     return found
 
 
-def evict_files(paths):
-    """Drop each file's pages from the page cache; returns how many files it reached."""
+# How many files an eviction drops between looks at its step's clock.
+EVICT_CHECK = 512
+
+
+def evict_files(paths, expired=None):
+    """Drop each file's pages from the page cache; returns how many files it reached. With
+    `expired`, it asks every EVICT_CHECK files whether its step's time is up and stops if so:
+    the call that follows is then not made, so a half-evicted tree is never timed."""
     reached = 0
-    for path in paths:
+    for n, path in enumerate(paths):
+        if expired and n and n % EVICT_CHECK == 0 and expired():
+            break
         try:
             fd = os.open(path, os.O_RDONLY)
         except FileNotFoundError:
@@ -761,15 +808,29 @@ def evict_files(paths):
     return reached
 
 
-def run_call(cmd, cwd, env, evict, memory=None, timeout=None):
+def run_call(cmd, cwd, env, evict, memory=None, timeout=None, deadline=None,
+             clock=time.monotonic):
     """One timed call: wall milliseconds around the whole process, start included, and its CPU
     time and peak RSS from wait4 (side-by-side's `measured`). A tool with a memory cap runs
     in its own systemd scope (side-by-side's `capped`). A call still running after `timeout`
-    seconds is killed, with `timed_out` set."""
+    seconds is killed, with `timed_out` set.
+
+    With `deadline` (on `clock`, its step's end), the call never runs past it: what is left is
+    read after the eviction, which can take seconds on a large tree, and is the timeout when
+    it is under `timeout`; the result then says `cut`, so a timeout is known to be the step's
+    end and not the tool's. If the eviction alone reaches the deadline the call is not made,
+    and None comes back."""
     if evict is not None:
         evict()
+    cut = False
+    if deadline is not None:
+        left = deadline - clock()
+        if left <= 0:
+            return None
+        cut = not timeout or left < timeout
+        timeout = left if cut else timeout
     got = side_run.measured(side_run.capped(cmd, memory), cwd, env, timeout)
-    return dict(ms=got.ms, cpu_ms=got.cpu_ms, rss_kb=got.rss_kb, bytes=len(got.stdout),
+    return dict(cut=cut, ms=got.ms, cpu_ms=got.cpu_ms, rss_kb=got.rss_kb, bytes=len(got.stdout),
                 lines=got.stdout.count(b'\n'), exit=got.returncode, timed_out=got.timed_out,
                 stderr=got.stderr.decode(errors='replace').strip(),
                 stdout=got.stdout.decode(errors='replace'))
@@ -979,10 +1040,13 @@ def measure_state(repo, state, rounds, work, ctx, run, emit, answers=None, skipp
                 if remaining is not None and remaining <= 0:
                     ended = rnd
                     break
-                # What this call may take: the call timeout, or the step's time left if
+                # What a hot call may take: the call timeout, or the step's time left if
                 # that is less; `cut` says a timeout would be the step's end, not the tool's.
+                # A process call gets the deadline itself (`run_call`).
                 cut = remaining is not None and (not call_timeout or remaining < call_timeout)
                 timeout = remaining if cut else call_timeout
+                within = {} if deadline is None else dict(deadline=deadline, clock=clock)
+                expiry = {} if deadline is None else dict(expired=lambda: left() <= 0)
                 call_began = clock()
                 row = dict(repo=repo, id=q['id'], tool=tool, state=state, round=rnd,
                            **{'class': q['class']})
@@ -1021,10 +1085,10 @@ def measure_state(repo, state, rounds, work, ctx, run, emit, answers=None, skipp
                         if state == 'cold':
                             if tool not in runtimes:
                                 runtimes[tool] = runtime_files(ctx.program(adapter.program))
-                            evict = lambda tool=tool: evict_files(  # noqa: E731
-                                files + index_files(tool, ctx) + runtimes[tool])
+                            evict = lambda tool=tool, expiry=expiry: evict_files(  # noqa: E731
+                                files + index_files(tool, ctx) + runtimes[tool], **expiry)
                         got = run_call(argv(tool, q, ctx), tree, adapter.env(ctx), evict,
-                                       adapter.memory_limit, timeout=timeout)
+                                       adapter.memory_limit, timeout=call_timeout, **within)
                     except OSError as failure:  # the tool could not be started at all
                         error = strict_or_record(tool, where, f'could not run: {failure}')
                         row.update(ms=None, cpu_ms=None, rss_kb=None, bytes=None, lines=None,
@@ -1033,9 +1097,12 @@ def measure_state(repo, state, rounds, work, ctx, run, emit, answers=None, skipp
                         emit(row)
                         timed_calls += rnd > 0
                         continue
+                    if got is None:  # the eviction used up the step: no call was made
+                        ended = rnd
+                        break
                     stdout = got.pop('stdout')
                     timed_out = got.pop('timed_out', False)
-                    if timed_out and cut:
+                    if got.pop('cut', False) and timed_out:
                         ended = rnd
                         break
                     why = (f'timed out after {call_timeout} s' if timed_out else
@@ -1113,7 +1180,8 @@ def measure(run, data, repos, programs, rounds, states, out=RESULTS, quiet=None,
     that ends early leaves its time to the ones after it. Each repository's metadata says,
     per state under `steps`, the cap on rounds, the rounds completed, the timed calls made
     and where the step stopped. A repository reached with no time left is not measured and
-    keeps its earlier results; those are returned.
+    keeps its earlier results, and so does a state whose step ended before its first timed
+    call; both are returned, the state as "<repository> (<state>)".
 
     `quiet` is the run's one quiet-machine record, kept on every repository. `index_skips`
     ({repository: {tool: why}}, from `ensure_indexes`) names the tools with no usable index;
@@ -1181,15 +1249,28 @@ def measure(run, data, repos, programs, rounds, states, out=RESULTS, quiet=None,
             steps[state] = step
             if memory:
                 servers[state] = memory
-        results.replace_calls(Path(out), repo, states, rows, names)
+        # A step the time limit ended before its first timed call measured nothing: that
+        # state keeps its earlier rows and metadata, and is named as unmeasured.
+        empty = [s for s in states if steps[s].get('stopped') and not steps[s]['timed_calls']]
+        for state in empty:
+            unmeasured.append(f'{repo} ({state})')
+            log(f'{repo}: {state}: not measured: its step ended before a timed call; its '
+                'earlier results are kept')
+        done = [s for s in states if s not in empty]
+        if not done:
+            continue
+        rows = [r for r in rows if r['state'] in done]
+        gone = tuple(f' ({s})' for s in empty)
+        skipped = {k: v for k, v in skipped.items() if not (gone and k.endswith(gone))}
+        results.replace_calls(Path(out), repo, done, rows, names)
         meta = dict(commit=data['repos'][repo]['commit'], measured_at=datetime.now(UTC).isoformat(
             timespec='seconds'), load_before=load_before, load_after=os.getloadavg(),
-            rounds={s: rounds[repo][s] for s in states}, steps=steps, versions=seen,
-            machine=machine(), quiet=quiet, skipped=skipped,
+            rounds={s: rounds[repo][s] for s in done}, steps={s: steps[s] for s in done},
+            versions=seen, machine=machine(), quiet=quiet, skipped=skipped,
             server_peak_rss_kb=servers.get('hot', {}))
         if limit:
             meta['time_limit'] = limit.seconds
-        results.merge_metadata(Path(out) / 'metadata.json', repo, meta, states,
+        results.merge_metadata(Path(out) / 'metadata.json', repo, meta, done,
                                tools=names if subset else None)
     return unmeasured
 

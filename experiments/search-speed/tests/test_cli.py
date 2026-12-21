@@ -218,3 +218,85 @@ def test_prepare_still_builds_and_times_every_index(monkeypatch, tmp_path):
     assert result.exit_code == 0, result.output
     assert seen['index'] is True and seen['tool_names'] is None
     assert seen['repos'] == list(cli.bench.REPOS) and seen['index_timeout'] == 600
+
+
+def test_run_end_to_end_on_a_fake_clock_stays_inside_its_limit(monkeypatch, tmp_path):
+    """Quiet check, an index rebuild, validate and measure through `run`, every one of them
+    slow, on one fake clock: the whole run ends inside --time-limit."""
+    from search_speed import bench
+
+    class Clock:
+        now = 0.0
+
+        def __call__(self):
+            return self.now
+
+    clock = Clock()
+    real_limit = bench.Limit
+    monkeypatch.setattr(bench, 'Limit', lambda seconds: real_limit(seconds, clock))
+    programs = dict(rg='/opt/rg', git='/usr/bin/git', codecite='/opt/codecite',
+                    semble='/opt/semble')
+    monkeypatch.setattr(bench, 'resolve_tools', lambda binary: programs)
+    monkeypatch.setattr(bench, 'versions', lambda programs: {'rg': 'ripgrep 15.1.0'})
+    question = dict(id='q', text='a', rule='definition', answers=['lib.rs'],
+                    **{'class': 'exact-symbol'})
+    monkeypatch.setattr(bench, 'load_questions', lambda: {'repos': {
+        r: dict(source='local', commit='c', questions=[]) for r in bench.REPOS}})
+    monkeypatch.setattr(bench, 'repo_questions', lambda data, repo, table, load: [question])
+    monkeypatch.setattr(bench.labels, 'read', lambda: {})
+
+    def make_tree(clone, run, repo, commit):
+        bench.tree_dir(run, repo).mkdir(parents=True, exist_ok=True)
+        return bench.tree_dir(run, repo)
+
+    monkeypatch.setattr(bench, 'make_tree', make_tree)
+    monkeypatch.setattr(bench, 'git', lambda *args, cwd: '')
+    monkeypatch.setattr(bench, 'evict_files', lambda paths, expired=None: 0)
+    monkeypatch.setattr(bench, 'runtime_files', lambda exe: [])
+
+    def wait_quiet(max_load, seconds, timeout):
+        clock.now += 45  # a machine that takes a while to settle
+        return dict(quiet=True, waited_seconds=45, load_at_start=[0.1, 0.1, 0.1])
+
+    monkeypatch.setattr(bench.quiet, 'wait_quiet', wait_quiet)
+    built = []
+
+    def index_repo(ctx, names, where, timeout=None, memory=None):
+        built.append((ctx.corpus, names[0], timeout))
+        if names[0] == 'codecite-search':
+            clock.now += 20
+            return {}
+        clock.now += timeout  # semble's build never finishes: killed at its timeout
+        return {names[0]: f'index failed: did not finish in {timeout} s'}
+
+    monkeypatch.setattr(bench.side_run, 'index_repo', index_repo)
+    monkeypatch.setattr(cli, 'do_validate', lambda *args: setattr(clock, 'now', clock.now + 60))
+
+    def measured(cmd, cwd, env, timeout=None):
+        took = 30.0  # every call is slow: no step reaches its cap
+        timed_out = timeout is not None and took > timeout
+        clock.now += timeout if timed_out else took
+        return bench.side_run.Measured(0, b'', b'', took * 1000, 1.0, 1, timed_out)
+
+    monkeypatch.setattr(bench.side_run, 'measured', measured)
+    out = tmp_path / 'out'
+    out.mkdir()
+    result = CliRunner().invoke(cli.main, [
+        'run', '--run-dir', str(tmp_path / 'r'), '--results', str(out), '--time-limit', '600',
+        '--repo', 'codecite', '--repo', 'keycloak', '--state', 'warm', '--state', 'cold',
+        '--tool', 'rg-l', '--tool', 'semble'])
+    assert result.exit_code == 0, result.output
+    # Quiet 45 s; then rebuilds inside half of the 555 s left, with half of that kept for
+    # codecite: semble's first build is killed, its second not started, codecite's two built.
+    assert [(repo, tool) for repo, tool, _timeout in built] == [
+        ('codecite', 'semble'), ('codecite', 'codecite-search'), ('keycloak', 'codecite-search')]
+    assert clock.now <= 600 - bench.TAIL_SECONDS
+    meta = json.loads((out / 'metadata.json').read_text())['repos']
+    for repo in ('codecite', 'keycloak'):
+        assert meta[repo]['time_limit'] == 600 and meta[repo]['quiet']['waited_seconds'] == 45
+        assert 'semble' in meta[repo]['skipped']
+        for state in ('warm', 'cold'):
+            step = meta[repo]['steps'][state]
+            assert step['timed_calls'] >= 1 and step['stopped']
+    assert 'search-speed run finished in' in result.output
+    assert (out / 'summary.md').read_text().count('Timed rounds, completed of the most') == 2
