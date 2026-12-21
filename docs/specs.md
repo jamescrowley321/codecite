@@ -1,5 +1,11 @@
 # Specs
 
+> **Experimental.** The spec features read two layouts, RFCs and OpenID
+> specifications, and find rules by the keywords MUST and SHOULD. Specs that
+> are written another way, or kept in another format, need an ingestion
+> format codecite doesn't have yet ([#492](https://github.com/jamescrowley321/codecite/issues/492)). Expect the commands and their
+> output on this page to change when it lands.
+
 codecite treats specs, such as RFCs and OpenID specifications, as a special
 kind of document. You don't need any of this to index and search your own
 code. A corpus can pin spec pages beside the code that implements them, and
