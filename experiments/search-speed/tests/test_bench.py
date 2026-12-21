@@ -1004,7 +1004,7 @@ def test_a_repository_reached_with_no_time_left_keeps_its_results(monkeypatch, t
     limit = bench.Limit(60, clock)
     real = bench.resolve_answers
 
-    def slow_answers(questions, tree):
+    def slow_answers(questions, tree, left=None):
         clock.now += 50  # something outside the steps that overruns
         return real(questions, tree)
 
@@ -1306,6 +1306,83 @@ def test_a_slow_optional_rebuild_cannot_starve_codecites(clone, tmp_path, monkey
     assert 'codecite-search' not in skips['fx'] and clock.now == 350
 
 
+def test_a_killed_rebuild_leaves_no_partial_index_for_the_next_run(clone, tmp_path,
+                                                                  monkeypatch):
+    run, out, data, args, built, logged = reuse_fixture(clone, tmp_path, monkeypatch)
+    make_indexes(run)
+    ctx = bench.context(run, 'fx', FULL)
+    paths = [Path(p) for p in bench.adapters.ADAPTERS['zoekt'].index_paths(ctx)]
+    for path in paths:
+        path.unlink()
+    monkeypatch.setattr(bench, 'probe_codecite', lambda ctx, timeout=None: (0, ''))
+
+    def killed(ctx, names, where, **given):
+        built.append(names)
+        for path in paths:  # what a build cut off part-way leaves behind
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('half an index')
+        (Path(where) / 'index.json').write_text(json.dumps(
+            {'fx': {'zoekt': {'error': 'did not finish in 250 s'}}}))
+        return {'zoekt': 'index failed: did not finish in 250 s'}
+
+    monkeypatch.setattr(bench.side_run, 'index_repo', killed)
+    skips = bench.ensure_indexes(run, data, ['fx'], FULL, **args)
+    assert 'rebuilding it failed' in skips['fx']['zoekt']
+    # Nothing of the partial index is left, and no version says it was ever built.
+    assert not any(path.exists() for path in paths)
+    assert 'zoekt' not in bench.read_index_versions(run).get('fx', {})
+    assert bench.index_fit('zoekt', ctx, None, 'zoekt v1') == 'no index'
+    # So the next run builds it again instead of reusing half an index.
+    monkeypatch.setattr(bench.side_run, 'index_repo',
+                        lambda ctx, names, where, **given: built.append(names) or {})
+    assert bench.ensure_indexes(run, data, ['fx'], FULL, **args) == {'fx': {}}
+    assert built == [['zoekt'], ['zoekt']]
+    assert 'fx: zoekt: rebuilding its index: no index' in logged
+
+
+def test_a_failed_rebuild_on_record_is_not_reused_even_with_files_on_disk(clone, tmp_path,
+                                                                         monkeypatch):
+    run, out, data, args, built, logged = reuse_fixture(clone, tmp_path, monkeypatch)
+    make_indexes(run)  # zoekt's index path exists, and no version is on record for it
+    (run / 'index.json').write_text(json.dumps(
+        {'fx': {'zoekt': {'error': 'did not finish in 250 s'}}}))
+    monkeypatch.setattr(bench, 'probe_codecite', lambda ctx, timeout=None: (0, ''))
+    bench.ensure_indexes(run, data, ['fx'], FULL, **args)
+    assert [names for names, _where, _given in built] == [['zoekt']]
+    assert ('fx: zoekt: rebuilding its index: its last rebuild failed (did not finish in '
+            '250 s)') in logged
+
+
+def test_prepare_clears_the_failures_of_what_it_has_now_built(clone, tmp_path, monkeypatch):
+    clone, first = clone
+    data = {'repos': {'fx': {'source': 'local', 'commit': first, 'questions': []}}}
+    run = tmp_path / 'run'
+    run.mkdir()
+    (run / 'index.json').write_text(json.dumps({'fx': {
+        'zoekt': {'error': 'did not finish in 250 s'}, 'semble': {'error': 'exit 1'}}}))
+    monkeypatch.setattr(bench, 'versions', lambda programs: dict(zoekt='zoekt v1'))
+    monkeypatch.setattr(bench.side_run, 'index_repo', lambda ctx, names, out, **given: {})
+    bench.prepare(run, data, ['fx'], out=tmp_path / 'out', programs=FULL,
+                  roots=dict(local=tmp_path / 'clones'), tool_names=['zoekt'])
+    assert bench.index_failures(run, 'fx') == {'semble': 'exit 1'}
+
+
+def test_a_failed_codecite_rebuild_removes_what_it_left_and_stops(clone, tmp_path, monkeypatch):
+    run, out, data, args, built, logged = reuse_fixture(clone, tmp_path, monkeypatch)
+    db = bench.db_path(run, 'fx')
+
+    def killed(ctx, names, where, **given):
+        db.parent.mkdir(parents=True, exist_ok=True)
+        db.write_text('half a corpus')
+        return {'codecite-search': 'index failed: did not finish in 250 s'}
+
+    monkeypatch.setattr(bench.side_run, 'index_repo', killed)
+    with pytest.raises(bench.BenchError, match='codecite-search: index failed'):
+        bench.ensure_indexes(run, data, ['fx'], FULL,
+                             **dict(args, tool_names=['codecite-search']))
+    assert not db.exists()
+
+
 def test_any_other_probe_failure_stops_the_run(clone, tmp_path, monkeypatch):
     run, out, data, args, built, logged = reuse_fixture(clone, tmp_path, monkeypatch)
     make_indexes(run)
@@ -1488,6 +1565,94 @@ def test_validate_before_prepare_says_so(tmp_path):
     data = dict(repos=dict(fx=dict(source='local', questions=[q])))
     with pytest.raises(bench.BenchError, match='run prepare first'):
         bench.validate(tmp_path, data, ['fx'], tmp_path / 'cc', out=tmp_path)
+
+
+def test_validate_gives_each_check_the_time_the_limit_has_left(clone, tmp_path, monkeypatch):
+    clone, first = clone
+    data = {'repos': {'fx': {'source': 'local', 'commit': first, 'questions': [
+        dict(q('rare-term', 'parse_config'), id='t'), dict(q('miss', 'zz_nowhere'), id='m')]}}}
+    run, out = tmp_path / 'run', tmp_path / 'out'
+    bench.prepare(run, data, ['fx'], out=out, index=False, roots=dict(local=tmp_path / 'clones'))
+    table = bench.labels.derive_all(data, ['fx'], {'fx': bench.tree_dir(run, 'fx')})
+    clock, timeouts = Clock(), []
+    real = subprocess.run
+
+    def run_git(cmd, **kwargs):
+        timeouts.append(kwargs.get('timeout'))
+        clock.now += 10  # every check takes 10 s
+        return real(cmd, **{**kwargs, 'timeout': None})
+
+    monkeypatch.setattr(bench.subprocess, 'run', run_git)
+    limit = bench.Limit(1000, clock)
+    assert bench.validate(run, data, ['fx'], tmp_path / 'cc', out=out, table=table,
+                          limit=limit) == []
+    # Every process validate starts, the label checks' too, may run only as long as is left.
+    assert timeouts == [1000 - 10 * n for n in range(len(timeouts))] and len(timeouts) >= 5
+    # With too little left, the run stops at the check that finds none, and says where.
+    short = bench.Limit(25, clock)
+    with pytest.raises(bench.BenchError, match='the 25 s time limit was spent during validate'):
+        bench.validate(run, data, ['fx'], tmp_path / 'cc', out=out, table=table, limit=short)
+    assert short.left() == 0 and clock.now - short.start == 30
+
+
+def test_a_validate_check_killed_at_the_limit_stops_the_run(clone, tmp_path, monkeypatch):
+    clone, first = clone
+    data = {'repos': {'fx': {'source': 'local', 'commit': first,
+                             'questions': [dict(q('miss', 'zz_nowhere'), id='m')]}}}
+    run, out = tmp_path / 'run', tmp_path / 'out'
+    bench.prepare(run, data, ['fx'], out=out, index=False, roots=dict(local=tmp_path / 'clones'))
+
+    def hang(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd, kwargs['timeout'])
+
+    monkeypatch.setattr(bench.subprocess, 'run', hang)
+    with pytest.raises(bench.BenchError, match='the 60 s time limit was spent during validate'):
+        bench.validate(run, data, ['fx'], tmp_path / 'cc', out=out, table={},
+                       limit=bench.Limit(60, Clock()))
+
+
+def test_a_work_tree_cut_off_by_the_limit_is_removed_and_stops_the_run(clone, tmp_path,
+                                                                       monkeypatch):
+    clone, first = clone
+    run = tmp_path / 'run'
+    real, timeouts = bench.git, []
+
+    def git(*args, cwd, timeout=None):
+        timeouts.append(timeout)
+        if args[0] == 'checkout':
+            raise subprocess.TimeoutExpired(['git', *args], timeout)
+        return real(*args, cwd=cwd, timeout=timeout)
+
+    monkeypatch.setattr(bench, 'git', git)
+    left = bench.time_left(bench.Limit(40, Clock()), "making fx's work tree")
+    with pytest.raises(bench.BenchError, match='time limit was spent making its work tree'):
+        bench.make_tree(clone, run, 'fx', first, left)
+    assert timeouts == [40, 40]
+    # No half-made tree is left for the next run to trip on.
+    assert not bench.tree_dir(run, 'fx').exists()
+    monkeypatch.setattr(bench, 'git', real)
+    assert (bench.make_tree(clone, run, 'fx', first, left) / 'lib.rs').is_file()
+
+
+def test_no_work_tree_is_started_with_the_limit_spent(clone, tmp_path):
+    clone, first = clone
+    clock = Clock()
+    limit = bench.Limit(40, clock)
+    clock.now = 41
+    with pytest.raises(bench.BenchError, match="spent during making fx's work tree"):
+        bench.make_tree(clone, tmp_path / 'run', 'fx', first,
+                        bench.time_left(limit, "making fx's work tree"))
+    assert not bench.tree_dir(tmp_path / 'run', 'fx').exists()
+
+
+def test_run_call_says_cut_only_to_a_caller_with_a_deadline(monkeypatch, tmp_path):
+    monkeypatch.setattr(bench.side_run, 'measured', lambda *a: bench.side_run.Measured(
+        0, b'', b'', 1.0, 1.0, 1, False))
+    plain = bench.run_call(['true'], tmp_path, None, None, timeout=60)
+    assert 'cut' not in plain
+    timed = bench.run_call(['true'], tmp_path, None, None, timeout=60, deadline=5.0,
+                           clock=Clock())
+    assert timed['cut'] is True and set(timed) - set(plain) == {'cut'}
 
 
 def test_validate_without_codecite_index_says_so(clone, tmp_path):

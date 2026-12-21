@@ -39,9 +39,17 @@ class Session:
                 self.proc = subprocess.Popen(argv_for_port(self.port), cwd=cwd, env=env,
                                              stdin=subprocess.DEVNULL, stdout=self.stderr,
                                              stderr=self.stderr)
+                began = time.monotonic()
                 try:
                     self.wait_ready(start_timeout)
-                    self.check_api()
+                    # The probe is part of starting: it waits for what is left of the
+                    # start allowance, never the (longer) call timeout.
+                    left = start_timeout - (time.monotonic() - began)
+                    self.set_timeout(max(0.05, min(self.timeout, left)))
+                    try:
+                        self.check_api()
+                    finally:
+                        self.set_timeout(self.timeout)
                     return
                 except McpError:
                     if self.proc.poll() is None or attempt == self.ATTEMPTS:

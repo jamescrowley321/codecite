@@ -245,7 +245,7 @@ def test_run_end_to_end_on_a_fake_clock_stays_inside_its_limit(monkeypatch, tmp_
     monkeypatch.setattr(bench, 'repo_questions', lambda data, repo, table, load: [question])
     monkeypatch.setattr(bench.labels, 'read', lambda: {})
 
-    def make_tree(clone, run, repo, commit):
+    def make_tree(clone, run, repo, commit, left=None):
         bench.tree_dir(run, repo).mkdir(parents=True, exist_ok=True)
         return bench.tree_dir(run, repo)
 

@@ -65,12 +65,20 @@ everything `run` does counts, from the quiet check through index rebuilds and
   a round cut short loses calls from every tool, not from the last ones in a
   list. For more calls, raise `--time-limit` or run fewer repositories or
   states (`--repo`, `--state`).
-- **What is not bounded call by call.** `validate`'s `git grep` checks and a
-  work tree that has to be cloned have no timeout of their own. Their time
-  counts, so the steps after them get less, and a repository reached with no
-  time left is not measured: the run says so, exits 1, and keeps that
-  repository's earlier results. The probe of codecite's index waits no
-  longer than the limit has left.
+- **Everything outside the steps is cut off too.** Each of `validate`'s
+  `git grep` and `codecite def` checks, the clone and checkout of a work
+  tree that is missing, the probe of codecite's index and the listing of a
+  broad term's answer files gets the time the limit has left as its timeout.
+  When one runs out, the run stops there with an error naming the step, and
+  measures nothing more; a work tree cut off part-way is removed. If they
+  only run long, the steps after them get less, and a repository reached
+  with no time left is not measured: the run says so, exits 1, and keeps
+  that repository's earlier results.
+- **What has no timeout of its own:** the harness's own work between
+  processes (writing results and the summary, which the 15 s tail is for),
+  each tool's version line (30 s at most apiece, usually milliseconds) and
+  the `git status` after a rebuild. So `run` can end after the limit only by
+  those, not by a search, a build, a check or a clone.
 
 `measure` on its own takes the same `--time-limit` and shares it the same
 way.
@@ -103,7 +111,11 @@ repository: `index reused`, `rebuilding its index: <why>`, or
   the time left when the check starts, and a build is killed at what remains
   of that (or at `--index-timeout`). A tool whose index can't be built in
   that time is skipped and named in the metadata; for codecite the run
-  stops, since nothing can be measured without it. Every repository's
+  stops, since nothing can be measured without it. What a failed or killed
+  build leaves on disk is removed, with its recorded version, so the next
+  run finds no index and builds again instead of reusing half of one; an
+  index whose last rebuild is on record as failed is never reused. Every
+  repository's
   codecite index is checked first, and while any needs rebuilding the other
   tools' builds may use only half of the rebuild time: a slow build of an
   optional tool gets that tool skipped and cannot leave codecite without
@@ -213,7 +225,7 @@ repository: `index reused`, `rebuilding its index: <why>`, or
   server has), and POSTs to `zoekt-webserver -html=false -rpc`'s `/api/search`
   over one kept-alive HTTP connection, with the CLI's options (none: no
   result cap), once its `/readyz` says the shards are loaded and one probe
-  search has come back as 200 JSON. `-rpc` is what turns that API on:
+  search has come back as 200 JSON, inside the server's start allowance. `-rpc` is what turns that API on:
   without it every call is a 404, as in the 2026-12-20 run, and the probe
   now stops such a server at its start, named once under `skipped`. Each server's peak RSS
   (`VmHWM`) is recorded in `results/metadata.json`. CodeGraph's server runs

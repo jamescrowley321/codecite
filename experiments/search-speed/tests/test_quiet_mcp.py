@@ -2,6 +2,7 @@
 
 import sys
 import textwrap
+import time
 
 import pytest
 
@@ -176,6 +177,29 @@ def test_one_zoekt_call_can_wait_less_and_the_sessions_timeout_comes_back(tmp_pa
         assert session.conn.sock.gettimeout() == 30
         # And a call that answers inside its own timeout leaves it restored too.
         assert session.call_tool('search', {}, timeout=5)[0] == {'Result': {'Files': []}}
+        assert session.conn.timeout == 30 and session.conn.sock.gettimeout() == 30
+    finally:
+        session.close()
+
+
+def test_the_start_probe_waits_only_for_what_is_left_of_the_start(tmp_path):
+    # Ready at once, but a search with no `sleep` of its own hangs for 5 s: the probe.
+    hangs = SLOW_HTTP.replace("body.get('sleep', 0)", "body.get('sleep', 5)")
+    began = time.monotonic()
+    with pytest.raises(mcp.McpError, match='request failed'):
+        webserver.Session(lambda port: [sys.executable, '-c', hangs, str(port)], cwd=tmp_path,
+                          env=None, stderr=tmp_path / 'server.log', timeout=30,
+                          start_timeout=1.0)
+    # Given up within the 1 s start allowance (and a little teardown), not the 30 s a call
+    # may take.
+    assert time.monotonic() - began < 3
+
+
+def test_the_start_probe_leaves_the_sessions_timeout_in_place(tmp_path):
+    session = webserver.Session(lambda port: [sys.executable, '-c', SLOW_HTTP, str(port)],
+                                cwd=tmp_path, env=None, stderr=tmp_path / 'server.log',
+                                timeout=30, start_timeout=5)
+    try:
         assert session.conn.timeout == 30 and session.conn.sock.gettimeout() == 30
     finally:
         session.close()

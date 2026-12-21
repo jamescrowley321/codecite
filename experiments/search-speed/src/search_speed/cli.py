@@ -111,9 +111,10 @@ def do_prepare(run_dir, binary, out, repos, index, tool_names=(), index_timeout=
                   index_memory=index_memory and index_memory << 30)
 
 
-def do_validate(run_dir, binary, out, repos):
+def do_validate(run_dir, binary, out, repos, limit=None):
     bench.check_binary(binary)
-    failures = bench.validate(run_dir, bench.load_questions(), repos, binary, out=out)
+    failures = bench.validate(run_dir, bench.load_questions(), repos, binary, out=out,
+                              limit=limit)
     for failure in failures:
         bench.eprint(failure)
     if failures:
@@ -374,7 +375,7 @@ def run(run_dir, binary, out, repos, tool_names, index, index_timeout, index_mem
         quiet = do_quiet(limit, quiet_load, quiet_seconds, quiet_timeout, allow_busy)
         skips = do_indexes(run_dir, binary, out, repos, limit, tool_names, index_timeout,
                            index_memory)
-        do_validate(run_dir, binary, out, repos)
+        do_validate(run_dir, binary, out, repos, limit)
         unmeasured = do_measure(run_dir, binary, out, repos, limit, tool_names=tool_names,
                                 quiet=quiet, index_skips=skips, **kwargs)
         bench.log(f'wrote {results.write_summary(out)}')

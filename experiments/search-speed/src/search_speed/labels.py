@@ -81,25 +81,33 @@ def defines(path, line, symbol):
     return any(re.search(p.replace('{s}', escaped), line) for p in DEFINITIONS[lang])
 
 
-def at_pin(repo_dir, commit):
+def seconds(left):
+    """A git call's timeout: what `left()` says remains of a caller's time limit (it raises
+    once none does), or None with no limit. A call still running then raises
+    subprocess.TimeoutExpired."""
+    return left() if left else None
+
+
+def at_pin(repo_dir, commit, left=None):
     """Whether `repo_dir` is a work tree checked out at `commit` with no tracked file changed:
     then `git grep` reads the files, much faster on Linux than unpacking every object."""
     head = subprocess.run(['git', '-C', str(repo_dir), 'rev-parse', 'HEAD'], capture_output=True,
-                          text=True).stdout.strip()
+                          text=True, timeout=seconds(left)).stdout.strip()
     if head != commit:
         return False
     status = subprocess.run(['git', '-C', str(repo_dir), 'status', '--porcelain', '-uno'],
-                            capture_output=True, text=True)
+                            capture_output=True, text=True, timeout=seconds(left))
     return status.returncode == 0 and not status.stdout.strip()
 
 
-def grep_at(repo_dir, commit, *args, worktree=False):
+def grep_at(repo_dir, commit, *args, worktree=False, left=None):
     """`git grep` at the pinned commit, one thread so a labelling pass stays small: over the
     work tree when `worktree` (one checked out at the pin), else over the commit's objects.
     Returns its output lines with any `<commit>:` prefix taken off."""
     rev = [] if worktree else [commit]
     cmd = ['git', '-C', str(repo_dir), 'grep', '--threads', '1', '-I', *args, *rev, '--']
-    result = subprocess.run(cmd, capture_output=True, text=True, errors='replace')
+    result = subprocess.run(cmd, capture_output=True, text=True, errors='replace',
+                            timeout=seconds(left))
     if result.returncode not in (0, 1):
         raise LabelError(f'git grep failed in {repo_dir}: {result.stderr.strip()}')
     prefix = f'{commit}:'
@@ -107,10 +115,11 @@ def grep_at(repo_dir, commit, *args, worktree=False):
             for line in result.stdout.splitlines()]
 
 
-def definition_files(repo_dir, commit, symbol, worktree=False):
+def definition_files(repo_dir, commit, symbol, worktree=False, left=None):
     """The files whose lines define `symbol`, sorted."""
     found = set()
-    for row in grep_at(repo_dir, commit, '-n', '-w', '-F', '-e', symbol, worktree=worktree):
+    for row in grep_at(repo_dir, commit, '-n', '-w', '-F', '-e', symbol, worktree=worktree,
+                       left=left):
         path, _, rest = row.partition(':')
         _number, _, text = rest.partition(':')
         if defines(path, text, symbol):
@@ -118,8 +127,9 @@ def definition_files(repo_dir, commit, symbol, worktree=False):
     return sorted(found)
 
 
-def mention_files(repo_dir, commit, token, worktree=False):
-    return sorted(grep_at(repo_dir, commit, '-l', '-w', '-F', '-e', token, worktree=worktree))
+def mention_files(repo_dir, commit, token, worktree=False, left=None):
+    return sorted(grep_at(repo_dir, commit, '-l', '-w', '-F', '-e', token, worktree=worktree,
+                          left=left))
 
 
 def frozen_answers(path=FTS_QUERIES):
@@ -129,19 +139,19 @@ def frozen_answers(path=FTS_QUERIES):
             for corpus in data['corpora'].values() for q in corpus}
 
 
-def derive(repo_dir, commit, question, frozen=None, worktree=False):
+def derive(repo_dir, commit, question, frozen=None, worktree=False, left=None):
     """One question's label: its rule, its answer files (or their count) and where they came
     from."""
     cls, text = question['class'], question['text']
     if cls in ('exact-symbol', 'ambiguous-symbol'):
-        files = definition_files(repo_dir, commit, text, worktree)
+        files = definition_files(repo_dir, commit, text, worktree, left)
         source = 'definition pattern'
         extra = [p for p in (frozen or {}).get(question['id'], []) if p not in files]
         if (frozen or {}).get(question['id']):
             source += ' and fts-tuning'
         return dict(rule='definition', answers=sorted(files + extra), source=source)
     if cls in ('rare-term', 'broad-term'):
-        files = mention_files(repo_dir, commit, text, worktree)
+        files = mention_files(repo_dir, commit, text, worktree, left)
         label = dict(rule='mentions', files=len(files), source='git grep -l -w -F')
         if len(files) <= LIST_AT_MOST:
             label['answers'] = files
@@ -167,17 +177,19 @@ def check(question, label):
     return None
 
 
-def derive_all(data, repos, repo_dirs, frozen=None):
+def derive_all(data, repos, repo_dirs, frozen=None, left=None):
     """{id: label} for every one-token question of `repos`; `repo_dirs` maps a repository to a
-    git directory holding its pinned commit."""
+    git directory holding its pinned commit. `left` holds every git call to a caller's time
+    limit (`seconds`)."""
     frozen = frozen_answers() if frozen is None else frozen
     out = {}
     for repo in repos:
         entry = data['repos'][repo]
-        worktree = at_pin(repo_dirs[repo], entry['commit'])
+        worktree = at_pin(repo_dirs[repo], entry['commit'], left)
         for q in entry['questions']:
             out[q['id']] = dict(repo=repo, text=q['text'], **{'class': q['class']},
-                                **derive(repo_dirs[repo], entry['commit'], q, frozen, worktree))
+                                **derive(repo_dirs[repo], entry['commit'], q, frozen, worktree,
+                                         left))
     return out
 
 

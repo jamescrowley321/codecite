@@ -113,29 +113,56 @@ def provenance(repos, meta):
             '`experiments/search-speed/results/summary.md`.')
 
 
+def by_method(repos, entries):
+    """(time-limited, earlier): the repositories whose metadata records steps, measured by a
+    run held to a time limit, and those from before, measured in fixed rounds after a quiet
+    wait each. A rerun of a few repositories leaves both kinds in one results directory."""
+    limited = [r for r in repos if (entries.get(r) or {}).get('steps')]
+    return limited, [r for r in repos if r not in limited]
+
+
+def names(repos):
+    return ', '.join(name(r) for r in repos)
+
+
 def quiet_text(repos, entries):
     """How the machine was checked: one quiet-machine check per run once runs are held to a
-    time limit, a wait before each repository in the results from before."""
-    if any((entries.get(r) or {}).get('steps') for r in repos):
+    time limit, a wait before each repository in the results from before. With both kinds of
+    result, each is named with its repositories."""
+    limited, earlier = by_method(repos, entries)
+    if not limited:
+        return QUIET_EACH
+    if not earlier:
         return 'after one quiet-machine check per run'
-    return QUIET_EACH
+    return (f'{names(limited)} after one quiet-machine check per run and {names(earlier)} '
+            'each after a quiet wait')
 
 
 def rounds_text(repos, entries):
     """What a number rests on. A run held to a time limit shares its time among its
     (repository, state) steps, so a step may stop before its cap on rounds: the sentence then
     gives the limit and the fewest and most timed rounds a step completed, and claims no fixed
-    count. Results from before the limit keep their sentence."""
-    steps = [step for r in repos for step in ((entries.get(r) or {}).get('steps') or {}).values()]
+    count. Results from before the limit keep their sentence. With both kinds, the limit's
+    sentence covers only the repositories it names, and the others are named as measured in
+    fixed rounds."""
+    limited, earlier = by_method(repos, entries)
+    steps = [step for r in limited for step in entries[r]['steps'].values()]
     if not steps:
         return ROUNDS_FIXED
-    limits = sorted({entries[r]['time_limit'] for r in repos
-                     if (entries.get(r) or {}).get('time_limit')})
+    limits = sorted({entries[r]['time_limit'] for r in limited if entries[r].get('time_limit')})
     done = [step.get('completed', 0) for step in steps]
     short = sum(1 for step in steps if step.get('stopped'))
     held = (f"The run was held to {' and '.join(f'{n:g}' for n in limits)} s, shared among its "
             'repository-and-state steps, so a step stops when its share is spent: '
             if limits else 'Rounds are a cap: ')
+    if earlier:
+        return (f'For {names(limited)}: {held[0].lower()}{held[1:]}{short} of {len(steps)} '
+                f'steps stopped before their cap, and a step completed {min(done)} to '
+                f'{max(done)} timed rounds, so each number is the p50 of the timed calls its '
+                'step made, counted in the `calls` column of `summary.md`. For '
+                f'{names(earlier)}, measured before runs had a time limit, each number is the '
+                'p50 of a fixed number of timed rounds. In every case '
+                )
     return (f'{held}{short} of {len(steps)} steps stopped before their cap, and a step '
             f'completed {min(done)} to {max(done)} timed rounds. Each number is the p50 of the '
             'timed calls its step made, counted in the `calls` column of `summary.md`; ')

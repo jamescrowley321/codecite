@@ -233,3 +233,22 @@ def test_a_time_limited_run_claims_no_fixed_number_of_rounds():
             'step stops when its share is spent: 2 of 3 steps stopped before their cap, and a '
             'step completed 0 to 5 timed rounds. Each number is the p50 of the timed calls its '
             'step made, counted in the `calls` column of `summary.md`; cold evicts') in text
+
+
+def test_mixed_results_name_which_repositories_follow_which_method():
+    # Linux remeasured under the time limit on top of older results for codecite.
+    data = meta('linux', 'codecite')
+    data['repos']['linux'].update(time_limit=1800, steps={
+        'warm': dict(rounds=5, completed=2, timed_calls=40,
+                     stopped='stopped in round 3 of 5: its 70 s share of the time limit was '
+                             'spent'),
+        'cold': dict(rounds=1, completed=1, timed_calls=20)})
+    text = docs.section(fixture_calls(), data)
+    assert ('Linux after one quiet-machine check per run and codecite each after a quiet '
+            'wait, against') in text
+    assert ('For Linux: the run was held to 1800 s, shared among its repository-and-state '
+            'steps, so a step stops when its share is spent: 1 of 2 steps stopped before their '
+            'cap, and a step completed 1 to 2 timed rounds, so each number is the p50 of the '
+            'timed calls its step made, counted in the `calls` column of `summary.md`. For '
+            'codecite, measured before runs had a time limit, each number is the p50 of a '
+            'fixed number of timed rounds. In every case cold evicts') in text

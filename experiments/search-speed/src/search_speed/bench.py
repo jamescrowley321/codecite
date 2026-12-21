@@ -88,6 +88,26 @@ class Limit:
         return max(0.0, self.left() - TAIL_SECONDS)
 
 
+def time_left(limit, step):
+    """A left() for one step of a run held to `limit`: the seconds remaining, to pass a
+    process as its timeout, raising once none remain so the run stops there, named. None
+    with no limit."""
+    if limit is None:
+        return None
+
+    def left():
+        seconds = limit.left()
+        if seconds <= 0:
+            raise spent(limit, step)
+        return seconds
+    return left
+
+
+def spent(limit, step):
+    return BenchError(f'the {limit.seconds} s time limit was spent during {step}; nothing '
+                      'more was measured')
+
+
 def tool_share(seconds, tool_count, budget=None):
     """The seconds one non-strict tool's calls may take in a step before it stops there:
     TOOL_SHARE equal splits of the step's `seconds` among its `tool_count` tools, never above
@@ -313,9 +333,9 @@ def codecite_env(run):
     return dict(os.environ, XDG_DATA_HOME=str(data_dir(run)))
 
 
-def git(*args, cwd):
+def git(*args, cwd, timeout=None):
     return subprocess.run(['git', *args], cwd=cwd, check=True, capture_output=True,
-                          text=True).stdout.strip()
+                          text=True, timeout=timeout).stdout.strip()
 
 
 def clone_for(repo, entry, roots=CLONE_ROOTS):
@@ -327,10 +347,12 @@ def clone_for(repo, entry, roots=CLONE_ROOTS):
 WRITES = sorted({w for a in adapters.ADAPTERS.values() for w in a.writes})
 
 
-def make_tree(clone, run, repo, commit):
+def make_tree(clone, run, repo, commit, left=None):
     """A private work tree detached at `commit`, shared with `clone`'s objects, so the tools'
     in-tree indexes and the cold runs' evictions never touch a primary checkout. Reused if
-    present."""
+    present. `left` (`time_left`) holds the clone and the checkout of a missing tree to a
+    run's time limit: one cut off there is removed, so no half-made tree is left, and the
+    run stops."""
     tree = tree_dir(run, repo)
     if tree.exists():
         head = subprocess.run(['git', 'rev-parse', '--verify', '-q', 'HEAD'], cwd=tree,
@@ -348,8 +370,16 @@ def make_tree(clone, run, repo, commit):
     if probe.returncode != 0:
         raise BenchError(f'{clone} lacks commit {commit}; fetch it first')
     tree.parent.mkdir(parents=True, exist_ok=True)
-    git('clone', '-q', '--shared', '--no-checkout', str(clone), str(tree), cwd=tree.parent)
-    git('checkout', '-q', '--detach', commit, cwd=tree)
+    try:
+        git('clone', '-q', '--shared', '--no-checkout', str(clone), str(tree), cwd=tree.parent,
+            timeout=left() if left else None)
+        git('checkout', '-q', '--detach', commit, cwd=tree, timeout=left() if left else None)
+    except (subprocess.TimeoutExpired, BenchError) as error:
+        shutil.rmtree(tree, ignore_errors=True)
+        if isinstance(error, BenchError):
+            raise
+        raise BenchError(f'{repo}: the time limit was spent making its work tree, which was '
+                         'removed; run prepare first') from error
     side_run.exclude(tree, WRITES)
     return tree
 
@@ -382,8 +412,9 @@ def prepare(run, data, repos, out=RESULTS, programs=None, index=True, roots=CLON
         for tool, why in status.items():
             if why and tool in adapters.STRICT:
                 raise BenchError(f'{repo}: {tool}: {why}')
-        record_index_versions(run, repo, {t: tool_version(t, current) for t in names
-                                          if not status.get(t) and has_index(t, ctx)})
+        built = [t for t in names if not status.get(t) and has_index(t, ctx)]
+        record_index_versions(run, repo, {t: tool_version(t, current) for t in built})
+        clear_rebuild_failures(run, repo, built)
         if git('status', '--porcelain', cwd=tree):
             raise BenchError(f'{tree} is dirty after indexing')
 
@@ -409,6 +440,29 @@ def record_index_versions(run, repo, found):
     data.setdefault(repo, {}).update(found)
     path = index_versions_path(run)
     path.write_text(json.dumps(data, indent=1, sort_keys=True) + '\n')
+
+
+def forget_index_version(run, repo, tool):
+    """Drop a tool's recorded version: its index is gone."""
+    data = read_index_versions(run)
+    if tool in data.get(repo, {}):
+        del data[repo][tool]
+        index_versions_path(run).write_text(json.dumps(data, indent=1, sort_keys=True) + '\n')
+
+
+def clear_rebuild_failures(run, repo, built):
+    """Drop, from the run directory's index.json, the failures of tools `prepare` has now
+    built: they no longer describe what is on disk."""
+    path = Path(run) / 'index.json'
+    if not path.exists():
+        return
+    data = json.loads(path.read_text())
+    entry = data.get(repo, {})
+    stale = [t for t in built if (entry.get(t) or {}).get('error')]
+    if stale:
+        for tool in stale:
+            del entry[tool]
+        path.write_text(json.dumps(data, indent=1, sort_keys=True) + '\n')
 
 
 def known_version(version):
@@ -534,7 +588,8 @@ def ensure_indexes(run, data, repos, programs, out=RESULTS, tool_names=None, lim
     trees, fits = {}, {}
     for repo in repos:
         entry = data['repos'][repo]
-        trees[repo] = make_tree(clone_for(repo, entry, roots), run, repo, entry['commit'])
+        trees[repo] = make_tree(clone_for(repo, entry, roots), run, repo, entry['commit'],
+                                time_left(limit, f"making {repo}'s work tree"))
         probe_timeout = min(PROBE_TIMEOUT, limit.left()) if limit else PROBE_TIMEOUT
         if limit and probe_timeout <= 0:
             raise BenchError(f'{repo}: the {limit.seconds} s time limit was spent before its '
@@ -549,6 +604,8 @@ def ensure_indexes(run, data, repos, programs, out=RESULTS, tool_names=None, lim
         ctx = context(run, repo, programs)
         recorded = read_index_versions(run).get(repo, {})
         failed = index_failures(out, repo)
+        # What an earlier run's own rebuild failed on (the run directory's index.json).
+        cut_short = index_failures(run, repo)
         # codecite's always: validate reads it, whichever tools are timed.
         names = [t for t in dict.fromkeys([*index_names(tool_names, run, repo),
                                            'codecite-search'])
@@ -565,6 +622,10 @@ def ensure_indexes(run, data, repos, programs, out=RESULTS, tool_names=None, lim
                 continue
             else:
                 why = index_fit(tool, ctx, recorded.get(tool), version)
+                if why is None and tool in cut_short:
+                    # Its last rebuild here failed and something is on disk all the same:
+                    # not an index to trust.
+                    why = f'its last rebuild failed ({cut_short[tool]})'
             if why is None:
                 log(f'{repo}: {tool}: index reused')
                 if not strict and tool not in recorded:
@@ -594,6 +655,10 @@ def ensure_indexes(run, data, repos, programs, out=RESULTS, tool_names=None, lim
             status = side_run.index_repo(ctx, [tool], Path(run), **given)
             rebuilt = True
             if status.get(tool):
+                # What a failed or killed build left is not an index: take it away, and its
+                # version with it, so the next run finds none and builds again (or skips).
+                side_run.remove_index(ctx, adapters.ADAPTERS[tool])
+                forget_index_version(run, repo, tool)
                 if strict:
                     raise BenchError(f'{repo}: {tool}: {status[tool]}')
                 skip[tool] = f'{why}, and rebuilding it failed: {status[tool]}'
@@ -633,20 +698,20 @@ def index_failures(out, repo):
     return failed
 
 
-def grep_counts(tree, text, git_path='git'):
+def grep_counts(tree, text, git_path='git', timeout=None):
     """Matching lines and files for `git grep -w -F` in the work tree."""
     result = subprocess.run([git_path, 'grep', '-c', '-w', '-F', '--', text], cwd=tree,
-                            capture_output=True, text=True)
+                            capture_output=True, text=True, timeout=timeout)
     if result.returncode not in (0, 1):
         raise BenchError(f'git grep failed in {tree}: {result.stderr.strip()}')
     per_file = [int(line.rsplit(':', 1)[1]) for line in result.stdout.splitlines()]
     return {'lines': sum(per_file), 'files': len(per_file)}
 
 
-def def_counts(run, binary, repo, text):
+def def_counts(run, binary, repo, text, timeout=None):
     """Definitions and the files they sit in, from `codecite def --json`."""
     result = subprocess.run([str(binary), 'def', repo, text, '--json'], env=codecite_env(run),
-                            capture_output=True, text=True)
+                            capture_output=True, text=True, timeout=timeout)
     if result.returncode == 1 and NO_SYMBOL in result.stderr:
         return {'defs': 0, 'def_files': 0}
     if result.returncode != 0:
@@ -656,11 +721,11 @@ def def_counts(run, binary, repo, text):
     return {'defs': len(defs), 'def_files': len(files)}
 
 
-def check_labels(run, data, repos, table, load=side_questions.load):
+def check_labels(run, data, repos, table, load=side_questions.load, left=None):
     """Where the labels and the prepared trees disagree, as lines: labels.json derived again
     from each tree, each label's own rule, and every natural-language answer a file there."""
     failures = []
-    derived = labels.derive_all(data, repos, {r: tree_dir(run, r) for r in repos})
+    derived = labels.derive_all(data, repos, {r: tree_dir(run, r) for r in repos}, left=left)
     failures += labels.differences(table, derived)
     for qid, label in derived.items():
         why = labels.check(label, label)
@@ -674,10 +739,20 @@ def check_labels(run, data, repos, table, load=side_questions.load):
     return failures
 
 
-def validate(run, data, repos, binary, out=RESULTS, table=None, load=side_questions.load):
+def validate(run, data, repos, binary, out=RESULTS, table=None, load=side_questions.load,
+             limit=None):
     """Check every question against its class rule and its label in the prepared trees;
     record the counts in `out`/questions-check.json (these repositories' rows only). Returns
-    the failures."""
+    the failures. With `limit`, every git and codecite call here gets the time the limit has
+    left as its timeout, and the run stops, saying so, when it is spent: nothing is measured
+    on questions that were not checked."""
+    try:
+        return checked(run, data, repos, binary, out, table, load, time_left(limit, 'validate'))
+    except subprocess.TimeoutExpired as error:
+        raise spent(limit, 'validate') from error
+
+
+def checked(run, data, repos, binary, out, table, load, left):
     checks, failures = [], []
     for repo in repos:
         entry = data['repos'][repo]
@@ -690,15 +765,17 @@ def validate(run, data, repos, binary, out=RESULTS, table=None, load=side_questi
             raise BenchError(f'no codecite index for {repo}: validate reads `codecite def`; run '
                              'prepare with --tool codecite-search, or with no --tool')
         for q in entry['questions']:
-            counts = grep_counts(tree, q['text'])
+            counts = grep_counts(tree, q['text'], timeout=left() if left else None)
             if entry['source'] == 'history' and q['class'] in SYMBOL_CLASSES:
-                counts.update(def_counts(run, binary, repo, q['text']))
+                counts.update(def_counts(run, binary, repo, q['text'],
+                                         timeout=left() if left else None))
             error = validate_question(q['class'], counts, frozen=entry['source'] == 'local')
             checks.append(dict(repo=repo, id=q['id'], text=q['text'], error=error,
                                **{'class': q['class']}, **counts))
             if error:
                 failures.append(f"{repo} {q['id']} ({q['class']}, {q['text']}): {error}")
-    failures += check_labels(run, data, repos, labels.read() if table is None else table, load)
+    failures += check_labels(run, data, repos, labels.read() if table is None else table, load,
+                             left)
     results.merge_json_list(Path(out) / 'questions-check.json', repos, checks)
     return failures
 
@@ -830,7 +907,9 @@ def run_call(cmd, cwd, env, evict, memory=None, timeout=None, deadline=None,
         cut = not timeout or left < timeout
         timeout = left if cut else timeout
     got = side_run.measured(side_run.capped(cmd, memory), cwd, env, timeout)
-    return dict(cut=cut, ms=got.ms, cpu_ms=got.cpu_ms, rss_kb=got.rss_kb, bytes=len(got.stdout),
+    # `cut` only for a caller that gave a deadline: every other row keeps its keys.
+    return dict({} if deadline is None else dict(cut=cut), ms=got.ms, cpu_ms=got.cpu_ms,
+                rss_kb=got.rss_kb, bytes=len(got.stdout),
                 lines=got.stdout.count(b'\n'), exit=got.returncode, timed_out=got.timed_out,
                 stderr=got.stderr.decode(errors='replace').strip(),
                 stdout=got.stdout.decode(errors='replace'))
@@ -876,13 +955,14 @@ def peak_rss_kb(pid):
     return None
 
 
-def resolve_answers(questions, tree):
+def resolve_answers(questions, tree, left=None):
     """{question id: answer files}. A broad term's files (thousands on Linux) are listed now,
-    from the tree, and must number what labels.json counted."""
+    from the tree, and must number what labels.json counted. `left` (`time_left`) holds each
+    listing to a run's time limit."""
     out = {}
     for q in questions:
         if q['rule'] == 'mentions' and q.get('answers') is None:
-            files = labels.mention_files(tree, None, q['text'], worktree=True)
+            files = labels.mention_files(tree, None, q['text'], worktree=True, left=left)
             if len(files) != q['answer_files']:
                 raise BenchError(f"{q['id']}: {len(files)} files hold {q['text']!r}, labels.json "
                                  f"counts {q['answer_files']}; run validate")
@@ -1228,7 +1308,14 @@ def measure(run, data, repos, programs, rounds, states, out=RESULTS, quiet=None,
                                             and t in tools.ADAPTERS]))
         live = [t for t in names if t not in skipped]
         questions = repo_questions(data, repo, table, load)
-        answers = resolve_answers(questions, tree)
+        if limit:
+            listing = f"listing {repo}'s answers"
+            try:
+                answers = resolve_answers(questions, tree, time_left(limit, listing))
+            except subprocess.TimeoutExpired as error:
+                raise spent(limit, listing) from error
+        else:
+            answers = resolve_answers(questions, tree)
         seen = versions(programs) if seen is None else seen
         load_before = os.getloadavg()
         rows, servers, steps = [], {}, {}
