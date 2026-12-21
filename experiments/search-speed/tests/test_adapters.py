@@ -152,3 +152,46 @@ def test_zoekt_session_retries_a_port_taken_before_it_binds(tmp_path, monkeypatc
     finally:
         session.close()
         taken.close()
+
+
+# zoekt-webserver started without -rpc: ready, but its JSON API is a 404.
+NO_API = FAKE_ZOEKT.replace('''        args = json.loads(''', '''\
+        data = b'404 page not found'
+        self.send_response(404)
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        return self.wfile.write(data)
+        args = json.loads(''')
+
+
+def test_a_server_without_its_json_api_fails_at_start_not_on_every_call(tmp_path):
+    script = tmp_path / 'no_api.py'
+    script.write_text(NO_API)
+    assert '404 page not found' in NO_API
+    started = []
+    real = webserver.subprocess.Popen
+
+    def popen(*args, **kwargs):
+        started.append(real(*args, **kwargs))
+        return started[-1]
+
+    webserver.subprocess.Popen = popen
+    try:
+        with pytest.raises(mcp.McpError, match=r'/api/search answered 404: 404 page not found; '
+                                               r'its JSON API is off \(it needs -rpc\)'):
+            webserver.Session(lambda port: [sys.executable, str(script), str(port)],
+                              cwd=tmp_path, env=None, stderr=tmp_path / 'log')
+    finally:
+        webserver.subprocess.Popen = real
+    # One start, not three: the server is up, so another port would not help. It is stopped.
+    assert len(started) == 1 and started[0].poll() is not None
+
+
+def test_a_reply_that_is_not_the_json_api_fails_at_start_too(tmp_path):
+    # With neither -rpc nor -html=false the path answers 200 with a page, not JSON.
+    script = tmp_path / 'page_server.py'
+    script.write_text(FAKE_ZOEKT.replace("self.reply(200, {'Result': {'Files': [{'FileName': "
+                                         "args['Q'] + '.go'}]}})", "self.reply(200, 'a page')"))
+    with pytest.raises(mcp.McpError, match='answered 200: reply is not a JSON object'):
+        webserver.Session(lambda port: [sys.executable, str(script), str(port)],
+                          cwd=tmp_path, env=None, stderr=tmp_path / 'log')

@@ -157,8 +157,10 @@ def server_argv(server, ctx, port=None):
     if server == 'codegraph':
         return [ctx.program('codegraph'), 'serve', '--mcp', '-p', str(ctx.tree), '--no-watch']
     if server == 'zoekt':
+        # -rpc turns on the JSON API (/api/search): with -html=false alone that path is a
+        # 404, and with neither flag it answers 200 with an HTML page.
         return [ctx.program('zoekt-webserver'), '-index', str(tools.Zoekt.index_dir(ctx)),
-                '-listen', f'127.0.0.1:{port}', '-html=false']
+                '-listen', f'127.0.0.1:{port}', '-html=false', '-rpc']
     raise KeyError(server)
 
 

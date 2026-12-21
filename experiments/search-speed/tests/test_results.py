@@ -267,3 +267,45 @@ def test_headline_table_with_failed_hot_calls():
     mixed = results.headline_table([failed, call('codegraph-explore', 'exact-symbol', 'hot',
                                                  3.0, bytes_=40)])
     assert '| 40 |' in mixed[2]
+
+
+def test_metadata_keeps_the_steps_of_states_not_measured_now(tmp_path):
+    path = tmp_path / 'metadata.json'
+    warm = dict(rounds=5, completed=5, timed_calls=60, seconds=20.0, share_seconds=70.0)
+    cold = dict(rounds=3, completed=1, timed_calls=17, seconds=70.0, share_seconds=70.0,
+                stopped='stopped in round 2 of 3: its 70 s share of the time limit was spent')
+    results.merge_metadata(path, 'fx', dict(rounds={'warm': 5, 'cold': 3}, time_limit=1800,
+                                            steps={'warm': warm, 'cold': cold}),
+                           ['warm', 'cold'])
+    again = dict(cold, completed=3, timed_calls=36)
+    results.merge_metadata(path, 'fx', dict(rounds={'cold': 3}, steps={'cold': again}), ['cold'])
+    assert json.loads(path.read_text())['repos']['fx']['steps'] == {'warm': warm, 'cold': again}
+
+
+def test_summary_says_how_far_each_step_got_and_what_each_number_rests_on(tmp_path):
+    rows = [call('rg-n', 'miss', 'warm', 1.0, rnd=r) for r in (0, 1, 2)]
+    rows += [call('rg-n', 'miss', 'cold', 9.0)]
+    results.write_jsonl(tmp_path / 'calls-fx.jsonl', rows)
+    results.merge_metadata(tmp_path / 'metadata.json', 'fx', dict(
+        rounds={'warm': 5, 'cold': 3}, time_limit=1800, steps={
+            'warm': dict(rounds=5, completed=2, timed_calls=2, seconds=70.0, share_seconds=70.0,
+                         stopped='stopped in round 3 of 5: its 70 s share of the time limit '
+                                 'was spent'),
+            'cold': dict(rounds=3, completed=3, timed_calls=1, seconds=12.5,
+                         share_seconds=80.0, tools=['rg-n'])}), ['warm', 'cold'])
+    text = results.write_summary(tmp_path).read_text()
+    # The table counts the timed calls behind each number: two warm (round 0 is untimed).
+    assert '| rg-n | warm | 2 | 1.0 |' in text and '| rg-n | cold | 1 | 9.0 |' in text
+    assert ('Timed rounds, completed of the most allowed (the run had a 1800 s time limit, '
+            'shared among its steps):\n\n'
+            '- warm: 2 of 5, 2 timed calls in 70 of 70 s; stopped in round 3 of 5: its 70 s '
+            'share of the time limit was spent\n'
+            '- cold: 3 of 3, 1 timed calls in 12.5 of 80 s (rg-n only)\n') in text
+
+
+def test_results_from_before_the_time_limit_still_summarize(tmp_path):
+    results.write_jsonl(tmp_path / 'calls-fx.jsonl', [call('rg-n', 'miss', 'warm', 1.0)])
+    results.merge_metadata(tmp_path / 'metadata.json', 'fx', dict(rounds={'warm': 10}), ['warm'])
+    text = results.write_summary(tmp_path).read_text()
+    assert '| rg-n | warm | 1 | 1.0 |' in text and 'Timed rounds' not in text
+    assert results.read_steps(tmp_path) == {}

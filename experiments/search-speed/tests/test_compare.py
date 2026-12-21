@@ -201,6 +201,24 @@ def test_cold_calls_evict_the_tree_and_that_arms_own_index_and_binary(monkeypatc
         assert other.run / 'data' / 'codecite' / 'codecite.db' not in files
 
 
+def test_a_compare_row_has_exactly_its_keys(monkeypatch, arms):
+    tree, two = arms
+    # The real `run_call`, over a faked process: what compare writes must not pick up keys
+    # the full run's scheduler added for itself.
+    monkeypatch.setattr(bench.side_run, 'measured', lambda cmd, cwd, env, timeout=None:
+                        bench.side_run.Measured(0, b'a.rs:1:fn parse_config\n', b'', 1.0, 1.0,
+                                                1, False))
+    monkeypatch.setattr(compare, 'parse', lambda tool, out, tree: [compare.Hit('a.rs')])
+    emitted = []
+    compare.measure_state('codecite', 'warm', 1, [q('q1')], tree, two, emitted.append,
+                          answers={'q1': {'a.rs'}}, call_timeout=60)
+    assert emitted
+    for row in emitted:
+        assert set(row) == {'repo', 'id', 'class', 'tool', 'state', 'round', 'arm',
+                            'ms', 'cpu_ms', 'rss_kb', 'bytes', 'lines', 'exit', 'right',
+                            'answer_at', 'files', 'error'}
+
+
 def test_a_failed_call_is_recorded_not_raised(monkeypatch, arms):
     tree, two = arms
     monkeypatch.setattr(bench, 'run_call',

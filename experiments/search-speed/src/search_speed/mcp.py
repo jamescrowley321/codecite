@@ -84,8 +84,9 @@ class Session:
             if 'method' in message and 'id' in message:
                 raise McpError(f"server sent a request the benchmark can't answer: {message}")
 
-    def call_tool(self, name, arguments):
-        return self.request('tools/call', dict(name=name, arguments=arguments))
+    def call_tool(self, name, arguments, timeout=None):
+        """`timeout` is this one call's wait for a reply, in place of the session's."""
+        return self.request('tools/call', dict(name=name, arguments=arguments), timeout=timeout)
 
     def close(self):
         try:

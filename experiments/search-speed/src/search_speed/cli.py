@@ -2,6 +2,9 @@
 check each call for the labelled answer (#335, #427).
 
     uv run search-speed prepare | label | validate | measure | summarize | run | compare
+
+`run` is the search benchmark: lookups only, inside a time limit, on indexes it reuses.
+`prepare` is the index benchmark: it builds and times every index.
 """
 
 import json
@@ -34,26 +37,37 @@ TOOL = click.option('--tool', 'tool_names', multiple=True, type=click.Choice(ben
                     help='A tool to index and time (repeatable; default every installed one). '
                          "Results keep the other tools' rows.")
 ROUNDS = [
-    click.option('--rounds', default=10, show_default=True, help='Timed warm rounds.'),
-    click.option('--hot-rounds', default=10, show_default=True, help='Timed hot rounds.'),
-    click.option('--cold-rounds', default=5, show_default=True, help='Timed cold rounds.'),
-    click.option('--linux-cold-rounds', default=3, show_default=True,
-                 help="Linux's timed cold rounds (each call evicts ~90k files)."),
+    click.option('--time-limit', type=click.IntRange(min=1), default=1800, show_default=True,
+                 help='Seconds the whole command may take, the quiet check and any index '
+                      'rebuild counted. The time left is shared equally among the '
+                      'repository-and-state steps still to run; a step stops when its share '
+                      'is spent.'),
+    click.option('--rounds', default=5, show_default=True,
+                 help='The most timed warm rounds.'),
+    click.option('--hot-rounds', default=5, show_default=True,
+                 help='The most timed hot rounds.'),
+    click.option('--cold-rounds', default=3, show_default=True,
+                 help='The most timed cold rounds.'),
+    click.option('--linux-cold-rounds', default=1, show_default=True,
+                 help="The most timed cold rounds on Linux (each call evicts ~90k files)."),
     click.option('--state', 'states', multiple=True, type=click.Choice(bench.STATES),
                  help='A state to measure (repeatable; default all).'),
     click.option('--quiet-load', default=3.0, show_default=True,
-                 help='Wait for a 1-minute load under this before each repository.'),
-    click.option('--quiet-seconds', default=180, show_default=True,
-                 help='How long the machine must stay quiet; 0 skips the wait.'),
-    click.option('--quiet-timeout', default=4 * 3600, show_default=True,
-                 help='Give up waiting after this many seconds: the run stops.'),
+                 help='Wait, once, for a 1-minute load under this before anything is timed.'),
+    click.option('--quiet-seconds', default=30, show_default=True,
+                 help='How long the machine must stay quiet; 0 skips the check.'),
+    click.option('--quiet-timeout', default=300, show_default=True,
+                 help='Give up waiting after this many seconds (or when the time limit is '
+                      'spent, if sooner): the run stops.'),
     click.option('--allow-busy', is_flag=True,
                  help='Measure anyway when the wait times out (recorded as not quiet).'),
     click.option('--call-timeout', type=click.IntRange(min=1), default=60, show_default=True,
                  help='Kill a call after this many seconds; that tool stops for the state.'),
     click.option('--budget', type=click.IntRange(min=1), default=600, show_default=True,
-                 help="Seconds a tool's calls may take per repository and state before "
-                      'it stops (codecite, rg and git grep never do).'),
+                 help="The most seconds a tool's calls may take per repository and state "
+                      "before it stops; under the time limit it stops sooner, at twice an "
+                      "equal split of the step's time among its tools (codecite, rg and git "
+                      'grep never stop on either).'),
 ]
 INDEX_TIMEOUT = click.option(
     '--index-timeout', type=click.IntRange(min=1), default=600, show_default=True,
@@ -97,9 +111,10 @@ def do_prepare(run_dir, binary, out, repos, index, tool_names=(), index_timeout=
                   index_memory=index_memory and index_memory << 30)
 
 
-def do_validate(run_dir, binary, out, repos):
+def do_validate(run_dir, binary, out, repos, limit=None):
     bench.check_binary(binary)
-    failures = bench.validate(run_dir, bench.load_questions(), repos, binary, out=out)
+    failures = bench.validate(run_dir, bench.load_questions(), repos, binary, out=out,
+                              limit=limit)
     for failure in failures:
         bench.eprint(failure)
     if failures:
@@ -107,20 +122,46 @@ def do_validate(run_dir, binary, out, repos):
     bench.log(f'every question of {", ".join(repos)} holds its class rule')
 
 
-def do_measure(run_dir, binary, out, repos, rounds, hot_rounds, cold_rounds, linux_cold_rounds,
-               states, quiet_load, quiet_seconds, quiet_timeout, allow_busy, tool_names=(),
-               call_timeout=None, budget=None):
+def do_quiet(limit, quiet_load, quiet_seconds, quiet_timeout, allow_busy):
+    """The run's one quiet-machine check: its record, or None when it is off. It waits no
+    longer than the time limit has left."""
+    wait = bench.quiet_waiter(quiet_load, quiet_seconds, min(quiet_timeout, limit.left()),
+                              allow_busy)
+    return wait() if wait else None
+
+
+def do_indexes(run_dir, binary, out, repos, limit, tool_names=(), index_timeout=None,
+               index_memory=None):
+    """Work trees and indexes for a measuring run: reused where they fit, rebuilt where they
+    don't. Returns {repository: {tool: why its calls are skipped}}."""
+    programs = bench.resolve_tools(binary)
+    return bench.ensure_indexes(run_dir, bench.load_questions(), repos, programs, out=out,
+                                tool_names=list(tool_names) or None, limit=limit,
+                                index_timeout=index_timeout,
+                                index_memory=index_memory and index_memory << 30)
+
+
+def do_measure(run_dir, binary, out, repos, limit, rounds, hot_rounds, cold_rounds,
+               linux_cold_rounds, states, tool_names=(), call_timeout=None, budget=None,
+               quiet=None, index_skips=None):
+    """Measure inside `limit`; returns the repositories it had no time left for."""
     programs = bench.resolve_tools(binary)
     per_repo = {r: bench.rounds_for(r, rounds, hot_rounds, cold_rounds, linux_cold_rounds)
                 for r in repos}
-    wait = bench.quiet_waiter(quiet_load, quiet_seconds, quiet_timeout, allow_busy)
-    bench.measure(run_dir, bench.load_questions(), repos, programs, per_repo,
-                  list(states) or list(bench.STATES), out=out, wait=wait,
-                  tool_names=list(tool_names) or None, call_timeout=call_timeout,
-                  budget=budget)
+    return bench.measure(run_dir, bench.load_questions(), repos, programs, per_repo,
+                         list(states) or list(bench.STATES), out=out, quiet=quiet,
+                         tool_names=list(tool_names) or None, call_timeout=call_timeout,
+                         budget=budget, limit=limit, index_skips=index_skips)
 
 
-@main.command(help="Work trees and every installed tool's index, timed and sized.")
+def unmeasured_error(unmeasured, limit):
+    return bench.BenchError(
+        f"the {limit.seconds} s time limit was spent before {', '.join(unmeasured)}: not "
+        'measured, earlier results kept')
+
+
+@main.command(help="The index benchmark: work trees and every installed tool's index, built "
+              'from scratch, timed and sized. `run` reuses what this builds.')
 @RUN_DIR
 @BINARY
 @OUT
@@ -172,16 +213,23 @@ def validate(run_dir, binary, out, repos):
         fail(error)
 
 
-@main.command(help='Time and score every tool on every question: warm, hot and cold.')
+@main.command(help='Time and score every tool on every question, warm, hot and cold, inside '
+              '--time-limit, on the indexes already in the run directory.')
 @RUN_DIR
 @BINARY
 @OUT
 @REPO
 @TOOL
 @rounds_options
-def measure(run_dir, binary, out, repos, **kwargs):
+def measure(run_dir, binary, out, repos, time_limit, quiet_load, quiet_seconds, quiet_timeout,
+            allow_busy, **kwargs):
+    limit = bench.Limit(time_limit)
     try:
-        do_measure(run_dir, binary, out, list(repos) or list(bench.REPOS), **kwargs)
+        quiet = do_quiet(limit, quiet_load, quiet_seconds, quiet_timeout, allow_busy)
+        unmeasured = do_measure(run_dir, binary, out, list(repos) or list(bench.REPOS), limit,
+                                quiet=quiet, **kwargs)
+        if unmeasured:
+            raise unmeasured_error(unmeasured, limit)
     except FAILURES as error:
         fail(error)
 
@@ -283,21 +331,32 @@ def detach_process(log_path):
     return None
 
 
-@main.command(help='prepare, validate, measure each repository, then summarize.')
+@main.command(help='The search benchmark: time lookups on every repository, then summarize, '
+              'all inside --time-limit. Reuses the run directory\'s indexes and rebuilds one '
+              'only when it is missing or no longer fits its tool; `prepare` is the index '
+              'benchmark.')
 @RUN_DIR
 @BINARY
 @OUT
 @REPO
 @TOOL
-@click.option('--index/--no-index', default=True, show_default=True,
-              help='Index in prepare, or reuse the run directory\'s indexes.')
+@click.option('--index/--no-index', default=False, hidden=True,
+              help='Gone: `run` reuses indexes (what --no-index asked for). To build and time '
+                   'every index, use `prepare`.')
 @INDEX_TIMEOUT
 @INDEX_MEMORY
 @rounds_options
 @click.option('--detach', is_flag=True,
               help='Run in the background, in a new session, logging to RUN_DIR/run.log.')
 def run(run_dir, binary, out, repos, tool_names, index, index_timeout, index_memory, detach,
-        **kwargs):
+        time_limit, quiet_load, quiet_seconds, quiet_timeout, allow_busy, **kwargs):
+    if index:
+        raise click.UsageError('`run` no longer builds every index: it reuses the run '
+                               "directory's and rebuilds only one that is missing or no "
+                               'longer fits. Build and time them all with `uv run search-speed '
+                               'prepare`.')
+    # Everything from here on counts against the limit.
+    limit = bench.Limit(time_limit)
     repos = list(repos) or list(bench.REPOS)
     try:
         bench.own_run_dir(run_dir)
@@ -312,12 +371,17 @@ def run(run_dir, binary, out, repos, tool_names, index, index_timeout, index_mem
             click.echo(f'search-speed run detached: pid {pid}, log {log_path}')
             return
     try:
-        do_prepare(run_dir, binary, out, repos, index, tool_names, index_timeout,
-                   index_memory)
-        do_validate(run_dir, binary, out, repos)
-        do_measure(run_dir, binary, out, repos, tool_names=tool_names, **kwargs)
+        bench.log(f'search-speed run: {time_limit} s time limit')
+        quiet = do_quiet(limit, quiet_load, quiet_seconds, quiet_timeout, allow_busy)
+        skips = do_indexes(run_dir, binary, out, repos, limit, tool_names, index_timeout,
+                           index_memory)
+        do_validate(run_dir, binary, out, repos, limit)
+        unmeasured = do_measure(run_dir, binary, out, repos, limit, tool_names=tool_names,
+                                quiet=quiet, index_skips=skips, **kwargs)
         bench.log(f'wrote {results.write_summary(out)}')
-        bench.log('search-speed run finished')
+        if unmeasured:
+            raise unmeasured_error(unmeasured, limit)
+        bench.log(f'search-speed run finished in {limit.used():.0f} s of its {time_limit} s')
     except FAILURES as error:
         bench.eprint(f'search-speed run failed: {error}')
         raise SystemExit(1) from error
