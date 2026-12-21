@@ -210,9 +210,12 @@ repository: `index reused`, `rebuilding its index: <why>`, or
   rounds of calls: `tools/call` round trips over stdio to `codecite mcp` (`search` with
   `limit` 10, `grep` with `fixed` or `ignore_case`, `definition`) and
   `codegraph serve --mcp --no-watch` (`codegraph_explore`, the only tool its
-  server has), and POSTs to `zoekt-webserver -html=false`'s `/api/search` over
-  one kept-alive HTTP connection, with the CLI's options (none: no result
-  cap), once its `/readyz` says the shards are loaded. Each server's peak RSS
+  server has), and POSTs to `zoekt-webserver -html=false -rpc`'s `/api/search`
+  over one kept-alive HTTP connection, with the CLI's options (none: no
+  result cap), once its `/readyz` says the shards are loaded and one probe
+  search has come back as 200 JSON. `-rpc` is what turns that API on:
+  without it every call is a 404, as in the 2026-12-20 run, and the probe
+  now stops such a server at its start, named once under `skipped`. Each server's peak RSS
   (`VmHWM`) is recorded in `results/metadata.json`. CodeGraph's server runs
   as one process (`CODEGRAPH_NO_DAEMON=1`, not the shared daemon behind a
   proxy) and with its per-session explore dedup off

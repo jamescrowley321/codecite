@@ -10,6 +10,9 @@ from pathlib import Path
 
 from search_speed.mcp import McpError
 
+# A search that matches nothing, to ask whether the JSON API answers at all.
+PROBE_QUERY = 'zzsearchspeedprobezz'
+
 
 def free_port():
     with socket.socket() as sock:
@@ -38,6 +41,7 @@ class Session:
                                              stderr=self.stderr)
                 try:
                     self.wait_ready(start_timeout)
+                    self.check_api()
                     return
                 except McpError:
                     if self.proc.poll() is None or attempt == self.ATTEMPTS:
@@ -66,6 +70,18 @@ class Session:
             if time.monotonic() > deadline:
                 raise McpError(f'zoekt-webserver did not answer within {start_timeout} s')
             time.sleep(0.2)
+
+    def check_api(self):
+        """One probe search, before anything is timed: /readyz answering is not enough, since
+        a zoekt-webserver started without -rpc is ready and has no JSON API (/api/search is a
+        404, or an HTML page). Raising here retires the server at its start, named once,
+        instead of recording a failed call for every question."""
+        reply, _size, _ms = self.post('/api/search', {'Q': PROBE_QUERY, 'Opts': {}})
+        if 'Error' in reply or not isinstance(reply.get('Result'), dict):
+            status = reply.get('status', 200)
+            what = reply.get('Error') or 'a reply with no Result object'
+            raise McpError(f"zoekt-webserver's /api/search answered {status}: "
+                           f'{str(what)[:200]}; its JSON API is off (it needs -rpc)')
 
     def connect(self):
         """A new connection, the previous one closed."""

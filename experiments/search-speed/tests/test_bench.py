@@ -116,7 +116,8 @@ def test_server_argv():
     ctx = tools.Context(tree=Path('/w/fx'), corpus='fx', run=Path('/r'),
                         programs={'zoekt-webserver': '/opt/zw'})
     assert bench.server_argv('zoekt', ctx, 6070) == ['/opt/zw', '-index', '/r/zoekt/fx',
-                                                     '-listen', '127.0.0.1:6070', '-html=false']
+                                                     '-listen', '127.0.0.1:6070', '-html=false',
+                                                     '-rpc']
 
 
 def test_pairs_per_state():
