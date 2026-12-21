@@ -78,7 +78,9 @@ def replace_calls(out, repo, states, rows, tools=None):
 
 
 def merge_metadata(path, repo, entry, states, tools=None):
-    """Set one repository's metadata entry. Rounds of states not measured now are kept. A run
+    """Set one repository's metadata entry. Rounds of states not measured now are kept, and
+    so is what their steps recorded (`steps`: rounds completed, timed calls, where a step
+    stopped). A run
     of a few `tools` keeps the other tools' versions, skip reasons and servers' peak RSS; the
     run-wide fields (when, load, quiet) are this run's. Servers' peak RSS is kept when the
     hot state is not measured now, and so is a "<tool> (<state>)" skip reason of a state not
@@ -90,6 +92,9 @@ def merge_metadata(path, repo, entry, states, tools=None):
     rounds = {s: n for s, n in (old.get('rounds') or {}).items() if s not in set(states)}
     rounds.update(entry.get('rounds', {}))
     entry = dict(entry, rounds=rounds)
+    steps = {s: v for s, v in (old.get('steps') or {}).items() if s not in set(states)}
+    if steps or 'steps' in entry:
+        entry['steps'] = dict(steps, **entry.get('steps', {}))
     if 'hot' not in states and 'server_peak_rss_kb' in old:
         entry['server_peak_rss_kb'] = old['server_peak_rss_kb']  # no server ran now
     other_states = tuple(f' ({s})' for s in STATES if s not in set(states))
@@ -262,27 +267,69 @@ def grep_wins(mine):
 
 def stopped_lines(skipped):
     """One line per tool that was skipped or stopped early, with why: a tool that stopped in
-    the untimed round 0 has no row in the tables above."""
+    an untimed round 0 (warm and hot have one) has no row in the tables above."""
     return [f'- {name}: {why}' for name, why in sorted((skipped or {}).items())]
+
+
+def read_repos(out):
+    path = Path(out) / 'metadata.json'
+    return (json.loads(path.read_text()).get('repos') or {}) if path.exists() else {}
 
 
 def read_skipped(out):
     """{repository: {tool or "<tool> (<state>)": why}} from metadata.json."""
-    path = Path(out) / 'metadata.json'
-    repos = (json.loads(path.read_text()).get('repos') or {}) if path.exists() else {}
-    return {repo: entry.get('skipped') or {} for repo, entry in repos.items()}
+    return {repo: entry.get('skipped') or {} for repo, entry in read_repos(out).items()}
 
 
-def summarize_calls(calls, index=None, skipped=None):
-    """Markdown: per repository, a tool x state table, the tools skipped or stopped early, the
-    share right per class once scored, each tool's index cost, a per-class p50 table for each
-    large repository, then where a grep tool beats codecite."""
+def read_steps(out):
+    """{repository: {'time_limit': seconds or None, 'steps': {state: what its step recorded}}}
+    from metadata.json, for the repositories measured under a time limit or since steps were
+    recorded; older entries have neither and are left out."""
+    return {repo: dict(time_limit=entry.get('time_limit'), steps=entry['steps'])
+            for repo, entry in read_repos(out).items() if entry.get('steps')}
+
+
+def step_lines(record):
+    """What each state's step reached, for a repository whose metadata says: the timed rounds
+    completed against the cap, the timed calls, and where a step stopped. The table's `calls`
+    column is what each number rests on; this says why it may be fewer than the cap."""
+    if not record:
+        return []
+    limit = record.get('time_limit')
+    lines = ['Timed rounds, completed of the most allowed' + (
+        f' (the run had a {limit:g} s time limit, shared among its steps)' if limit else '')
+        + ':', '']
+    for state in STATES:
+        step = record['steps'].get(state)
+        if not step:
+            continue
+        line = (f"- {state}: {step.get('completed', '?')} of {step.get('rounds', '?')}, "
+                f"{step.get('timed_calls', '?')} timed calls")
+        if step.get('share_seconds') is not None and step.get('seconds') is not None:
+            line += f" in {step['seconds']:g} of {step['share_seconds']:g} s"
+        if step.get('tools'):
+            line += f" ({', '.join(step['tools'])} only)"
+        if step.get('stopped'):
+            line += f"; {step['stopped']}"
+        lines.append(line)
+    return lines
+
+
+def summarize_calls(calls, index=None, skipped=None, steps=None):
+    """Markdown: per repository, a tool x state table (its `calls` column is how many timed
+    calls each number rests on), what each state's step reached when the metadata says, the
+    tools skipped or stopped early, the share right per class once scored, each tool's index
+    cost, a per-class p50 table for each large repository, then where a grep tool beats
+    codecite."""
     timed_calls = [c for c in calls if c['round'] > 0]
     repos = sorted({c['repo'] for c in timed_calls}, key=repo_key)
     lines = []
     for repo in repos:
         mine = [c for c in timed_calls if c['repo'] == repo]
         lines += [f'## {repo}', '', *headline_table(mine)]
+        reached = step_lines((steps or {}).get(repo))
+        if reached:
+            lines += ['', *reached]
         stopped = stopped_lines((skipped or {}).get(repo))
         if stopped:
             lines += ['', 'Skipped or stopped early:', '', *stopped]
@@ -307,5 +354,5 @@ SUMMARY_HEADER = ('# search-speed results\n\nGenerated by `uv run search-speed s
 def write_summary(out):
     path = Path(out) / 'summary.md'
     path.write_text(SUMMARY_HEADER + summarize_calls(read_calls(out), read_index(out),
-                                                    read_skipped(out)))
+                                                    read_skipped(out), read_steps(out)))
     return path

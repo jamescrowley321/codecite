@@ -14,6 +14,8 @@ from search_speed import bench
 PROGRAMS = dict(rg='/opt/rg', git='/usr/bin/git', codecite='/opt/codecite',
                 codegraph='/opt/codegraph', zoekt='/opt/zoekt', semble='/opt/semble',
                 codanna='/opt/codanna', probe='/opt/probe')
+# With the program that builds zoekt's index, which index reuse needs.
+FULL = dict(PROGRAMS, **{'zoekt-index': '/opt/zoekt-index'})
 CTX = tools.Context(tree=Path('/w/fx'), corpus='fx', run=Path('/r'), programs=PROGRAMS)
 
 
@@ -339,8 +341,8 @@ def test_run_call_evicts_before_the_call(tmp_path):
 
 
 def test_rounds_for_linux_cold():
-    assert bench.rounds_for('linux', 10, 10, 5, 3) == dict(warm=10, hot=10, cold=3)
-    assert bench.rounds_for('keycloak', 10, 10, 5, 3) == dict(warm=10, hot=10, cold=5)
+    assert bench.rounds_for('linux', 5, 5, 3, 1) == dict(warm=5, hot=5, cold=1)
+    assert bench.rounds_for('keycloak', 5, 5, 3, 1) == dict(warm=5, hot=5, cold=3)
 
 
 # Preparation.
@@ -513,9 +515,11 @@ def test_cold_rounds_evict_the_tree_the_index_and_late_index_files(monkeypatch, 
     monkeypatch.setattr(bench, 'run_call', call)
     ctx = tools.Context(tree=tree, corpus='fx', run=run, programs=PROGRAMS)
     question = dict(q('exact-symbol', 'a'), rule='definition', answers=['lib.rs'])
-    bench.measure_state('fx', 'cold', 1, [(question, 'codegraph-explore'),
-                                          (question, 'codecite-def')], ctx, run, lambda r: None)
+    work = [(question, 'codegraph-explore'), (question, 'codecite-def')]
+    bench.measure_state('fx', 'cold', 2, work, ctx, run, lambda r: None)
     flat = set().union(*evicted)
+    # Two timed rounds and no untimed one: every cold call evicts first, so nothing is warmed.
+    assert len(evicted) == 4
     assert tree / 'lib.rs' in flat and db in flat and Path('/opt/codegraph') in flat
     # A tool's own index is evicted for its calls; another tool's in-tree index is not.
     assert tree / '.codegraph' / 'codegraph.db-wal' in flat
@@ -727,19 +731,531 @@ def test_a_call_that_times_out_stops_its_tool_for_the_state(monkeypatch, tmp_pat
     assert all(timeout == 30 for _, timeout in seen)
 
 
+class Clock:
+    """A monotonic clock a test moves by hand: `calls` advance it, nothing else does."""
+
+    def __init__(self, now=0.0):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+def timed_calls(monkeypatch, clock, cost, seen=None):
+    """Fake `run_call`: a call of the program at cmd[0] takes `cost[cmd[0]]` seconds on
+    `clock`, or its timeout if that is less, and then says it timed out."""
+    def call(cmd, cwd, env, evict, memory=None, timeout=None):
+        took = cost[cmd[0]] if isinstance(cost, dict) else cost
+        timed_out = timeout is not None and took > timeout
+        clock.now += timeout if timed_out else took
+        if seen is not None:
+            seen.append((cmd[0], timeout))
+        return dict(fake_call('[]' if cmd[0] == '/opt/semble' else ''), ms=took * 1000,
+                    timed_out=timed_out)
+    monkeypatch.setattr(bench, 'run_call', call)
+
+
+def tmp_ctx(tmp_path):
+    return tools.Context(tree=tmp_path, corpus='fx', run=tmp_path, programs=PROGRAMS)
+
+
 def test_a_tool_over_its_budget_stops_but_codecite_never_does(monkeypatch, tmp_path):
-    outputs = {'/opt/semble': '[]', '/opt/codecite': ''}
-    monkeypatch.setattr(bench, 'run_call', lambda cmd, cwd, env, evict, memory=None, timeout=None:
-                        dict(fake_call(outputs[cmd[0]]), ms=1500.0))
-    ctx = tools.Context(tree=tmp_path, corpus='fx', run=tmp_path, programs=PROGRAMS)
+    clock = Clock()
+    timed_calls(monkeypatch, clock, 1.5)
     rows, skipped = [], {}
     bench.measure_state('fx', 'warm', 4, [(labelled(), 'semble'),
                                           (labelled(), 'codecite-search')],
-                        ctx, tmp_path, rows.append, skipped=skipped, budget=2)
+                        tmp_ctx(tmp_path), tmp_path, rows.append, skipped=skipped, budget=2,
+                        clock=clock)
     # 1.5 s, then 3 s: over a 2 s budget after round 1.
     assert len([r for r in rows if r['tool'] == 'semble']) == 2
     assert len([r for r in rows if r['tool'] == 'codecite-search']) == 5
     assert skipped == {'semble (warm)': 'stopped at round 1: over its 2 s budget'}
+
+
+# The time limit: a run's seconds, shared among its (repository, state) steps.
+def test_a_limit_counts_down_on_its_clock_and_keeps_a_tail_back():
+    clock = Clock(100.0)
+    limit = bench.Limit(1800, clock)
+    assert limit.left() == 1800 and limit.for_steps() == 1800 - bench.TAIL_SECONDS
+    clock.now += 1790
+    assert limit.used() == 1790 and limit.left() == 10 and limit.for_steps() == 0
+    clock.now += 60
+    assert limit.left() == 0
+
+
+def test_a_tools_share_is_twice_an_equal_split_never_above_the_budget():
+    assert bench.tool_share(60, 12, budget=600) == 10
+    assert bench.tool_share(60, 12) == 10
+    assert bench.tool_share(6000, 4, budget=600) == 600
+    # No time limit: the budget alone, as before.
+    assert bench.tool_share(None, 4, budget=600) == 600
+    assert bench.tool_share(None, 4) is None
+    assert bench.tool_share(60, 0, budget=600) == 600
+
+
+def test_warm_has_an_untimed_round_and_cold_has_none(monkeypatch, tmp_path):
+    monkeypatch.setattr(bench, 'evict_files', lambda paths: 0)
+    monkeypatch.setattr(bench, 'runtime_files', lambda exe: [])
+    timed_calls(monkeypatch, Clock(), 0.0)
+    for state, rounds in (('warm', [0, 1, 2]), ('cold', [1, 2])):
+        rows, step = [], {}
+        bench.measure_state('fx', state, 2, [(labelled(), 'rg-l')], tmp_ctx(tmp_path), tmp_path,
+                            rows.append, step=step)
+        assert [r['round'] for r in rows] == rounds
+        assert step == dict(rounds=2, completed=2, timed_calls=2, seconds=0.0)
+
+
+def test_a_step_ends_when_its_share_is_spent_wherever_in_a_round(monkeypatch, tmp_path):
+    clock, seen = Clock(), []
+    timed_calls(monkeypatch, clock, 4.0, seen)
+    rows, step, skipped = [], {}, {}
+    work = [(labelled(), 'rg-l'), (labelled(), 'codecite-search'), (labelled(), 'git-grep-l')]
+    bench.measure_state('fx', 'warm', 5, work, tmp_ctx(tmp_path), tmp_path, rows.append,
+                        skipped=skipped, call_timeout=60, seconds=30, clock=clock, step=step)
+    # 4 s a call, three a round: round 0 ends at 12 s, round 1 at 24 s, and round 2's second
+    # call would end at 32 s, so it is cut at 30 s and dropped, strict tool or not.
+    assert clock.now == 30
+    assert [r['round'] for r in rows] == [0, 0, 0, 1, 1, 1, 2]
+    assert step == dict(rounds=5, completed=1, timed_calls=4, seconds=30.0, share_seconds=30,
+                        stopped='stopped in round 2 of 5: its 30 s share of the time limit '
+                                'was spent')
+    # No call may run past the step's end: each gets what the step has left, here always
+    # under the 60 s call timeout.
+    assert [timeout for _cmd, timeout in seen] == [30, 26, 22, 18, 14, 10, 6, 2]
+    assert skipped == {}
+
+
+def test_a_step_with_time_to_spare_runs_to_its_cap(monkeypatch, tmp_path):
+    clock = Clock()
+    timed_calls(monkeypatch, clock, 1.0)
+    step = {}
+    bench.measure_state('fx', 'warm', 2, [(labelled(), 'rg-l')], tmp_ctx(tmp_path), tmp_path,
+                        lambda r: None, seconds=30, clock=clock, step=step)
+    assert step == dict(rounds=2, completed=2, timed_calls=2, seconds=3.0, share_seconds=30)
+
+
+def test_a_slow_tool_stops_at_its_share_of_the_step_and_a_strict_one_does_not(monkeypatch,
+                                                                             tmp_path):
+    clock = Clock()
+    timed_calls(monkeypatch, clock, {'/opt/semble': 5.0, '/opt/codecite': 5.0, '/opt/rg': 0.0,
+                                     '/usr/bin/git': 0.0})
+    rows, skipped, step = [], {}, {}
+    work = [(labelled(), t) for t in ('semble', 'codecite-search', 'rg-l', 'rg-n', 'git-grep',
+                                      'git-grep-l')]
+    bench.measure_state('fx', 'warm', 5, work, tmp_ctx(tmp_path), tmp_path, rows.append,
+                        skipped=skipped, budget=600, seconds=60, clock=clock, step=step)
+    # Six tools share 60 s: a non-strict one may take 2 * 60 / 6 = 20 s. semble, at 5 s a
+    # call, is past that after its fifth (round 4) and stops. codecite, as slow, is strict:
+    # it never stops on its share, and makes all six calls.
+    assert skipped == {'semble (warm)': 'stopped at round 4: over its 20.0 s share of the step'}
+    assert len([r for r in rows if r['tool'] == 'semble']) == 5
+    assert len([r for r in rows if r['tool'] == 'codecite-search']) == 6
+    assert step['completed'] == 5 and 'stopped' not in step and clock.now == 55
+
+
+def test_the_budget_caps_a_tools_share(monkeypatch, tmp_path):
+    clock = Clock()
+    timed_calls(monkeypatch, clock, {'/opt/semble': 3.0, '/opt/rg': 0.0})
+    rows, skipped = [], {}
+    bench.measure_state('fx', 'warm', 4, [(labelled(), 'semble'), (labelled(), 'rg-l')],
+                        tmp_ctx(tmp_path), tmp_path, rows.append, skipped=skipped, budget=5,
+                        seconds=1000, clock=clock)
+    # Twice an equal split would be 1000 s; the budget holds semble to 5.
+    assert skipped == {'semble (warm)': 'stopped at round 1: over its 5 s budget'}
+    assert len([r for r in rows if r['tool'] == 'rg-l']) == 5
+
+
+def test_a_hot_step_counts_its_servers_start_and_ends_on_time(monkeypatch, tmp_path):
+    clock, starts = Clock(), {}
+
+    class Slow(FakeSession):
+        def call_tool(self, name, arguments, timeout=None):
+            # A reply takes 4 s; with less than that left the wait gives up at the step's end.
+            if timeout is not None and timeout < 4:
+                clock.now += timeout
+                raise bench.mcp.McpError(f'no reply within {timeout} s')
+            clock.now += 4
+            return CODECITE_REPLY, 10, 4000.0
+
+    def start(server, ctx, run, repo, timeout=None, start_timeout=None):
+        starts[server] = start_timeout
+        clock.now += 3
+        return Slow(server, {})
+
+    monkeypatch.setattr(bench, 'start_server', start)
+    rows, step = [], {}
+    bench.measure_state('fx', 'hot', 5, [(labelled(), 'codecite-search')], CTX, tmp_path,
+                        rows.append, call_timeout=60, seconds=10, clock=clock, step=step)
+    # The start may take what the step has; the call cut off by the step's end is the end of
+    # the step, not a failure of codecite's server (which would stop the run).
+    assert starts == {'codecite': 10}
+    assert clock.now == 10 and [r['round'] for r in rows] == [0]
+    assert step['completed'] == 0 and step['timed_calls'] == 0
+    assert step['stopped'].startswith('stopped in round 1 of 5')
+
+
+def test_a_server_still_starting_at_the_steps_end_is_not_a_failure(monkeypatch, tmp_path):
+    clock = Clock()
+
+    def start(server, ctx, run, repo, timeout=None, start_timeout=None):
+        clock.now += start_timeout
+        raise bench.mcp.McpError(f'no reply within {start_timeout} s')
+
+    monkeypatch.setattr(bench, 'start_server', start)
+    rows, step, skipped = [], {}, {}
+    bench.measure_state('fx', 'hot', 5, [(labelled(), 'codecite-search')], CTX, tmp_path,
+                        rows.append, skipped=skipped, seconds=10, clock=clock, step=step)
+    assert rows == [] and skipped == {} and clock.now == 10
+    assert step['stopped'].startswith('stopped in round 0 of 5')
+
+
+def test_a_step_limit_shortens_a_servers_start_and_never_lengthens_it(monkeypatch, tmp_path):
+    seen = {}
+    monkeypatch.setattr(bench.mcp, 'Session', lambda argv, cwd, env, stderr, timeout=600,
+                        start_timeout=600: seen.update(mcp=start_timeout))
+    monkeypatch.setattr(bench.webserver, 'Session', lambda argv, cwd, env, stderr, timeout=600,
+                        start_timeout=120: seen.update(zoekt=start_timeout))
+    bench.start_server('codecite', CTX, tmp_path, 'fx', start_timeout=40)
+    bench.start_server('zoekt', CTX, tmp_path, 'fx', start_timeout=4000)
+    assert seen == dict(mcp=40, zoekt=120)
+
+
+def limited_run(tmp_path, monkeypatch, repos=('a', 'b')):
+    """A run directory with a tree per repository, one question each, and a quiet setup."""
+    run, out = tmp_path / 'run', tmp_path / 'out'
+    for repo in repos:
+        bench.tree_dir(run, repo).mkdir(parents=True)
+    data = {'repos': {r: {'source': 'local', 'commit': 'c', 'questions': [q('exact-symbol')]}
+                      for r in repos}}
+    monkeypatch.setattr(bench, 'versions', lambda programs: {'rg': 'ripgrep 15.1.0'})
+    monkeypatch.setattr(bench, 'evict_files', lambda paths: 0)
+    monkeypatch.setattr(bench, 'runtime_files', lambda exe: [])
+    args = dict(out=out, table={'q': {'rule': 'definition', 'answers': ['lib.rs']}},
+                load=lambda **kwargs: [])
+    return run, out, data, args
+
+
+def test_a_run_ends_inside_its_time_limit_and_shares_it_among_its_steps(monkeypatch, tmp_path):
+    run, out, data, args = limited_run(tmp_path, monkeypatch)
+    clock = Clock()
+    timed_calls(monkeypatch, clock, 7.0)
+    limit = bench.Limit(215, clock)
+    rounds = {r: dict(warm=50, cold=50) for r in ('a', 'b')}
+    quiet = dict(quiet=True, waited_seconds=30)
+    left = bench.measure(run, data, ['a', 'b'], PROGRAMS, rounds, ['warm', 'cold'],
+                         tool_names=['rg-l', 'git-grep-l'], quiet=quiet, call_timeout=60,
+                         limit=limit, **args)
+    # Rounds far past what fits: the limit, not the cap, ends every step, and the run is over
+    # with the tail to spare.
+    assert left == []
+    assert clock.now == 215 - bench.TAIL_SECONDS
+    meta = json.loads((out / 'metadata.json').read_text())['repos']
+    shares = [meta[r]['steps'][s]['share_seconds'] for r in ('a', 'b') for s in ('warm', 'cold')]
+    # 200 s for four steps, split again before each: every step gets 50 s and uses it all.
+    assert shares == [50, 50, 50, 50]
+    for repo in ('a', 'b'):
+        entry = meta[repo]
+        assert entry['time_limit'] == 215 and entry['quiet'] == quiet
+        assert entry['rounds'] == dict(warm=50, cold=50)
+        for state in ('warm', 'cold'):
+            step = entry['steps'][state]
+            assert step['seconds'] == 50 and step['rounds'] == 50
+            assert step['stopped'].startswith(f"stopped in round {step['completed'] + 1} of 50")
+        # 7 s a call: seven calls fit in 50 s. Warm spends two on its untimed round; cold has
+        # none, so all seven are timed.
+        assert entry['steps']['warm']['timed_calls'] == 5
+        assert entry['steps']['cold']['timed_calls'] == 7
+        rows = [json.loads(line) for line in (out / f'calls-{repo}.jsonl').read_text().split('\n')
+                if line]
+        assert len([r for r in rows if r['round'] > 0]) == 12
+
+
+def test_time_a_step_does_not_use_rolls_forward(monkeypatch, tmp_path):
+    run, out, data, args = limited_run(tmp_path, monkeypatch)
+    clock = Clock()
+    timed_calls(monkeypatch, clock, 1.0)
+    limit = bench.Limit(415, clock)
+    # Repository a has a cap it reaches at once; b has more rounds than fit.
+    rounds = dict(a=dict(warm=1, cold=1), b=dict(warm=500, cold=500))
+    bench.measure(run, data, ['a', 'b'], PROGRAMS, rounds, ['warm', 'cold'],
+                  tool_names=['rg-l'], limit=limit, **args)
+    meta = json.loads((out / 'metadata.json').read_text())['repos']
+    a, b = meta['a']['steps'], meta['b']['steps']
+    # a: 400 s over four steps is 100 s, of which warm uses 2 (rounds 0 and 1); then 398 s
+    # over three, of which cold uses 1. b gets what a left: 397 s over two steps, not 100 s.
+    assert (a['warm']['share_seconds'], a['warm']['seconds']) == (100, 2)
+    assert a['cold']['share_seconds'] == pytest.approx(398 / 3, abs=0.1)
+    assert (a['cold']['completed'], a['cold']['seconds']) == (1, 1) and 'stopped' not in a['cold']
+    assert b['warm']['share_seconds'] == 198.5 and b['cold']['share_seconds'] == 198.5
+    assert clock.now == 415 - bench.TAIL_SECONDS
+
+
+def test_a_repository_reached_with_no_time_left_keeps_its_results(monkeypatch, tmp_path):
+    run, out, data, args = limited_run(tmp_path, monkeypatch)
+    clock = Clock()
+    timed_calls(monkeypatch, clock, 1.0)
+    rounds = {r: dict(warm=1) for r in ('a', 'b')}
+    bench.measure(run, data, ['a', 'b'], PROGRAMS, rounds, ['warm'], tool_names=['rg-l'], **args)
+    before = (out / 'calls-b.jsonl').read_text()
+    assert before
+    limit = bench.Limit(60, clock)
+    real = bench.resolve_answers
+
+    def slow_answers(questions, tree):
+        clock.now += 50  # something outside the steps that overruns
+        return real(questions, tree)
+
+    monkeypatch.setattr(bench, 'resolve_answers', slow_answers)
+    left = bench.measure(run, data, ['a', 'b'], PROGRAMS, rounds, ['warm'],
+                         tool_names=['rg-l'], limit=limit, **args)
+    assert left == ['b']
+    assert (out / 'calls-b.jsonl').read_text() == before
+    meta = json.loads((out / 'metadata.json').read_text())['repos']
+    assert 'time_limit' in meta['a'] and 'time_limit' not in meta['b']
+
+
+def test_one_quiet_check_is_kept_on_every_repository_and_no_wait_is_made(monkeypatch, tmp_path):
+    run, out, data, args = limited_run(tmp_path, monkeypatch)
+    timed_calls(monkeypatch, Clock(), 0.0)
+    monkeypatch.setattr(bench.quiet, 'wait_quiet',
+                        lambda **kwargs: pytest.fail('measure waits for no quiet machine'))
+    record = dict(quiet=True, waited_seconds=30)
+    bench.measure(run, data, ['a', 'b'], PROGRAMS, {r: dict(warm=1) for r in ('a', 'b')},
+                  ['warm'], tool_names=['rg-l'], quiet=record, **args)
+    meta = json.loads((out / 'metadata.json').read_text())['repos']
+    assert meta['a']['quiet'] == record and meta['b']['quiet'] == record
+
+
+def test_a_subset_names_its_tools_on_the_step(monkeypatch, tmp_path):
+    run, out, data, args = limited_run(tmp_path, monkeypatch, repos=('a',))
+    timed_calls(monkeypatch, Clock(), 0.0)
+    bench.measure(run, data, ['a'], PROGRAMS, dict(a=dict(warm=1)), ['warm'],
+                  tool_names=['rg-l'], **args)
+    meta = json.loads((out / 'metadata.json').read_text())['repos']['a']
+    assert meta['steps']['warm'] == dict(tools=['rg-l'], rounds=1, completed=1, timed_calls=1,
+                                         seconds=0.0)
+    assert 'time_limit' not in meta
+
+
+# Index reuse: `run` builds only what is missing or no longer fits.
+def reuse_fixture(clone, tmp_path, monkeypatch, current=None):
+    """A run directory whose tree exists, with fakes for the version lines, the probe and
+    `index_repo`; returns what each saw."""
+    clone, first = clone
+    data = {'repos': {'fx': {'source': 'local', 'commit': first, 'questions': []}}}
+    run, out = tmp_path / 'run', tmp_path / 'out'
+    out.mkdir()
+    built, logged = [], []
+    versions = dict(codecite='codecite 0.9', zoekt='zoekt v1', codegraph='1.6.0')
+    versions.update(current or {})
+    monkeypatch.setattr(bench, 'versions', lambda programs: versions)
+    monkeypatch.setattr(bench, 'log', logged.append)
+
+    def index_repo(ctx, names, where, **given):
+        built.append((names, Path(where), given))
+        return {}
+
+    monkeypatch.setattr(bench.side_run, 'index_repo', index_repo)
+    args = dict(out=out, roots=dict(local=tmp_path / 'clones'),
+                tool_names=['codecite-search', 'zoekt'])
+    return run, out, data, args, built, logged
+
+
+def make_indexes(run, repo='fx'):
+    """A corpus and a zoekt index where the adapters look for them."""
+    bench.prepare(run, {'repos': {repo: {}}}, [], index=False)
+    ctx = bench.context(run, repo, FULL)
+    for tool in ('codecite-search', 'zoekt'):
+        for path in map(Path, bench.adapters.ADAPTERS[tool].index_paths(ctx)):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('')
+    return ctx
+
+
+def test_run_builds_no_index_that_is_present_and_fits(clone, tmp_path, monkeypatch):
+    run, out, data, args, built, logged = reuse_fixture(clone, tmp_path, monkeypatch)
+    make_indexes(run)
+    monkeypatch.setattr(bench, 'probe_codecite', lambda ctx: (0, ''))
+    assert bench.ensure_indexes(run, data, ['fx'], FULL, **args) == {'fx': {}}
+    assert built == []
+    assert 'fx: codecite-search: index reused' in logged and 'fx: zoekt: index reused' in logged
+    # An index from before versions were recorded is taken as this version's.
+    assert bench.read_index_versions(run) == {'fx': {'zoekt': 'zoekt v1'}}
+    assert (run / 'trees' / 'fx' / 'lib.rs').is_file()
+
+
+def test_an_older_schema_the_binary_still_reads_is_reused(clone, tmp_path, monkeypatch):
+    run, out, data, args, built, logged = reuse_fixture(clone, tmp_path, monkeypatch)
+    make_indexes(run)
+    # codecite warns on stderr and answers: exit 0.
+    monkeypatch.setattr(bench, 'probe_codecite', lambda ctx: (
+        0, 'corpus file x.db has schema version 30, older than 31; it can still be read'))
+    bench.ensure_indexes(run, data, ['fx'], FULL, **args)
+    assert built == []
+
+
+@pytest.mark.parametrize('stderr', [
+    'error: corpus at /r/fx.db has schema version 40, but this codecite supports up to 31; '
+    'upgrade codecite',
+    'error: invalid corpus /r/fx.db: schema version 3 is older than 31; re-run codecite index '
+    'to upgrade it',
+])
+def test_run_rebuilds_codecites_index_when_the_binary_cannot_read_its_schema(
+        clone, tmp_path, monkeypatch, stderr):
+    run, out, data, args, built, logged = reuse_fixture(clone, tmp_path, monkeypatch)
+    make_indexes(run)
+    monkeypatch.setattr(bench, 'probe_codecite', lambda ctx: (1, stderr))
+    assert bench.ensure_indexes(run, data, ['fx'], FULL, index_timeout=600,
+                                index_memory=1 << 30, **args) == {'fx': {}}
+    # Only codecite's, into the run directory: results/index.json stays prepare's.
+    assert built == [(['codecite-search'], run, dict(timeout=600, memory=1 << 30))]
+    assert not (out / 'index.json').exists()
+    assert any(line.startswith("fx: codecite-search: rebuilding its index: the binary can't "
+                               'read its schema: ') and 'schema version' in line
+               for line in logged)
+    assert 'fx: zoekt: index reused' in logged
+
+
+def test_a_missing_index_is_rebuilt_and_its_version_recorded(clone, tmp_path, monkeypatch):
+    run, out, data, args, built, logged = reuse_fixture(clone, tmp_path, monkeypatch)
+    monkeypatch.setattr(bench, 'probe_codecite', lambda ctx: pytest.fail('no corpus to probe'))
+    bench.ensure_indexes(run, data, ['fx'], FULL, **args)
+    assert [names for names, _where, _given in built] == [['zoekt'], ['codecite-search']]
+    assert 'fx: zoekt: rebuilding its index: no index' in logged
+    assert 'fx: codecite-search: rebuilding its index: no corpus' in logged
+    assert bench.read_index_versions(run)['fx']['zoekt'] == 'zoekt v1'
+
+
+def test_a_tool_whose_version_changed_is_rebuilt(clone, tmp_path, monkeypatch):
+    run, out, data, args, built, logged = reuse_fixture(clone, tmp_path, monkeypatch,
+                                                        current=dict(zoekt='zoekt v2'))
+    make_indexes(run)
+    bench.record_index_versions(run, 'fx', {'zoekt': 'zoekt v1'})
+    monkeypatch.setattr(bench, 'probe_codecite', lambda ctx: (0, ''))
+    bench.ensure_indexes(run, data, ['fx'], FULL, **args)
+    assert [names for names, _where, _given in built] == [['zoekt']]
+    assert ('fx: zoekt: rebuilding its index: built with zoekt v1, the tool is now zoekt v2'
+            in logged)
+    assert bench.read_index_versions(run)['fx']['zoekt'] == 'zoekt v2'
+
+
+def test_a_tool_that_cannot_say_its_version_is_not_rebuilt_for_it(clone, tmp_path, monkeypatch):
+    run, out, data, args, built, logged = reuse_fixture(
+        clone, tmp_path, monkeypatch, current=dict(zoekt='zoekt (unknown version)'))
+    make_indexes(run)
+    bench.record_index_versions(run, 'fx', {'zoekt': 'zoekt v1'})
+    monkeypatch.setattr(bench, 'probe_codecite', lambda ctx: (0, ''))
+    bench.ensure_indexes(run, data, ['fx'], FULL, **args)
+    assert built == [] and bench.read_index_versions(run)['fx']['zoekt'] == 'zoekt v1'
+
+
+def test_any_other_probe_failure_stops_the_run(clone, tmp_path, monkeypatch):
+    run, out, data, args, built, logged = reuse_fixture(clone, tmp_path, monkeypatch)
+    make_indexes(run)
+    monkeypatch.setattr(bench, 'probe_codecite', lambda ctx: (2, 'error: disk I/O error'))
+    with pytest.raises(bench.BenchError, match='cannot search its corpus: error: disk I/O'):
+        bench.ensure_indexes(run, data, ['fx'], FULL, **args)
+    assert built == []
+
+
+def test_rebuilds_are_held_to_the_time_limit(clone, tmp_path, monkeypatch):
+    run, out, data, args, built, logged = reuse_fixture(clone, tmp_path, monkeypatch)
+    clock = Clock()
+    limit = bench.Limit(1000, clock)
+
+    def index_repo(ctx, names, where, **given):
+        built.append((names, given))
+        clock.now += given['timeout']  # the build runs until it is killed
+        return {names[0]: f"index failed: did not finish in {given['timeout']} s"}
+
+    monkeypatch.setattr(bench.side_run, 'index_repo', index_repo)
+    args['tool_names'] = ['zoekt', 'semble']
+    make_indexes(run)  # codecite's corpus and zoekt's index; then zoekt's is lost
+    for path in map(Path, bench.adapters.ADAPTERS['zoekt'].index_paths(
+            bench.context(run, 'fx', FULL))):
+        path.unlink()
+    monkeypatch.setattr(bench, 'probe_codecite', lambda ctx: (0, ''))
+    skips = bench.ensure_indexes(run, data, ['fx'], FULL, index_timeout=600, limit=limit,
+                                 **args)
+    # Rebuilds may take half of the 1000 s left. The first is killed at that (under the 600 s
+    # index timeout), and the second finds nothing left, so it is not started.
+    steps = len(bench.adapters.ADAPTERS[built[0][0][0]].index_argv(
+        bench.context(run, 'fx', FULL)))
+    assert len(built) == 1 and built[0][1]['timeout'] == 500 / steps
+    assert clock.now <= 500
+    first, second = built[0][0][0], ({'zoekt', 'semble'} - {built[0][0][0]}).pop()
+    assert 'rebuilding it failed: index failed: did not finish' in skips['fx'][first]
+    assert skips['fx'][second] == ('no index, and no time left inside the time limit to build '
+                                   'one; run prepare')
+    assert f'fx: {second}: skipped: {skips["fx"][second]}' in logged
+
+
+def test_codecite_with_no_index_and_no_time_stops_the_run(clone, tmp_path, monkeypatch):
+    run, out, data, args, built, logged = reuse_fixture(clone, tmp_path, monkeypatch)
+    clock = Clock()
+    limit = bench.Limit(1000, clock)
+    clock.now = 999.5
+    with pytest.raises(bench.BenchError, match='codecite-search: no corpus, and no time left'):
+        bench.ensure_indexes(run, data, ['fx'], FULL, limit=limit,
+                             **dict(args, tool_names=['codecite-search']))
+
+
+def test_a_build_prepare_recorded_as_failed_is_not_tried_again(clone, tmp_path, monkeypatch):
+    run, out, data, args, built, logged = reuse_fixture(clone, tmp_path, monkeypatch)
+    make_indexes(run)
+    (out / 'index.json').write_text(json.dumps(
+        {'fx': {'codegraph-query': {'error': 'did not finish in 600 s'}}}))
+    monkeypatch.setattr(bench, 'probe_codecite', lambda ctx: (0, ''))
+    args['tool_names'] = ['codegraph-query', 'codegraph-explore', 'codecite-def']
+    skips = bench.ensure_indexes(run, data, ['fx'], FULL, **args)
+    why = 'its last index build failed (did not finish in 600 s); run prepare'
+    # The tool that shares the index is skipped with it.
+    assert skips == {'fx': {'codegraph-query': why, 'codegraph-explore': why}}
+    assert built == []
+
+
+def test_measure_skips_the_tools_index_reuse_names(monkeypatch, tmp_path):
+    run, out, data, args = limited_run(tmp_path, monkeypatch, repos=('a',))
+    timed_calls(monkeypatch, Clock(), 0.0)
+    monkeypatch.setattr(bench.side_run, 'can_cap', lambda: True)
+    out.mkdir()
+    # A failure prepare recorded is not read again: index reuse has already decided.
+    (out / 'index.json').write_text(json.dumps({'a': {'codecite-search': {'error': 'old'}}}))
+    bench.measure(run, data, ['a'], FULL, dict(a=dict(warm=1)), ['warm'],
+                  tool_names=['rg-l', 'semble', 'codecite-search'],
+                  index_skips={'a': {'semble': 'no index, and no time left'}}, **args)
+    meta = json.loads((out / 'metadata.json').read_text())['repos']['a']
+    assert meta['skipped'] == {'semble': 'no index, and no time left'}
+    rows = [json.loads(line) for line in (out / 'calls-a.jsonl').read_text().splitlines()]
+    assert {r['tool'] for r in rows} == {'rg-l', 'codecite-search'}
+
+
+def test_prepare_records_the_version_that_built_each_index(clone, tmp_path, monkeypatch):
+    clone, first = clone
+    data = {'repos': {'fx': {'source': 'local', 'commit': first, 'questions': []}}}
+    monkeypatch.setattr(bench, 'versions', lambda programs: dict(zoekt='zoekt v1',
+                                                                codanna='codanna 2'))
+    monkeypatch.setattr(bench.side_run, 'index_repo',
+                        lambda ctx, names, out, **given: {'codanna': 'index failed: exit 1'})
+    run = tmp_path / 'run'
+    bench.prepare(run, data, ['fx'], out=tmp_path / 'out', programs=FULL,
+                  roots=dict(local=tmp_path / 'clones'), tool_names=['zoekt', 'codanna'])
+    # The failed build records nothing; codecite could not say its version here.
+    assert bench.read_index_versions(run) == {'fx': {'zoekt': 'zoekt v1'}}
+
+
+def test_the_probe_is_one_search_of_the_runs_corpus(monkeypatch, tmp_path):
+    seen = {}
+
+    def run(cmd, cwd, env, capture_output, text, timeout):
+        seen.update(cmd=cmd, cwd=cwd, data=env['XDG_DATA_HOME'], timeout=timeout)
+        return subprocess.CompletedProcess(cmd, 1, '', 'error: schema version 3 is older\n')
+
+    monkeypatch.setattr(bench.subprocess, 'run', run)
+    assert bench.probe_codecite(CTX) == (1, 'error: schema version 3 is older')
+    assert seen['cmd'][:2] == ['/opt/codecite', 'search'] and 'fx' in seen['cmd']
+    assert seen['data'] == '/r/data' and seen['timeout'] == bench.PROBE_TIMEOUT
 
 
 def test_unparsable_output_is_a_failure(monkeypatch, tmp_path):
@@ -907,10 +1423,10 @@ def test_a_tool_that_cannot_start_is_recorded_unless_strict(monkeypatch, tmp_pat
     monkeypatch.setattr(bench, 'runtime_files', lambda exe: [])
     ctx = tools.Context(tree=tmp_path, corpus='fx', run=tmp_path, programs=PROGRAMS)
     rows = []
-    bench.measure_state('fx', state, 0, [(labelled(), 'codanna')], ctx, tmp_path, rows.append)
+    bench.measure_state('fx', state, 1, [(labelled(), 'codanna')], ctx, tmp_path, rows.append)
     assert 'Permission denied' in rows[0]['error'] and rows[0]['ms'] is None
     with pytest.raises(bench.BenchError, match='rg-n .*Permission denied'):
-        bench.measure_state('fx', state, 0, [(labelled(), 'rg-n')], ctx, tmp_path, rows.append)
+        bench.measure_state('fx', state, 1, [(labelled(), 'rg-n')], ctx, tmp_path, rows.append)
 
 
 def test_a_missing_runtime_is_recorded_on_the_row(monkeypatch, tmp_path):
@@ -920,7 +1436,7 @@ def test_a_missing_runtime_is_recorded_on_the_row(monkeypatch, tmp_path):
     monkeypatch.setattr(bench, 'runtime_files', runtime)
     ctx = tools.Context(tree=tmp_path, corpus='fx', run=tmp_path, programs=PROGRAMS)
     rows = []
-    bench.measure_state('fx', 'cold', 0, [(labelled(), 'codanna')], ctx, tmp_path, rows.append)
+    bench.measure_state('fx', 'cold', 1, [(labelled(), 'codanna')], ctx, tmp_path, rows.append)
     assert 'No such file' in rows[0]['error']
 
 

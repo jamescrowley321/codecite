@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import sysconfig
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -54,6 +55,44 @@ NO_SYMBOL_KIND = 'no_such_symbol'
 
 class BenchError(Exception):
     """A step that cannot go on: the message says why."""
+
+
+# Seconds of a run's time limit kept back from the measuring steps, for writing the last
+# repository's results and the summary.
+TAIL_SECONDS = 15
+# The share of the time left that index rebuilds may take before measuring starts.
+REBUILD_SHARE = 0.5
+# How many equal splits of a step's time one non-strict tool may take before it stops for the
+# step: the fast tools use far less than an equal split, so a slow one may use twice its own.
+TOOL_SHARE = 2
+
+
+class Limit:
+    """A run's time limit, counted on a monotonic clock from the moment it is made. Everything
+    the run does comes out of it: the quiet check, index rebuilds, validate and measure."""
+
+    def __init__(self, seconds, clock=time.monotonic):
+        self.seconds, self.clock, self.start = seconds, clock, clock()
+
+    def used(self):
+        return self.clock() - self.start
+
+    def left(self):
+        return max(0.0, self.seconds - self.used())
+
+    def for_steps(self):
+        """What the measuring steps may still use: the time left, less the tail."""
+        return max(0.0, self.left() - TAIL_SECONDS)
+
+
+def tool_share(seconds, tool_count, budget=None):
+    """The seconds one non-strict tool's calls may take in a step before it stops there:
+    TOOL_SHARE equal splits of the step's `seconds` among its `tool_count` tools, never above
+    `budget`; `budget` alone when the step has no share (no time limit), None when neither."""
+    if seconds is None or not tool_count:
+        return budget
+    share = TOOL_SHARE * seconds / tool_count
+    return min(share, budget) if budget else share
 
 
 # Tools.
@@ -325,6 +364,7 @@ def prepare(run, data, repos, out=RESULTS, programs=None, index=True, roots=CLON
     than `index_timeout` seconds, or more than `index_memory` bytes, is killed and counts as
     failed: not practical at that size. Left unset, side-by-side's own limits apply."""
     limits = {k: v for k, v in dict(timeout=index_timeout, memory=index_memory).items() if v}
+    current = versions(programs) if index else {}
     for repo in repos:
         entry = data['repos'][repo]
         tree = make_tree(clone_for(repo, entry, roots), run, repo, entry['commit'])
@@ -339,8 +379,195 @@ def prepare(run, data, repos, out=RESULTS, programs=None, index=True, roots=CLON
         for tool, why in status.items():
             if why and tool in adapters.STRICT:
                 raise BenchError(f'{repo}: {tool}: {why}')
+        record_index_versions(run, repo, {t: tool_version(t, current) for t in names
+                                          if not status.get(t) and has_index(t, ctx)})
         if git('status', '--porcelain', cwd=tree):
             raise BenchError(f'{tree} is dirty after indexing')
+
+
+# Index reuse: `run` measures lookups on the indexes the run directory already holds.
+def index_versions_path(run):
+    """Where the run directory says which version of each tool built each index."""
+    return Path(run) / 'index-versions.json'
+
+
+def read_index_versions(run):
+    path = index_versions_path(run)
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def record_index_versions(run, repo, found):
+    """Note the version of the tool that built (or, for an index older than this record, was
+    first seen reading) each of `repo`'s indexes."""
+    found = {tool: version for tool, version in found.items() if known_version(version)}
+    if not found:
+        return
+    data = read_index_versions(run)
+    data.setdefault(repo, {}).update(found)
+    path = index_versions_path(run)
+    path.write_text(json.dumps(data, indent=1, sort_keys=True) + '\n')
+
+
+def known_version(version):
+    """Whether a version line names a version: `versions` puts a note in brackets where a
+    program could not say."""
+    return bool(version) and '(' not in version
+
+
+def tool_version(tool, current):
+    """A tool's version line among `current`, `versions`' {program: line}."""
+    return current.get(adapters.ADAPTERS[tool].program)
+
+
+def index_steps(tool, ctx):
+    """The commands that build a tool's own index: [] when it has none or shares another's,
+    None when the program that builds it isn't installed (zoekt-index, beside zoekt)."""
+    if tool not in tools.ADAPTERS:
+        return []
+    try:
+        return adapters.ADAPTERS[tool].index_argv(ctx)
+    except KeyError:
+        return None
+
+
+def has_index(tool, ctx):
+    """Whether a tool builds an index of its own (not none, and not one it shares)."""
+    return bool(index_steps(tool, ctx))
+
+
+# What codecite prints when its corpus has a schema this binary can't read: newer than it
+# supports, or older and not read-compatible (crates/codecite-core's `Store::open_read_only`).
+SCHEMA_ERROR = 'schema version'
+PROBE_TIMEOUT = 60
+
+
+def probe_codecite(ctx, timeout=PROBE_TIMEOUT):
+    """(exit code, stderr) of one cheap `codecite search` of the run's corpus with the binary
+    under test: what says whether that binary reads the corpus."""
+    adapter = adapters.ADAPTERS['codecite-search']
+    cmd = adapter.argv(adapters.query_for({'class': 'rare-term', 'text': 'schema'}), ctx)
+    try:
+        got = subprocess.run(cmd, cwd=ctx.tree, env=adapter.env(ctx), capture_output=True,
+                             text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as error:
+        raise BenchError(f'{ctx.corpus}: codecite did not answer a probe of its corpus in '
+                         f'{timeout} s') from error
+    return got.returncode, got.stderr.strip()
+
+
+def codecite_fit(ctx, probe=None):
+    """None when the binary under test reads the run's corpus, else why it must be rebuilt:
+    there is none, or its schema is one this binary can't read. An older schema the binary
+    still reads (it warns and answers) fits. Any other failure stops the run: rebuilding
+    would not fix it."""
+    if not db_path(ctx.run, ctx.corpus).is_file():
+        return 'no corpus'
+    code, stderr = (probe or probe_codecite)(ctx)
+    if code == 0:
+        return None
+    last = stderr.splitlines()[-1] if stderr else f'exit {code}'
+    if SCHEMA_ERROR in stderr:
+        return f"the binary can't read its schema: {last[:200]}"
+    raise BenchError(f'{ctx.corpus}: codecite cannot search its corpus: {last[:300]}')
+
+
+def index_fit(tool, ctx, recorded, current):
+    """None when another tool's index can be reused, else why not: it is missing, or the
+    tool's version is not the one recorded when the index was built. With no version on
+    record, or a tool that can't say its own, a present index is reused."""
+    paths = [Path(p) for p in adapters.ADAPTERS[tool].index_paths(ctx)]
+    if not any(p.exists() for p in paths):
+        return 'no index'
+    if known_version(recorded) and known_version(current) and recorded != current:
+        return f'built with {recorded}, the tool is now {current}'
+    return None
+
+
+def ensure_indexes(run, data, repos, programs, out=RESULTS, tool_names=None, limit=None,
+                   index_timeout=None, index_memory=None, roots=CLONE_ROOTS):
+    """Work trees for `repos`, and an index for every installed tool, reusing what the run
+    directory holds. An index is rebuilt (from scratch, by side-by-side's `index_repo`) only
+    when it is missing or no longer fits: codecite's when the binary under test can't read the
+    corpus's schema (`codecite_fit`), another tool's when its version changed since the index
+    was built (`index_fit`). The log says which were reused and which rebuilt, and why.
+
+    Rebuilds are held to `limit`: together they may take REBUILD_SHARE of the time left when
+    this starts, and each build step is killed at what is left of that (or at
+    `index_timeout`, if sooner). A tool whose index can't be built in that time is skipped
+    and named; codecite's stops the run. A tool whose last build `prepare` recorded as failed
+    is skipped without another try. A rebuild's cost goes to the run directory's index.json,
+    not to `out`: `out`/index.json is `prepare`'s, the index benchmark.
+
+    Returns {repository: {tool: why its calls are skipped}}."""
+    current = versions(programs)
+    clock = limit.clock if limit else time.monotonic
+    deadline = clock() + limit.left() * REBUILD_SHARE if limit else None
+    skips = {}
+    for repo in repos:
+        entry = data['repos'][repo]
+        tree = make_tree(clone_for(repo, entry, roots), run, repo, entry['commit'])
+        ctx = context(run, repo, programs)
+        recorded = read_index_versions(run).get(repo, {})
+        failed = index_failures(out, repo)
+        # codecite's always: validate reads it, whichever tools are timed.
+        names = [t for t in dict.fromkeys([*index_names(tool_names, run, repo),
+                                           'codecite-search'])
+                 if installed(t, programs) and index_steps(t, ctx) != []]
+        skip, rebuilt = {}, False
+        # codecite last, as `index_repo` orders a full build: after every other tool has
+        # written into the tree.
+        for tool in sorted(names, key=lambda n: (n.startswith('codecite'), n)):
+            strict = tool in adapters.STRICT
+            version = tool_version(tool, current)
+            if strict:
+                why = codecite_fit(ctx)
+            elif tool in failed:
+                skip[tool] = f'its last index build failed ({failed[tool]}); run prepare'
+                log(f'{repo}: {tool}: skipped: {skip[tool]}')
+                continue
+            else:
+                why = index_fit(tool, ctx, recorded.get(tool), version)
+            if why is None:
+                log(f'{repo}: {tool}: index reused')
+                if not strict and tool not in recorded:
+                    # An index from before versions were recorded: take it as this version's,
+                    # so a later upgrade is seen.
+                    record_index_versions(run, repo, {tool: version})
+                continue
+            steps = index_steps(tool, ctx)
+            if steps is None:
+                skip[tool] = f'{why}, and the program that builds one is not installed'
+                log(f'{repo}: {tool}: skipped: {skip[tool]}')
+                continue
+            allowed = None if deadline is None else (deadline - clock()) / len(steps)
+            if allowed is not None and allowed < 1:
+                message = (f'{why}, and no time left inside the time limit to build one; run '
+                           'prepare')
+                if strict:
+                    raise BenchError(f'{repo}: {tool}: {message}')
+                skip[tool] = message
+                log(f'{repo}: {tool}: skipped: {message}')
+                continue
+            timeout = min(t for t in (index_timeout, allowed) if t) if (
+                index_timeout or allowed) else None
+            log(f'{repo}: {tool}: rebuilding its index: {why}')
+            given = {k: v for k, v in dict(timeout=timeout, memory=index_memory).items() if v}
+            status = side_run.index_repo(ctx, [tool], Path(run), **given)
+            rebuilt = True
+            if status.get(tool):
+                if strict:
+                    raise BenchError(f'{repo}: {tool}: {status[tool]}')
+                skip[tool] = f'{why}, and rebuilding it failed: {status[tool]}'
+                log(f'{repo}: {tool}: skipped: {skip[tool]}')
+                continue
+            record_index_versions(run, repo, {tool: version})
+        if rebuilt and git('status', '--porcelain', cwd=tree):
+            raise BenchError(f'{tree} is dirty after indexing')
+        for tool, base in adapters.SHARED_INDEX.items():
+            if base in skip and (tool_names is None or tool in tool_names):
+                skip.setdefault(tool, skip[base])
+        skips[repo] = skip
+    return skips
 
 
 def index_names(tool_names, run, repo):
@@ -613,17 +840,26 @@ def score(row, q, tool, hits, answers, error):
     row.update(right=right, answer_at=at, files=len(found), error=error and error[:300])
 
 
-def start_server(server, ctx, run, repo, timeout=None):
+def start_server(server, ctx, run, repo, timeout=None, start_timeout=None):
     """A hot server for `repo`; a call it hasn't answered after `timeout` seconds (default
     600) raises, which retires the server. Starting up keeps its own, longer allowance (the
-    sessions' `start_timeout`): a slow start is not a slow search."""
+    sessions' `start_timeout`): a slow start is not a slow search. `start_timeout` shortens
+    that allowance, to what a step has left, and never lengthens it."""
     env = adapters.server_env(server, ctx)
     stderr = Path(run) / 'logs' / f'{repo}-{server}-server.log'
     wait = dict(timeout=timeout) if timeout else {}
+    if start_timeout is not None:
+        wait['start_timeout'] = max(1, min(START_TIMEOUTS.get(server, START_TIMEOUT),
+                                           start_timeout))
     if server == 'zoekt':
         return webserver.Session(lambda port: server_argv('zoekt', ctx, port), cwd=ctx.tree,
                                  env=env, stderr=stderr, **wait)
     return mcp.Session(server_argv(server, ctx), cwd=ctx.tree, env=env, stderr=stderr, **wait)
+
+
+# The sessions' own start allowances (`mcp.Session`, `webserver.Session`).
+START_TIMEOUT = 600
+START_TIMEOUTS = dict(zoekt=120)
 
 
 def strict_or_record(tool, where, error):
@@ -639,13 +875,22 @@ HOT_FAILURES = (mcp.McpError, OSError, http.client.HTTPException, ValueError, Ke
                 TypeError, AttributeError)
 
 
-def start_servers(work, ctx, run, repo, sessions, skipped, timeout=None):
+def start_servers(work, ctx, run, repo, sessions, skipped, timeout=None, left=None):
     """Start each server the hot work needs into `sessions`. A strict server that fails stops
-    the run; any other's tools go into `skipped`. Returns the work whose server is up."""
+    the run; any other's tools go into `skipped`. Returns the work whose server is up.
+    `left()` is the seconds the step has left: starting counts against them, and a server
+    still starting when they run out is the step's end, not a failure, so no work comes
+    back."""
     for server in sorted({HOT_TOOLS[tool][0] for _q, tool in work}):
+        allowed = left() if left else None
+        if allowed is not None and allowed <= 0:
+            return []
+        start = {} if allowed is None else dict(start_timeout=allowed)
         try:
-            sessions[server] = start_server(server, ctx, run, repo, timeout)
+            sessions[server] = start_server(server, ctx, run, repo, timeout, **start)
         except HOT_FAILURES as failure:
+            if left and left() <= 0:
+                return []
             if server in adapters.STRICT_SERVERS:
                 raise
             why = f'{server} server failed to start: {failure}'
@@ -655,13 +900,17 @@ def start_servers(work, ctx, run, repo, sessions, skipped, timeout=None):
     return [(q, tool) for q, tool in work if HOT_TOOLS[tool][0] in sessions]
 
 
-def hot_call(session, tool, q, name, arguments, tree):
+def hot_call(session, tool, q, name, arguments, tree, timeout=None):
     """One hot call: (reply, reply bytes, wall ms, hits, error, broken). A call that fails
     anywhere, on the wire or in its reply, comes back with its error and no timing; `broken`
     says the call itself raised (a timeout, a dropped connection, a reply that isn't JSON), so
-    the session can no longer be trusted: a late reply would land in the next call's time."""
+    the session can no longer be trusted: a late reply would land in the next call's time.
+    `timeout` shortens this one call's wait for a reply (to what its step has left)."""
     try:
-        response, size, ms = session.call_tool(name, arguments)
+        if timeout is None:
+            response, size, ms = session.call_tool(name, arguments)
+        else:
+            response, size, ms = session.call_tool(name, arguments, timeout=timeout)
     except HOT_FAILURES as failure:
         return {}, None, None, [], f'server call failed: {failure!r}', True
     try:
@@ -673,34 +922,68 @@ def hot_call(session, tool, q, name, arguments, tree):
 
 
 def measure_state(repo, state, rounds, work, ctx, run, emit, answers=None, skipped=None,
-                  call_timeout=None, budget=None):
-    """One state's untimed round 0 and `rounds` timed rounds; `emit` takes each row. Returns
-    each hot server's peak RSS in kB. A non-strict server that fails to start has its tools
-    put in `skipped`; one whose call raises (no reply within `call_timeout`, a dropped
-    connection) or that exits is closed, so a hung server can't stall the run, and its tools
-    stop for the state.
+                  call_timeout=None, budget=None, seconds=None, clock=time.monotonic,
+                  step=None):
+    """One state's rounds, up to `rounds` timed ones; `emit` takes each row. Warm and hot
+    start with an untimed round 0, which loads the page cache or the server; cold has none,
+    since every cold call evicts what it reads first. Returns each hot server's peak RSS in
+    kB. A non-strict server that fails to start has its tools put in `skipped`; one whose
+    call raises (no reply within `call_timeout`, a dropped connection) or that exits is
+    closed, so a hung server can't stall the run, and its tools stop for the state.
+
+    The step's time: with `seconds`, the step ends once that many have gone on `clock`,
+    wherever in a round that falls, servers' starts and cold evictions counted. A call is
+    never left running past the end: it gets what is left as its timeout, and one cut off
+    there is dropped, not recorded as a failure. `rounds` is then a cap, not a promise.
+    `step`, if given, is filled with what happened: `rounds` (the cap), `completed` (timed
+    rounds every live tool finished), `timed_calls`, `seconds` used, `share_seconds` and,
+    when the time ran out, `stopped` saying where.
 
     Practical budgets: a call still running after `call_timeout` seconds is killed and
-    recorded as failed, and a non-strict tool whose calls in this state add up past `budget`
-    seconds stops there, round 0's untimed calls counted, wherever in a round that falls.
-    Either way its remaining calls in this state are not made, and `skipped` says why under
-    "<tool> (<state>)"."""
+    recorded as failed, and a non-strict tool whose calls in this state add up past its share
+    (`tool_share`: twice an equal split of the step's seconds among its tools, never above
+    `budget` seconds) stops there, round 0's untimed calls and cold evictions counted,
+    wherever in a round that falls. Either way its remaining calls in this state are not
+    made, and `skipped` says why under "<tool> (<state>)". Strict tools never stop on their
+    share; the step's end stops every tool."""
     tree = Path(ctx.tree)
     answers = answers or {}
     skipped = {} if skipped is None else skipped
     sessions, memory = {}, {}
     runtimes, spent, stopped = {}, {}, set()
     skip = {w.rstrip('/') for w in WRITES}
+    began = clock()
+    deadline = None if seconds is None else began + seconds
+
+    def left():
+        return None if deadline is None else deadline - clock()
+
+    first = 1 if state == 'cold' else 0
+    completed, timed_calls, ended = 0, 0, None
     # The tree's own files once; each tool's index per call.
     files = list(tree_files(tree, skip)) if state == 'cold' else []
     try:
         if state == 'hot':
-            work = start_servers(work, ctx, run, repo, sessions, skipped, call_timeout)
-        for rnd in range(rounds + 1):
+            work = start_servers(work, ctx, run, repo, sessions, skipped, call_timeout,
+                                 left if deadline is not None else None)
+        share = tool_share(seconds, len({tool for _q, tool in work}), budget)
+        for rnd in range(first, rounds + 1):
+            if deadline is not None and left() <= 0:
+                ended = rnd
+                break
             log(f'{repo}: {state} round {rnd}/{rounds}')
             for q, tool in round_order(work, repo, state, rnd):
                 if tool in stopped:
                     continue
+                remaining = left()
+                if remaining is not None and remaining <= 0:
+                    ended = rnd
+                    break
+                # What this call may take: the call timeout, or the step's time left if
+                # that is less; `cut` says a timeout would be the step's end, not the tool's.
+                cut = remaining is not None and (not call_timeout or remaining < call_timeout)
+                timeout = remaining if cut else call_timeout
+                call_began = clock()
                 row = dict(repo=repo, id=q['id'], tool=tool, state=state, round=rnd,
                            **{'class': q['class']})
                 where = f"{repo} {q['id']} {tool} {state}"
@@ -708,7 +991,11 @@ def measure_state(repo, state, rounds, work, ctx, run, emit, answers=None, skipp
                 if state == 'hot':
                     server, name, arguments = hot_request(tool, q, ctx)
                     response, size, ms, hits, error, broken = hot_call(
-                        sessions[server], tool, q, name, arguments, tree)
+                        sessions[server], tool, q, name, arguments, tree,
+                        timeout if cut else None)
+                    if broken and cut and left() <= 0:
+                        ended = rnd
+                        break
                     exited = sessions[server].proc.poll() is not None
                     if (broken or exited) and tool not in adapters.STRICT:
                         if exited:
@@ -737,16 +1024,20 @@ def measure_state(repo, state, rounds, work, ctx, run, emit, answers=None, skipp
                             evict = lambda tool=tool: evict_files(  # noqa: E731
                                 files + index_files(tool, ctx) + runtimes[tool])
                         got = run_call(argv(tool, q, ctx), tree, adapter.env(ctx), evict,
-                                       adapter.memory_limit, timeout=call_timeout)
+                                       adapter.memory_limit, timeout=timeout)
                     except OSError as failure:  # the tool could not be started at all
                         error = strict_or_record(tool, where, f'could not run: {failure}')
                         row.update(ms=None, cpu_ms=None, rss_kb=None, bytes=None, lines=None,
                                    exit=None)
                         score(row, q, tool, [], answers.get(q['id'], set()), error)
                         emit(row)
+                        timed_calls += rnd > 0
                         continue
                     stdout = got.pop('stdout')
                     timed_out = got.pop('timed_out', False)
+                    if timed_out and cut:
+                        ended = rnd
+                        break
                     why = (f'timed out after {call_timeout} s' if timed_out else
                            call_error(tool, q['class'], got['exit'], got.pop('stderr')))
                     got.pop('stderr', None)
@@ -766,13 +1057,27 @@ def measure_state(repo, state, rounds, work, ctx, run, emit, answers=None, skipp
                                                      f'unparsable output: {parse_error}')
                 score(row, q, tool, hits, answers.get(q['id'], set()), error)
                 emit(row)
-                spent[tool] = spent.get(tool, 0.0) + (row.get('ms') or 0.0)
-                if (budget and tool not in stopped and tool not in adapters.STRICT
-                        and spent[tool] > budget * 1000):
+                timed_calls += rnd > 0
+                spent[tool] = spent.get(tool, 0.0) + clock() - call_began
+                if (share and tool not in stopped and tool not in adapters.STRICT
+                        and spent[tool] > share):
                     stopped.add(tool)
-                    skipped[f'{tool} ({state})'] = (f'stopped at round {rnd}: over its {budget} s '
-                                                    'budget')
+                    over = (f'its {budget} s budget' if share == budget else
+                            f'its {share:.1f} s share of the step')
+                    skipped[f'{tool} ({state})'] = f'stopped at round {rnd}: over {over}'
                     log(f'{repo}: {tool} {state}: {skipped[f"{tool} ({state})"]}')
+            if ended is not None:
+                break
+            completed = rnd
+        if step is not None:
+            step.update(rounds=rounds, completed=completed, timed_calls=timed_calls,
+                        seconds=round(clock() - began, 1))
+            if seconds is not None:
+                step['share_seconds'] = round(seconds, 1)
+            if ended is not None:
+                step['stopped'] = (f'stopped in round {ended} of {rounds}: its '
+                                   f'{seconds:.0f} s share of the time limit was spent')
+                log(f"{repo}: {state}: {step['stopped']}")
         for server, session in sessions.items():
             memory[server] = peak_rss_kb(session.proc.pid)
         # A retired server's peak is unknown once it is gone: leave it out.
@@ -784,8 +1089,10 @@ def measure_state(repo, state, rounds, work, ctx, run, emit, answers=None, skipp
 
 
 def round_conflicts(out, repo, rounds, states):
-    """Lines saying where a run of a few tools would merge rows measured with other rounds
-    than the repository's other tools were."""
+    """Lines saying where a run of a few tools would merge rows measured under another cap on
+    rounds than the repository's other tools were. Rounds are caps now (a step may end
+    before it reaches one), so this compares the caps: what each run was allowed, not what
+    it reached."""
     path = Path(out) / 'metadata.json'
     meta = json.loads(path.read_text()) if path.exists() else {}
     old = ((meta.get('repos') or {}).get(repo) or {}).get('rounds') or {}
@@ -793,12 +1100,24 @@ def round_conflicts(out, repo, rounds, states):
             for s in states if s in old and old[s] != rounds[s]]
 
 
-def measure(run, data, repos, programs, rounds, states, out=RESULTS, wait=None,
+def measure(run, data, repos, programs, rounds, states, out=RESULTS, quiet=None,
             tool_names=None, table=None, load=side_questions.load, call_timeout=None,
-            budget=None):
+            budget=None, limit=None, index_skips=None):
     """Time and score every installed tool on every question for each repository, then merge
     that repository's calls and metadata into `out`. A repository's calls file is replaced
-    only after all its states finish, keeping the states and tools not measured now."""
+    only after all its states finish, keeping the states and tools not measured now.
+
+    With `limit` (a `Limit`), the run ends inside it. Each (repository, state) is a step.
+    Before each one, the time left (less TAIL_SECONDS for the last writes) is split equally
+    among the steps still to run, this one included, and that is the step's share; a step
+    that ends early leaves its time to the ones after it. Each repository's metadata says,
+    per state under `steps`, the cap on rounds, the rounds completed, the timed calls made
+    and where the step stopped. A repository reached with no time left is not measured and
+    keeps its earlier results; those are returned.
+
+    `quiet` is the run's one quiet-machine record, kept on every repository. `index_skips`
+    ({repository: {tool: why}}, from `ensure_indexes`) names the tools with no usable index;
+    without it, the failures `prepare` recorded in `out`/index.json are skipped."""
     table = labels.read() if table is None else table
     names = list(tool_names or TOOLS)
     subset = tool_names is not None and set(names) != set(TOOLS)
@@ -807,14 +1126,27 @@ def measure(run, data, repos, programs, rounds, states, out=RESULTS, wait=None,
         if conflicts:
             raise BenchError('; '.join(conflicts) + ": a run of a few tools keeps the others' "
                              'rows, so it takes their rounds (or measure every tool)')
+    clock = limit.clock if limit else time.monotonic
+    steps_left = len(repos) * len(states)
+    seen, unmeasured = None, []
     for repo in repos:
         tree = tree_dir(run, repo)
         if not tree.is_dir():
             raise BenchError(f'{tree} is missing; run prepare first')
+        if limit and limit.for_steps() <= 0:
+            unmeasured.append(repo)
+            steps_left -= len(states)
+            log(f'{repo}: not measured: the {limit.seconds} s time limit is spent; its '
+                'earlier results are kept')
+            continue
         ctx = context(run, repo, programs)
         skipped = {t: f'not installed: {adapters.ADAPTERS[t].program}' for t in names
                    if not installed(t, programs)}
-        failed = {t: why for t, why in index_failures(out, repo).items() if t in names}
+        if index_skips is None:
+            failed = index_failures(out, repo)
+        else:
+            failed = index_skips.get(repo) or {}
+        failed = {t: why for t, why in failed.items() if t in names}
         strict = sorted(set(failed) & set(adapters.STRICT))
         if strict:
             raise BenchError(f"{repo}: {', '.join(strict)} index failed: {failed[strict[0]]}; "
@@ -829,36 +1161,49 @@ def measure(run, data, repos, programs, rounds, states, out=RESULTS, wait=None,
         live = [t for t in names if t not in skipped]
         questions = repo_questions(data, repo, table, load)
         answers = resolve_answers(questions, tree)
-        quiet_record = wait() if wait else None
+        seen = versions(programs) if seen is None else seen
         load_before = os.getloadavg()
-        rows, servers = [], {}
+        rows, servers, steps = [], {}, {}
         for state in states:
             state_tools = [t for t in live
                            if not (state == 'hot' and f'{t} (hot)' in skipped)]
             work = pairs(questions, state, state_tools)
+            seconds = limit.for_steps() / steps_left if limit else None
+            steps_left -= 1
+            if seconds is not None:
+                log(f'{repo}: {state}: {seconds:.0f} s for this step, {limit.left():.0f} s of '
+                    f'the time limit left')
+            step = dict(tools=names) if subset else {}
             memory = measure_state(repo, state, rounds[repo][state], work, ctx, run,
                                    rows.append, answers, skipped=skipped,
-                                   call_timeout=call_timeout, budget=budget)
+                                   call_timeout=call_timeout, budget=budget, seconds=seconds,
+                                   clock=clock, step=step)
+            steps[state] = step
             if memory:
                 servers[state] = memory
         results.replace_calls(Path(out), repo, states, rows, names)
         meta = dict(commit=data['repos'][repo]['commit'], measured_at=datetime.now(UTC).isoformat(
             timespec='seconds'), load_before=load_before, load_after=os.getloadavg(),
-            rounds={s: rounds[repo][s] for s in states}, versions=versions(programs),
-            machine=machine(), quiet=quiet_record, skipped=skipped,
+            rounds={s: rounds[repo][s] for s in states}, steps=steps, versions=seen,
+            machine=machine(), quiet=quiet, skipped=skipped,
             server_peak_rss_kb=servers.get('hot', {}))
+        if limit:
+            meta['time_limit'] = limit.seconds
         results.merge_metadata(Path(out) / 'metadata.json', repo, meta, states,
                                tools=names if subset else None)
+    return unmeasured
 
 
 def rounds_for(repo, warm, hot, cold, linux_cold):
-    """Timed rounds per state. Linux's cold rounds evict ~90k files per call: fewer of them."""
+    """The cap on timed rounds per state. Linux's cold rounds evict ~90k files per call: fewer
+    of them."""
     return dict(warm=warm, hot=hot, cold=linux_cold if repo == 'linux' else cold)
 
 
 def quiet_waiter(max_load, seconds, timeout, allow_busy=False):
-    """A wait() for `measure`, or None when waiting is off. A machine that never goes quiet
-    stops the run, so busy numbers never reach the results, unless `allow_busy`."""
+    """A wait() for the run's one quiet-machine check, or None when it is off. A machine that
+    never goes quiet stops the run, so busy numbers never reach the results, unless
+    `allow_busy`."""
     if seconds <= 0:
         return None
 

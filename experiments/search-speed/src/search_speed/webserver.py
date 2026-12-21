@@ -101,8 +101,20 @@ class Session:
                     len(raw), ms)
         return reply, len(raw), ms
 
-    def call_tool(self, _name, arguments):
-        return self.post('/api/search', arguments)
+    def call_tool(self, _name, arguments, timeout=None):
+        """`timeout` is this one call's wait for a reply, in place of the session's."""
+        if timeout is None:
+            return self.post('/api/search', arguments)
+        self.set_timeout(timeout)
+        try:
+            return self.post('/api/search', arguments)
+        finally:
+            self.set_timeout(self.timeout)
+
+    def set_timeout(self, timeout):
+        self.conn.timeout = timeout
+        if self.conn.sock is not None:
+            self.conn.sock.settimeout(timeout)
 
     def close(self):
         if self.conn is not None:

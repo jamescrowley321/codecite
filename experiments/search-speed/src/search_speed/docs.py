@@ -2,7 +2,7 @@
 
 `search-speed docs` writes it between the BEGIN and END markers, so a rerun updates the page
 and nothing on it is copied by hand. Every number is a p50 in ms (or a median in bytes) of
-the timed rounds, as in summary.md.
+the timed calls, as in summary.md, whose `calls` column says how many each rests on.
 """
 
 import json
@@ -16,6 +16,9 @@ END = '<!-- search-speed:end -->'
 NAMES = {'keycloak': 'Keycloak', 'kubernetes': 'Kubernetes', 'linux': 'Linux'}
 COMMAND = ('cd experiments/search-speed && uv run search-speed run --detach '
            '&& uv run search-speed docs')
+# How results from before the time limit (#489) were measured, and how a time-limited run is.
+QUIET_EACH = 'each repository after a quiet wait'
+ROUNDS_FIXED = 'Each number is the p50 of the timed rounds: '
 
 
 def issue(number):
@@ -98,9 +101,9 @@ def provenance(repos, meta):
     when = dates[0] if len(dates) == 1 else f'{dates[0]} to {dates[-1]}'
     where = next(iter(machines)) if len(machines) == 1 else '; '.join(
         f"{m} ({', '.join(rs)})" for m, rs in machines.items())
-    return (f"Measured {when} on {where}, each "
-            f"repository after a quiet wait, against {' and '.join(versions)}. Each number is "
-            'the p50 of the timed rounds: cold evicts the tree, the index and the tool from '
+    return (f"Measured {when} on {where}, {quiet_text(repos, entries)}, against "
+            f"{' and '.join(versions)}. {rounds_text(repos, entries)}"
+            'cold evicts the tree, the index and the tool from '
             'the page cache before every call, warm runs a new process with the cache loaded, '
             'and hot is a call to a running server (`codecite mcp`, `codegraph serve` or '
             '`zoekt-webserver`). Cold leaves the embedding tools\' models and Python '
@@ -108,6 +111,34 @@ def provenance(repos, meta):
             'To reproduce it, '
             f'`{COMMAND}`; every table per question class is in '
             '`experiments/search-speed/results/summary.md`.')
+
+
+def quiet_text(repos, entries):
+    """How the machine was checked: one quiet-machine check per run once runs are held to a
+    time limit, a wait before each repository in the results from before."""
+    if any((entries.get(r) or {}).get('steps') for r in repos):
+        return 'after one quiet-machine check per run'
+    return QUIET_EACH
+
+
+def rounds_text(repos, entries):
+    """What a number rests on. A run held to a time limit shares its time among its
+    (repository, state) steps, so a step may stop before its cap on rounds: the sentence then
+    gives the limit and the fewest and most timed rounds a step completed, and claims no fixed
+    count. Results from before the limit keep their sentence."""
+    steps = [step for r in repos for step in ((entries.get(r) or {}).get('steps') or {}).values()]
+    if not steps:
+        return ROUNDS_FIXED
+    limits = sorted({entries[r]['time_limit'] for r in repos
+                     if (entries.get(r) or {}).get('time_limit')})
+    done = [step.get('completed', 0) for step in steps]
+    short = sum(1 for step in steps if step.get('stopped'))
+    held = (f"The run was held to {' and '.join(f'{n:g}' for n in limits)} s, shared among its "
+            'repository-and-state steps, so a step stops when its share is spent: '
+            if limits else 'Rounds are a cap: ')
+    return (f'{held}{short} of {len(steps)} steps stopped before their cap, and a step '
+            f'completed {min(done)} to {max(done)} timed rounds. Each number is the p50 of the '
+            'timed calls its step made, counted in the `calls` column of `summary.md`; ')
 
 
 def groups(repos):

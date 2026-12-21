@@ -21,7 +21,8 @@ def test_measure_reports_failures_cleanly(monkeypatch, tmp_path, error):
         raise error
 
     monkeypatch.setattr(cli, 'do_measure', boom)
-    result = CliRunner().invoke(cli.main, ['measure', '--run-dir', str(tmp_path)])
+    result = CliRunner().invoke(cli.main, ['measure', '--run-dir', str(tmp_path),
+                                           '--quiet-seconds', '0'])
     assert result.exit_code == 1
     assert result.output.startswith('Error: ') and 'Traceback' not in result.output
 
@@ -50,6 +51,7 @@ def test_the_budget_options_reach_prepare_and_measure(monkeypatch, tmp_path):
                                            '--budget', '9'])
     assert result.exit_code == 0, result.output
     assert seen['measure']['call_timeout'] == 5 and seen['measure']['budget'] == 9
+    assert seen['measure']['limit'].seconds == 1800 and seen['measure']['quiet'] is None
 
 
 def test_detach_refuses_pid_0(monkeypatch, tmp_path):
@@ -129,3 +131,90 @@ def test_compare_needs_both_binaries(tmp_path):
                                            '--base', str(tmp_path / 'nope'),
                                            '--head', str(tmp_path / 'nope')])
     assert result.exit_code != 0
+
+
+def fake_run(monkeypatch, unmeasured=()):
+    """`run` with every step faked: returns the order the steps ran in and what each got."""
+    order, seen = [], {}
+    monkeypatch.setattr(cli.bench, 'resolve_tools', lambda binary: {})
+    monkeypatch.setattr(cli.bench, 'load_questions', lambda: {})
+    record = dict(quiet=True, waited_seconds=30, load_at_start=[0.1, 0.1, 0.1])
+    monkeypatch.setattr(cli.bench.quiet, 'wait_quiet', lambda **kwargs: (
+        order.append('quiet'), seen.update(quiet=kwargs), record)[2])
+    monkeypatch.setattr(cli.bench, 'prepare', lambda *a, **k: order.append('prepare'))
+    monkeypatch.setattr(cli.bench, 'ensure_indexes', lambda *a, **k: (
+        order.append('indexes'), seen.update(indexes=k), {'codecite': {'semble': 'no index'}})[2])
+    monkeypatch.setattr(cli, 'do_validate', lambda *a: order.append('validate'))
+
+    def measure(run_dir, data, repos, programs, rounds, states, **kwargs):
+        order.append('measure')
+        seen.update(measure=kwargs, rounds=rounds, repos=repos, states=states)
+        return list(unmeasured)
+
+    monkeypatch.setattr(cli.bench, 'measure', measure)
+    monkeypatch.setattr(cli.results, 'write_summary', lambda out: order.append('summary'))
+    return order, seen
+
+
+def test_run_checks_quiet_once_reuses_indexes_and_measures_inside_one_limit(monkeypatch,
+                                                                            tmp_path):
+    order, seen = fake_run(monkeypatch)
+    result = CliRunner().invoke(cli.main, ['run', '--run-dir', str(tmp_path / 'r')])
+    assert result.exit_code == 0, result.output
+    # One quiet check, at the start; no index build of every tool (prepare's job).
+    assert order == ['quiet', 'indexes', 'validate', 'measure', 'summary']
+    limit = seen['measure']['limit']
+    assert limit.seconds == 1800 and seen['indexes']['limit'] is limit
+    # The check is short, and never waits past the limit.
+    assert seen['quiet']['seconds'] == 30 and seen['quiet']['timeout'] <= 300
+    assert seen['measure']['quiet']['waited_seconds'] == 30
+    assert seen['measure']['index_skips'] == {'codecite': {'semble': 'no index'}}
+    assert seen['measure']['budget'] == 600 and seen['measure']['call_timeout'] == 60
+    assert seen['repos'] == list(cli.bench.REPOS) and seen['states'] == list(cli.bench.STATES)
+    # The caps on rounds: 5 warm, 5 hot, 3 cold, 1 cold on Linux.
+    assert seen['rounds']['keycloak'] == dict(warm=5, hot=5, cold=3)
+    assert seen['rounds']['linux'] == dict(warm=5, hot=5, cold=1)
+    assert 'finished in' in result.output and 'of its 1800 s' in result.output
+
+
+def test_run_takes_its_time_limit_and_caps(monkeypatch, tmp_path):
+    order, seen = fake_run(monkeypatch)
+    result = CliRunner().invoke(cli.main, [
+        'run', '--run-dir', str(tmp_path / 'r'), '--time-limit', '120', '--quiet-timeout',
+        '900', '--rounds', '2', '--repo', 'codecite', '--index-timeout', '50',
+        '--index-memory', '2'])
+    assert result.exit_code == 0, result.output
+    assert seen['measure']['limit'].seconds == 120
+    assert seen['quiet']['timeout'] <= 120
+    assert seen['rounds'] == dict(codecite=dict(warm=2, hot=5, cold=3))
+    assert seen['indexes']['index_timeout'] == 50 and seen['indexes']['index_memory'] == 2 << 30
+
+
+def test_run_says_what_it_had_no_time_for(monkeypatch, tmp_path):
+    order, seen = fake_run(monkeypatch, unmeasured=['linux'])
+    result = CliRunner().invoke(cli.main, ['run', '--run-dir', str(tmp_path / 'r')])
+    assert result.exit_code == 1
+    assert 'time limit was spent before linux' in result.output
+    assert order[-1] == 'summary'
+
+
+def test_run_no_longer_builds_every_index(monkeypatch, tmp_path):
+    order, seen = fake_run(monkeypatch)
+    result = CliRunner().invoke(cli.main, ['run', '--run-dir', str(tmp_path / 'r'), '--index'])
+    assert result.exit_code == 2 and 'search-speed prepare' in result.output
+    assert order == []
+    # --no-index asked for what run now does, so an old command line still works.
+    result = CliRunner().invoke(cli.main, ['run', '--run-dir', str(tmp_path / 'r'), '--no-index'])
+    assert result.exit_code == 0, result.output
+    assert 'prepare' not in order
+
+
+def test_prepare_still_builds_and_times_every_index(monkeypatch, tmp_path):
+    seen = {}
+    monkeypatch.setattr(cli.bench, 'resolve_tools', lambda binary: {'rg': '/rg'})
+    monkeypatch.setattr(cli.bench, 'load_questions', lambda: {})
+    monkeypatch.setattr(cli.bench, 'prepare', lambda *a, **k: seen.update(k, repos=a[2]))
+    result = CliRunner().invoke(cli.main, ['prepare', '--run-dir', str(tmp_path / 'r')])
+    assert result.exit_code == 0, result.output
+    assert seen['index'] is True and seen['tool_names'] is None
+    assert seen['repos'] == list(cli.bench.REPOS) and seen['index_timeout'] == 600

@@ -5,6 +5,98 @@ large repositories, cold, warm and hot, and whether the answer it got back is
 the right one. Process start is included in every cold and warm number: an
 agent that shells out pays it on every call.
 
+## Two commands
+
+- **`search-speed run` is the search benchmark.** It times lookups and nothing
+  else, and it ends inside `--time-limit` seconds (default 1800, half an
+  hour) of starting. It builds no index: it reuses the ones in the run
+  directory and rebuilds only one that is missing or no longer fits its tool
+  ([Index reuse](#index-reuse)).
+- **`search-speed prepare` is the index benchmark.** It builds every installed
+  tool's index from scratch on every repository and records what each cost in
+  `results/index.json`. It takes over half an hour and has no time limit of
+  its own beyond `--index-timeout` per build. Run it once to fill a new run
+  directory, and again when indexing changes.
+
+### The time limit
+
+The limit is enforced, not estimated: the harness reads a monotonic clock, and
+everything `run` does counts, from the quiet check through index rebuilds and
+`validate` to the last call.
+
+- **Steps.** Each (repository, state) pair is a step: 8 repositories by warm,
+  hot and cold is 24. Before each step, the time left, less 15 s kept back
+  for writing results, is divided equally among the steps still to run, this
+  one included. That is the step's share.
+- **Unused time rolls forward.** A step that reaches its cap on rounds early
+  leaves the rest of its share in the pot, and the next division hands it to
+  the steps after it. Repositories run small to large, Linux last, so what
+  the small ones don't use goes to the large ones.
+- **A step ends when its share is spent**, wherever in a round that falls. No
+  call runs past the end: each call's timeout is the time its step has left
+  when that is less than `--call-timeout`, and a call cut off there is
+  dropped, not recorded as a failure. A hot step's server starts count
+  against its share.
+- **A slow tool can't take the whole step.** A tool's calls in one step may
+  add up to twice an equal split of the step's share among the step's tools
+  (with 13 tools and a 70 s step, about 11 s), and never more than
+  `--budget` (600 s). Past that it stops for the step and is named under
+  `skipped` in `results/metadata.json` as `<tool> (<state>)`. Twice, because
+  the fast tools use far less than an equal split. codecite, `rg` and
+  `git grep` are never stopped by this; the step's end stops every tool.
+- **Rounds are a cap, not a promise.** `--rounds` 5 warm, `--hot-rounds` 5,
+  `--cold-rounds` 3 and `--linux-cold-rounds` 1 are the most a step runs.
+  With the defaults most steps end on their share first.
+- **What a time-limited number means.** A p50 is over the timed calls its
+  step had time for, which may be one round or part of one, and fewer for a
+  tool that stopped at its share. `results/summary.md` gives the count behind
+  every number in its `calls` column, and under each repository how many
+  timed rounds each state completed of its cap and where a step stopped;
+  `results/metadata.json` has the same per state under `steps`
+  (`rounds`, `completed`, `timed_calls`, `seconds`, `share_seconds`,
+  `stopped`). A number from a handful of calls is a rough one: read the
+  count before the number. Within a round the order of calls is shuffled, so
+  a round cut short loses calls from every tool, not from the last ones in a
+  list. For more calls, raise `--time-limit` or run fewer repositories or
+  states (`--repo`, `--state`).
+- **What is not bounded call by call.** `validate`'s `git grep` checks and a
+  work tree that has to be cloned have no timeout of their own. Their time
+  counts, so the steps after them get less, and a repository reached with no
+  time left is not measured: the run says so, exits 1, and keeps that
+  repository's earlier results.
+
+`measure` on its own takes the same `--time-limit` and shares it the same
+way.
+
+### Index reuse
+
+`run` checks each index before it measures and logs one line per tool and
+repository: `index reused`, `rebuilding its index: <why>`, or
+`skipped: <why>`.
+
+- **codecite.** Reused when the binary under test can read it: one cheap
+  `codecite search` against the run's corpus must exit 0. It is rebuilt when
+  there is no corpus, or when that search fails naming the corpus's schema
+  version (newer than the binary supports, or older and not
+  read-compatible). An older schema the binary still reads, with its
+  warning, is reused. Any other failure stops the run. A change to indexing
+  that keeps the schema is therefore not picked up by `run`: rebuild with
+  `uv run search-speed prepare --tool codecite-search`.
+- **Every other tool.** Reused when its index is there and the tool's version
+  is the one recorded when the index was built (`index-versions.json` in the
+  run directory, written by `prepare` and by a rebuild). Rebuilt when the
+  index is missing or the version differs. An index with no version on
+  record, from before this was recorded, is reused and takes the current
+  version as its own.
+- **Rebuilds count against the time limit.** Together they may take half of
+  the time left when the check starts, and a build is killed at what remains
+  of that (or at `--index-timeout`). A tool whose index can't be built in
+  that time is skipped and named in the metadata; for codecite the run
+  stops, since nothing can be measured without it. A tool whose last
+  `prepare` build failed is skipped without another try.
+- **A rebuild's cost is not the index benchmark's.** It goes to `index.json`
+  in the run directory. `results/index.json` is written only by `prepare`.
+
 ## What is measured
 
 - **Tools.** Every command line, environment, index step and output parser
@@ -20,7 +112,9 @@ agent that shells out pays it on every call.
   on symbol and miss questions. A tool that isn't installed is skipped and
   named in `results/metadata.json`; `--tool` (repeatable) runs a subset and
   keeps the other tools' rows, versions, skip reasons and servers' peak RSS.
-  It must use the rounds those rows were measured with, or it is refused.
+  It must use the caps on rounds those rows were measured under, or it is
+  refused; the rounds each run reached under its time limit can still differ,
+  and each state's `steps` entry names the tools of the run it describes.
   `prepare --tool` also builds the index a tool shares (codecite search's for
   `codecite grep` and `def`, `codegraph query`'s for `explore`), and codecite
   search's while the run has none, since `validate` reads it.
@@ -68,10 +162,11 @@ agent that shells out pays it on every call.
   can't be scored (an exact symbol nothing defines, an ambiguous one defined
   in one file). A natural-language answer is the file its set names, and
   `validate` checks it exists at the pin.
-- **Index cost.** `prepare` builds every installed tool's index from scratch
-  with side-by-side's `index_repo` and records its wall and CPU seconds, peak
-  RSS and size on disk in `results/index.json`. A codecite index that fails
-  stops the run; another tool's is recorded there and its calls are skipped.
+- **Index cost.** `prepare`, not `run`, builds every installed tool's index
+  from scratch with side-by-side's `index_repo` and records its wall and CPU
+  seconds, peak RSS and size on disk in `results/index.json`. A codecite
+  index that fails stops it; another tool's is recorded there and its calls
+  are skipped.
   codecite's index is built only once the tree has settled (side-by-side's
   `settle`, #461), so its calls don't re-hash files the checkout just wrote;
   results from before 2026-12-19 overstate codecite's latency by that.
@@ -89,12 +184,14 @@ agent that shells out pays it on every call.
   interpreter, not its installed packages. Shared system libraries such as
   libc are not evicted, nor are the embedding tools' models (Semble's in
   `HF_HOME`, Codanna's in `.fastembed_cache/`), so cold is fully cold
-  only for the tools without a model; the docs section says so. 5 timed rounds (3 on Linux) after an untimed one.
+  only for the tools without a model; the docs section says so. Up to 3
+  timed rounds (1 on Linux) and no untimed one: every cold call evicts what
+  it reads first, so an untimed round would warm nothing.
 - **Warm:** a new process per call with the page cache loaded: one untimed
-  sweep, then 10 timed rounds.
+  sweep, then up to 5 timed rounds.
 - **Hot:** one long-lived server per repository, started once, its
-  connection and caches loaded by an untimed round, then 10 timed rounds of
-  calls: `tools/call` round trips over stdio to `codecite mcp` (`search` with
+  connection and caches loaded by an untimed round, then up to 5 timed
+  rounds of calls: `tools/call` round trips over stdio to `codecite mcp` (`search` with
   `limit` 10, `grep` with `fixed` or `ignore_case`, `definition`) and
   `codegraph serve --mcp --no-watch` (`codegraph_explore`, the only tool its
   server has), and POSTs to `zoekt-webserver -html=false`'s `/api/search` over
@@ -126,11 +223,13 @@ agent that shells out pays it on every call.
   stops `measure` too. Probe runs in its own systemd scope as in side-by-side
   (skipped and named in the metadata when no user scope starts), so its
   times include `systemd-run`'s start and its `rss_kb` is `systemd-run`'s.
-- **A quiet machine.** Before each repository `measure` waits until no
-  `rustc` or `cargo` process runs and the 1-minute load stays under 3 for 3
-  minutes, and records the load it started at in `results/metadata.json`.
-  If the machine never goes quiet within `--quiet-timeout` the run stops;
-  `--allow-busy` measures anyway and records the repository as not quiet.
+- **A quiet machine.** Once, before anything is timed, the run waits until
+  no `rustc` or `cargo` process runs and the 1-minute load stays under 3 for
+  30 seconds (`--quiet-seconds`), and records the load it started at on
+  every repository's entry in `results/metadata.json`. If the machine never
+  goes quiet within `--quiet-timeout` (300 s, or the time limit if that is
+  less) the run stops; `--allow-busy` measures anyway and records the run as
+  not quiet. The wait counts against the time limit.
 - **Practical budgets.** Nobody waits hours for a code search, so neither
   does the run. An index build still going after `--index-timeout` (600 s)
   is killed, and so is one that takes more than `--index-memory` (16 GB);
@@ -139,19 +238,22 @@ agent that shells out pays it on every call.
   times include `systemd-run`'s start; where no user scope starts, builds
   run without the limit, and `memory_limit` in `results/index.json` is null. A call still going after `--call-timeout` (60 s)
   is killed and recorded as failed; a hot server that hasn't replied by
-  then is closed. A tool whose calls in one state add up past `--budget`
-  (600 s) per repository stops, round 0's untimed calls counted, wherever
-  in a round that falls. After a timeout or an exhausted budget, the tool
+  then is closed. A tool whose calls in one state add up past its share of
+  the step ([The time limit](#the-time-limit); never more than `--budget`,
+  600 s) stops, round 0's untimed calls and cold evictions counted, wherever
+  in a round that falls. After a timeout or a spent share, the tool
   makes no more calls in that state, and `results/metadata.json` says why
   under `skipped` as `<tool> (<state>)`; `results/summary.md` lists them
   under each repository. A stopped tool's p50 rests on the
-  calls it made. codecite, `rg` and `git grep` never stop on budget; a call
+  calls it made. codecite, `rg` and `git grep` never stop on their share; a call
   of theirs that times out stops the run. A hot server has 10 minutes to
-  start (zoekt's 2), whatever `--call-timeout` is.
+  start (zoekt's 2), whatever `--call-timeout` is, or what its step has left
+  if that is less.
 - **Recorded:** wall ms, CPU ms and peak RSS (from `wait4`), stdout (or
   reply) bytes, exit code, lines, `right`, `answer_at`, `files` and any
   `error`, one JSON line per call in `results/calls-<repo>.jsonl`; load
-  averages, rounds, tool versions, skipped tools and server memory per
+  averages, the caps on rounds, what each state's step reached (`steps`),
+  the time limit, tool versions, skipped tools and server memory per
   repository in `results/metadata.json`; index cost in `results/index.json`
   (`results/index.jsonl` holds the 2026-12-03 run's codecite and CodeGraph
   timings); the question check in `results/questions-check.json`.
@@ -161,9 +263,9 @@ agent that shells out pays it on every call.
 
 ## Quick tier: did a change make codecite faster or slower? (#460)
 
-`run` answers "what does a lookup cost with each tool" and takes hours: every
-tool, Linux, three states, a quiet machine. To check one change, compare two
-codecite binaries instead:
+`run` answers "what does a lookup cost with each tool": every tool, Linux,
+three states, a quiet machine, half an hour, and a few timed calls behind
+each number. To check one change, compare two codecite binaries instead:
 
 ```sh
 git worktree add ../base origin/main && (cd ../base && cargo build --release --locked -p codecite)
@@ -217,7 +319,8 @@ cargo build --release --locked -p codecite
 go install github.com/sourcegraph/zoekt/cmd/zoekt-webserver@v0.0.0-20261211025200-273b279f1963
 cd experiments/search-speed
 uv run search-speed label             # only when questions.json changes; validate checks it
-uv run search-speed run --detach      # prints the pid and the log path
+uv run search-speed prepare           # the index benchmark: a new run directory, or when indexing changes
+uv run search-speed run --detach      # the search benchmark, inside 30 minutes; prints the pid and the log path
 uv run search-speed docs              # docs/comparison.md's "Speed per lookup"
 uv run pytest && uv run ruff check
 ```
@@ -235,13 +338,18 @@ the machine it was measured on (CPU, threads, memory, OS), and `docs` refuses
 results without one. The entries measured on 2026-12-03 got theirs on
 2026-12-04 from the same machine, unchanged and not rebooted since.
 
-`run` is `prepare`, `validate`, `measure` and `summarize` in turn; each is
-also its own subcommand (`uv run search-speed --help`). `--repo linux` (repeatable)
-runs a subset, and results merge per repository: each step replaces only the
-rows of the repositories it ran in `results/`, and `summary.md` is regenerated
-from the merged calls. `--state hot` (repeatable) remeasures one state and
-keeps the others' rows. `--no-index` reuses the run directory's indexes and
-keeps their committed index timings. The run directory defaults to
+`run` is the quiet check, the index check ([Index reuse](#index-reuse)),
+`validate`, `measure` and `summarize` in turn, all inside `--time-limit`;
+`prepare`, `validate`, `measure` and `summarize` are also subcommands of
+their own (`uv run search-speed --help`). `run` does not run `prepare`: on a
+run directory with no indexes it would have to build every one inside its
+limit, and it skips the tools it has no time to build. `--repo linux`
+(repeatable) runs a subset, and results merge per repository: each step
+replaces only the rows of the repositories it ran in `results/`, and
+`summary.md` is regenerated from the merged calls. `--state hot` (repeatable)
+remeasures one state and keeps the others' rows. A subset has fewer steps to
+share the limit, so each gets more time. `run --index` is gone (use
+`prepare`); `--no-index` is accepted and changes nothing. The run directory defaults to
 `$XDG_CACHE_HOME/search-speed` (else `~/.cache/search-speed`), created private to
 you; `--run-dir` picks another, and one another user owns is refused. `rg`
 comes from the `ripgrep` wheel in the project's environment, every other

@@ -84,6 +84,21 @@ def test_session_round_trip(tmp_path):
         session.close()
 
 
+def test_one_call_can_wait_less_than_the_session_does(tmp_path):
+    silent = SERVER.replace("if m['method'] == 'tools/call':",
+                            "if m['method'] == 'tools/call' and m['params']['name'] == 'hang':\n"
+                            "        continue\n"
+                            "    if m['method'] == 'tools/call':")
+    session = mcp.Session([sys.executable, '-c', silent], cwd=tmp_path, env=None,
+                          stderr=tmp_path / 'server.log', timeout=600)
+    try:
+        assert session.call_tool('search', {}, timeout=30)[0]['result']
+        with pytest.raises(mcp.McpError, match='no reply within 0.05 s'):
+            session.call_tool('hang', {}, timeout=0.05)
+    finally:
+        session.close()
+
+
 def test_session_reports_a_dead_server(tmp_path):
     with pytest.raises(mcp.McpError, match='closed'):
         mcp.Session([sys.executable, '-c', 'pass'], cwd=tmp_path, env=None,

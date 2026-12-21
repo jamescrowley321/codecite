@@ -209,3 +209,27 @@ def test_median_bytes_skips_calls_that_never_ran():
             dict(repo='fx', tool='codanna', state='warm', bytes=40)]
     assert docs.median_bytes(rows, 'fx', 'codanna') == 40
     assert docs.median_bytes(rows[:1], 'fx', 'codanna') is None
+
+
+def test_results_from_before_the_time_limit_keep_their_sentence():
+    text = docs.section(fixture_calls(), meta('linux', 'codecite'))
+    assert 'each repository after a quiet wait' in text
+    assert 'Each number is the p50 of the timed rounds: cold evicts' in text
+
+
+def test_a_time_limited_run_claims_no_fixed_number_of_rounds():
+    data = meta('linux', 'codecite')
+    stopped = 'stopped in round 2 of 5: its 70 s share of the time limit was spent'
+    data['repos']['linux'].update(time_limit=1800, steps={
+        'warm': dict(rounds=5, completed=1, timed_calls=40, stopped=stopped),
+        'cold': dict(rounds=1, completed=0, timed_calls=9, stopped=stopped)})
+    data['repos']['codecite'].update(time_limit=1800, steps={
+        'warm': dict(rounds=5, completed=5, timed_calls=60)})
+    text = docs.section(fixture_calls(), data)
+    assert 'after one quiet-machine check per run' in text
+    assert 'each repository after a quiet wait' not in text
+    assert 'p50 of the timed rounds' not in text
+    assert ('The run was held to 1800 s, shared among its repository-and-state steps, so a '
+            'step stops when its share is spent: 2 of 3 steps stopped before their cap, and a '
+            'step completed 0 to 5 timed rounds. Each number is the p50 of the timed calls its '
+            'step made, counted in the `calls` column of `summary.md`; cold evicts') in text
