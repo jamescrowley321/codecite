@@ -96,8 +96,11 @@ above, in no fixed order.
   language server. Comes forward if edges from tree-sitter, SCIP during
   index and change-based freshness still leave a need for it.
 - **[Spec adapter](https://github.com/jamescrowley321/codecite/milestone/11).**
-  Spec features beyond the move into their own crate. Comes forward once
-  the general-purpose goals above land.
+  Spec features beyond the move into their own crate, starting with an
+  ingestion format for specs that aren't RFCs or OpenID pages and don't mark
+  their rules with MUST and SHOULD ([#492](https://github.com/jamescrowley321/codecite/issues/492)). The spec features are
+  experimental until it lands. Comes forward once the general-purpose goals
+  above land.
 - **[Parked](https://github.com/jamescrowley321/codecite/milestone/12).**
   Work set aside and kept, such as ranking the answer first for descriptive
   queries (#372); the opt-in embedding index of #95 is described under M9

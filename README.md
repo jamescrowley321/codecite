@@ -123,7 +123,7 @@ paste [the agent snippet](docs/usage.md#tell-your-agent) into your
 | [How it works](docs/how-it-works.md) | Each index: what it is, what it costs, where it stops |
 | [Using codecite](docs/usage.md) | Manifests, search, read, agents |
 | [Reference](docs/reference.md) | Every manifest field, command option, MCP tool and hook |
-| [Specs](docs/specs.md) | RFCs and other specs, cited by section |
+| [Specs](docs/specs.md) | Experimental: RFCs and OpenID specs, cited by section |
 | [Evaluation](evals/README.md) | How codecite is tested against agents working without it |
 | [Design](docs/design.md) · [Roadmap](docs/roadmap.md) | Goals, architecture, decisions, direction |
 

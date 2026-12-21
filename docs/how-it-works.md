@@ -401,9 +401,10 @@ Specs and house rules are documents split by their own structure, then
 indexed as sections, so `search`, `grep`, `read` and `cite` work on them
 unchanged.
 
-- **Specs.** An RFC or OpenID page is split at its numbered sections and
+- **Specs (experimental).** An RFC or OpenID page is split at its numbered sections and
   steps, and cited by section (`RFC 9449 §4.3`). `requirements` and `diff`
-  list its MUST and SHOULD rules. See [Specs](specs.md).
+  list its MUST and SHOULD rules. Specs in other layouts or formats aren't
+  read this way yet. See [Specs](specs.md).
 - **Guidance.** A team's rules in Markdown, one rule per heading, each with
   the paths, languages or imports it applies to. `context` prints the rules
   for a file. See [Write guidance](reference/house-rules.md#write-guidance).
