@@ -1,0 +1,18 @@
+{
+ "commits": {
+  "blind-peer-review": "39e9e62aacec63b9df3416cb355ca40408a31dce",
+  "codecite": "f7209b41a00bdb8e93ff280c10609278631c8624",
+  "identity-model": "f1456691dd86029efaa4424d6080508b93d940df",
+  "identity-stack": "bacc362abbf527134278c1fc1f793ed59ea4712e",
+  "keycloak": "d0284ffeb094f3b1e8b2c5a528d2d1c6314a33b1",
+  "kubernetes": "2b40648ce66b6061d48e8b468e65ee69cc18c424",
+  "linux": "7d0a66e4bb9081d75c82ec4957c50034cb0ea449",
+  "terraform-provider-descope": "ccebf75b4eb513db9681453ebbcdbcfe68a52fed"
+ },
+ "versions": {
+  "codecite": "codecite 0.0.1",
+  "git": "git version 2.34.1",
+  "rg": "ripgrep 15.1.0",
+  "zoekt": "zoekt v0.0.0-20261211025200-273b279f1963"
+ }
+}

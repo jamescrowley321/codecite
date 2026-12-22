@@ -1,0 +1,92 @@
+{
+ "commits": {
+  "codecite": "f7209b41a00bdb8e93ff280c10609278631c8624",
+  "keycloak": "d0284ffeb094f3b1e8b2c5a528d2d1c6314a33b1",
+  "kubernetes": "2b40648ce66b6061d48e8b468e65ee69cc18c424"
+ },
+ "limit_seconds": 300,
+ "load_end": [
+  4.24755859375,
+  3.4912109375,
+  2.15380859375
+ ],
+ "load_start": [
+  3.1455078125,
+  3.234375,
+  1.98828125
+ ],
+ "machine": {
+  "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+  "memory_gb": 62,
+  "os": "Linux 6.8.0-149-generic",
+  "threads": 22
+ },
+ "measured_at": "2026-12-22T03:52:26+00:00",
+ "order": [
+  "git-grep-l",
+  "codecite-def",
+  "rg-l",
+  "codecite-search",
+  "zoekt"
+ ],
+ "plan": "quick",
+ "seconds": 58.5,
+ "seed": 1900617492,
+ "server_peak_rss_kb": {},
+ "steps": [
+  {
+   "load_after": [
+    3.1337890625,
+    3.23046875,
+    1.994140625
+   ],
+   "load_before": [
+    3.1455078125,
+    3.234375,
+    1.98828125
+   ],
+   "repo": "codecite",
+   "rounds": 10,
+   "seconds": 5.7,
+   "state": "warm"
+  },
+  {
+   "load_after": [
+    3.22998046875,
+    3.244140625,
+    2.0322265625
+   ],
+   "load_before": [
+    3.1337890625,
+    3.23046875,
+    1.994140625
+   ],
+   "repo": "keycloak",
+   "rounds": 10,
+   "seconds": 23.7,
+   "state": "warm"
+  },
+  {
+   "load_after": [
+    4.24755859375,
+    3.4912109375,
+    2.15380859375
+   ],
+   "load_before": [
+    3.22998046875,
+    3.244140625,
+    2.0322265625
+   ],
+   "repo": "kubernetes",
+   "rounds": 10,
+   "seconds": 28.9,
+   "state": "warm"
+  }
+ ],
+ "versions": {
+  "codecite": "codecite 0.0.1",
+  "git": "git version 2.34.1",
+  "rg": "ripgrep 15.1.0",
+  "zoekt": "zoekt v0.0.0-20261211025200-273b279f1963"
+ }
+}

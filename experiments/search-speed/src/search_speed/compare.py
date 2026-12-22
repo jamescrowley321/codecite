@@ -5,8 +5,8 @@ with each binary, back to back, in an order that alternates from round to round,
 arms see the same machine. That is what lets it run on a machine in use, with no wait for a
 quiet one: a load swing lands on both arms of a pair, and the comparison is made pair by pair.
 
-Only codecite's own tools are timed; rg and git grep do not change between two codecite
-binaries, and the full `run` keeps measuring them. Each arm has its own index, built by its
+Only codecite's own commands are timed; rg, git grep and zoekt do not change between two
+codecite binaries, and `run` measures them. Each arm has its own index, built by its
 own binary, so a change to the index format is measured too.
 """
 
@@ -23,13 +23,13 @@ from pathlib import Path
 from side_by_side import run as side_run
 from side_by_side import tools
 
-from search_speed import adapters, bench, results
+from search_speed import adapters, bench, labels, results
 
 Hit = tools.Hit
-TOOLS = ('codecite-search', 'codecite-grep', 'codecite-def')
+TOOLS = results.CODECITE_TOOLS
 LARGE_REPOS = results.LARGE_REPOS
 # Warm on all of these; cold only on the small ones. Linux, and cold on a large repository,
-# stay in the full run: one cold Linux call evicts ~90k files.
+# stay in `run --full`: one cold Linux call evicts ~90k files.
 DEFAULT_REPOS = ('blind-peer-review', 'codecite', 'identity-model', 'identity-stack',
                  'terraform-provider-descope', 'keycloak', 'kubernetes')
 DEFAULT_STATES = ('warm', 'cold')
@@ -81,21 +81,19 @@ def parse(tool, out, tree):
     return adapters.ADAPTERS[tool].parse(out, tree)
 
 
-def call(arm, repo, tree, q, tool, state, files, runtimes, call_timeout=None):
+def call(arm, repo, tree, q, tool, state, files, call_timeout=None):
     """One timed call with one arm's binary: the row's measurements and its error, if any."""
     ctx = arm.context(repo, tree)
     adapter = adapters.ADAPTERS[tool]
     evict = None
     if state == 'cold':
-        if arm.name not in runtimes:
-            runtimes[arm.name] = bench.runtime_files(arm.binary)
         evict = lambda: bench.evict_files(  # noqa: E731
-            files + bench.index_files(tool, ctx) + runtimes[arm.name])
+            files + bench.index_files(tool, ctx) + [bench.binary(tool, ctx)])
     try:
         got = bench.run_call(bench.argv(tool, q, ctx), tree, adapter.env(ctx), evict,
-                             adapter.memory_limit, timeout=call_timeout)
+                             timeout=call_timeout)
     except OSError as failure:
-        return dict(ms=None, cpu_ms=None, rss_kb=None, bytes=None, lines=None, exit=None), \
+        return dict(ms=None, cpu_ms=None, rss_kb=None, bytes=None, exit=None), \
             [], f'could not run: {failure}'
     stdout = got.pop('stdout')
     stderr = got.pop('stderr')
@@ -111,6 +109,29 @@ def call(arm, repo, tree, q, tool, state, files, runtimes, call_timeout=None):
     return got, hits, error
 
 
+def calls(questions):
+    """Every (question, tool) call one round makes, in question then tool order."""
+    probe = bench.probe_context()
+    return [(q, tool) for q in questions for tool in TOOLS
+            if bench.argv(tool, q, probe) is not None]
+
+
+def round_order(work, repo, state, rnd):
+    """The round's calls shuffled with a fixed seed, so a load swing doesn't land on one tool."""
+    shuffled = list(work)
+    random.Random(f'{repo}/{state}/{rnd}').shuffle(shuffled)
+    return shuffled
+
+
+def score(row, q, hits, answers, error):
+    """Put the call's score on its row: `right` when one of its first ten files is an answer
+    (a miss: when it returns none), `answer_at` the answer's rank, `files` how many it listed.
+    A failed call is not right, and its `error` says it failed."""
+    found = tools.files(hits)
+    right, at = labels.judge(found, q['rule'], answers) if error is None else (False, None)
+    row.update(right=right, answer_at=at, files=len(found), error=error and error[:300])
+
+
 def measure_state(repo, state, rounds, questions, tree, arms, emit, answers=None,
                   call_timeout=None):
     """One state's untimed round 0 and `rounds` timed rounds of every codecite call, each made
@@ -118,24 +139,22 @@ def measure_state(repo, state, rounds, questions, tree, arms, emit, answers=None
     that errors is a finding."""
     tree = Path(tree)
     answers = answers or {}
-    skip = {w.rstrip('/') for w in bench.WRITES}
-    files = list(bench.tree_files(tree, skip)) if state == 'cold' else []
+    files = list(bench.tree_files(tree)) if state == 'cold' else []
     if state == 'cold':
         # posix_fadvise can't drop a page not yet written back: a binary or
         # an index written moments ago would stay cached through every cold
         # call. Write everything back first.
         os.sync()
-    runtimes = {}
-    work = bench.pairs(questions, state, list(TOOLS))
+    work = calls(questions)
     for rnd in range(rounds + 1):
         bench.log(f'{repo}: {state} round {rnd}/{rounds}')
-        for q, tool in bench.round_order(work, repo, state, rnd):
+        for q, tool in round_order(work, repo, state, rnd):
             for name in arm_order(repo, state, rnd, q['id'], tool):
                 got, hits, error = call(arms[name], repo, tree, q, tool, state, files,
-                                        runtimes, call_timeout)
+                                        call_timeout)
                 row = dict(repo=repo, id=q['id'], tool=tool, state=state, round=rnd,
                            arm=name, **{'class': q['class']}, **got)
-                bench.score(row, q, tool, hits, answers.get(q['id'], set()), error)
+                score(row, q, hits, answers.get(q['id'], set()), error)
                 emit(row)
 
 
@@ -304,7 +323,7 @@ def write(out, rows, meta):
 # --- preparing ------------------------------------------------------------------------------
 
 def settle(tree):
-    """Refuse a dirty tree, then settle it as the full run does before codecite indexes
+    """Refuse a dirty tree, then settle it as `prepare` does before codecite indexes
     (side-by-side's `settle`, #461): nothing in the tree modified within RACY_SECONDS, then
     git's index refreshed."""
     tree = Path(tree)

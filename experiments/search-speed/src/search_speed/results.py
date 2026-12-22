@@ -1,37 +1,30 @@
-"""The committed results: per-repository merges and the summary tables.
+"""The committed results: one directory per plan, and each one's summary tables.
 
-Every file under results/ holds rows per repository, so a run over some
-repositories replaces only theirs, and summary.md is regenerated from the merged
-calls rather than copied from one run.
+`run` writes `results/quick/` or `results/full/` whole, from one run: its calls, its metadata
+and a summary generated from the two. Nothing is merged between runs.
 """
 
 import json
-import math
-import statistics
 from pathlib import Path
+
+from search_speed import paired
 
 REPOS = ('blind-peer-review', 'codecite', 'identity-model', 'identity-stack',
          'terraform-provider-descope', 'keycloak', 'kubernetes', 'linux')
 LARGE_REPOS = ('keycloak', 'kubernetes', 'linux')
 SINGLE_CLASSES = ('exact-symbol', 'ambiguous-symbol', 'rare-term', 'broad-term', 'miss')
 CLASSES = SINGLE_CLASSES + ('natural-language',)
-# The tools, in table order. Each runs at the work tree's root.
-TOOLS = ('rg-n', 'rg-l', 'git-grep', 'git-grep-l', 'zoekt', 'codecite-search', 'codecite-grep',
-         'codecite-def', 'codegraph-query', 'codegraph-explore', 'semble', 'codanna', 'probe')
-GREP_TOOLS = ('rg-n', 'rg-l', 'git-grep')
-CODECITE_TOOLS = ('codecite-search', 'codecite-grep', 'codecite-def')
-STATES = ('warm', 'hot', 'cold')
-
-
-def repo_key(repo):
-    order = {name: i for i, name in enumerate(REPOS)}
-    return order.get(repo, len(order)), repo
-
-
-def replace_repo_rows(rows, repos, new):
-    """`rows` without any row of `repos`, plus `new`, ordered by repository (stable within)."""
-    kept = [r for r in rows if r['repo'] not in set(repos)]
-    return sorted(kept + list(new), key=lambda r: repo_key(r['repo']))
+# The tools, in table order: codecite's two commands, then what they are set against.
+CODECITE_TOOLS = ('codecite-search', 'codecite-def')
+OTHER_TOOLS = ('rg-l', 'git-grep-l', 'zoekt')
+TOOLS = CODECITE_TOOLS + OTHER_TOOLS
+# What a reader calls each tool.
+LABELS = {'codecite-search': 'codecite search', 'codecite-def': 'codecite def', 'rg-l': 'rg -l',
+          'git-grep-l': 'git grep -l', 'zoekt': 'zoekt'}
+# Warm and cold start a new process per call. `server` is a call to a running server, its own
+# state: it is compared only between servers.
+STATES = ('warm', 'cold', 'server')
+PLANS = ('quick', 'full')
 
 
 def read_jsonl(path):
@@ -44,315 +37,159 @@ def read_jsonl(path):
 def write_jsonl(path, rows):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + '.tmp')
-    tmp.write_text(''.join(json.dumps(r, sort_keys=True) + '\n' for r in rows))
-    tmp.replace(path)
+    path.write_text(''.join(json.dumps(r, sort_keys=True) + '\n' for r in rows))
 
 
-def merge_jsonl(path, repos, new):
-    """Replace `repos`' rows of a JSON-lines file (index.jsonl) with `new`."""
-    write_jsonl(path, replace_repo_rows(read_jsonl(path), repos, new))
-
-
-def merge_json_list(path, repos, new):
-    """Replace `repos`' rows of a JSON list file (questions-check.json) with `new`."""
+def write_json(path, value):
     path = Path(path)
-    rows = json.loads(path.read_text()) if path.exists() else []
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(replace_repo_rows(rows, repos, new), indent=2) + '\n')
+    path.write_text(json.dumps(value, indent=1, sort_keys=True) + '\n')
 
 
-def calls_path(out, repo):
-    return Path(out) / f'calls-{repo}.jsonl'
-
-
-def replace_calls(out, repo, states, rows, tools=None):
-    """Write one repository's calls: `rows` for `states` (and `tools`, if given), keeping its
-    rows of other states and other tools."""
-    path = calls_path(out, repo)
-    kept = [r for r in read_jsonl(path) if r['state'] not in set(states)
-            or (tools is not None and r['tool'] not in set(tools))]
-    order = {s: i for i, s in enumerate(STATES)}
-    merged = sorted(kept + list(rows), key=lambda r: order.get(r['state'], len(order)))
-    write_jsonl(path, merged)
-
-
-def merge_metadata(path, repo, entry, states, tools=None):
-    """Set one repository's metadata entry. Rounds of states not measured now are kept, and
-    so is what their steps recorded (`steps`: rounds completed, timed calls, where a step
-    stopped). A run
-    of a few `tools` keeps the other tools' versions, skip reasons and servers' peak RSS; the
-    run-wide fields (when, load, quiet) are this run's. Servers' peak RSS is kept when the
-    hot state is not measured now, and so is a "<tool> (<state>)" skip reason of a state not
-    measured now: that state's rows are kept too, and it says where they stop."""
+def read_json(path, default=None):
     path = Path(path)
-    meta = json.loads(path.read_text()) if path.exists() else {}
-    repos = meta.setdefault('repos', {})
-    old = repos.get(repo) or {}
-    rounds = {s: n for s, n in (old.get('rounds') or {}).items() if s not in set(states)}
-    rounds.update(entry.get('rounds', {}))
-    entry = dict(entry, rounds=rounds)
-    steps = {s: v for s, v in (old.get('steps') or {}).items() if s not in set(states)}
-    if steps or 'steps' in entry:
-        entry['steps'] = dict(steps, **entry.get('steps', {}))
-    if 'hot' not in states and 'server_peak_rss_kb' in old:
-        entry['server_peak_rss_kb'] = old['server_peak_rss_kb']  # no server ran now
-    other_states = tuple(f' ({s})' for s in STATES if s not in set(states))
-    kept = {k: v for k, v in (old.get('skipped') or {}).items() if k.endswith(other_states)}
-    if kept or 'skipped' in entry:
-        entry['skipped'] = dict(kept, **entry.get('skipped', {}))
-    if tools is not None:
-        measured = set(tools)
-        skipped = {k: v for k, v in (old.get('skipped') or {}).items()
-                   if k.split(' (')[0] not in measured}
-        entry.update(
-            skipped=dict(skipped, **entry.get('skipped', {})),
-            versions=dict(old.get('versions') or {}, **entry.get('versions', {})),
-            server_peak_rss_kb=dict(old.get('server_peak_rss_kb') or {},
-                                    **entry.get('server_peak_rss_kb', {})))
-    repos[repo] = entry
-    meta['repos'] = dict(sorted(repos.items(), key=lambda item: repo_key(item[0])))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(meta, indent=2) + '\n')
-
-
-def read_calls(out):
-    calls = []
-    for path in sorted(Path(out).glob('calls-*.jsonl')):
-        calls += read_jsonl(path)
-    return calls
-
-
-# Statistics.
-def p50(values):
-    return statistics.median(values)
-
-
-def p95(values):
-    """Nearest rank, as experiments/fts-tuning/search_baseline.py."""
-    ordered = sorted(values)
-    return ordered[math.ceil(0.95 * len(ordered)) - 1]
-
-
-def fmt_ms(value):
-    return '—' if value is None else f'{value:.1f}'
-
-
-def answered(call):
-    """A call that answered: a failed call (recorded with `error`) has no latency to report."""
-    return not call.get('error')
-
-
-def p50_of(calls, tool, state, cls=None):
-    ms = [c['ms'] for c in calls if c['tool'] == tool and c['state'] == state
-          and (cls is None or c['class'] == cls) and answered(c)]
-    return p50(ms) if ms else None
-
-
-def scored(calls):
-    """Whether these calls were scored for the right answer (#427 on); older ones were not."""
-    return any('right' in c for c in calls)
-
-
-def right_share(calls):
-    """The share of calls whose first ten files held an answer, or None when none was scored."""
-    marked = [c['right'] for c in calls if 'right' in c]
-    return sum(marked) / len(marked) if marked else None
-
-
-def fmt_share(value):
-    return '—' if value is None else f'{value:.0%}'
-
-
-def headline_table(mine):
-    """Per (state, tool): calls, latency, output size and, once scored, the share right and
-    the failures."""
-    marks = scored(mine)
-    extra = ' right | failed |' if marks else ''
-    lines = ['| tool | state | calls | p50 ms | p95 ms | median bytes |' + extra,
-             '| --- | --- | ---: | ---: | ---: | ---: |' + (' ---: | ---: |' if marks else '')]
-    for state in STATES:
-        for tool in TOOLS:
-            rows = [c for c in mine if c['tool'] == tool and c['state'] == state]
-            if not rows:
-                continue
-            ms = [c['ms'] for c in rows if answered(c)]
-            # A failed hot call has no reply, so no size.
-            sizes = [c['bytes'] for c in rows if c.get('bytes') is not None]
-            size = f'{statistics.median(sizes):g}' if sizes else '—'
-            line = (f'| {tool} | {state} | {len(rows)} | {fmt_ms(p50(ms) if ms else None)} | '
-                    f'{fmt_ms(p95(ms) if ms else None)} | {size} |')
-            if marks:
-                failed = sum(not answered(c) for c in rows)
-                line += f' {fmt_share(right_share(rows))} | {failed} |'
-            lines.append(line)
-    return lines
-
-
-def right_table(mine):
-    """The share of calls right per question class and tool, over every state."""
-    tools = [t for t in TOOLS if any(c['tool'] == t for c in mine)]
-    lines = ['| class | ' + ' | '.join(tools) + ' |',
-             '| --- | ' + ' | '.join('---:' for _ in tools) + ' |']
-    for cls in CLASSES:
-        cells = [right_share([c for c in mine if c['tool'] == t and c['class'] == cls])
-                 for t in tools]
-        if all(cell is None for cell in cells):
-            continue
-        lines.append(f'| {cls} | ' + ' | '.join(fmt_share(c) for c in cells) + ' |')
-    return lines
-
-
-def index_table(index, repo):
-    """Each tool's index of one repository: wall and CPU seconds, peak RSS and size on disk."""
-    entry = index.get(repo) or {}
-    if not entry:
-        return []
-    lines = ['| tool | seconds | CPU seconds | peak RSS MB | size MB |',
-             '| --- | ---: | ---: | ---: | ---: |']
-    for tool in TOOLS:
-        row = entry.get(tool)
-        if not row:
-            continue
-        if row.get('error'):
-            lines.append(f"| {tool} | failed: {row['error'][:60]} | | | |")
-            continue
-        size = row.get('bytes')
-        lines.append(f"| {tool} | {row['seconds']:g} | {row['cpu_seconds']:g} | "
-                     f"{row['peak_rss_kb'] / 1024:,.0f} | "
-                     f"{'—' if size is None else f'{size / 1e6:,.1f}'} |")
-    return lines
+    return json.loads(path.read_text()) if path.exists() else default
 
 
 def read_index(out):
-    path = Path(out) / 'index.json'
-    return json.loads(path.read_text()) if path.exists() else {}
+    return read_json(Path(out) / 'index.json', {})
 
 
-def class_table(mine):
-    """p50 ms per (question class, state) and tool; a dash where a tool has no such call."""
-    tools = [t for t in TOOLS if any(c['tool'] == t for c in mine)]
-    lines = ['| class | state | ' + ' | '.join(tools) + ' |',
-             '| --- | --- | ' + ' | '.join('---:' for _ in tools) + ' |']
-    for cls in CLASSES:
-        for state in STATES:
-            cells = [p50_of(mine, t, state, cls) for t in tools]
-            if all(cell is None for cell in cells):
-                continue
-            lines.append(f'| {cls} | {state} | ' + ' | '.join(fmt_ms(c) for c in cells) + ' |')
-    return lines
+def write_run(out, rows, meta):
+    """One run's directory, whole: calls.jsonl, metadata.json and summary.md."""
+    out = Path(out)
+    write_jsonl(out / 'calls.jsonl', rows)
+    write_json(out / 'metadata.json', meta)
+    return write_summary(out)
 
 
-def grep_wins(mine):
-    """Each (class, state) where rg or git grep has a lower p50 than every codecite command.
-    rg and git grep have no hot state, so a hot codecite p50 is held to their warm one, their
-    best case."""
-    wins = []
-    for cls in CLASSES:
-        for state in STATES:
-            ours = [(p50_of(mine, t, state, cls), t) for t in CODECITE_TOOLS]
-            ours = [(ms, t) for ms, t in ours if ms is not None]
-            if not ours:
-                continue
-            best_ms, best = min(ours)
-            theirs_state = 'warm' if state == 'hot' else state
-            theirs = [(t, p50_of(mine, t, theirs_state, cls)) for t in GREP_TOOLS]
-            beat = [f'{t} {fmt_ms(ms)} ms' for t, ms in theirs if ms is not None and ms < best_ms]
-            if beat:
-                label = 'hot (rg and git grep warm)' if state == 'hot' else state
-                wins.append(f"- {cls}, {label}: {', '.join(beat)}; "
-                            f'best codecite {best} {fmt_ms(best_ms)} ms')
-    return wins
-
-
-def stopped_lines(skipped):
-    """One line per tool that was skipped or stopped early, with why: a tool that stopped in
-    an untimed round 0 (warm and hot have one) has no row in the tables above."""
-    return [f'- {name}: {why}' for name, why in sorted((skipped or {}).items())]
-
-
-def read_repos(out):
-    path = Path(out) / 'metadata.json'
-    return (json.loads(path.read_text()).get('repos') or {}) if path.exists() else {}
-
-
-def read_skipped(out):
-    """{repository: {tool or "<tool> (<state>)": why}} from metadata.json."""
-    return {repo: entry.get('skipped') or {} for repo, entry in read_repos(out).items()}
-
-
-def read_steps(out):
-    """{repository: {'time_limit': seconds or None, 'steps': {state: what its step recorded}}}
-    from metadata.json, for the repositories measured under a time limit or since steps were
-    recorded; older entries have neither and are left out."""
-    return {repo: dict(time_limit=entry.get('time_limit'), steps=entry['steps'])
-            for repo, entry in read_repos(out).items() if entry.get('steps')}
-
-
-def step_lines(record):
-    """What each state's step reached, for a repository whose metadata says: the timed rounds
-    completed against the cap, the timed calls, and where a step stopped. The table's `calls`
-    column is what each number rests on; this says why it may be fewer than the cap."""
-    if not record:
-        return []
-    limit = record.get('time_limit')
-    lines = ['Timed rounds, completed of the most allowed' + (
-        f' (the run had a {limit:g} s time limit, shared among its steps)' if limit else '')
-        + ':', '']
-    for state in STATES:
-        step = record['steps'].get(state)
-        if not step:
-            continue
-        line = (f"- {state}: {step.get('completed', '?')} of {step.get('rounds', '?')}, "
-                f"{step.get('timed_calls', '?')} timed calls")
-        if step.get('share_seconds') is not None and step.get('seconds') is not None:
-            line += f" in {step['seconds']:g} of {step['share_seconds']:g} s"
-        if step.get('tools'):
-            line += f" ({', '.join(step['tools'])} only)"
-        if step.get('stopped'):
-            line += f"; {step['stopped']}"
-        lines.append(line)
-    return lines
-
-
-def summarize_calls(calls, index=None, skipped=None, steps=None):
-    """Markdown: per repository, a tool x state table (its `calls` column is how many timed
-    calls each number rests on), what each state's step reached when the metadata says, the
-    tools skipped or stopped early, the share right per class once scored, each tool's index
-    cost, a per-class p50 table for each large repository, then where a grep tool beats
-    codecite."""
-    timed_calls = [c for c in calls if c['round'] > 0]
-    repos = sorted({c['repo'] for c in timed_calls}, key=repo_key)
-    lines = []
-    for repo in repos:
-        mine = [c for c in timed_calls if c['repo'] == repo]
-        lines += [f'## {repo}', '', *headline_table(mine)]
-        reached = step_lines((steps or {}).get(repo))
-        if reached:
-            lines += ['', *reached]
-        stopped = stopped_lines((skipped or {}).get(repo))
-        if stopped:
-            lines += ['', 'Skipped or stopped early:', '', *stopped]
-        if scored(mine):
-            lines += ['', '### Share right by question class', '', *right_table(mine)]
-        cost = index_table(index or {}, repo)
-        if cost:
-            lines += ['', '### Index', '', *cost]
-        if repo in LARGE_REPOS:
-            lines += ['', '### p50 ms by question class', '', *class_table(mine)]
-        wins = grep_wins(mine)
-        heading = 'Where rg or git grep has a lower p50 than every codecite command:'
-        lines += ['', heading, '', *wins] if wins else ['', f'{heading} none.']
-        lines.append('')
-    return '\n'.join(lines)
-
-
-SUMMARY_HEADER = ('# search-speed results\n\nGenerated by `uv run search-speed summarize` '
-                  'from the calls-*.jsonl files beside it; see ../README.md.\n\n')
+def read_run(out):
+    """(calls, metadata) of one run's directory; ([], None) when there is none."""
+    out = Path(out)
+    return read_jsonl(out / 'calls.jsonl'), read_json(out / 'metadata.json')
 
 
 def write_summary(out):
+    rows, meta = read_run(out)
     path = Path(out) / 'summary.md'
-    path.write_text(SUMMARY_HEADER + summarize_calls(read_calls(out), read_index(out),
-                                                    read_skipped(out), read_steps(out)))
+    path.write_text(summarize(rows, meta))
     return path
+
+
+# Tables.
+def timed(rows, repo, state):
+    """One step's timed calls: round 0 loads the cache or the server and is left out."""
+    return [r for r in rows if r['repo'] == repo and r['state'] == state and r['round'] > 0]
+
+
+def step_tools(state):
+    """(codecite's commands, what each is set against) in one state. A server is compared
+    only with a server, so the server state sets codecite against zoekt alone."""
+    return CODECITE_TOOLS, (('zoekt',) if state == 'server' else OTHER_TOOLS)
+
+
+def tool_lines(mine):
+    return [line for line in (paired.tool_line(mine, t) for t in TOOLS) if line]
+
+
+def difference_lines(mine, state):
+    ours, theirs = step_tools(state)
+    lines = [paired.difference(mine, a, b) for a in ours for b in theirs]
+    return [line for line in lines if line]
+
+
+def fmt_ms(value):
+    return '—' if value is None else f'{value:,.1f}'
+
+
+def fmt_signed(value):
+    """A difference in ms with its sign, and a true minus."""
+    if value is None:
+        return '—'
+    text = f'{value:+,.1f}'
+    if text in ('+0.0', '-0.0') and value:
+        text = f'{value:+,.2f}'  # a small difference keeps its sign
+    return '0.0' if text in ('+0.0', '-0.0', '+0.00', '-0.00') else text.replace('-', '−')
+
+
+def fmt_interval(line):
+    if line['low'] is None:
+        return '—'
+    return f"{fmt_signed(line['low'])} to {fmt_signed(line['high'])}"
+
+
+def tool_table(mine):
+    """Each tool's own median, with the questions and calls it rests on and its failures."""
+    lines = ['| tool | questions | calls | failed | median ms |',
+             '| --- | ---: | ---: | ---: | ---: |']
+    for line in tool_lines(mine):
+        lines.append(f"| {LABELS[line['tool']]} | {line['questions']} | {line['calls']} | "
+                     f"{line['failed']} | {fmt_ms(line['median_ms'])} |")
+    return lines
+
+
+def difference_table(mine, state):
+    """codecite against each other tool, paired per question."""
+    lines = ['| codecite | against | questions | failed | median difference ms | '
+             '95% interval | verdict |',
+             '| --- | --- | ---: | ---: | ---: | --- | --- |']
+    for line in difference_lines(mine, state):
+        lines.append(f"| {LABELS[line['ours']]} | {LABELS[line['theirs']]} | "
+                     f"{line['questions']} | {line['failed']} | "
+                     f"{fmt_signed(line['median_ms'])} | {fmt_interval(line)} | "
+                     f"{line['verdict']} |")
+    return lines
+
+
+def failure_lines(mine):
+    """Every failed call, named: a failure is never folded into a time."""
+    failed = [r for r in mine if r.get('error')]
+    return [f"- {LABELS[r['tool']]}, {r['id']}, round {r['round']}: {r['error']}"
+            for r in failed]
+
+
+def fmt_load(values):
+    return ', '.join(f'{v:.2f}' for v in values)
+
+
+def header(meta):
+    """What the run was: its plan, when, how long, the order and its seed, and the load."""
+    limit = meta['limit_seconds']
+    lines = [f"# search-speed: the {limit // 60}-minute plan (`{meta['plan']}`)", '',
+             'Generated by `uv run search-speed summarize` from `calls.jsonl` and '
+             '`metadata.json` beside it; see `../../README.md`.', '',
+             f"- **Measured:** {meta['measured_at']}, in {meta['seconds']:g} s of its "
+             f'{limit} s limit.',
+             f"- **Tool order:** {', '.join(LABELS[t] for t in meta['order'])}, rotated by one "
+             f"for every question and every round; seed {meta['seed']}.",
+             f"- **Load (1, 5, 15 min):** {fmt_load(meta['load_start'])} at the start, "
+             f"{fmt_load(meta['load_end'])} at the end. The run does not wait for a quiet "
+             'machine.',
+             f"- **Versions:** {', '.join(sorted(set(meta['versions'].values())))}.", '',
+             'A question\'s time with a tool is the median of its timed rounds. A tool\'s '
+             'median is over its questions. A difference is codecite minus the other tool, '
+             'question by question, so negative is codecite faster; the interval is a '
+             f'bootstrap 95% interval over the questions ({paired.RESAMPLES:,} resamples), and '
+             'one that spans zero is no difference. A failed call has no time: it is counted '
+             'under `failed` and listed.', '']
+    return lines
+
+
+def summarize(rows, meta):
+    """Markdown: per repository and state, each tool's median and codecite's paired
+    difference against each other tool."""
+    if not meta:
+        return ''
+    lines = header(meta)
+    for step in meta['steps']:
+        repo, state = step['repo'], step['state']
+        mine = timed(rows, repo, state)
+        lines += [f"## {repo}, {state}", '',
+                  f"{step['rounds']} timed rounds in {step['seconds']:g} s; load "
+                  f"{fmt_load(step['load_before'])} before, {fmt_load(step['load_after'])} "
+                  'after.', '',
+                  *tool_table(mine), '', *difference_table(mine, state), '']
+        failures = failure_lines(mine)
+        if failures:
+            lines += ['Failed calls:', '', *failures, '']
+    return '\n'.join(lines)

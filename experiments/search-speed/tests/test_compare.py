@@ -30,7 +30,7 @@ def test_plan_keeps_to_the_repositories_and_states_asked_for():
 
 
 def test_only_codecite_tools():
-    assert compare.TOOLS == ('codecite-search', 'codecite-grep', 'codecite-def')
+    assert compare.TOOLS == ('codecite-search', 'codecite-def')
 
 
 # --- the order of the two arms --------------------------------------------------------------
@@ -129,7 +129,7 @@ def test_report_names_slower_lines_and_flips():
 # --- measuring ------------------------------------------------------------------------------
 
 def fake_call(out='a.rs:1:fn parse_config\n', exit=0):
-    return dict(ms=1.0, cpu_ms=1.0, rss_kb=1, bytes=len(out), lines=out.count('\n'),
+    return dict(ms=1.0, cpu_ms=1.0, rss_kb=1, bytes=len(out),
                 exit=exit, timed_out=False, stderr='', stdout=out)
 
 
@@ -152,7 +152,7 @@ def test_measure_interleaves_both_arms_on_every_call(monkeypatch, arms):
     tree, two = arms
     calls = []
 
-    def call(cmd, cwd, env, evict, memory=None, timeout=None):
+    def call(cmd, cwd, env, evict, timeout=None):
         calls.append((cmd[0], env['XDG_DATA_HOME']))
         return fake_call()
 
@@ -161,11 +161,11 @@ def test_measure_interleaves_both_arms_on_every_call(monkeypatch, arms):
     emitted = []
     compare.measure_state('codecite', 'warm', 2, [q('q1')], tree, two, emitted.append,
                           answers={'q1': {'a.rs'}})
-    # 3 rounds (one untimed) x 3 tools x 2 arms; each binary reads its own data home.
-    assert len(calls) == 18
+    # 3 rounds (one untimed) x 2 commands x 2 arms; each binary reads its own data home.
+    assert len(calls) == 12
     for arm in two.values():
         mine = [c for c in calls if c[0] == str(arm.binary)]
-        assert len(mine) == 9
+        assert len(mine) == 6
         assert {env for _b, env in mine} == {str(arm.run / 'data')}
     # Both arms of one call run back to back.
     for first, second in zip(emitted[::2], emitted[1::2], strict=True):
@@ -184,7 +184,7 @@ def test_cold_calls_evict_the_tree_and_that_arms_own_index_and_binary(monkeypatc
     evicted = []
     monkeypatch.setattr(bench, 'evict_files', lambda paths: evicted.append(set(paths)))
 
-    def call(cmd, cwd, env, evict, memory=None, timeout=None):
+    def call(cmd, cwd, env, evict, timeout=None):
         evict()
         return fake_call()
 
@@ -203,8 +203,7 @@ def test_cold_calls_evict_the_tree_and_that_arms_own_index_and_binary(monkeypatc
 
 def test_a_compare_row_has_exactly_its_keys(monkeypatch, arms):
     tree, two = arms
-    # The real `run_call`, over a faked process: what compare writes must not pick up keys
-    # the full run's scheduler added for itself.
+    # The real `run_call`, over a faked process.
     monkeypatch.setattr(bench.side_run, 'measured', lambda cmd, cwd, env, timeout=None:
                         bench.side_run.Measured(0, b'a.rs:1:fn parse_config\n', b'', 1.0, 1.0,
                                                 1, False))
@@ -215,7 +214,7 @@ def test_a_compare_row_has_exactly_its_keys(monkeypatch, arms):
     assert emitted
     for row in emitted:
         assert set(row) == {'repo', 'id', 'class', 'tool', 'state', 'round', 'arm',
-                            'ms', 'cpu_ms', 'rss_kb', 'bytes', 'lines', 'exit', 'right',
+                            'ms', 'cpu_ms', 'rss_kb', 'bytes', 'exit', 'right',
                             'answer_at', 'files', 'error'}
 
 
