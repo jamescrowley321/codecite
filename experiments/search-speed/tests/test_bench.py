@@ -1,8 +1,10 @@
 """The argument builders, outcome classification, eviction, preparation, and the fixed plan."""
 
+import itertools
 import json
 import os
 import subprocess
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -605,20 +607,54 @@ def test_a_round_calls_every_tool_once_per_question_back_to_back():
     assert sorted(by_question['q2']) == without_def and sorted(by_question['q4']) == without_def
 
 
-def test_the_order_is_rotated_per_round_and_per_question():
+@pytest.mark.parametrize('count', [2, 3, 4, 5])
+def test_the_sequences_balance_each_position_and_each_predecessor(count):
+    order = bench.tool_order(1)[:count]
+    design = bench.sequences(order)
+    assert len(design) == (count if count % 2 == 0 else 2 * count)
+    assert all(sorted(row) == sorted(order) for row in design)
+    each = len(design) // count
+    for at in range(count):
+        assert Counter(row[at] for row in design) == dict.fromkeys(order, each)
+    follows = Counter(pair for row in design for pair in itertools.pairwise(row))
+    assert follows == {(a, b): each for a in order for b in order if a != b}
+
+
+def test_over_ten_rounds_every_tool_follows_every_other_equally_on_each_question():
     order = bench.tool_order(1)
-    symbols = [q('exact-symbol', 'a', f'q{i}') for i in range(5)]
-
-    def firsts(rnd):
+    symbols = [q('exact-symbol', 'a', f'q{i}') for i in range(3)]
+    follows, firsts = Counter(), Counter()
+    for rnd in range(1, 11):
         calls = bench.round_calls(symbols, order, rnd, 'warm')
-        return [tool for (_q, tool) in calls[::len(order)]]
+        for (qa, a), (qb, b) in itertools.pairwise(calls):
+            if qa['id'] == qb['id']:
+                follows[qa['id'], a, b] += 1
+        firsts.update((question['id'], tool) for question, tool in calls[::len(order)])
+    assert set(firsts.values()) == {2} and len(firsts) == 3 * len(order)
+    # The first run's plain rotation put each tool after one same tool every time.
+    assert set(follows.values()) == {2} and len(follows) == 3 * 5 * 4
 
-    # Over five questions each tool goes first once; the next round starts one further on.
-    assert firsts(1) == bench.rotated(order, 1) and sorted(firsts(1)) == sorted(bench.TOOLS)
-    assert firsts(2) == bench.rotated(order, 2)
-    assert firsts(1 + len(order)) == firsts(1)
-    # Over five rounds, each tool goes first on the same question once.
-    assert sorted(firsts(rnd)[0] for rnd in range(1, 6)) == sorted(bench.TOOLS)
+
+def test_the_order_moves_on_with_every_round_and_every_question():
+    order = bench.tool_order(1)
+    symbols = [q('exact-symbol', 'a', f'q{i}') for i in range(2)]
+
+    def sequence(rnd, at):
+        calls = bench.round_calls(symbols, order, rnd, 'warm')
+        return [tool for question, tool in calls if question['id'] == f'q{at}']
+
+    design = bench.sequences(order)
+    assert sequence(1, 0) == design[1] and sequence(1, 1) == design[2]
+    assert sequence(2, 0) == design[2] and sequence(11, 0) == sequence(1, 0)
+
+
+def test_a_question_fewer_tools_take_gets_a_design_over_those_tools():
+    order = bench.tool_order(1)
+    terms = [q('rare-term', 'a', 'q0')]  # `codecite def` takes no rare term
+    seen = [tuple(tool for _q, tool in bench.round_calls(terms, order, rnd, 'warm'))
+            for rnd in range(4)]
+    four = [tool for tool in order if tool != 'codecite-def']
+    assert sorted(seen) == sorted(map(tuple, bench.sequences(four)))
 
 
 def test_a_server_round_calls_only_the_tools_with_a_server():
@@ -678,16 +714,24 @@ def test_a_cold_call_evicts_the_tree_the_index_and_the_binary_first(monkeypatch,
                         programs={k: str(v) for k, v in binaries.items()})
     evicted = {}
 
+    events = []
+
     def call(cmd, cwd, env, evict, timeout):
-        evict()
+        events.append('call')
         return fake_process()
 
+    def evict_files(paths):
+        events.append('evict')
+        evicted[len(evicted)] = set(paths)
+
     monkeypatch.setattr(bench, 'run_call', call)
-    monkeypatch.setattr(bench, 'evict_files', lambda paths: evicted.setdefault(
-        len(evicted), set(paths)))
+    monkeypatch.setattr(bench, 'evict_files', evict_files)
+    monkeypatch.setattr(bench.os, 'sync', lambda: events.append('sync'))
     rows = []
     bench.measure_step('fx', 'cold', 1, [q('exact-symbol', 'a', 'q1')], ctx, run,
                        list(bench.TOOLS), rows.append, bench.Limit(10 ** 9))
+    # Dirty pages can't be dropped, so the disk is synced once before the first eviction.
+    assert events == ['sync'] + ['evict', 'call'] * len(bench.TOOLS)
     for row, files in zip(rows, evicted.values(), strict=True):
         assert tree / 'src' / 'a.rs' in files
         program = bench.adapters.ADAPTERS[row['tool']].program
@@ -797,13 +841,59 @@ def test_a_server_reply_that_is_an_error_is_a_failed_call(monkeypatch, tmp_path)
     assert 'bad query' in errors['zoekt'] and errors['codecite-search'] is None
 
 
-def test_a_server_that_stops_answering_stops_the_run_and_is_closed(monkeypatch, tmp_path):
-    _started, closed = fake_servers(monkeypatch, {'codecite': {
+def test_a_server_call_that_raises_is_a_failed_call_and_the_server_is_restarted(monkeypatch,
+                                                                                tmp_path):
+    started, closed = fake_servers(monkeypatch, {'codecite': {
         'search': mcp.McpError('no reply within 60 s')}})
-    with pytest.raises(bench.BenchError, match='fx server, round 0 of 1: codecite-search on '
-                                               'q1: the codecite server failed'):
+    rows, _memory = step(tmp_path, 'server', 1, questions=QUESTIONS[:1])
+    failed = [r for r in rows if r['error']]
+    # Both rounds' searches fail; the run goes on and `def` and zoekt still answer.
+    assert [(r['tool'], r['round'], r['ms']) for r in failed] == [
+        ('codecite-search', 0, None), ('codecite-search', 1, None)]
+    assert failed[0]['error'].startswith('the codecite server failed and was restarted: ')
+    assert len(rows) == 6 and set(failed[0]) == set(rows[1])
+    # A late reply would land in the next call's time, so each failure restarts the server.
+    assert [s[0] for s in started] == ['codecite', 'zoekt', 'codecite', 'codecite']
+    assert len(closed) == 4
+
+
+def test_a_server_that_will_not_restart_stops_the_run(monkeypatch, tmp_path):
+    started, _closed = fake_servers(monkeypatch, {'codecite': {
+        'search': mcp.McpError('no reply within 60 s')}})
+    start = bench.start_server
+
+    def once(server, *args):
+        if [s[0] for s in started].count(server) >= 1 and server == 'codecite':
+            raise mcp.McpError('codecite would not start')
+        return start(server, *args)
+
+    monkeypatch.setattr(bench, 'start_server', once)
+    with pytest.raises(bench.BenchError, match="starting codecite's server: codecite would"):
         step(tmp_path, 'server', 1, questions=QUESTIONS[:1])
-    assert len(closed) == 2
+
+
+def test_a_server_reply_of_an_unexpected_shape_is_a_failed_call(monkeypatch, tmp_path):
+    # `content` holds strings where objects belong: reading it raises AttributeError.
+    fake_servers(monkeypatch, {'codecite': {'search': {'result': {
+        'isError': True, 'content': ['boom']}}}})
+    rows, _memory = step(tmp_path, 'server', 1, questions=QUESTIONS[:1])
+    errors = {r['error'] for r in rows if r['tool'] == 'codecite-search'}
+    assert len(errors) == 1 and errors.pop().startswith('reply has an unexpected shape: ')
+
+
+def test_a_cold_call_takes_its_timeout_after_the_eviction(monkeypatch, tmp_path):
+    now = [0.0]
+    limit = bench.Limit(100, clock=lambda: now[0])
+    timeouts = []
+    monkeypatch.setattr(bench.os, 'sync', lambda: None)
+    monkeypatch.setattr(bench, 'evict_files', lambda paths: now.__setitem__(0, now[0] + 70))
+    monkeypatch.setattr(bench, 'run_call', lambda cmd, cwd, env, evict, timeout:
+                        timeouts.append((evict, timeout)) or fake_process())
+    with pytest.raises(bench.BenchError, match='passed its 100 s limit during fx cold'):
+        step(tmp_path, 'cold', 1, limit=limit, questions=QUESTIONS[:1])
+    # The first eviction took 70 s of the 100: the call gets the 30 left, not 60. The
+    # second eviction passes the limit, and no call is made after it.
+    assert timeouts == [(None, 30.0)]
 
 
 def test_a_server_that_fails_to_start_stops_the_run(monkeypatch, tmp_path):

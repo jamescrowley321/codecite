@@ -19,9 +19,11 @@ fixed plan over five tools, with paired statistics and a separate score pass.
   2.4 s (Keycloak), 2.9 s (Kubernetes) and 10 s (Linux); a cold round about
   2 s, 9 s and 75 s on codecite, Keycloak and Linux. 10 warm, 10 server and 5
   cold rounds put the 30-minute plan near half its limit.
-- **Order.** The tools' starting order is shuffled from a recorded seed, then
-  rotated by one per question and per round. Each question runs through every
-  tool back to back.
+- **Order.** Each question runs through every tool back to back. The order is
+  a Williams design over the tools, labelled from a recorded seed, moved on
+  by one sequence per question and per round: each tool takes each position
+  and follows each other tool equally often. A plain rotation balances
+  position only.
 - **`run` never indexes.** `check_ready` probes each repository's tree and
   indexes and stops with the `prepare` command.
 - **Server state.** Renamed from hot. `codecite mcp` and `zoekt-webserver`

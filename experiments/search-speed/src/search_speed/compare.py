@@ -38,6 +38,10 @@ STATES = ('warm', 'cold')
 # median change is at least MIN_CHANGE; otherwise it is the same.
 ALPHA = 0.01
 MIN_CHANGE = 0.02
+# Under this many matched pairs a line gets no verdict. Pairs made in the same round share
+# the machine's state, so a handful can all lean one way by chance: the same binary as both
+# arms once came out "slower" on 10 pairs (p = 0.002) and the same on every rerun.
+MIN_PAIRS = 30
 
 
 @dataclass
@@ -225,7 +229,9 @@ def summarize(rows):
             change = statistics.median(ratios) - 1 if ratios else 0.0
             p = sign_test(faster, slower)
             verdict = 'same'
-            if p < ALPHA and abs(change) >= MIN_CHANGE:
+            if len(pairs) < MIN_PAIRS:
+                verdict = 'too few pairs'
+            elif p < ALPHA and abs(change) >= MIN_CHANGE:
                 verdict = 'faster' if change < 0 else 'slower'
             line.update(base_p50=statistics.median(p['base'] for p in pairs),
                         head_p50=statistics.median(p['head'] for p in pairs),
@@ -275,7 +281,8 @@ def report(rows, meta):
     lines += [
         '',
         f'p50 over matched pairs (round 0 left out). A line is faster or slower when the sign '
-        f'test is under {ALPHA} and the median change is at least {MIN_CHANGE:.0%}.',
+        f'test is under {ALPHA} and the median change is at least {MIN_CHANGE:.0%}. Under '
+        f'{MIN_PAIRS} pairs a line gets no verdict.',
         '',
         '| Repositories | State | Tool | Base p50 ms | Head p50 ms | Change | Faster / slower '
         '| p | Verdict |',

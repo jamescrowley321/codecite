@@ -46,7 +46,8 @@ def meta(repo='linux', rounds=2):
                 steps=[dict(repo=repo, state=state, rounds=rounds, seconds=12.5,
                             load_before=[0.1, 0.2, 0.3], load_after=[1.1, 0.4, 0.3])
                        for state in ('warm', 'server', 'cold')],
-                load_start=[0.25, 0.2, 0.1], load_end=[2.5, 1.0, 0.5], commits={repo: 'c'},
+                load_start=[0.25, 0.2, 0.1], load_end=[2.5, 1.0, 0.5],
+                pins=[dict(repo=repo, commit='c')],
                 versions={'codecite': 'codecite 0.0.1', 'rg': 'ripgrep 15.1.0',
                           'git': 'git version 2.34.1', 'zoekt': 'zoekt v1'},
                 machine=MACHINE, server_peak_rss_kb={})
@@ -92,8 +93,8 @@ def test_section_names_machine_date_versions_plan_and_seed(tmp_path):
     assert 'codecite 0.0.1, ripgrep 15.1.0, git version 2.34.1, zoekt v1' in text
     assert 'it took 812 s of its 1,800 s limit' in text
     assert 'the 1-minute load was 0.25 at the start and 2.50 at the end' in text
-    assert 'it started as `rg -l`, `zoekt`, `codecite def`, `git grep -l`, `codecite search`' \
-        in text
+    assert ('a Williams design over `rg -l`, `zoekt`, `codecite def`, `git grep -l`, '
+            '`codecite search`') in text
     assert 'seed 42' in text
     assert ('`cd experiments/search-speed && uv run search-speed run --full`, then '
             '`uv run search-speed score && uv run search-speed docs`;') in text
@@ -118,6 +119,18 @@ def test_each_tools_own_median_shows_its_questions_and_rounds(tmp_path):
     text = section(tmp_path)
     assert row(text, '| Linux | warm | 2 |') == (
         '| Linux | warm | 2 | 20.0 (7) | 4.0 (6) | 100.0 (7) | 1,300.5 (7) | 30.0 (7) | 0 |')
+
+
+def test_a_failure_in_the_untimed_round_shows_in_every_table(tmp_path):
+    rows = calls()
+    for state in ('warm', 'server'):
+        first = next(r for r in rows if r['round'] == 0 and r['state'] == state
+                     and r['tool'] == 'zoekt')
+        first.update(ms=None, error='exit 2: boom')
+    write_results(tmp_path, rows=rows)
+    text = docs.section(tmp_path)
+    # Two rows of the paired table (search and def against zoekt), the medians and the servers.
+    assert text.count('| 0 (+1 untimed) |') == 4
 
 
 def test_the_server_state_is_its_own_table_compared_only_with_zoekt(tmp_path):

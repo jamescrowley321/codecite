@@ -5,6 +5,8 @@ and a summary generated from the two. Nothing is merged between runs.
 """
 
 import json
+import os
+import shutil
 from pathlib import Path
 
 from search_speed import paired
@@ -34,16 +36,47 @@ def read_jsonl(path):
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
-def write_jsonl(path, rows):
+def jsonl(rows):
+    return ''.join(json.dumps(r, sort_keys=True) + '\n' for r in rows)
+
+
+def json_text(value):
+    return json.dumps(value, indent=1, sort_keys=True) + '\n'
+
+
+def write_text(path, text):
+    """Write one file whole: to a temporary file beside it, then renamed over it."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(''.join(json.dumps(r, sort_keys=True) + '\n' for r in rows))
+    tmp = path.with_name(f'.{path.name}.tmp')
+    tmp.write_text(text)
+    os.replace(tmp, path)
+
+
+def write_dir(out, files):
+    """Write a directory whole: `files` (name to text) go to a temporary directory beside
+    it, which then takes its place. A crash leaves the old directory or the new one, never a
+    mix of the two."""
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp, old = out.with_name(f'.{out.name}.tmp'), out.with_name(f'.{out.name}.old')
+    for stale in (tmp, old):
+        shutil.rmtree(stale, ignore_errors=True)
+    tmp.mkdir()
+    for name, text in files.items():
+        (tmp / name).write_text(text)
+    if out.exists():
+        os.rename(out, old)
+    os.rename(tmp, out)
+    shutil.rmtree(old, ignore_errors=True)
+
+
+def write_jsonl(path, rows):
+    write_text(path, jsonl(rows))
 
 
 def write_json(path, value):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value, indent=1, sort_keys=True) + '\n')
+    write_text(path, json_text(value))
 
 
 def read_json(path, default=None):
@@ -58,9 +91,10 @@ def read_index(out):
 def write_run(out, rows, meta):
     """One run's directory, whole: calls.jsonl, metadata.json and summary.md."""
     out = Path(out)
-    write_jsonl(out / 'calls.jsonl', rows)
-    write_json(out / 'metadata.json', meta)
-    return write_summary(out)
+    meta = json.loads(json_text(meta))  # as it will be read back
+    write_dir(out, {'calls.jsonl': jsonl(rows), 'metadata.json': json_text(meta),
+                    'summary.md': summarize(rows, meta)})
+    return out / 'summary.md'
 
 
 def read_run(out):
@@ -72,7 +106,7 @@ def read_run(out):
 def write_summary(out):
     rows, meta = read_run(out)
     path = Path(out) / 'summary.md'
-    path.write_text(summarize(rows, meta))
+    write_text(path, summarize(rows, meta))
     return path
 
 
@@ -106,10 +140,14 @@ def fmt_signed(value):
     """A difference in ms with its sign, and a true minus."""
     if value is None:
         return '—'
+    if not value:
+        return '0.0'
     text = f'{value:+,.1f}'
-    if text in ('+0.0', '-0.0') and value:
+    if text in ('+0.0', '-0.0'):
         text = f'{value:+,.2f}'  # a small difference keeps its sign
-    return '0.0' if text in ('+0.0', '-0.0', '+0.00', '-0.00') else text.replace('-', '−')
+    if text in ('+0.00', '-0.00'):
+        text = f'{text[0]}<0.01'  # and so does a tiny one
+    return text.replace('-', '−')
 
 
 def fmt_interval(line):
@@ -141,11 +179,28 @@ def difference_table(mine, state):
     return lines
 
 
+def step_rows(rows, repo, state):
+    """Every call of one step, the untimed round 0 included."""
+    return [r for r in rows if r['repo'] == repo and r['state'] == state]
+
+
+def untimed_failed(rows, tools=TOOLS):
+    """How many of `tools`' untimed round-0 calls failed. They are in no time and no timed
+    count, so they are shown beside both."""
+    return sum(1 for r in rows if r['round'] == 0 and r.get('error') and r['tool'] in tools)
+
+
+def fmt_failed(timed_count, untimed_count):
+    """A failed-calls cell: the timed failures, and the untimed ones when there are any."""
+    return f'{timed_count} (+{untimed_count} untimed)' if untimed_count else str(timed_count)
+
+
 def failure_lines(mine):
-    """Every failed call, named: a failure is never folded into a time."""
-    failed = [r for r in mine if r.get('error')]
-    return [f"- {LABELS[r['tool']]}, {r['id']}, round {r['round']}: {r['error']}"
-            for r in failed]
+    """Every failed call, named: a failure is never folded into a time. A failure in the
+    untimed round 0 is listed too, marked as untimed."""
+    return [f"- {LABELS[r['tool']]}, {r['id']}, "
+            f"{'round 0 (untimed)' if r['round'] == 0 else 'round ' + str(r['round'])}: "
+            f"{r['error']}" for r in mine if r.get('error')]
 
 
 def fmt_load(values):
@@ -160,8 +215,9 @@ def header(meta):
              '`metadata.json` beside it; see `../../README.md`.', '',
              f"- **Measured:** {meta['measured_at']}, in {meta['seconds']:g} s of its "
              f'{limit} s limit.',
-             f"- **Tool order:** {', '.join(LABELS[t] for t in meta['order'])}, rotated by one "
-             f"for every question and every round; seed {meta['seed']}.",
+             f"- **Tool order:** a Williams design over "
+             f"{', '.join(LABELS[t] for t in meta['order'])}, the next sequence for every "
+             f"question and every round; seed {meta['seed']}.",
              f"- **Load (1, 5, 15 min):** {fmt_load(meta['load_start'])} at the start, "
              f"{fmt_load(meta['load_end'])} at the end. The run does not wait for a quiet "
              'machine.',
@@ -189,7 +245,7 @@ def summarize(rows, meta):
                   f"{fmt_load(step['load_before'])} before, {fmt_load(step['load_after'])} "
                   'after.', '',
                   *tool_table(mine), '', *difference_table(mine, state), '']
-        failures = failure_lines(mine)
+        failures = failure_lines(step_rows(rows, repo, state))
         if failures:
             lines += ['Failed calls:', '', *failures, '']
     return '\n'.join(lines)

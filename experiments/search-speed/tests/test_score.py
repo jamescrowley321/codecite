@@ -53,17 +53,26 @@ def test_a_miss_has_no_rank_and_counts_the_files_that_came_back(monkeypatch):
         files=0, rank=None, bytes=0, error=None)
 
 
-@pytest.mark.parametrize('code, stderr, error', [
-    (2, b'regex parse error', 'exit 2: regex parse error'),
-    (1, b'Error: the corpus defines no symbol `x`',
-     'codecite def found no definition for a exact-symbol question'),
+@pytest.mark.parametrize('tool, code, stderr, error', [
+    ('rg-l', 2, b'regex parse error', 'exit 2: regex parse error'),
+    ('codecite-def', 1, b'Error: the corpus is locked', 'exit 1: Error: the corpus is locked'),
 ])
-def test_a_failed_call_is_a_failure_with_no_score(monkeypatch, code, stderr, error):
+def test_a_failed_call_is_a_failure_with_no_score(monkeypatch, tool, code, stderr, error):
     fake(monkeypatch, b'a.rs\n', code=code, stderr=stderr)
-    tool = 'rg-l' if code == 2 else 'codecite-def'
     row = score.score_call(tool, q(), CTX, {'a.rs'})
     assert row['error'].startswith(error)
     assert (row['files'], row['rank'], row['bytes']) == (None, None, None)
+
+
+def test_def_finding_no_symbol_is_a_wrong_answer_not_a_failed_call(monkeypatch):
+    fake(monkeypatch, b'', code=1, stderr=b'Error: the corpus defines no symbol `x`')
+    row = score.score_call('codecite-def', q(), CTX, {'a.rs'})
+    assert row == dict(files=0, rank=None, bytes=0, error=None)
+    # It counts in the mean, as 0: one found first and one not found is 0.5, not 1.0.
+    rows = [dict(row, tool='codecite-def', **{'class': 'exact-symbol'}),
+            dict(row, tool='codecite-def', files=1, rank=1, **{'class': 'exact-symbol'})]
+    line = score.line(rows, 'codecite-def')
+    assert (line['questions'], line['failed'], line['mrr']) == (2, 0, 0.5)
 
 
 def test_a_call_that_cannot_run_or_hangs_is_a_failure(monkeypatch):
@@ -148,5 +157,6 @@ def test_two_passes_write_the_same_bytes(monkeypatch, tmp_path):
         (qid, tool) for qid in ('s1', 'r1', 'm1') for tool in results.TOOLS
         if not (qid == 'r1' and tool == 'codecite-def')]
     assert rows[2]['rank'] == 2 and rows[2]['repo'] == 'fx'  # rg -l: b.rs is second
-    assert meta == {'commits': {'fx': 'c' * 40}, 'versions': {'rg': 'ripgrep 15.1.0'}}
+    assert meta == {'pins': [{'repo': 'fx', 'commit': 'c' * 40}],
+                    'versions': {'rg': 'ripgrep 15.1.0'}}
     assert 'date' not in ''.join(meta) and all('ms' not in r for r in rows)

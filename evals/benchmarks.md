@@ -280,9 +280,11 @@ The job summary flags a PR that changes either.
   repository, Keycloak and Kubernetes, warm. `--full` is a fixed 30-minute
   plan that adds Linux, cold, and a running server (`codecite mcp` against
   `zoekt-webserver`). A run that passes its limit fails. It builds no index.
-- **Order:** a round runs each question through every tool back to back, in
-  an order rotated per question and round. The seed is in the results. The
-  load is recorded; the run does not wait for a quiet machine.
+- **Order:** a round runs each question through every tool back to back. The
+  order changes per question and round through a Williams design, so each
+  tool takes each position and follows each other tool equally often. The
+  seed is in the results. The load is recorded; the run does not wait for a
+  quiet machine.
 - **Reports:** per repository and state, for codecite against each other
   tool, the median per-question difference in ms, a bootstrap 95% interval
   over the questions and a verdict. An interval that spans zero is no

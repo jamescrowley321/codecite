@@ -82,6 +82,19 @@ def test_summary_pairs_calls_and_calls_a_clear_change():
     assert line['verdict'] == 'slower'
 
 
+def test_too_few_pairs_get_no_verdict():
+    # Ten pairs can all lean one way by chance: the same binary as both arms once did.
+    [line] = compare.summarize(rows([10.0] * 10, [12.0] * 10))
+    assert (line['faster'], line['slower']) == (0, 10) and line['p'] < compare.ALPHA
+    assert line['verdict'] == 'too few pairs'
+    [line] = compare.summarize(rows([10.0] * compare.MIN_PAIRS, [12.0] * compare.MIN_PAIRS))
+    assert line['verdict'] == 'slower'
+    text = compare.report(rows([10.0] * 10, [12.0] * 10),
+                          dict(seconds=1, load=dict(start=[1, 1, 1], end=[1, 1, 1])))
+    assert f'Under {compare.MIN_PAIRS} pairs a line gets no verdict' in text
+    assert '| too few pairs |' in text
+
+
 def test_summary_calls_noise_unchanged():
     base = [10.0, 11.0] * 15
     head = [11.0, 10.0] * 15

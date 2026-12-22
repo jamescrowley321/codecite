@@ -1,19 +1,14 @@
 {
- "commits": {
-  "codecite": "f7209b41a00bdb8e93ff280c10609278631c8624",
-  "keycloak": "d0284ffeb094f3b1e8b2c5a528d2d1c6314a33b1",
-  "kubernetes": "2b40648ce66b6061d48e8b468e65ee69cc18c424"
- },
  "limit_seconds": 300,
  "load_end": [
-  4.24755859375,
-  3.4912109375,
-  2.15380859375
+  4.19873046875,
+  2.38134765625,
+  2.4658203125
  ],
  "load_start": [
-  3.1455078125,
-  3.234375,
-  1.98828125
+  1.9853515625,
+  1.7158203125,
+  2.2744140625
  ],
  "machine": {
   "cpu": "Intel(R) Core(TM) Ultra 9 185H",
@@ -21,65 +16,79 @@
   "os": "Linux 6.8.0-149-generic",
   "threads": 22
  },
- "measured_at": "2026-12-22T03:52:26+00:00",
+ "measured_at": "2026-12-22T04:32:21+00:00",
  "order": [
-  "git-grep-l",
-  "codecite-def",
+  "zoekt",
   "rg-l",
+  "git-grep-l",
   "codecite-search",
-  "zoekt"
+  "codecite-def"
+ ],
+ "pins": [
+  {
+   "commit": "f7209b41a00bdb8e93ff280c10609278631c8624",
+   "repo": "codecite"
+  },
+  {
+   "commit": "d0284ffeb094f3b1e8b2c5a528d2d1c6314a33b1",
+   "repo": "keycloak"
+  },
+  {
+   "commit": "2b40648ce66b6061d48e8b468e65ee69cc18c424",
+   "repo": "kubernetes"
+  }
  ],
  "plan": "quick",
- "seconds": 58.5,
- "seed": 1900617492,
+ "seconds": 58.0,
+ "seed": 3323940852,
  "server_peak_rss_kb": {},
  "steps": [
   {
    "load_after": [
-    3.1337890625,
-    3.23046875,
-    1.994140625
+    1.90625,
+    1.70361328125,
+    2.26708984375
    ],
    "load_before": [
-    3.1455078125,
-    3.234375,
-    1.98828125
+    1.9853515625,
+    1.7158203125,
+    2.2744140625
    ],
    "repo": "codecite",
    "rounds": 10,
-   "seconds": 5.7,
+   "seconds": 5.5,
    "state": "warm"
   },
   {
    "load_after": [
-    3.22998046875,
-    3.244140625,
-    2.0322265625
+    3.49462890625,
+    2.07080078125,
+    2.37255859375
    ],
    "load_before": [
-    3.1337890625,
-    3.23046875,
-    1.994140625
+    1.90625,
+    1.70361328125,
+    2.26708984375
    ],
    "repo": "keycloak",
    "rounds": 10,
-   "seconds": 23.7,
+   "seconds": 23.3,
    "state": "warm"
   },
   {
    "load_after": [
-    4.24755859375,
-    3.4912109375,
-    2.15380859375
+    4.19873046875,
+    2.38134765625,
+    2.4658203125
    ],
    "load_before": [
-    3.22998046875,
-    3.244140625,
-    2.0322265625
+    3.49462890625,
+    2.07080078125,
+    2.37255859375
    ],
    "repo": "kubernetes",
    "rounds": 10,
-   "seconds": 28.9,
+   "seconds": 29.0,
    "state": "warm"
   }
  ],

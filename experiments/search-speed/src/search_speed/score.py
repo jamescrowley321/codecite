@@ -49,8 +49,12 @@ def score_call(tool, q, ctx, answers, timeout=TIMEOUT):
         return dict(row, error=f'timed out after {timeout} s')
     except OSError as failure:
         return dict(row, error=f'could not run: {failure}'[:300])
-    error = bench.call_error(tool, q['class'], got.returncode,
-                             got.stderr.decode(errors='replace').strip())
+    stderr = got.stderr.decode(errors='replace').strip()
+    if tool == 'codecite-def' and got.returncode == 1 and bench.NO_SYMBOL in stderr:
+        # It answered, with nothing: on a symbol question that is a wrong answer to score,
+        # not a failed call to leave out of the mean.
+        return dict(row, files=0, bytes=len(got.stdout))
+    error = bench.call_error(tool, q['class'], got.returncode, stderr)
     if error:
         return dict(row, error=error[:300])
     try:
@@ -84,12 +88,11 @@ def score(run, data, repos, programs, out=bench.RESULTS):
     for repo in repos:
         bench.check_ready(run, data, repo, programs)
     rows = [row for repo in repos for row in score_repo(run, data, repo, programs)]
-    meta = dict(commits={repo: data['repos'][repo]['commit'] for repo in repos},
-                versions=bench.versions(programs))
+    meta = dict(pins=bench.pins(data, repos), versions=bench.versions(programs))
     out = Path(out) / 'score'
-    results.write_jsonl(out / 'score.jsonl', rows)
-    results.write_json(out / 'metadata.json', meta)
-    return write_summary(out)
+    results.write_dir(out, {'score.jsonl': results.jsonl(rows), 'metadata.json':
+                            results.json_text(meta), 'summary.md': summarize(rows, meta)})
+    return out / 'summary.md'
 
 
 def read(out):
@@ -101,8 +104,8 @@ def read(out):
 def write_summary(out):
     out = Path(out)
     path = out / 'summary.md'
-    path.write_text(summarize(results.read_jsonl(out / 'score.jsonl'),
-                              results.read_json(out / 'metadata.json')))
+    results.write_text(path, summarize(results.read_jsonl(out / 'score.jsonl'),
+                                       results.read_json(out / 'metadata.json')))
     return path
 
 

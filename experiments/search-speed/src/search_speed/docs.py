@@ -53,8 +53,10 @@ def provenance(meta):
             f"{meta['limit_seconds']:,} s limit, and a run that passes the limit fails. It does "
             f"not wait for a quiet machine: the 1-minute load was {meta['load_start'][0]:.2f} "
             f"at the start and {meta['load_end'][0]:.2f} at the end. A round puts each "
-            'question through every tool back to back, in an order rotated for each question '
-            f"and round (it started as {order}; seed {meta['seed']}). Warm is a new process "
+            'question through every tool back to back. The order changes with every '
+            'question and round, through a set of sequences in which each tool takes each '
+            'position and directly follows each other tool equally often (a Williams design '
+            f"over {order}; seed {meta['seed']}). Warm is a new process "
             'with the page cache loaded; cold evicts the tree, the index and the tool from the '
             'page cache before every call. Process start counts in both. To reproduce it, '
             f'{COMMAND}; every table per repository and state is in '
@@ -88,14 +90,16 @@ def differences(rows, meta):
     out = []
     for step in steps(meta, ('warm', 'cold')):
         mine = results.timed(rows, step['repo'], step['state'])
+        every = results.step_rows(rows, step['repo'], step['state'])
         for ours in results.CODECITE_TOOLS:
             lines = [paired.difference(mine, ours, theirs) for theirs in results.OTHER_TOOLS]
             found = [line for line in lines if line]
             failed = paired.failed(mine, ours) + sum(paired.failed(mine, t)
                                                      for t in results.OTHER_TOOLS)
+            untimed = results.untimed_failed(every, (ours, *results.OTHER_TOOLS))
             out.append([name(step['repo']), step['state'], code(ours),
                         spread(line['questions'] for line in found),
-                        *map(difference_cell, lines), failed])
+                        *map(difference_cell, lines), results.fmt_failed(failed, untimed)])
     return ['**codecite against each tool, question by question.** A question\'s time with a '
             'tool is the median of its timed rounds. Each cell is the median over the '
             'questions of codecite\'s time minus the other tool\'s, in ms, so negative is '
@@ -119,8 +123,10 @@ def medians(rows, meta):
     for step in steps(meta, ('warm', 'cold')):
         mine = results.timed(rows, step['repo'], step['state'])
         lines = [paired.tool_line(mine, tool) for tool in results.TOOLS]
+        untimed = results.untimed_failed(results.step_rows(rows, step['repo'], step['state']))
         out.append([name(step['repo']), step['state'], step['rounds'],
-                    *map(median_cell, lines), sum(line['failed'] for line in lines if line)])
+                    *map(median_cell, lines),
+                    results.fmt_failed(sum(line['failed'] for line in lines if line), untimed)])
     return ['**Each tool\'s own median.** ms, the median over its questions, with the number '
             'of questions in brackets. Each question is called once per timed round, so a '
             'number rests on its questions times the rounds, less the failed calls:', '',
@@ -138,9 +144,10 @@ def servers(rows, meta):
         mine = results.timed(rows, step['repo'], 'server')
         lines = [paired.tool_line(mine, tool) for tool in tools]
         diffs = [paired.difference(mine, ours, 'zoekt') for ours in results.CODECITE_TOOLS]
+        untimed = results.untimed_failed(results.step_rows(rows, step['repo'], 'server'))
         out.append([name(step['repo']), step['rounds'], *map(median_cell, lines),
                     *map(difference_cell, diffs),
-                    sum(line['failed'] for line in lines if line)])
+                    results.fmt_failed(sum(line['failed'] for line in lines if line), untimed)])
     return ['**As a running server.** One request to `codecite mcp` (over stdio) or to '
             '`zoekt-webserver` (over HTTP), timed from the request being written to the reply '
             'being read, before it is parsed. This is its own state: a server is compared '

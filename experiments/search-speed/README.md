@@ -63,16 +63,29 @@ set number of timed rounds. Both plans are in `src/search_speed/bench.py`
 
 - A round takes each question in turn and runs it through every tool that
   takes it, back to back.
-- The tools' starting order is drawn from a seed. The order is then rotated
-  by one for every question and every round, so each tool runs first, last
-  and after each other tool equally often.
-- The seed and the starting order are in `metadata.json`. `--seed` repeats a
-  run's order; without it a new seed is drawn.
+- The tools' order comes from a Williams design: a set of sequences in which
+  each tool takes each position equally often and directly follows each
+  other tool equally often. Five tools need ten sequences.
+- The next sequence is used for every question and every round. Over ten
+  rounds a question sees each sequence once, so what one call leaves behind
+  lands on every tool alike. Over five cold rounds a question sees half of
+  them, and the questions between them see them all.
+- A question fewer tools take gets the design over those tools: four
+  sequences for the four tools that take a rare term, six for the three
+  server tools.
+- A seed draws which tool is which in the design. The seed and that order
+  are in `metadata.json`. `--seed` repeats a run's order; without it a new
+  seed is drawn.
 - `codecite def` takes symbols and misses only, so it has fewer questions
   than the other four tools.
 - A call that fails (a bad exit, a timeout, a tool that won't start) is
   recorded with its `error` and has no time. It is counted as failed in every
-  table and listed by name. It is never a slow answer or a wrong one.
+  table and listed by name. It is never a slow answer or a wrong one. A
+  failure in an untimed round is counted beside the timed ones, marked
+  untimed.
+- A server call that gets no reply is a failed call too. Its server is
+  restarted, since a late reply would land in the next call's time. Only a
+  server that won't start stops the run.
 
 ### States
 
@@ -81,6 +94,9 @@ set number of timed rounds. Both plans are in `src/search_speed/bench.py`
 - **Cold.** Before every call, `posix_fadvise(DONTNEED)` on every file of the
   work tree (`.git/` included), on the index the tool reads and on the tool's
   binary. There is no untimed round. Shared system libraries stay cached.
+  The disk is synced once before the first cold round, because a page not
+  yet written back can't be dropped. The eviction's time comes out of the
+  run's limit: the call's timeout is taken after it.
 - **Server.** One request to a running server: `codecite mcp` over stdio
   (`search` with `limit` 10, `definition`) or `zoekt-webserver -rpc` over one
   kept-alive HTTP connection. One untimed round comes first. Each server's
@@ -112,7 +128,9 @@ The statistics are in `src/search_speed/paired.py`.
 ### What a run writes
 
 `run` replaces `results/quick/` whole, and `run --full` replaces
-`results/full/`. Nothing is merged between runs.
+`results/full/`. Nothing is merged between runs. The directory is written
+beside the old one and renamed into place, so a crash leaves one or the
+other.
 
 - `calls.jsonl`: one line per call, with its wall ms, CPU ms, peak RSS, output
   bytes, exit code and `error`.
@@ -138,6 +156,8 @@ on all eight repositories and writes `results/score/`.
   returned. `rg -l` and `git grep -l` list files in path order.
 - **A failure is a failure.** A failed call is counted under `failed`, listed
   by name and left out of every mean.
+- **Finding nothing is an answer.** When `codecite def` says the corpus
+  defines no such symbol, the question scores 0. It is not a failed call.
 - **The headline** covers exact symbols, ambiguous symbols and
   natural-language questions. Their labels come from definition patterns,
   frozen source-verified answers and hand-labelled sets.
@@ -219,7 +239,10 @@ uv run search-speed compare --base ../../../base/target/release/codecite \
 - **What it reports.** For the small repositories pooled and each large one,
   per state and command: both p50s over matched pairs, the change, how many
   pairs got faster and slower, and a two-sided sign test. A line is
-  **faster** or **slower** when p < 0.01 and the change is at least 2%. Every
+  **faster** or **slower** when p < 0.01 and the change is at least 2%. A
+  line with under 30 pairs gets no verdict (`too few pairs`): pairs made in
+  the same round share the machine's state, and a handful can all lean one
+  way by chance. Every
   question whose share of right answers differs between the arms is listed.
   `report.md`, `calls.jsonl` and `metadata.json` go to
   `RUN_DIR/compare/results/<time>/` (`--out` picks another).

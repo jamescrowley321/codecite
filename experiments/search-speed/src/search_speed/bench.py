@@ -467,28 +467,51 @@ def probe_context():
                          programs={n: n for n in PROGRAMS})
 
 
+def pins(data, repos):
+    """Each repository's pinned commit, as a list: a JSON key that is a repository's name
+    beside a 40-hex value reads as a credential to a secret scanner."""
+    return [dict(repo=repo, commit=data['repos'][repo]['commit']) for repo in repos]
+
+
 def tool_order(seed):
-    """The run's starting order of the tools, drawn once from `seed`."""
+    """The tools in the order drawn from `seed`: the labels `sequences` is built on."""
     order = list(TOOLS)
     random.Random(seed).shuffle(order)
     return order
 
 
-def rotated(order, by):
-    by %= len(order)
-    return order[by:] + order[:by]
+def sequences(order):
+    """A Williams design over `order`: sequences in which each tool takes each position
+    equally often and directly follows each other tool equally often, so what a call leaves
+    behind (cache, CPU frequency, a load swing) lands on every tool alike. An even number of
+    tools needs as many sequences as tools; an odd number needs each one's mirror too."""
+    n = len(order)
+    base, low, high = [0], 1, n - 1
+    while len(base) < n:
+        base.append(low)
+        low += 1
+        if len(base) < n:
+            base.append(high)
+            high -= 1
+    rows = [[order[(at + shift) % n] for at in base] for shift in range(n)]
+    return rows + [row[::-1] for row in rows] if n % 2 else rows
 
 
 def round_calls(questions, order, rnd, state):
     """Every (question, tool) call of one round, in the order it is made: each question in
-    turn, through every tool that takes it, back to back. The tools' order is `order` rotated
-    by one for every round and every question, so over a step each tool runs first, last and
-    after each other tool equally often, and a load swing lands on every tool's time for the
-    question it hits."""
+    turn, through every tool that takes it, back to back. The tools' order is one sequence of
+    the Williams design (`sequences`) over the tools that take the question, the next one for
+    every round and every question. Over as many rounds as the design has sequences (10 for
+    five tools, 4 for four, 6 for the three server tools, 2 for two), each tool runs in each
+    position and directly after each other tool equally often on that question."""
     probe = probe_context()
     build = server_request if state == 'server' else argv
-    return [(q, tool) for i, q in enumerate(questions) for tool in rotated(order, rnd + i)
-            if build(tool, q, probe) is not None]
+    calls = []
+    for i, q in enumerate(questions):
+        takes = [tool for tool in order if build(tool, q, probe) is not None]
+        design = sequences(takes) if takes else [[]]
+        calls += [(q, tool) for tool in design[(rnd + i) % len(design)]]
+    return calls
 
 
 def tree_files(tree):
@@ -614,9 +637,10 @@ def resolve_answers(questions, tree):
     return out
 
 
-# What a server call or its reply can fail with: the server's own error, the wire, or a reply
-# that isn't JSON.
+# What a server call can fail with: the server's own error, the wire, or a reply that isn't
+# JSON. And what reading a reply of an unexpected shape can fail with.
 SERVER_FAILURES = (mcp.McpError, OSError, http.client.HTTPException, ValueError)
+SHAPE_FAILURES = (KeyError, TypeError, AttributeError)
 # A server's allowance to start, apart from any call's: a slow start is not a slow search.
 START_TIMEOUT = 120
 
@@ -636,10 +660,16 @@ def start_server(server, ctx, run, repo, timeout=CALL_TIMEOUT, start_timeout=STA
 
 def process_call(tool, q, ctx, evict, timeout):
     """One warm or cold call's measurements, with `error` saying what went wrong, if anything:
-    a failed call is recorded as a failure and has no time to report."""
+    a failed call is recorded as a failure and has no time to report. `evict`, if given, runs
+    first; `timeout` may be a function, asked for the seconds only once the eviction is done,
+    so a slow eviction comes out of the run's limit and not on top of it."""
     adapter = adapters.ADAPTERS[tool]
+    if evict is not None:
+        evict()
+    if callable(timeout):
+        timeout = timeout()
     try:
-        got = run_call(argv(tool, q, ctx), ctx.tree, adapter.env(ctx), evict, timeout)
+        got = run_call(argv(tool, q, ctx), ctx.tree, adapter.env(ctx), None, timeout)
     except OSError as failure:  # the tool could not be started at all
         return dict(ms=None, cpu_ms=None, rss_kb=None, bytes=None, exit=None,
                     error=f'could not run: {failure}'[:300])
@@ -654,12 +684,15 @@ def process_call(tool, q, ctx, evict, timeout):
 
 def server_call(session, tool, q, ctx, timeout):
     """One server call's measurements: the wall ms of the round trip and the reply's bytes. A
-    reply that is an error is recorded as a failure. A call that raises (no reply in time, a
-    dropped connection) raises here too: a late reply would land in the next call's time, so
-    the server can't be measured any further."""
+    reply that is an error, or has a shape nobody expects, is recorded as a failure. A call
+    that raises (no reply in time, a dropped connection) raises here too: a late reply would
+    land in the next call's time, so the caller restarts the server."""
     _server, name, arguments = server_request(tool, q, ctx)
     response, size, ms = session.call_tool(name, arguments, timeout=timeout)
-    error = server_error(tool, q['class'], response)
+    try:
+        error = server_error(tool, q['class'], response)
+    except SHAPE_FAILURES as failure:
+        error = f'reply has an unexpected shape: {failure!r}'
     return dict(ms=round(ms, 3), bytes=size, error=error and error[:300])
 
 
@@ -672,7 +705,8 @@ def measure_step(repo, state, rounds, questions, ctx, run, order, emit, limit,
 
     Each call gets the time `limit` has left as its timeout when that is less than
     `call_timeout`, and the run stops, naming this step, once none is left: a call cut off
-    there is the run's end, not a failed call."""
+    there is the run's end, not a failed call. A server call that raises is a failed call
+    too: its server is restarted, and only a server that won't start stops the run."""
     tree = Path(ctx.tree)
     sessions = {}
     # The tree's own files once; each tool's index per call.
@@ -681,16 +715,23 @@ def measure_step(repo, state, rounds, questions, ctx, run, order, emit, limit,
     def allowed(where):
         return min(call_timeout, limit.left(where))
 
+    def start(server):
+        where = f"{repo} {state}, starting {server}'s server"
+        seconds = min(START_TIMEOUT, limit.left(where))
+        try:
+            sessions[server] = start_server(server, ctx, run, repo, call_timeout, seconds)
+        except SERVER_FAILURES as failure:
+            limit.left(where)
+            raise BenchError(f'{where}: {failure}') from failure
+
     try:
         if state == 'server':
             for server in adapters.SERVERS:
-                where = f"{repo} {state}, starting {server}'s server"
-                start = min(START_TIMEOUT, limit.left(where))
-                try:
-                    sessions[server] = start_server(server, ctx, run, repo, call_timeout, start)
-                except SERVER_FAILURES as failure:
-                    limit.left(where)
-                    raise BenchError(f'{where}: {failure}') from failure
+                start(server)
+        if state == 'cold':
+            # posix_fadvise can't drop a page not yet written back, and the warm and server
+            # steps before this one may have left some. Write everything back first.
+            os.sync()
         for rnd in range(1 if state == 'cold' else 0, rounds + 1):
             log(f'{repo}: {state} round {rnd}/{rounds}')
             where = f'{repo} {state}, round {rnd} of {rounds}'
@@ -703,14 +744,17 @@ def measure_step(repo, state, rounds, questions, ctx, run, order, emit, limit,
                         row.update(server_call(sessions[server], tool, q, ctx, allowed(where)))
                     except SERVER_FAILURES as failure:
                         limit.left(where)
-                        raise BenchError(f"{where}: {tool} on {q['id']}: the {server} server "
-                                         f'failed: {failure!r}') from failure
+                        error = f'the {server} server failed and was restarted: {failure!r}'
+                        row.update(ms=None, bytes=None, error=error[:300])
+                        sessions.pop(server).close()
+                        start(server)
                 else:
                     evict = None
                     if state == 'cold':
                         evict = lambda tool=tool: evict_files(  # noqa: E731
                             files + index_files(tool, ctx) + [binary(tool, ctx)])
-                    row.update(process_call(tool, q, ctx, evict, allowed(where)))
+                    row.update(process_call(tool, q, ctx, evict,
+                                            lambda where=where: allowed(where)))
                 limit.left(where)
                 emit(row)
         memory = {server: peak_rss_kb(session.proc.pid) for server, session in sessions.items()}
@@ -756,7 +800,7 @@ def run_plan(run, data, plan, programs, limit, out=RESULTS, seed=None,
     meta = dict(plan=plan.name, limit_seconds=plan.limit, seconds=round(limit.used(), 1),
                 measured_at=datetime.now(UTC).isoformat(timespec='seconds'), seed=seed,
                 order=order, steps=steps, load_start=load_start, load_end=os.getloadavg(),
-                commits={repo: data['repos'][repo]['commit'] for repo in repos},
+                pins=pins(data, repos),
                 versions=seen, machine=machine(), server_peak_rss_kb=servers)
     return results.write_run(Path(out) / plan.name, rows, meta)
 
