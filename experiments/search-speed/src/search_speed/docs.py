@@ -6,6 +6,7 @@ and nothing on it is copied by hand. The timings come from the 30-minute plan's 
 from `prepare` (`results/index.json`) when it is there.
 """
 
+import json
 from pathlib import Path
 
 from search_speed import paired, results, score
@@ -217,6 +218,24 @@ def section(out):
              '', provenance(meta), '', *differences(rows, meta), *medians(rows, meta),
              *servers(rows, meta), *answers(scored), *index_cost(results.read_index(out))]
     return '\n'.join(lines).rstrip('\n') + '\n'
+
+
+def site(out):
+    """The landing page's numbers, as the text of website/src/data/search-speed.json: each
+    tool's median ms and its questions per repository, warm and cold, from the 30-minute run
+    in `out`. The same medians as the section's table, so the page types no number by hand."""
+    rows, meta = results.read_run(Path(out) / 'full')
+    if not meta or not rows:
+        raise DocsError(f"no 30-minute run in {Path(out) / 'full'}; run `uv run search-speed "
+                        'run --full`')
+    data = {}
+    for step in steps(meta, ('warm', 'cold')):
+        mine = results.timed(rows, step['repo'], step['state'])
+        lines = {tool: paired.tool_line(mine, tool) for tool in results.TOOLS}
+        data.setdefault(step['repo'], {})[step['state']] = {
+            tool: dict(median_ms=round(line['median_ms'], 1), questions=line['questions'])
+            for tool, line in lines.items() if line and line['median_ms'] is not None}
+    return json.dumps(data, indent=2, sort_keys=True) + '\n'
 
 
 def splice(doc, body):

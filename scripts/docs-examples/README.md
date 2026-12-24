@@ -54,6 +54,7 @@ printed wherever `argv` says `{citation}`. Then run `run`, paste the output
 under a marker in the doc, and run `check`.
 
 `output/numbers.json` holds the numbers the docs quote: the Linux corpus's
-files, chunks, definitions, index seconds and database bytes; the p50 and p95
-of 20 warm runs of `search linux vfs_read --limit 3`, after 2 discarded; and
-the line count of `rg -n vfs_read` on the checkout.
+files, chunks, definitions, index seconds and database bytes, and the line
+count of `rg -n vfs_read` on the checkout. Search times are not measured
+here: the docs and the landing page take them from
+`experiments/search-speed` (`uv run search-speed docs`).

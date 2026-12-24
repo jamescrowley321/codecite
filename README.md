@@ -61,10 +61,16 @@ Keycloak and Linux:
 | CodeGraph (`query`) | 0.34 | 0.94 | 0.36 | 157 ms | 613 ms |
 | `rg -l` (agent's keywords) | 0.28 | 0.74 | 0.15 | 8.2 ms | 91 ms |
 
-**Where it loses:** Semble finds more on plain-English questions, though it
-is far slower per call. Warm on Linux, zoekt (44 ms) and `rg -l` (91 ms) are
-as fast as `codecite search` (93 ms) or faster, and cold on a small
-repository `rg` and `git grep` beat it (18 ms and 12 ms against 29 ms).
+The times are from the 2026-12-12 run. A later run, compared question by
+question, is in [Speed per lookup](docs/comparison.md#speed-per-lookup);
+there `codecite search` takes 50 ms warm on Linux.
+
+**Where it loses, and where it only ties:** Semble finds more on
+plain-English questions, though it is far slower per call. Cold on a small
+repository `rg -l` and `git grep -l` beat `codecite search` (17 ms and 12 ms
+against 26 ms), and as a running server, zoekt beats it there (0.8 ms
+against 1.5 ms). Warm on Linux it ties zoekt and `rg -l`: 50 ms against
+55 ms and 94 ms, no difference question by question.
 `rg` also wins for a literal string you already know.
 [Every loss, with the full comparison and transcripts →](docs/comparison.md)
 

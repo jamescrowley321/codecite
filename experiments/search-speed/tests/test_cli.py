@@ -68,12 +68,36 @@ def test_docs_writes_then_checks_the_page(tmp_path):
     out = write_results(tmp_path / 'results')
     page = tmp_path / 'page.md'
     page.write_text(f'# Page\n{docs.BEGIN}\n{docs.END}\n')
-    args = ['docs', '--results', str(out), '--page', str(page)]
+    site = tmp_path / 'search-speed.json'
+    args = ['docs', '--results', str(out), '--page', str(page), '--site', str(site)]
     stale = CliRunner().invoke(cli.main, [*args, '--check'])
     assert stale.exit_code == 1 and 'out of date' in stale.output
+    assert not site.exists()
     assert CliRunner().invoke(cli.main, args).exit_code == 0
     assert 'CPU, 2 threads' in page.read_text()
+    assert site.read_text() == docs.site(out)
     assert CliRunner().invoke(cli.main, [*args, '--check']).exit_code == 0
+    # The landing page's numbers alone going stale fails the check too.
+    site.write_text('{}\n')
+    stale = CliRunner().invoke(cli.main, [*args, '--check'])
+    assert stale.exit_code == 1 and 'search-speed.json' in stale.output
+
+
+def test_docs_that_cannot_write_one_file_writes_neither(tmp_path):
+    from test_docs import write_results
+
+    from search_speed import docs
+    out = write_results(tmp_path / 'results')
+    page = tmp_path / 'page.md'
+    before = f'# Page\n{docs.BEGIN}\n{docs.END}\n'
+    page.write_text(before)
+    site = tmp_path / 'no-such-directory' / 'search-speed.json'
+    result = CliRunner().invoke(cli.main, ['docs', '--results', str(out), '--page', str(page),
+                                           '--site', str(site)])
+    assert result.exit_code == 1 and 'no-such-directory' in result.output
+    assert not isinstance(result.exception, OSError)  # one error line, not a traceback
+    assert page.read_text() == before and not site.exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['page.md', 'results']
 
 
 def test_docs_without_a_full_run_says_which_command_to_run(tmp_path):
@@ -81,7 +105,7 @@ def test_docs_without_a_full_run_says_which_command_to_run(tmp_path):
     page = tmp_path / 'page.md'
     page.write_text(f'{docs.BEGIN}\n{docs.END}\n')
     result = CliRunner().invoke(cli.main, ['docs', '--results', str(tmp_path), '--page',
-                                           str(page)])
+                                           str(page), '--site', str(tmp_path / 'site.json')])
     assert result.exit_code == 1 and 'uv run search-speed run --full' in result.output
 
 

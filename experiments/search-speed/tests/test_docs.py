@@ -1,10 +1,11 @@
 """The docs section: generated from the results, spliced between markers, checked for drift."""
 
+import json
 from pathlib import Path
 
 import pytest
 
-from search_speed import docs, results
+from search_speed import docs, paired, results
 
 ROOT = Path(__file__).resolve().parents[3]
 RESULTS = Path(__file__).resolve().parents[1] / 'results'
@@ -216,6 +217,103 @@ def test_splice_refuses_missing_or_repeated_markers(doc):
 def test_splice_refuses_markers_in_reverse_order():
     with pytest.raises(docs.DocsError, match='before'):
         docs.splice(f'{docs.END}\nx\n{docs.BEGIN}\n', 'y\n')
+
+
+def test_the_site_numbers_are_each_tools_median_and_questions_warm_and_cold(tmp_path):
+    data = json.loads(docs.site(write_results(tmp_path / 'results')))
+    assert set(data) == {'linux'} and set(data['linux']) == {'warm', 'cold'}  # no server
+    assert data['linux']['warm']['codecite-search'] == dict(median_ms=20.0, questions=7)
+    assert data['linux']['warm']['codecite-def'] == dict(median_ms=4.0, questions=6)
+    assert data['linux']['cold']['zoekt'] == dict(median_ms=90.0, questions=7)
+
+
+def test_the_site_numbers_need_a_full_run(tmp_path):
+    with pytest.raises(docs.DocsError, match='run --full'):
+        docs.site(tmp_path)
+
+
+def test_the_committed_site_numbers_match_the_committed_results():
+    # The landing page reads this file; a rerun without `search-speed docs` fails here.
+    assert (ROOT / 'website/src/data/search-speed.json').read_text() == docs.site(RESULTS), (
+        'run `uv run search-speed docs` in experiments/search-speed')
+
+
+def quoted_figures():
+    """The committed 30-minute run's numbers that prose outside the generated block quotes:
+    each tool's median ms per repository and state, its questions, and codecite search's
+    verdict against each other tool."""
+    rows, _meta = results.read_run(RESULTS / 'full')
+
+    def line(repo, state, tool):
+        return paired.tool_line(results.timed(rows, repo, state), tool)
+
+    def ms(repo, state, tool, digits=0):
+        return f"{line(repo, state, tool)['median_ms']:.{digits}f}"
+
+    def verdict(repo, state, theirs):
+        return paired.difference(results.timed(rows, repo, state), 'codecite-search',
+                                 theirs)['verdict']
+    return line, ms, verdict
+
+
+def prose():
+    """Every sentence in a hand-written doc that quotes a search-speed figure, built from the
+    committed results, with the verdict its wording rests on."""
+    line, ms, verdict = quoted_figures()
+    warm, cold = ms('linux', 'warm', 'codecite-search'), ms('linux', 'cold', 'codecite-search')
+    warm_others = (f"{warm} ms against {ms('linux', 'warm', 'zoekt')} ms and "
+                   f"{ms('linux', 'warm', 'rg-l')} ms")
+    small_cold = (f"({ms('codecite', 'cold', 'rg-l')} ms and "
+                  f"{ms('codecite', 'cold', 'git-grep-l')} ms against "
+                  f"{ms('codecite', 'cold', 'codecite-search')} ms)")
+    cold_s = f"{line('linux', 'cold', 'codecite-search')['median_ms'] / 1000:.1f}"
+    sentences = {
+        'README.md': [
+            f'there `codecite search` takes {warm} ms warm on Linux.',
+            f'`rg -l` and `git grep -l` beat `codecite search` {small_cold}',
+            f"as a running server, zoekt beats it there ({ms('codecite', 'server', 'zoekt', 1)} "
+            f"ms against {ms('codecite', 'server', 'codecite-search', 1)} ms).",
+            f'Warm on Linux it ties zoekt and `rg -l`: {warm_others}, no difference',
+        ],
+        'docs/why.md': [
+            f'zoekt or `rg -l` ({warm_others}, no difference question by question).',
+            f'`rg` and `git grep` beat it {small_cold}.',
+        ],
+        'docs/how-it-works.md': [
+            f"Over {line('linux', 'warm', 'codecite-search')['questions']} questions, a search "
+            f'takes {warm} ms at the median with the file in the page cache and {cold} ms with '
+            'the cache evicted',
+            f"Over its {line('linux', 'warm', 'codecite-def')['questions']} questions, "
+            f"`codecite def` takes {ms('linux', 'warm', 'codecite-def')} ms and "
+            f"{ms('linux', 'cold', 'codecite-def')} ms",
+            f'takes about {cold_s} s with a cold page cache',
+        ],
+        'docs/roadmap.md': [
+            f'takes about {warm} ms with the corpus in the page cache and about {cold_s} s '
+            'without it',
+        ],
+    }
+    verdicts = {('linux', 'warm', 'zoekt'): 'no difference',
+                ('linux', 'warm', 'rg-l'): 'no difference',
+                ('codecite', 'cold', 'rg-l'): 'slower',
+                ('codecite', 'cold', 'git-grep-l'): 'slower',
+                ('codecite', 'server', 'zoekt'): 'slower'}
+    return sentences, {key: (verdict(*key), want) for key, want in verdicts.items()}
+
+
+@pytest.mark.parametrize('doc', ['README.md', 'docs/why.md', 'docs/how-it-works.md',
+                                 'docs/roadmap.md'])
+def test_prose_that_quotes_a_figure_agrees_with_the_committed_results(doc):
+    # A rerun that moves a figure fails here until the sentence is updated by hand.
+    text = ' '.join((ROOT / doc).read_text().split())
+    for sentence in prose()[0][doc]:
+        assert sentence in text, f'{doc} should say: {sentence}'
+
+
+def test_prose_verdicts_are_the_committed_results_verdicts():
+    # "beats", "ties": the wording above rests on these. A flipped verdict needs new wording.
+    for key, (got, want) in prose()[1].items():
+        assert got == want, f'codecite search against {key}: {got}, the docs say {want}'
 
 
 def test_the_committed_page_matches_the_committed_results():

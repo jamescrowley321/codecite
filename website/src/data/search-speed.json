@@ -1,0 +1,186 @@
+{
+  "codecite": {
+    "cold": {
+      "codecite-def": {
+        "median_ms": 18.6,
+        "questions": 5
+      },
+      "codecite-search": {
+        "median_ms": 26.4,
+        "questions": 12
+      },
+      "git-grep-l": {
+        "median_ms": 11.7,
+        "questions": 12
+      },
+      "rg-l": {
+        "median_ms": 16.9,
+        "questions": 12
+      },
+      "zoekt": {
+        "median_ms": 74.8,
+        "questions": 12
+      }
+    },
+    "warm": {
+      "codecite-def": {
+        "median_ms": 3.1,
+        "questions": 5
+      },
+      "codecite-search": {
+        "median_ms": 4.6,
+        "questions": 12
+      },
+      "git-grep-l": {
+        "median_ms": 3.9,
+        "questions": 12
+      },
+      "rg-l": {
+        "median_ms": 6.6,
+        "questions": 12
+      },
+      "zoekt": {
+        "median_ms": 22.5,
+        "questions": 12
+      }
+    }
+  },
+  "keycloak": {
+    "cold": {
+      "codecite-def": {
+        "median_ms": 20.6,
+        "questions": 8
+      },
+      "codecite-search": {
+        "median_ms": 74.3,
+        "questions": 12
+      },
+      "git-grep-l": {
+        "median_ms": 99.9,
+        "questions": 12
+      },
+      "rg-l": {
+        "median_ms": 135.9,
+        "questions": 12
+      },
+      "zoekt": {
+        "median_ms": 160.9,
+        "questions": 12
+      }
+    },
+    "warm": {
+      "codecite-def": {
+        "median_ms": 3.1,
+        "questions": 8
+      },
+      "codecite-search": {
+        "median_ms": 18.2,
+        "questions": 12
+      },
+      "git-grep-l": {
+        "median_ms": 46.2,
+        "questions": 12
+      },
+      "rg-l": {
+        "median_ms": 21.3,
+        "questions": 12
+      },
+      "zoekt": {
+        "median_ms": 34.2,
+        "questions": 12
+      }
+    }
+  },
+  "kubernetes": {
+    "cold": {
+      "codecite-def": {
+        "median_ms": 29.3,
+        "questions": 7
+      },
+      "codecite-search": {
+        "median_ms": 87.8,
+        "questions": 9
+      },
+      "git-grep-l": {
+        "median_ms": 245.0,
+        "questions": 9
+      },
+      "rg-l": {
+        "median_ms": 293.7,
+        "questions": 9
+      },
+      "zoekt": {
+        "median_ms": 204.0,
+        "questions": 9
+      }
+    },
+    "warm": {
+      "codecite-def": {
+        "median_ms": 3.5,
+        "questions": 7
+      },
+      "codecite-search": {
+        "median_ms": 23.6,
+        "questions": 9
+      },
+      "git-grep-l": {
+        "median_ms": 115.6,
+        "questions": 9
+      },
+      "rg-l": {
+        "median_ms": 37.2,
+        "questions": 9
+      },
+      "zoekt": {
+        "median_ms": 43.1,
+        "questions": 9
+      }
+    }
+  },
+  "linux": {
+    "cold": {
+      "codecite-def": {
+        "median_ms": 28.6,
+        "questions": 8
+      },
+      "codecite-search": {
+        "median_ms": 282.8,
+        "questions": 14
+      },
+      "git-grep-l": {
+        "median_ms": 785.5,
+        "questions": 14
+      },
+      "rg-l": {
+        "median_ms": 1027.5,
+        "questions": 14
+      },
+      "zoekt": {
+        "median_ms": 194.4,
+        "questions": 14
+      }
+    },
+    "warm": {
+      "codecite-def": {
+        "median_ms": 3.3,
+        "questions": 8
+      },
+      "codecite-search": {
+        "median_ms": 50.2,
+        "questions": 14
+      },
+      "git-grep-l": {
+        "median_ms": 295.7,
+        "questions": 14
+      },
+      "rg-l": {
+        "median_ms": 93.8,
+        "questions": 14
+      },
+      "zoekt": {
+        "median_ms": 55.4,
+        "questions": 14
+      }
+    }
+  }
+}

@@ -12,7 +12,6 @@ write the default data directory. Run them by hand; CI never does. See README.md
 import difflib
 import hashlib
 import json
-import math
 import os
 import re
 import shlex
@@ -52,7 +51,6 @@ TOOLS = ('codecite', 'rg')
 LEAKS = ('/home/', '/Users/', '/tmp/', '/private/var/', '.cache/codecite-docs-examples')
 MARKER = re.compile(r'^<!-- example: ([a-z0-9-]+) -->$')
 FENCE = re.compile(r'^(`{3,})')
-LATENCY_RUNS, LATENCY_DISCARDED = 20, 2
 
 
 class LeakError(click.ClickException):
@@ -163,12 +161,6 @@ def first_citation(stdout: str) -> str:
         if re.fullmatch(r'[\w.-]+@[0-9a-f]+:\S+', head):
             return head
     raise click.ClickException('no citation in the output')
-
-
-def percentile(samples: list[float], pct: int) -> float:
-    """Nearest-rank percentile."""
-    ordered = sorted(samples)
-    return ordered[max(0, math.ceil(pct / 100 * len(ordered)) - 1)]
 
 
 # examples.toml.
@@ -459,15 +451,8 @@ def measure(run_dir: Path, linux: Path) -> dict:
         'linux_db_bytes': db.stat().st_size,
     }
     conn.close()
-    samples = []
-    for i in range(LATENCY_RUNS + LATENCY_DISCARDED):
-        start = time.perf_counter()
-        subprocess.run([str(BINARY), 'search', 'linux', 'vfs_read', '--limit', '3'], cwd=run_dir,
-                       env=env_for(run_dir), capture_output=True, check=True)
-        if i >= LATENCY_DISCARDED:
-            samples.append((time.perf_counter() - start) * 1000)
-    numbers['linux_search_p50_ms'] = round(percentile(samples, 50))
-    numbers['linux_search_p95_ms'] = round(percentile(samples, 95))
+    # No search time here: the docs and the landing page take theirs from
+    # experiments/search-speed (`uv run search-speed docs`).
     rg = subprocess.run([find_tool('rg'), '-n', 'vfs_read'], cwd=linux, env=env_for(run_dir),
                         capture_output=True, text=True, check=True)
     numbers['rg_vfs_read_lines'] = len(rg.stdout.splitlines())

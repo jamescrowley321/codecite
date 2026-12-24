@@ -22,7 +22,7 @@ often than, and at least as fast as, `rg`, `git grep` and zoekt?
 | `search-speed score --set work` | Scores the 30 questions shaped like real work | About 10 s |
 | `search-speed compare` | Sets two codecite binaries against each other | [Its own budget](#compare-did-a-change-make-codecite-faster-or-slower-460) |
 | `search-speed prepare` | The index benchmark: builds and times each index | Over half an hour |
-| `search-speed docs` | Writes "Speed per lookup" in `docs/comparison.md` | Seconds |
+| `search-speed docs` | Writes "Speed per lookup" in `docs/comparison.md` and the landing page's numbers | Seconds |
 
 `label`, `validate` and `summarize` are below, under [Rerun](#rerun);
 `work-label` is under [Add questions](#add-questions).
@@ -406,8 +406,10 @@ uv run pytest && uv run ruff check
   2026-12-03 run's timings.
 - **`docs`** writes the section between the `search-speed:begin` and
   `search-speed:end` markers from `results/full/`, `results/score/` and
-  `results/index.json`. `--check` writes nothing and fails when the page is
-  out of date; CI runs it, and a test in `tests/test_docs.py` does the same.
+  `results/index.json`. It also writes `website/src/data/search-speed.json`,
+  each tool's medians warm and cold, which the landing page reads. `--check`
+  writes nothing and fails when either file is out of date; CI runs it, and
+  tests in `tests/test_docs.py` do the same.
 - **`summarize`** writes each `summary.md` again from the calls beside it.
 
 ## Results
