@@ -255,6 +255,7 @@ include_generated = false   # true indexes lockfiles, generated, vendored and mi
 max_file_size = "20 MB"     # larger files are skipped; default and maximum 1 GB
 retrieval = "bm25"          # how search ranks: "bm25" (default), "hybrid" or "dense"
 max_results = 50            # the most results one call returns, 1 to 500
+freshness_check = true      # false: queries don't check the checkout for changes
 
 [roles]                     # as a manifest source's roles (see the manifest's `[source.roles]`)
 test = ["spec/**"]
@@ -269,6 +270,7 @@ test = ["spec/**"]
 | `max_file_size` | Files larger than this are skipped as `oversized`: bytes, or a size such as `"20 MB"`. Default and maximum 1 GB |
 | `retrieval` | How search ranks the corpus: `"bm25"` (default), `"hybrid"` or `"dense"`, as in a manifest (see [Embed the chunks](#embed-the-chunks)) |
 | `max_results` | The most results one call returns: 1 to 500, default 50, as in a manifest (see [Set the most results per call](manifest.md#set-the-most-results-per-call)) |
+| `freshness_check` | `false` turns off the check a query makes of the checkout, and its warning; default `true`, as in a manifest (see [Turn the freshness check off](manifest.md#turn-the-freshness-check-off)) |
 | `[roles]` | `test`, `example` and `docs` globs that replace the path conventions (see [Set a source's roles](manifest.md#set-a-sources-roles)) |
 
 `scip` and `scip_sha256` are refused here. A SCIP indexer runs project code,
@@ -285,8 +287,13 @@ corpus, write a [manifest](manifest.md#write-a-manifest) instead.
 - the corpus file is missing;
 - the last run was built from another manifest (for a work tree, another
   `.codecite.toml`);
-- a source changed since its last run (see
-  [A stale local checkout](#a-stale-local-checkout) for what counts).
+- a source changed since its last run. For a local checkout that is any
+  change: a commit, a checkout, an edit, staged or not, a new untracked
+  file, a deleted file. `--if-stale` looks at every file git lists, so it
+  finds the edits a query doesn't look for (see
+  [A stale local checkout](#a-stale-local-checkout));
+- a local checkout has no freshness record for queries, as in a corpus
+  written by a codecite from before the quick check.
 
 Otherwise it writes nothing, prints `codecite: myservice is up to date` on
 stderr and exits 0. It takes a corpus name too, as
@@ -337,13 +344,18 @@ resolved). Each entry also has `local_root`, the matched root, and
 
 ### Staleness
 
-`stale` is true when any source is stale by its own rule, and
-`stale_reason` says why for the first one:
+`stale` is true when any source is stale by its own rule, as a query would
+report it, and `stale_reason` says why for the first one:
 
 | Source | Stale when | Then |
 | --- | --- | --- |
 | git, document or guidance | The index is older than the manifest's `max_age_days` | Queries refuse the whole corpus unless allowed, its local checkouts included |
-| local checkout | HEAD moves or a file changes after indexing, however old the index | Queries still answer and say so (see [A stale local checkout](#a-stale-local-checkout)) |
+| local checkout | HEAD moves or the staged changes differ after indexing, however old the index | Queries still answer and say so (see [A stale local checkout](#a-stale-local-checkout)) |
+
+- An edit that isn't staged doesn't make `stale` true: `corpora` makes the
+  same quick check a query does.
+- `freshness_check` is `false` when the manifest turned that check off, and
+  left out otherwise. `stale` then never reports a local checkout.
 
 `pins_stale` is true when the manifest the corpus was last indexed from now
 pins a commit or document version the corpus doesn't hold, and `stale_pins`
@@ -364,14 +376,39 @@ lists each one:
 
 ## A stale local checkout
 
-When a local checkout has moved on since you indexed it (a commit, a
-checkout, an edit, a new untracked file), a query still answers and prints
-one line on stderr. Its `--json` output carries the same reason as
-`stale_reason`:
+Every query makes a quick check of each local checkout: is HEAD still the
+commit that was indexed, and does git's index still stage the same content.
+When either moved, the query still answers and prints one line on stderr.
+Its `--json` output carries the same reason as `stale_reason`:
 
 ```text
-codecite: stale: myservice (myservice: src/dpop/proof.rs changed); run codecite index
+codecite: stale: myservice (myservice: HEAD moved from 4f0c2a9d1b7e to 9a3e5c6f2d81); run codecite index
 ```
+
+| Change since the index run | A query says | `index --if-stale` indexes |
+| --- | --- | --- |
+| A commit, checkout, reset, merge, pull or rebase | `HEAD moved from … to …` | yes |
+| `git add`, `git rm`, a stash, a reset that keeps HEAD | `staged changes differ` | yes |
+| An edit to a tracked file that isn't staged | nothing | yes |
+| A new untracked file | nothing | yes |
+| A file deleted without `git rm` | nothing | yes |
+| The checkout moved, was deleted or is no longer a git work tree | `can't check <path>: …` | yes |
+| The corpus was written by a codecite from before the quick check | `no freshness record` | yes |
+
+- **A query never looks at the files.** It reads HEAD and makes one `lstat`
+  of git's index file, so the check costs the same on every repository. That
+  is why it misses a change that isn't staged: run `codecite index`, or let
+  a [git hook](#keep-it-current-from-git-hooks) do it, to pick one up.
+- **`git status` is not a change.** git rewrites its index file to refresh
+  the file stats it caches. When that file moved, the check reads it and
+  compares what is staged (each entry's path, mode, object id and stage),
+  so such a rewrite stays quiet. A repository with a split index
+  (`core.splitIndex`) is not read this way: any write to its index counts
+  as a staged change.
+- **To turn the check off**, set `freshness_check = false` in the manifest
+  or `.codecite.toml`
+  ([Turn the freshness check off](manifest.md#turn-the-freshness-check-off)),
+  or pass `--allow-stale` to one query.
 
 - A query that fails on such a corpus prints the same line before its
   error. So `codecite def` on a symbol added since the index run, or `read`
@@ -381,3 +418,4 @@ codecite: stale: myservice (myservice: src/dpop/proof.rs changed); run codecite 
 - Run `codecite index` again to clear it.
 - Any index except one that holds only local checkouts is refused once it
   is older than `max_age_days` instead, unless you pass `--allow-stale`.
+  An allowed query still says the index is past its age.

@@ -62,7 +62,8 @@ pub(crate) struct RefsArgs {
     /// Print the result as JSON, as the MCP `references` tool returns it.
     #[arg(long)]
     json: bool,
-    /// Look in an index older than its manifest's `max_age_days`.
+    /// Look in an index older than its manifest's `max_age_days`, and
+    /// don't check a local checkout for changes.
     #[arg(long)]
     allow_stale: bool,
 }
@@ -115,7 +116,8 @@ pub(crate) struct WalkArgs {
     /// return it.
     #[arg(long)]
     json: bool,
-    /// Look in an index older than its manifest's `max_age_days`.
+    /// Look in an index older than its manifest's `max_age_days`, and
+    /// don't check a local checkout for changes.
     #[arg(long)]
     allow_stale: bool,
 }
@@ -126,7 +128,7 @@ pub(crate) fn refs(args: &RefsArgs) -> anyhow::Result<()> {
     let (corpus, symbol) = corpus_arg::one("refs", args.words.clone())?;
     let dirs = project_dirs()?;
     let store = Store::open_corpus(dirs.data_dir(), &corpus)?;
-    let (found, stale) = stale_beside(&store, &corpus, || {
+    let (found, stale) = stale_beside(&store, &corpus, args.allow_stale, || {
         Ok(store.references(&symbol, args.min_confidence, args.allow_stale)?)
     })?;
     to_stdout(|out| {
@@ -153,7 +155,7 @@ pub(crate) fn walk(command: &GraphCommand) -> anyhow::Result<()> {
     let (corpus, symbol) = corpus_arg::one(command, args.words.clone())?;
     let dirs = project_dirs()?;
     let store = Store::open_corpus(dirs.data_dir(), &corpus)?;
-    let (graph, stale) = stale_beside(&store, &corpus, || {
+    let (graph, stale) = stale_beside(&store, &corpus, args.allow_stale, || {
         Ok(store.graph(&GraphQuery {
             symbol: &symbol,
             direction,

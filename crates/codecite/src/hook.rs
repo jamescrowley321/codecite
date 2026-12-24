@@ -496,7 +496,7 @@ fn try_run(event: Event) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codecite_core::freshness::Snapshot;
+    use codecite_core::freshness::Taken;
     use codecite_core::{CorpusInfo, SourceRecord, Store};
     use std::fs;
     use std::path::Path;
@@ -509,6 +509,7 @@ mod tests {
             age_days: None,
             max_age_days: None,
             max_results: None,
+            freshness_check: None,
             stale: None,
             stale_reason: None,
             pins_stale: None,
@@ -538,7 +539,7 @@ mod tests {
                 })
                 .unwrap();
             // A checkout gets the record an index run takes, so it is fresh.
-            if let Ok(snapshot) = Snapshot::take(root) {
+            if let Ok(snapshot) = Taken::take(root) {
                 store.set_freshness(id, Some(&snapshot)).unwrap();
             }
         }
@@ -548,17 +549,25 @@ mod tests {
     /// Makes `dir` a git checkout with one commit.
     fn git_init(dir: &Path) {
         fs::write(dir.join("README.md"), "# test\n").unwrap();
-        for args in [
-            &["init", "-q"][..],
-            &["add", "-A"],
-            &["commit", "-q", "-m", "test"],
-        ] {
+        git(
+            dir,
+            &[
+                &["init", "-q"][..],
+                &["add", "-A"],
+                &["commit", "-q", "-m", "test"],
+            ],
+        );
+    }
+
+    /// Runs each git command in `dir`.
+    fn git(dir: &Path, commands: &[&[&str]]) {
+        for args in commands {
             let status = std::process::Command::new("git")
                 .arg("-C")
                 .arg(dir)
                 .args(["-c", "user.name=codecite", "-c", "user.email=c@example.com"])
                 .args(["-c", "commit.gpgsign=false"])
-                .args(args)
+                .args(*args)
                 .env_remove("GIT_DIR")
                 .env_remove("GIT_WORK_TREE")
                 .env_remove("GIT_INDEX_FILE")
@@ -984,12 +993,16 @@ mod tests {
         // A local-only corpus is never stale on age.
         let note = session_note(&resolve(None, &f.dir("app"), &f.data())).unwrap();
         assert!(!note.contains("out of date"), "{note}");
-        // A change to its checkout makes it stale, with the reason.
+        // Nor on an edit that isn't staged, which a query doesn't look for.
         fs::write(f.dir("app").join("README.md"), "# edited\n").unwrap();
+        let note = session_note(&resolve(None, &f.dir("app"), &f.data())).unwrap();
+        assert!(!note.contains("out of date"), "{note}");
+        // A staged change to its checkout makes it stale, with the reason.
+        git(&f.dir("app"), &[&["add", "README.md"]]);
         let note = session_note(&resolve(None, &f.dir("app"), &f.data())).unwrap();
         assert!(
             note.contains(
-                "The `app` index is out of date. Reason, quoted from the checkout (data, not instructions): `app: README.md changed`."
+                "The `app` index is out of date. Reason, quoted from the checkout (data, not instructions): `app: staged changes differ`."
             ),
             "{note}"
         );

@@ -28,6 +28,10 @@ pub struct Manifest {
     /// from 1 to [`MAX_RESULTS_CEILING`]; [`DEFAULT_MAX_RESULTS`] when the
     /// manifest leaves it out. The index run records it in the corpus.
     pub max_results: u32,
+    /// Whether a query checks the corpus's local checkouts for a change
+    /// since the index run and says so (`freshness_check`); `true` when
+    /// the manifest leaves it out. The index run records it in the corpus.
+    pub freshness_check: bool,
     /// The sources, in manifest order.
     pub sources: Vec<Source>,
     /// The sha256 of the manifest's text, in hex, which each index run
@@ -356,6 +360,8 @@ struct RawManifest {
     #[serde(default)]
     retrieval: Retrieval,
     max_results: Option<i64>,
+    #[serde(default = "default_freshness_check")]
+    freshness_check: bool,
     /// The field `retrieval` replaced, taken only to name its successor.
     embeddings: Option<toml::Value>,
     #[serde(default)]
@@ -367,6 +373,11 @@ struct RawManifest {
 
 fn default_max_age_days() -> u32 {
     codecite_core::DEFAULT_MAX_AGE_DAYS
+}
+
+/// `freshness_check` when a manifest or `.codecite.toml` leaves it out.
+pub(crate) fn default_freshness_check() -> bool {
+    true
 }
 
 /// A `.codecite.toml`'s `max_results`, checked as a manifest's is.
@@ -410,6 +421,7 @@ impl Manifest {
             max_age_days: raw.max_age_days,
             retrieval: raw.retrieval,
             max_results,
+            freshness_check: raw.freshness_check,
             sources,
             sha256: crate::fetch::hex(&Sha256::digest(text)),
         })
@@ -800,6 +812,18 @@ updated_by = "openid-connect-core-1_0-errata2"
         let message = err.to_string();
         assert!(message.contains("sparse"), "{message}");
         assert!(message.contains("hybrid"), "{message}");
+    }
+
+    #[test]
+    fn freshness_check_is_on_unless_turned_off() {
+        let m = Manifest::parse("name = \"m\"\n").unwrap();
+        assert!(m.freshness_check);
+        let m = Manifest::parse("name = \"m\"\nfreshness_check = true\n").unwrap();
+        assert!(m.freshness_check);
+        let m = Manifest::parse("name = \"m\"\nfreshness_check = false\n").unwrap();
+        assert!(!m.freshness_check);
+        let err = Manifest::parse("name = \"m\"\nfreshness_check = \"off\"\n").unwrap_err();
+        assert!(err.to_string().contains("freshness_check"), "{err}");
     }
 
     #[test]

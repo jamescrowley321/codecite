@@ -8,7 +8,7 @@ use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use codecite_core::freshness::Snapshot;
+use codecite_core::freshness::Taken;
 use codecite_core::{
     ChunkRecord, ChunkTerms, DocumentRecord, Embed, IndexRun, ManifestPin, Retrieval, RoleGlobs,
     RuleScope, RunCounts, ScipDocument, ScipSummary, SourceRecord, Store, SymbolRecord,
@@ -380,10 +380,10 @@ fn index_sources(
                 // Taken before the walk, so a file edited during the run
                 // makes the source stale rather than fresh. A checkout git
                 // can't read fails the walk with the clearer error, so the
-                // snapshot's own error is raised only after it.
+                // records' own error is raised only after it.
                 let snapshot = std::fs::canonicalize(&local.path)
                     .map_err(Error::from)
-                    .and_then(|root| Snapshot::take(&root).map_err(Error::from));
+                    .and_then(|root| Taken::take(&root).map_err(Error::from));
                 let tree = walk_local(local, options)?;
                 Walked {
                     snapshot: Some(snapshot?),
@@ -487,7 +487,11 @@ fn index_sources(
     }
     summary.removed_sources = store.delete_sources_except(&keep)?;
     store.set_aliases(aliases.iter())?;
-    store.set_indexed_at_and_max_results(manifest.max_age_days, manifest.max_results)?;
+    store.set_indexed_at_and_settings(
+        manifest.max_age_days,
+        manifest.max_results,
+        manifest.freshness_check,
+    )?;
     summary.elapsed = started.elapsed();
     Ok(summary)
 }
@@ -692,10 +696,11 @@ struct Walked<'a> {
     url: String,
     /// The source's role globs, which replace the path conventions.
     roles: &'a RoleGlobs,
-    /// A local source's snapshot, taken before the walk, which queries
-    /// check the checkout against; `None` for a git source, whose pinned
-    /// commit can't change under it.
-    snapshot: Option<Snapshot>,
+    /// A local source's freshness records, taken before the walk: the
+    /// quick one queries check the checkout against, and the snapshot
+    /// `--if-stale` does. `None` for a git source, whose pinned commit
+    /// can't change under it.
+    snapshot: Option<Taken>,
     /// The walk. Its HEAD is the commit results cite: a local checkout's
     /// HEAD, or a git source's pinned commit.
     tree: LocalTree,
@@ -1521,6 +1526,7 @@ mod tests {
     use crate::test_repo::{Remote, Repo};
     use crate::test_server::Server;
     use codecite_core::TERMS_VERSION;
+    use codecite_core::freshness::{Quick, Snapshot};
     use rusqlite::Connection;
     use std::path::PathBuf;
 
@@ -1618,6 +1624,7 @@ mod tests {
             name: "test".into(),
             max_age_days: 30,
             max_results: codecite_core::DEFAULT_MAX_RESULTS,
+            freshness_check: true,
             retrieval: Retrieval::Bm25,
             sources,
             sha256: String::new(),
@@ -1940,6 +1947,26 @@ mod tests {
             run.max_results = n;
             corpus.index(&run);
             assert_eq!(cap(), n);
+        }
+    }
+
+    #[test]
+    fn a_run_records_the_manifests_freshness_check() {
+        let repo = fixture();
+        let corpus = Corpus::new();
+        let mut run = manifest(vec![local(&repo, Some("app"))]);
+        corpus.index(&run);
+        let checks = || {
+            Store::open_read_only(&corpus.path())
+                .unwrap()
+                .freshness_check()
+                .unwrap()
+        };
+        assert!(checks());
+        for check in [false, true] {
+            run.freshness_check = check;
+            corpus.index(&run);
+            assert_eq!(checks(), check);
         }
     }
 
@@ -4126,6 +4153,18 @@ mod tests {
         .unwrap()
     }
 
+    /// Each stored quick freshness record, as a query reads it back.
+    fn quick_records(corpus: &Corpus) -> Vec<Quick> {
+        let conn = corpus.sql();
+        let mut stmt = conn
+            .prepare("SELECT value FROM meta WHERE key LIKE 'local_freshness:%' ORDER BY key")
+            .unwrap();
+        stmt.query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .map(|record| Quick::decode(&record.unwrap()).unwrap())
+            .collect()
+    }
+
     #[test]
     fn an_index_run_records_a_snapshot_of_each_local_source_only() {
         let (repo, _server, _rules, mut manifest) = every_kind();
@@ -4149,6 +4188,14 @@ mod tests {
         assert_eq!(paths, ["README.md", "notes.txt", "src/lib.rs"]);
         // Nothing changed since the run.
         assert_eq!(snapshot.check(&root).unwrap(), None);
+        // The record a query checks is there too, for the same source only.
+        let quick = quick_records(&corpus);
+        assert_eq!(quick.len(), 1, "{quick:?}");
+        assert_eq!(quick[0].head, snapshot.head);
+        assert_eq!(quick[0].index_digest.len(), 64);
+        assert_eq!(quick[0].check(&root).unwrap(), None);
+        let store = Store::open_read_only(&corpus.path()).unwrap();
+        assert!(!store.full_staleness().unwrap().stale);
     }
 
     #[test]
@@ -4166,12 +4213,16 @@ mod tests {
         assert_ne!(after[0].1.head, before[0].1.head);
         let root = repo.path().canonicalize().unwrap();
         assert_eq!(after[0].1.check(&root).unwrap(), None);
+        let quick = quick_records(&corpus);
+        assert_eq!(quick.len(), 1);
+        assert_eq!(quick[0].head, after[0].1.head);
 
         corpus.index_skipping(
             &manifest(vec![local(&repo, Some("app"))]),
             &[("local", "app")],
         );
         assert!(freshness(&corpus).is_empty());
+        assert!(quick_records(&corpus).is_empty());
     }
 
     #[test]
@@ -4189,6 +4240,7 @@ mod tests {
         }
         corpus.index(&manifest(vec![git]));
         assert!(freshness(&corpus).is_empty());
+        assert!(quick_records(&corpus).is_empty());
     }
 
     /// An embedder that needs no model: a text's vector is its length and

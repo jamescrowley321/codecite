@@ -75,6 +75,12 @@ symbol nothing defines is a tool error whose structured content is
 - `stale_reason` is there only when the corpus is stale, as on a result: a
   `no_such_symbol` beside it may just mean the symbol is newer than the
   index.
+- A local checkout is stale to a tool when its HEAD or staged changes moved
+  since the index run. An edit that isn't staged is not seen, so a miss
+  with no `stale_reason` can still be a symbol written since
+  ([A stale local checkout](indexing.md#a-stale-local-checkout)).
+- `allow_stale` lets a tool read an index past its `max_age_days`, and
+  turns off the check of local checkouts for that call.
 - Each tool's output schema admits both its result and this error.
 
 ### Specs and descriptions
@@ -316,7 +322,7 @@ Each hook picks the corpus in this order, on every call:
 | Situation | Session note | Tool hooks |
 | --- | --- | --- |
 | Several corpora index the directory | Says so and asks you to set `CODECITE_CORPUS` | Stay quiet |
-| The chosen corpus is stale | Says why; that an index of git or document sources past its `max_age_days` fails queries unless they pass `allow_stale`; and gives the `codecite index` command to re-index | Print nothing |
+| The chosen corpus is stale (an index past its age, or a local checkout whose HEAD or staged changes moved; the hooks make the same quick check a query does) | Says why; that an index of git or document sources past its `max_age_days` fails queries unless they pass `allow_stale`; and gives the `codecite index` command to re-index | Print nothing |
 | No corpus to name | Nothing | Print nothing |
 
 The hooks never fail the session; set `CODECITE_HOOK_DEBUG` to see their

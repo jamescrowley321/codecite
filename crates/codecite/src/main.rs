@@ -184,7 +184,8 @@ Pass a printed citation to `read` for the full text."
         /// `search` tool returns them.
         #[arg(long)]
         json: bool,
-        /// Search an index older than its manifest's `max_age_days`.
+        /// Search an index older than its manifest's `max_age_days`, and
+        /// don't check a local checkout for changes.
         #[arg(long)]
         allow_stale: bool,
     },
@@ -236,7 +237,8 @@ when every match shares it, then one line per match, in index order:
         /// `grep` tool returns them.
         #[arg(long)]
         json: bool,
-        /// Grep an index older than its manifest's `max_age_days`.
+        /// Grep an index older than its manifest's `max_age_days`, and
+        /// don't check a local checkout for changes.
         #[arg(long)]
         allow_stale: bool,
     },
@@ -265,7 +267,8 @@ when every definition shares it, then one line each:
         /// Print the result as JSON, as the MCP `definition` tool returns it.
         #[arg(long)]
         json: bool,
-        /// Look in an index older than its manifest's `max_age_days`.
+        /// Look in an index older than its manifest's `max_age_days`, and
+        /// don't check a local checkout for changes.
         #[arg(long)]
         allow_stale: bool,
     },
@@ -294,7 +297,8 @@ exact text."
         /// Print the result as JSON, as the MCP `read` tool returns it.
         #[arg(long)]
         json: bool,
-        /// Read an index older than its manifest's `max_age_days`.
+        /// Read an index older than its manifest's `max_age_days`, and
+        /// don't check a local checkout for changes.
         #[arg(long)]
         allow_stale: bool,
     },
@@ -325,7 +329,8 @@ exact text."
         /// Print the result as JSON.
         #[arg(long)]
         json: bool,
-        /// Check against an index older than its manifest's `max_age_days`.
+        /// Check against an index older than its manifest's `max_age_days`, and
+        /// don't check a local checkout for changes.
         #[arg(long)]
         allow_stale: bool,
     },
@@ -353,7 +358,8 @@ exact text."
         /// Print the result as JSON, as the MCP `context` tool returns it.
         #[arg(long)]
         json: bool,
-        /// Answer from an index older than its manifest's `max_age_days`.
+        /// Answer from an index older than its manifest's `max_age_days`, and
+        /// don't check a local checkout for changes.
         #[arg(long)]
         allow_stale: bool,
     },
@@ -406,7 +412,8 @@ Set CODECITE_ASSIST_DEBUG=1 to see on stderr why nothing was printed.")]
         /// Print the result as JSON, as the MCP `diff` tool returns it.
         #[arg(long)]
         json: bool,
-        /// Diff an index older than its manifest's `max_age_days`.
+        /// Diff an index older than its manifest's `max_age_days`, and
+        /// don't check a local checkout for changes.
         #[arg(long)]
         allow_stale: bool,
     },
@@ -438,7 +445,8 @@ Set CODECITE_ASSIST_DEBUG=1 to see on stderr why nothing was printed.")]
         /// returns it.
         #[arg(long)]
         json: bool,
-        /// Look in an index older than its manifest's `max_age_days`.
+        /// Look in an index older than its manifest's `max_age_days`, and
+        /// don't check a local checkout for changes.
         #[arg(long)]
         allow_stale: bool,
     },
@@ -539,7 +547,8 @@ read).")]
         /// Print the result as JSON.
         #[arg(long)]
         json: bool,
-        /// Check against an index older than its manifest's `max_age_days`.
+        /// Check against an index older than its manifest's `max_age_days`, and
+        /// don't check a local checkout for changes.
         #[arg(long)]
         allow_stale: bool,
         /// Let a citation of a superseded version pass.
@@ -1247,7 +1256,8 @@ fn is_stale(store: &Store, manifest: &Manifest) -> bool {
         Ok(Some(hash)) if hash == manifest.sha256 => {}
         _ => return true,
     }
-    store.staleness().map_or(true, |s| s.stale)
+    // The full check: a hook must find an edit no query looks for.
+    store.full_staleness().map_or(true, |s| s.stale)
 }
 
 /// Takes the index lock on the corpus file at `path` and opens it. With
@@ -1382,7 +1392,7 @@ fn search(
         limit: store.limit_or_default(limit)?,
         ..query.clone()
     };
-    let (results, stale) = stale_beside(&store, corpus, || {
+    let (results, stale) = stale_beside(&store, corpus, query.allow_stale, || {
         Ok(store.search_with_model(&query, model.as_deref())?)
     })?;
     to_stdout(|out| write_results(out, results, json, stale.as_deref()))
@@ -1398,7 +1408,13 @@ fn grep(corpus: &str, query: &GrepQuery<'_>, limit: Option<u32>, json: bool) -> 
         limit: store.limit_or_default(limit)?,
         ..query.clone()
     };
-    let (matches, stale) = stale_beside(&store, corpus, || Ok(store.grep(&query)?))?;
+    let (matches, stale) =
+        stale_beside(
+            &store,
+            corpus,
+            query.allow_stale,
+            || Ok(store.grep(&query)?),
+        )?;
     to_stdout(|out| write_matches(out, matches, json, stale.as_deref()))
 }
 
@@ -1407,12 +1423,9 @@ fn grep(corpus: &str, query: &GrepQuery<'_>, limit: Option<u32>, json: bool) -> 
 fn def(corpus: &str, symbol: &str, allow_stale: bool, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let (found, stale) =
-        stale_beside(
-            &store,
-            corpus,
-            || Ok(store.definition(symbol, allow_stale)?),
-        )?;
+    let (found, stale) = stale_beside(&store, corpus, allow_stale, || {
+        Ok(store.definition(symbol, allow_stale)?)
+    })?;
     to_stdout(|out| write_definitions(out, &found, json, stale.as_deref()))
 }
 
@@ -1421,7 +1434,7 @@ fn def(corpus: &str, symbol: &str, allow_stale: bool, json: bool) -> anyhow::Res
 fn read(corpus: &str, citation: &str, options: &ReadOptions, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let (result, stale) = stale_beside(&store, corpus, || {
+    let (result, stale) = stale_beside(&store, corpus, options.allow_stale, || {
         Ok(codecite_spec::read(&store, citation, options)?)
     })?;
     to_stdout(|out| write_read(out, &result, json, stale.as_deref()))
@@ -1433,7 +1446,7 @@ fn read(corpus: &str, citation: &str, options: &ReadOptions, json: bool) -> anyh
 fn cite(corpus: &str, citation: &str, options: &CiteOptions, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let (result, stale) = stale_beside(&store, corpus, || {
+    let (result, stale) = stale_beside(&store, corpus, options.allow_stale, || {
         Ok(codecite_spec::cite(&store, citation, options)?)
     })?;
     to_stdout(|out| write_cite(out, &result, json, stale.as_deref()))
@@ -1450,7 +1463,9 @@ fn cite_check(
 ) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let (report, _) = stale_beside(&store, corpus, || check::check(&store, paths, options))?;
+    let (report, _) = stale_beside(&store, corpus, options.allow_stale, || {
+        check::check(&store, paths, options)
+    })?;
     to_stdout(|out| check::write_report(out, &report, json))?;
     if !report.problems.is_empty() {
         std::process::exit(1);
@@ -1479,7 +1494,7 @@ fn context(
     let target = ContextTarget::inspect(path, root, content.as_deref())?;
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let (found, stale) = stale_beside(&store, corpus, || {
+    let (found, stale) = stale_beside(&store, corpus, allow_stale, || {
         Ok(store.context(&ContextQuery {
             target: &target,
             allow_stale,
@@ -1537,7 +1552,7 @@ fn assist(corpus: &str, tool: assist::Tool, input: &str, max_bytes: usize) {
 fn diff(corpus: &str, document: &str, options: &DiffOptions, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let (result, stale) = stale_beside(&store, corpus, || {
+    let (result, stale) = stale_beside(&store, corpus, options.allow_stale, || {
         Ok(codecite_spec::diff(&store, document, options)?)
     })?;
     to_stdout(|out| write_diff(out, &result, json, stale.as_deref()))
@@ -1561,7 +1576,7 @@ fn requirements(
 ) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let (result, stale) = stale_beside(&store, corpus, || {
+    let (result, stale) = stale_beside(&store, corpus, options.allow_stale, || {
         Ok(match target {
             Target::Citation(citation) => codecite_spec::requirements(&store, citation, options)?,
             Target::Topic { topic, document } => {
@@ -1602,8 +1617,10 @@ fn open_corpus(dir: &Path, corpus: &str) -> anyhow::Result<Store> {
 
 /// Runs `query` and says why `corpus` is stale, if it is, on stderr as a
 /// schema warning is, once the query has answered: its `--json` output
-/// carries the reason as `stale_reason`. The checkouts are checked while
-/// the query runs: see [`Store::staleness_alongside`].
+/// carries the reason as `stale_reason`. A local checkout gets the quick
+/// check, HEAD and git's staged changes, unless `allow_stale` (the
+/// query's `--allow-stale`) or the manifest's `freshness_check = false`
+/// turns it off: see [`Store::query_staleness`].
 ///
 /// A query that fails on a stale corpus says it is stale too, before its
 /// error, so a symbol added since the index run is told from one nothing
@@ -1612,9 +1629,10 @@ fn open_corpus(dir: &Path, corpus: &str) -> anyhow::Result<Store> {
 pub(crate) fn stale_beside<T>(
     store: &Store,
     corpus: &str,
+    allow_stale: bool,
     query: impl FnOnce() -> anyhow::Result<T>,
 ) -> anyhow::Result<(T, Option<String>)> {
-    let (result, staleness) = store.staleness_alongside(query);
+    let (result, staleness) = store.staleness_after(allow_stale, query);
     let reason = match (&result, staleness) {
         (Err(err), _) if is_stale_refusal(err) => None,
         (Err(_), staleness) => staleness.ok().and_then(|staleness| staleness.reason),

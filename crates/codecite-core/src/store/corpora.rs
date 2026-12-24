@@ -70,15 +70,21 @@ pub struct CorpusInfo {
     /// refuse a larger `limit`, and the listings cut there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_results: Option<u32>,
-    /// Whether any source is stale by its own rule: a git or document
-    /// source when the index is older than its maximum age, which queries
-    /// refuse without `allow_stale`; a local source when its checkout
-    /// changed since the index run, which queries only report
-    /// ([`Store::staleness`]).
+    /// `false` when the manifest's `freshness_check = false` turned off
+    /// the check of local checkouts at that run, so neither a query nor
+    /// `stale` says when one changed. Left out when the check is on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub freshness_check: Option<bool>,
+    /// Whether any source is stale by its own rule, as a query reports it:
+    /// a git or document source when the index is older than its maximum
+    /// age, which queries refuse without `allow_stale`; a local source
+    /// when its checkout's HEAD or staged changes moved since the index
+    /// run, which queries only report ([`Store::staleness`]). An edit
+    /// that isn't staged doesn't show here.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stale: Option<bool>,
     /// Why the corpus is stale, when it is: the index's age, or the first
-    /// changed local source and its change (`app: src/lib.rs changed`).
+    /// changed local source and its change (`app: staged changes differ`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stale_reason: Option<String>,
     /// Whether the manifest the corpus was last indexed from pins a
@@ -229,6 +235,7 @@ fn describe(dir: &Path, corpus: String, pins: Option<PinReader>) -> Result<Corpu
         age_days: None,
         max_age_days: None,
         max_results: None,
+        freshness_check: None,
         stale: None,
         stale_reason: None,
         pins_stale: None,
@@ -251,10 +258,12 @@ fn describe(dir: &Path, corpus: String, pins: Option<PinReader>) -> Result<Corpu
             stale_pins,
             store.schema_warning().map(str::to_owned),
             store.max_results()?,
+            store.freshness_check()?,
         ))
     });
     match described {
-        Ok((freshness, staleness, sources, stale_pins, warning, max_results)) => {
+        Ok((freshness, staleness, sources, stale_pins, warning, max_results, checks)) => {
+            info.freshness_check = (!checks).then_some(false);
             info.stale = Some(staleness.stale);
             info.stale_reason = staleness.reason;
             info.age_days = Some((freshness.age_days * 100.0).round() / 100.0);
@@ -517,6 +526,7 @@ mod tests {
             age_days: None,
             max_age_days: None,
             max_results: None,
+            freshness_check: None,
             stale: None,
             stale_reason: None,
             pins_stale: None,
@@ -538,6 +548,7 @@ mod tests {
             age_days: Some(1.25),
             max_age_days: Some(30),
             max_results: Some(50),
+            freshness_check: None,
             stale: Some(false),
             stale_reason: None,
             pins_stale: None,

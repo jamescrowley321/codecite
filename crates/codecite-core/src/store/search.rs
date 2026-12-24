@@ -954,8 +954,12 @@ impl Store {
     /// [`Error::StaleIndex`], unless `allow_stale` is set, when the age
     /// decides its freshness: it holds a git or document source, or none.
     /// A corpus of local checkouts is never refused on age; whether one
-    /// changed is [`Store::staleness`], which queries report and never
-    /// refuse on. Only an old index pays for the source lookup.
+    /// changed is [`Store::query_staleness`], which queries report and
+    /// never refuse on. Only an old index pays for the source lookup.
+    ///
+    /// Every query calls this first with its own `allow_stale`, so it is
+    /// where a changed checkout would refuse rather than warn: return an
+    /// error here when `self.query_staleness(allow_stale)?` is stale.
     pub fn check_fresh(&self, allow_stale: bool) -> Result<()> {
         let freshness = self.freshness()?;
         if freshness.is_stale() && !allow_stale && self.judged_by_age()? {

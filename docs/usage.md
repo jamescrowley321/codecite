@@ -77,8 +77,9 @@ elapsed: 4.76s
 
 - A local source is indexed as its `HEAD` plus your uncommitted changes.
 - Re-run `codecite index` after you edit; later runs only rewrite what
-  changed. Until then a query still answers, and prints a `stale` line
-  saying what changed, even when it finds nothing
+  changed. Until then a query still answers. Once you commit or stage a
+  change it prints a `stale` line, even when it finds nothing; it doesn't
+  look for edits you haven't staged
   ([reference](reference/indexing.md#a-stale-local-checkout)).
 - `codecite index --if-stale` from a git hook keeps it current
   ([recipe](reference/indexing.md#keep-it-current-from-git-hooks)).

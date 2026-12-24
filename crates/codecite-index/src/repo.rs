@@ -257,6 +257,7 @@ impl RepoCorpus {
             max_age_days: DEFAULT_MAX_AGE_DAYS,
             retrieval: config.retrieval,
             max_results: config.max_results,
+            freshness_check: config.freshness_check,
             sources: vec![Source::Local(LocalSource {
                 name: Some(name),
                 path: root.clone(),
@@ -348,6 +349,10 @@ pub struct RepoConfig {
         deserialize_with = "crate::manifest::deserialize_max_results"
     )]
     pub max_results: u32,
+    /// Whether a query checks the checkout for a change since the index
+    /// run, as a manifest's `freshness_check`: `true` when left out.
+    #[serde(default = "crate::manifest::default_freshness_check")]
+    pub freshness_check: bool,
 }
 
 fn default_max_results() -> u32 {
@@ -366,6 +371,7 @@ impl Default for RepoConfig {
             max_file_size: None,
             retrieval: Retrieval::default(),
             max_results: default_max_results(),
+            freshness_check: true,
         }
     }
 }
@@ -634,6 +640,17 @@ mod tests {
         assert_eq!(config.roles.test, Some(vec!["checks/**".to_owned()]));
         assert_eq!(config.retrieval, Retrieval::Bm25);
         assert_eq!(read.as_deref(), Some(text));
+    }
+
+    #[test]
+    fn freshness_check_is_read() {
+        assert!(load_text("").unwrap().freshness_check);
+        assert!(
+            !load_text("freshness_check = false\n")
+                .unwrap()
+                .freshness_check
+        );
+        assert!(load_text("freshness_check = \"no\"\n").is_err());
     }
 
     #[test]
