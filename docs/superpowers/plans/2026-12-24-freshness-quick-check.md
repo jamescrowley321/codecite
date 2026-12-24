@@ -16,7 +16,7 @@ off. `codecite index --if-stale` keeps the per-file check.
   before. `Store::check_fresh` is the one place every query passes with its
   `allow_stale`; refusing instead would be an error returned there when
   `Store::query_staleness` is stale.
-- **Two records.** `freshness::Quick` (HEAD, the stat of git's index file, a
+- **Two records.** `freshness::Quick` (HEAD, the stat and closing checksum of git's index file, a
   digest of what it stages) goes to `meta` as `local_freshness:<source id>`,
   one small row. `freshness::Snapshot` stays in `source_freshness` for
   `--if-stale`. No schema migration: `meta` already exists.

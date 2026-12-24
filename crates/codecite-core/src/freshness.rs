@@ -9,16 +9,27 @@
 //! A query only asks whether the checkout moved, without visiting its
 //! files ([`Quick::check`]): HEAD against the indexed commit, read from
 //! `.git` in process ([`head`]), and git's index file for staged changes.
-//! It sees a commit, a checkout, a reset, a merge, `git add`, `git rm` and
-//! a stash. It does not see an edit that isn't staged, a new untracked
-//! file or a file deleted without `git rm`: `codecite index` and
-//! `codecite index --if-stale` find those.
+//! It sees exactly two things: HEAD naming another commit (a commit, a
+//! checkout, a merge, a pull, a rebase, a reset to another commit), and
+//! git's index staging other content (`git add`, `git rm`, an unstaging
+//! `git reset`, and a stash or `git reset --hard` of changes that were
+//! staged).
 //!
-//! git's index file is judged by its stat first (inode, size, mtime): git
-//! writes a new file and renames it over the old one, so any write moves
-//! it. A write need not change what is staged: `git status` rewrites the
-//! file to refresh the stat data it caches. So when the stat moved, the
-//! check reads the file and compares a digest of what it stages (each
+//! It does not see the work tree. An edit that isn't staged, a new
+//! untracked file and a file deleted without `git rm` are missed. So is
+//! taking such changes away again: a checkout indexed with unstaged edits
+//! and then stashed, or put back with `git restore`, `git checkout --
+//! <file>` or `git reset --hard`, stages what it staged before, and reads
+//! as fresh though the index holds the edits. `codecite index` and
+//! `codecite index --if-stale` find all of these.
+//!
+//! git's index file is judged first by what tells one write of it from the
+//! next ([`index_stat`]): its inode, size and mtime, and the checksum of
+//! its content that git ends the file with. The same checksum means the
+//! same bytes, which an inode, a size and an mtime alone can't promise. A
+//! write need not change what is staged: `git status` rewrites the file to
+//! refresh the stat data it caches. So when the file was written since,
+//! the check reads it and compares a digest of what it stages (each
 //! entry's path, mode, object id and stage: [`entries_digest`]), which
 //! such a refresh leaves alone. That costs one read of the file, and only
 //! from the first write after the index run until the next one.
@@ -163,8 +174,10 @@ pub enum Change {
     /// git's index or exclude rules changed which files it lists, with no
     /// file written: `git add -f`, `git rm --cached`, `info/exclude`.
     ListingChanged,
-    /// What git's index stages changed: `git add`, `git rm`, a stash, a
-    /// reset that keeps HEAD. Only the quick check reports it.
+    /// What git's index stages changed: `git add`, `git rm`, an unstaging
+    /// `git reset`, a stash of staged changes. A stash or a restore of
+    /// changes that were never staged is not one. Only the quick check
+    /// reports it.
     IndexChanged,
 }
 
@@ -466,8 +479,9 @@ impl Taken {
 pub struct Quick {
     /// HEAD's commit.
     pub head: String,
-    /// The stat of git's index file ([`index_stat`]); `""` when it can't
-    /// prove the file unchanged, which sends every check to the digest.
+    /// The stat and checksum of git's index file ([`index_stat`]); `""`
+    /// when they can't prove the file unchanged, which sends every check
+    /// to the digest.
     pub index_stat: String,
     /// The digest of what git's index stages ([`entries_digest`]); `""`
     /// when the file couldn't be read as one, so any move of its stat
@@ -493,7 +507,7 @@ impl Quick {
         // its recorded stat, and the next check compares the digests.
         let (index_stat, index_digest) = match gitdir(root) {
             Some(gitdir) => (
-                index_stat(&gitdir),
+                index_stat(&gitdir, head.len() / 2),
                 index_digest(&gitdir, &head).unwrap_or_default(),
             ),
             None => (String::new(), String::new()),
@@ -525,7 +539,7 @@ impl Quick {
         if !self.index_stat.is_empty()
             && gitdir
                 .as_deref()
-                .is_some_and(|gitdir| index_stat(gitdir) == self.index_stat)
+                .is_some_and(|gitdir| index_stat(gitdir, now.len() / 2) == self.index_stat)
         {
             return Ok(None);
         }
@@ -567,23 +581,52 @@ impl Quick {
     }
 }
 
-/// The identity, size and mtime of git's index file in `gitdir`, `-` when
-/// there is none. git renames a new file over the old one on every write,
-/// so on Unix its inode moves; where there are no inodes, a file written
-/// within [`RACY_NS`] of now gives `""`, since a later write could leave
-/// its size and mtime alone.
-fn index_stat(gitdir: &Path) -> String {
-    let Ok(meta) = fs::symlink_metadata(gitdir.join("index")) else {
-        return "-".to_owned();
+/// What tells one write of git's index file in `gitdir` from the next,
+/// for a repository whose object ids are `oid_len` bytes: the file's
+/// identity, size and mtime, and the checksum of its whole content that
+/// git writes as its last `oid_len` bytes. `-` when there is no file.
+///
+/// The checksum is what proves the file unchanged. An inode, a size and an
+/// mtime can all come back: staging an edit keeps the size, a file system
+/// hands a freed inode to a later file, and two writes can land in one
+/// tick of its clock. The checksum covers every byte, so the same one
+/// means the same file. It costs one read of those bytes.
+///
+/// git leaves the checksum zero under `index.skipHash`. Then only the stat
+/// is left, and a file written within [`RACY_NS`] of now gives `""`, on
+/// every platform: a later write in the same tick could bring the same
+/// stat back, so every check of such a record compares the digest. So
+/// does a file too short to hold a checksum or one that can't be read.
+fn index_stat(gitdir: &Path, oid_len: usize) -> String {
+    use std::io::{Seek as _, SeekFrom};
+
+    let mut file = match fs::File::open(gitdir.join("index")) {
+        Ok(file) => file,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return "-".to_owned(),
+        Err(_) => return String::new(),
+    };
+    // The opened file's own stat, so the stat and the checksum are one
+    // file's even when git renames a new one over it meanwhile.
+    let Ok(meta) = file.metadata() else {
+        return String::new();
     };
     let Some(mtime) = mtime_ns(&meta) else {
         return String::new();
     };
-    #[cfg(not(unix))]
-    if mtime >= now_ns().saturating_sub(RACY_NS) {
+    let mut checksum = vec![0; oid_len];
+    let read = u64::try_from(oid_len)
+        .ok()
+        .and_then(|len| meta.len().checked_sub(len))
+        .is_some_and(|at| {
+            file.seek(SeekFrom::Start(at)).is_ok() && file.read_exact(&mut checksum).is_ok()
+        });
+    if !read || oid_len == 0 {
         return String::new();
     }
-    format!("{} {} {mtime}", inode(&meta), meta.len())
+    if checksum.iter().all(|&b| b == 0) && mtime >= now_ns().saturating_sub(RACY_NS) {
+        return String::new();
+    }
+    format!("{} {} {mtime} {}", inode(&meta), meta.len(), hex(&checksum))
 }
 
 /// An index file larger than this isn't read for its digest, so a query
@@ -613,6 +656,19 @@ fn index_digest(gitdir: &Path, head: &str) -> Option<String> {
 /// `None` for anything else: another version, a file cut short, or a split
 /// index (a `link` extension), whose entries live in a second file.
 fn entries_digest(bytes: &[u8], oid_len: usize) -> Option<String> {
+    entries_digest_counted(bytes, oid_len).map(|(digest, _)| digest)
+}
+
+/// [`entries_digest`], and how many bytes it hashed.
+///
+/// A path goes into the digest as the length of the longest prefix it
+/// shares with the path before it, then the bytes after that prefix. That
+/// is the same for the same paths whichever version wrote them, and it
+/// never hashes a shared prefix twice: version 4 stores each path as a
+/// change to the one before, so a crafted file whose every entry adds one
+/// byte to an ever longer path would otherwise cost the square of its
+/// size. The bytes hashed are at most the file's own plus a few per entry.
+fn entries_digest_counted(bytes: &[u8], oid_len: usize) -> Option<(String, usize)> {
     /// The stat fields before the object id: ten 32-bit numbers, the mode
     /// the seventh.
     const STAT_LEN: usize = 40;
@@ -643,6 +699,11 @@ fn entries_digest(bytes: &[u8], oid_len: usize) -> Option<String> {
     // The file ends with a checksum the length of an object id.
     let end = bytes.len().checked_sub(oid_len)?;
     let mut hasher = Sha256::new();
+    let mut hashed = 0;
+    let mut feed = |part: &[u8]| {
+        hasher.update(part);
+        hashed += part.len();
+    };
     let mut path: Vec<u8> = Vec::new();
     let mut at: usize = 12;
     for _ in 0..count {
@@ -659,18 +720,29 @@ fn entries_digest(bytes: &[u8], oid_len: usize) -> Option<String> {
             extended = u16_at(at)?;
             at += 2;
         }
-        if version == 4 {
-            // The path drops `strip` bytes from the entry before's and
-            // adds the bytes up to a NUL.
+        // How much of the path before this entry's keeps: in version 4,
+        // all but the `strip` bytes the entry drops; else none, and the
+        // entry holds its whole path.
+        let keep = if version == 4 {
             let (strip, used) = varint(bytes.get(at..end)?)?;
             at += used;
-            path.truncate(path.len().checked_sub(strip)?);
+            path.len().checked_sub(strip)?
         } else {
-            path.clear();
-        }
+            0
+        };
+        // The bytes up to a NUL follow what it keeps.
         let rest = bytes.get(at..end)?;
         let len = rest.iter().position(|&b| b == 0)?;
-        path.extend_from_slice(&rest[..len]);
+        let added = &rest[..len];
+        // The longest prefix shared with the path before, however much of
+        // it the file itself shared: at most `len` bytes are compared.
+        let shared = path[keep..]
+            .iter()
+            .zip(added)
+            .take_while(|(before, now)| before == now)
+            .count();
+        path.truncate(keep);
+        path.extend_from_slice(added);
         at += len;
         if version == 4 {
             at += 1;
@@ -681,12 +753,13 @@ fn entries_digest(bytes: &[u8], oid_len: usize) -> Option<String> {
         if at > end {
             return None;
         }
-        hasher.update(&bytes[start + MODE_AT..start + MODE_AT + 4]);
-        hasher.update(&bytes[oid_at..flags_at]);
-        hasher.update((flags & STAGE).to_be_bytes());
-        hasher.update((extended & KEPT_EXTENDED).to_be_bytes());
-        hasher.update(&path);
-        hasher.update([0]);
+        feed(&bytes[start + MODE_AT..start + MODE_AT + 4]);
+        feed(&bytes[oid_at..flags_at]);
+        feed(&(flags & STAGE).to_be_bytes());
+        feed(&(extended & KEPT_EXTENDED).to_be_bytes());
+        feed(&u64::try_from(keep + shared).ok()?.to_be_bytes());
+        feed(&added[shared..]);
+        feed(&[0]);
     }
     // The extensions: a four-byte name and a length each.
     while at < end {
@@ -696,7 +769,7 @@ fn entries_digest(bytes: &[u8], oid_len: usize) -> Option<String> {
         let len = usize::try_from(u32_at(at + 4)?).ok()?;
         at = at.checked_add(8)?.checked_add(len)?;
     }
-    (at == end).then(|| hex(hasher.finalize().as_slice()))
+    (at == end).then(|| (hex(hasher.finalize().as_slice()), hashed))
 }
 
 /// A number in the variable-length form index version 4 writes before a
@@ -1352,7 +1425,7 @@ pub(crate) mod tests {
 
     /// git's index file in `repo`, as the quick check stats it.
     fn index_stat_of(repo: &Repo) -> String {
-        index_stat(&repo.root().join(".git"))
+        index_stat(&repo.root().join(".git"), 20)
     }
 
     #[test]
@@ -1492,6 +1565,159 @@ pub(crate) mod tests {
         repo.git(&["update-index", "--refresh"]);
         assert_ne!(index_stat_of(&repo), record.index_stat);
         assert_eq!(quick(&repo, &record), Some(Change::IndexChanged));
+    }
+
+    /// A stand-in for a git directory whose `index` file holds `content`.
+    fn fake_gitdir(content: &[u8]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("index"), content).unwrap();
+        dir
+    }
+
+    /// Sets the mtime of `dir`'s index file.
+    fn set_index_mtime(dir: &tempfile::TempDir, mtime: SystemTime) {
+        File::options()
+            .write(true)
+            .open(dir.path().join("index"))
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
+    }
+
+    #[test]
+    fn the_index_stat_tells_a_write_that_keeps_inode_size_and_mtime() {
+        // What inode reuse in one clock tick looks like: another content
+        // behind the same inode, size and mtime. Only the checksum git
+        // ends the file with tells the two apart.
+        let old = SystemTime::now() - Duration::from_secs(3600);
+        let mut content = vec![7; 64];
+        let dir = fake_gitdir(&content);
+        set_index_mtime(&dir, old);
+        let before = index_stat(dir.path(), 20);
+        assert!(before.ends_with(&"07".repeat(20)), "{before}");
+
+        content[63] = 8;
+        // Written in place, so the inode stays.
+        let mut file = File::options()
+            .write(true)
+            .open(dir.path().join("index"))
+            .unwrap();
+        std::io::Write::write_all(&mut file, &content).unwrap();
+        drop(file);
+        set_index_mtime(&dir, old);
+        let after = index_stat(dir.path(), 20);
+        assert_ne!(after, before);
+        let stat = |text: &str| text.rsplit_once(' ').unwrap().0.to_owned();
+        assert_eq!(stat(&after), stat(&before));
+    }
+
+    #[test]
+    fn an_index_with_no_checksum_is_racy_while_it_is_new() {
+        // `index.skipHash` leaves the checksum zero, so the stat is all
+        // there is, and it proves nothing about a file just written.
+        let mut content = vec![7; 64];
+        content[44..].fill(0);
+        let dir = fake_gitdir(&content);
+        assert_eq!(index_stat(dir.path(), 20), "");
+        set_index_mtime(&dir, SystemTime::now() - Duration::from_secs(3600));
+        let settled = index_stat(dir.path(), 20);
+        assert!(settled.ends_with(&"00".repeat(20)), "{settled}");
+        // With a checksum, a file just written needs no such wait.
+        let dir = fake_gitdir(&[7; 64]);
+        assert!(index_stat(dir.path(), 20).ends_with(&"07".repeat(20)));
+        // Too short to hold a checksum, or missing.
+        assert_eq!(index_stat(fake_gitdir(&[7; 19]).path(), 20), "");
+        assert_eq!(index_stat(tempfile::tempdir().unwrap().path(), 20), "-");
+    }
+
+    #[test]
+    fn a_record_taken_right_after_a_commit_still_takes_the_fast_path() {
+        // A git hook indexes straight after git wrote its index: the
+        // checksum, not a wait, is what makes the stat trustworthy.
+        let repo = Repo::new();
+        repo.write("src/a.rs", "fn a() { edited }\n");
+        repo.commit();
+        let record = Quick::take(repo.root()).unwrap();
+        assert!(!record.index_stat.is_empty());
+        assert_eq!(record.index_stat.split(' ').count(), 4);
+        assert_eq!(index_stat_of(&repo), record.index_stat);
+    }
+
+    /// A version 4 index of `count` entries, each adding one byte to the
+    /// path before it: the shape that makes hashing whole paths quadratic.
+    fn crafted_v4(count: u32) -> Vec<u8> {
+        let mut bytes = b"DIRC".to_vec();
+        bytes.extend(4_u32.to_be_bytes());
+        bytes.extend(count.to_be_bytes());
+        for _ in 0..count {
+            bytes.extend([0; 40]); // stat
+            bytes.extend([1; 20]); // object id
+            bytes.extend([0; 2]); // flags
+            bytes.push(0); // strip nothing
+            bytes.extend(b"a\0");
+        }
+        bytes.extend([9; 20]);
+        bytes
+    }
+
+    #[test]
+    fn the_digest_hashes_no_more_than_the_file_holds() {
+        let count = 5_000;
+        let bytes = crafted_v4(count);
+        let (_, hashed) = entries_digest_counted(&bytes, 20).unwrap();
+        // Whole paths would be 1 + 2 + … + 5,000 bytes, over 12 million.
+        let per_entry = 4 + 20 + 2 + 2 + 8 + 1;
+        assert!(hashed <= bytes.len() + per_entry * 5_000, "{hashed}");
+        assert!(hashed < 250_000, "{hashed}");
+        // And for a real index: its own bytes, plus the shared length.
+        let repo = Repo::new();
+        let real = fs::read(repo.root().join(".git/index")).unwrap();
+        let (_, hashed) = entries_digest_counted(&real, 20).unwrap();
+        assert!(hashed <= real.len() + 8 * 3, "{hashed}");
+    }
+
+    #[test]
+    fn the_digest_tells_paths_apart_however_they_share_a_prefix() {
+        // The same entries with one path changed give another digest,
+        // whether the change is inside the shared prefix or after it.
+        let entry = |strip: u8, added: &[u8]| {
+            let mut bytes = vec![0; 40];
+            bytes.extend([1; 20]);
+            bytes.extend([0; 2]);
+            bytes.push(strip);
+            bytes.extend(added);
+            bytes.push(0);
+            bytes
+        };
+        let index = |entries: &[Vec<u8>]| {
+            let mut bytes = b"DIRC".to_vec();
+            bytes.extend(4_u32.to_be_bytes());
+            bytes.extend(u32::try_from(entries.len()).unwrap().to_be_bytes());
+            bytes.extend(entries.concat());
+            bytes.extend([9; 20]);
+            entries_digest(&bytes, 20).unwrap()
+        };
+        // `src/a` then `src/ab`, written three ways.
+        let shared = index(&[entry(0, b"src/a"), entry(0, b"b")]);
+        let partly = index(&[entry(0, b"src/a"), entry(2, b"/ab")]);
+        let whole = index(&[entry(0, b"src/a"), entry(5, b"src/ab")]);
+        assert_eq!(shared, partly);
+        assert_eq!(shared, whole);
+        for other in [
+            index(&[entry(0, b"src/a"), entry(0, b"c")]),
+            index(&[entry(0, b"src/a"), entry(1, b"bb")]),
+            index(&[entry(0, b"src/b"), entry(1, b"ab")]),
+            index(&[entry(0, b"src/a")]),
+        ] {
+            assert_ne!(other, shared);
+        }
+        // Stripping more than the path before holds is not an index.
+        let mut bad = b"DIRC".to_vec();
+        bad.extend(4_u32.to_be_bytes());
+        bad.extend(1_u32.to_be_bytes());
+        bad.extend(entry(1, b"a"));
+        bad.extend([9; 20]);
+        assert_eq!(entries_digest(&bad, 20), None);
     }
 
     #[test]

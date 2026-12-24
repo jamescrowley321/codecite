@@ -209,14 +209,19 @@ either moved, the query prints
 `codecite: stale: <corpus> (<reason>); run codecite index` on stderr and
 still answers.
 
-- **What it sees.** A commit, a checkout, a reset, a merge, a pull, a
-  rebase, `git add`, `git rm` and a stash.
-- **What it misses.** An edit you haven't staged, a new untracked file and
-  a file deleted without `git rm`. Seeing those means looking at every
-  file, and a query never does. `codecite index` and
-  `codecite index --if-stale` do.
-- **What it costs.** The same on every repository: it reads HEAD and makes
-  one `lstat` of git's index file. After git rewrites that file without
+- **What it sees.** HEAD on another commit: a commit, a checkout, a merge,
+  a pull, a rebase, a reset to another commit. And other staged content:
+  `git add`, `git rm`, unstaging with `git reset`, and a stash of changes
+  you had staged.
+- **What it misses.** Anything only the work tree shows: an edit you
+  haven't staged, a new untracked file, a file deleted without `git rm`.
+  Also taking unstaged edits away again: if you index with unstaged edits
+  and then `git stash`, `git restore` or `git reset --hard` them, nothing
+  staged changed, so the query stays quiet while the index still holds the
+  edits. Seeing any of this means looking at every file, and a query never
+  does. `codecite index` and `codecite index --if-stale` do.
+- **What it costs.** The same on every repository: it reads HEAD, and the
+  stat and closing checksum of git's index file. After git rewrites that file without
   staging anything new, as `git status` can, the check reads the file once
   per query to confirm nothing staged changed, until the next index run.
 - **Turning it off.** `freshness_check = false` in the manifest, or

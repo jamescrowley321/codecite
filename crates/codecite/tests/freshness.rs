@@ -208,7 +208,9 @@ fn a_staged_removal_is_stale_until_reindexed() {
 }
 
 #[test]
-fn a_stash_is_stale_until_reindexed() {
+fn a_stash_of_staged_edits_is_stale_until_reindexed() {
+    // Indexed with a staged edit: stashing it puts git's index back to
+    // HEAD's content, which is another staged content than the run read.
     let app = App::indexed();
     app.stage_edit("// dirty\n");
     app.index();
@@ -220,6 +222,69 @@ fn a_stash_is_stale_until_reindexed() {
     );
     app.index();
     assert_eq!(app.stale_reason(), None);
+}
+
+/// Checks that a query misses unstaged edits being taken away again by
+/// `undo`, on a checkout indexed with them, and that `--if-stale` finds it.
+fn undoing_unstaged_edits_is_missed_by_a_query(undo: &[&str]) {
+    let app = App::indexed();
+    fs::write(app.repo().join("src/lib.rs"), format!("{LIB}{ADDED}")).unwrap();
+    app.index();
+    let (succeeded, stderr) = run(&app, &["def", "added_later"]);
+    assert!(succeeded, "{stderr}");
+    git(&app.repo(), undo);
+    assert_eq!(
+        fs::read_to_string(app.repo().join("src/lib.rs")).unwrap(),
+        LIB
+    );
+    // Nothing staged changed and HEAD didn't move: the query says nothing,
+    // and still answers from the edits that are gone.
+    assert_eq!(app.stale_reason(), None, "{undo:?}");
+    let (succeeded, stderr) = run(&app, &["def", "added_later"]);
+    assert!(succeeded && !stderr.contains("stale"), "{undo:?}: {stderr}");
+    let before = runs(&app);
+    let (stdout, _) = ok(&codecite(&app.repo(), app.home(), &["index", "--if-stale"]));
+    assert!(
+        stdout.contains("indexed corpus `app`"),
+        "{undo:?}: {stdout}"
+    );
+    assert_eq!(runs(&app), before + 1);
+    let (succeeded, _) = run(&app, &["def", "added_later"]);
+    assert!(!succeeded, "{undo:?}");
+}
+
+#[test]
+fn a_query_misses_a_stash_of_unstaged_edits_and_if_stale_finds_it() {
+    undoing_unstaged_edits_is_missed_by_a_query(&["stash", "-q"]);
+}
+
+#[test]
+fn a_query_misses_a_restore_of_unstaged_edits_and_if_stale_finds_it() {
+    undoing_unstaged_edits_is_missed_by_a_query(&["restore", "src/lib.rs"]);
+    undoing_unstaged_edits_is_missed_by_a_query(&["checkout", "-q", "--", "src/lib.rs"]);
+    undoing_unstaged_edits_is_missed_by_a_query(&["reset", "-q", "--hard"]);
+}
+
+#[test]
+fn a_hard_reset_of_staged_edits_is_stale_until_reindexed() {
+    let app = App::indexed();
+    app.stage_edit("// dirty\n");
+    app.index();
+    assert_eq!(app.stale_reason(), None);
+    git(&app.repo(), &["reset", "-q", "--hard"]);
+    assert_eq!(
+        app.stale_reason().as_deref(),
+        Some("app: staged changes differ")
+    );
+    // Unstaging alone, with the edit left in the work tree, shows too.
+    let app = App::indexed();
+    app.stage_edit("// dirty\n");
+    app.index();
+    git(&app.repo(), &["reset", "-q"]);
+    assert_eq!(
+        app.stale_reason().as_deref(),
+        Some("app: staged changes differ")
+    );
 }
 
 /// Checks that a query doesn't see `change`, that `codecite index

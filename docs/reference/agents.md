@@ -76,7 +76,8 @@ symbol nothing defines is a tool error whose structured content is
   `no_such_symbol` beside it may just mean the symbol is newer than the
   index.
 - A local checkout is stale to a tool when its HEAD or staged changes moved
-  since the index run. An edit that isn't staged is not seen, so a miss
+  since the index run. An edit that isn't staged is not seen, nor is a
+  stash or restore of one, so a miss
   with no `stale_reason` can still be a symbol written since
   ([A stale local checkout](indexing.md#a-stale-local-checkout)).
 - `allow_stale` lets a tool read an index past its `max_age_days`, and

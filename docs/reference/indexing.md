@@ -387,18 +387,22 @@ codecite: stale: myservice (myservice: HEAD moved from 4f0c2a9d1b7e to 9a3e5c6f2
 
 | Change since the index run | A query says | `index --if-stale` indexes |
 | --- | --- | --- |
-| A commit, checkout, reset, merge, pull or rebase | `HEAD moved from … to …` | yes |
-| `git add`, `git rm`, a stash, a reset that keeps HEAD | `staged changes differ` | yes |
+| A commit, checkout, merge, pull or rebase, or a reset to another commit | `HEAD moved from … to …` | yes |
+| `git add`, `git rm`, unstaging with `git reset` | `staged changes differ` | yes |
+| A stash or `git reset --hard` of changes that were staged | `staged changes differ` | yes |
+| A stash, `git restore`, `git checkout -- <file>` or `git reset --hard` of edits that were never staged | nothing | yes |
 | An edit to a tracked file that isn't staged | nothing | yes |
 | A new untracked file | nothing | yes |
 | A file deleted without `git rm` | nothing | yes |
 | The checkout moved, was deleted or is no longer a git work tree | `can't check <path>: …` | yes |
 | The corpus was written by a codecite from before the quick check | `no freshness record` | yes |
 
-- **A query never looks at the files.** It reads HEAD and makes one `lstat`
-  of git's index file, so the check costs the same on every repository. That
-  is why it misses a change that isn't staged: run `codecite index`, or let
-  a [git hook](#keep-it-current-from-git-hooks) do it, to pick one up.
+- **A query never looks at the files.** It reads HEAD, and the stat and
+  closing checksum of git's index file, so the check costs the same on
+  every repository. That is why it misses a change that isn't staged, in
+  either direction: making an unstaged edit, or stashing or restoring one
+  the index run read. Run `codecite index`, or let a
+  [git hook](#keep-it-current-from-git-hooks) do it, to pick one up.
 - **`git status` is not a change.** git rewrites its index file to refresh
   the file stats it caches. When that file moved, the check reads it and
   compares what is staged (each entry's path, mode, object id and stage),

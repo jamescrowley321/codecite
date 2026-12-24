@@ -179,10 +179,11 @@ impl Store {
     /// ([`Store::freshness_check`]).
     ///
     /// It costs a few small `meta` reads and, per local source, reading
-    /// HEAD and one `lstat` of git's index file. It never reads
-    /// `source_freshness` and never visits a file of the work tree; an
-    /// unstaged edit, a new untracked file and an unstaged deletion are
-    /// not seen ([`Store::full_staleness`] sees them).
+    /// HEAD and the stat and closing checksum of git's index file. It
+    /// never reads `source_freshness` and never visits a file of the work
+    /// tree; an unstaged edit, a new untracked file, an unstaged deletion
+    /// and a stash or restore of unstaged edits are not seen
+    /// ([`Store::full_staleness`] sees them).
     ///
     /// To make a query on a changed checkout refuse instead of warn, this
     /// is the one place to ask: [`Store::check_fresh`], which every query

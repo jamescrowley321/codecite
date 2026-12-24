@@ -1826,6 +1826,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn allow_stale_and_the_manifest_turn_the_local_check_off() {
+        // `app` has no freshness record, so each tool says it is stale.
+        let dir = fixture();
+        let session = Session::start(dir.path()).await;
+        let stale = session.ok("search", json!({"query": "zzzz"})).await;
+        assert_eq!(stale["stale_reason"], "app: no freshness record");
+        // `allow_stale` turns the check of a local checkout off for the
+        // call: a result and an error both come back with no reason.
+        let allowed = json!({"query": "zzzz", "allow_stale": true});
+        assert_eq!(session.ok("search", allowed).await, json!({"results": []}));
+        let allowed = json!({"pattern": "zzzz", "allow_stale": true});
+        assert_eq!(session.ok("grep", allowed).await, json!({"matches": []}));
+        let allowed = json!({"symbol": "added_later", "allow_stale": true});
+        let err = session.err("definition", allowed).await;
+        assert_eq!(err["kind"], "no_such_symbol");
+        assert!(err.get("stale_reason").is_none(), "{err}");
+        // The next call without it is told again.
+        let stale = session.ok("search", json!({"query": "zzzz"})).await;
+        assert_eq!(stale["stale_reason"], "app: no freshness record");
+
+        // The manifest's `freshness_check = false`, as an index run
+        // records it, turns it off for every call, and `corpora` says so.
+        Store::open_read_write(&dir.path().join("demo.db"))
+            .unwrap()
+            .set_freshness_check(false)
+            .unwrap();
+        assert_eq!(
+            session.ok("search", json!({"query": "zzzz"})).await,
+            json!({"results": []})
+        );
+        let listed = session.ok("corpora", json!({})).await;
+        assert_eq!(listed["corpora"][0]["stale"], false, "{listed}");
+        assert_eq!(listed["corpora"][0]["freshness_check"], false, "{listed}");
+        session.stop().await;
+    }
+
+    #[tokio::test]
     async fn a_stale_index_is_refused_unless_allowed() {
         let dir = fixture();
         rusqlite::Connection::open(dir.path().join("demo.db"))
