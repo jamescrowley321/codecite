@@ -93,6 +93,9 @@ def test_too_few_pairs_get_no_verdict():
                           dict(seconds=1, load=dict(start=[1, 1, 1], end=[1, 1, 1])))
     assert f'Under {compare.MIN_PAIRS} pairs a line gets no verdict' in text
     assert '| too few pairs |' in text
+    assert ('**No verdict on 1 line(s): too few pairs.** A line needs 30 matched pairs, and '
+            'these have fewer: small warm codecite-search (10).') in text
+    assert compare.too_few(rows([10.0] * 30, [12.0] * 30)) == []
 
 
 def test_summary_calls_noise_unchanged():

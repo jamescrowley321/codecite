@@ -67,18 +67,19 @@ class Plan:
     steps: tuple
 
 
+ROUNDS = results.ROUNDS
 # The 5-minute plan: one small repository, Keycloak and Kubernetes, warm only.
-QUICK = Plan('quick', 300, (('codecite', 'warm', 10), ('keycloak', 'warm', 10),
-                            ('kubernetes', 'warm', 10)))
+QUICK = Plan('quick', 300, (('codecite', 'warm', 16), ('keycloak', 'warm', 16),
+                            ('kubernetes', 'warm', 16)))
 # The 30-minute plan: adds Linux, cold, and the server state. A cold call evicts the tree
 # first (about 90,000 files on Linux), so cold has fewer rounds.
 FULL = Plan('full', 1800, (
-    ('codecite', 'warm', 10), ('keycloak', 'warm', 10), ('kubernetes', 'warm', 10),
-    ('linux', 'warm', 10),
-    ('codecite', 'server', 10), ('keycloak', 'server', 10), ('kubernetes', 'server', 10),
-    ('linux', 'server', 10),
-    ('codecite', 'cold', 5), ('keycloak', 'cold', 5), ('kubernetes', 'cold', 5),
-    ('linux', 'cold', 5)))
+    ('codecite', 'warm', 16), ('keycloak', 'warm', 16), ('kubernetes', 'warm', 16),
+    ('linux', 'warm', 16),
+    ('codecite', 'server', 8), ('keycloak', 'server', 8), ('kubernetes', 'server', 8),
+    ('linux', 'server', 8),
+    ('codecite', 'cold', 8), ('keycloak', 'cold', 8), ('kubernetes', 'cold', 8),
+    ('linux', 'cold', 8)))
 
 
 class Limit:
@@ -481,10 +482,10 @@ def tool_order(seed):
 
 
 def sequences(order):
-    """A Williams design over `order`: sequences in which each tool takes each position
-    equally often and directly follows each other tool equally often, so what a call leaves
-    behind (cache, CPU frequency, a load swing) lands on every tool alike. An even number of
-    tools needs as many sequences as tools; an odd number needs each one's mirror too."""
+    """A Williams design over `order`: sequences in which each item takes each position
+    equally often and directly follows each other item equally often, so what a call leaves
+    behind (cache, CPU frequency, a load swing) lands on every item alike. An even number of
+    items needs as many sequences as items; an odd number needs each one's mirror too."""
     n = len(order)
     base, low, high = [0], 1, n - 1
     while len(base) < n:
@@ -497,20 +498,39 @@ def sequences(order):
     return rows + [row[::-1] for row in rows] if n % 2 else rows
 
 
+def program_of(tool):
+    """The program a tool runs: `codecite search` and `codecite def` are both codecite."""
+    return adapters.ADAPTERS[tool].program
+
+
 def round_calls(questions, order, rnd, state):
     """Every (question, tool) call of one round, in the order it is made: each question in
-    turn, through every tool that takes it, back to back. The tools' order is one sequence of
-    the Williams design (`sequences`) over the tools that take the question, the next one for
-    every round and every question. Over as many rounds as the design has sequences (10 for
-    five tools, 4 for four, 6 for the three server tools, 2 for two), each tool runs in each
-    position and directly after each other tool equally often on that question."""
+    turn, through every tool that takes it, back to back.
+
+    The order is balanced over programs, not commands, because the questions differ in which
+    commands take them and no number of rounds this short balances four tools and five at
+    once. The programs a question's tools run (codecite, rg, git and zoekt, or codecite and
+    zoekt as servers) are put in one sequence of their Williams design (`sequences`), the
+    next one for every round and every question. codecite's commands run back to back in
+    codecite's place, `search` and `def` taking turns to go first, the turn changing each
+    time the design has gone round. So over any `ROUNDS` rounds in a row, on every question:
+    each program runs in each position equally often, each program directly follows each
+    other program equally often, and each codecite command goes first equally often."""
     probe = probe_context()
     build = server_request if state == 'server' else argv
     calls = []
     for i, q in enumerate(questions):
-        takes = [tool for tool in order if build(tool, q, probe) is not None]
-        design = sequences(takes) if takes else [[]]
-        calls += [(q, tool) for tool in design[(rnd + i) % len(design)]]
+        places = {}
+        for tool in order:
+            if build(tool, q, probe) is not None:
+                places.setdefault(program_of(tool), []).append(tool)
+        if not places:
+            continue
+        design = sequences(list(places))
+        turn = rnd + i
+        flip = (turn // len(design)) % 2
+        for program in design[turn % len(design)]:
+            calls += [(q, tool) for tool in places[program][::-1 if flip else 1]]
     return calls
 
 
@@ -715,6 +735,8 @@ def measure_step(repo, state, rounds, questions, ctx, run, order, emit, limit,
     def allowed(where):
         return min(call_timeout, limit.left(where))
 
+    peaks = {}
+
     def start(server):
         where = f"{repo} {state}, starting {server}'s server"
         seconds = min(START_TIMEOUT, limit.left(where))
@@ -723,6 +745,29 @@ def measure_step(repo, state, rounds, questions, ctx, run, order, emit, limit,
         except SERVER_FAILURES as failure:
             limit.left(where)
             raise BenchError(f'{where}: {failure}') from failure
+
+    def stop(server):
+        """Close a server, keeping its peak memory: a restarted server's is the larger."""
+        session = sessions.pop(server)
+        kb = peak_rss_kb(session.proc.pid)
+        if kb is not None:
+            peaks[server] = max(kb, peaks.get(server, 0))
+        session.close()
+
+    def restart(server):
+        """A new server in a failed one's place, with one untimed search before anything is
+        timed: the first request opens the corpus or loads the shards, as round 0 did for the
+        server it replaces. A new server that can't answer that stops the run."""
+        stop(server)
+        start(server)
+        where = f"{repo} {state}, warming {server}'s restarted server"
+        tool = next(tool for tool, (owner, _name) in SERVER_TOOLS.items() if owner == server
+                    and server_request(tool, PROBE, ctx) is not None)
+        try:
+            server_call(sessions[server], tool, PROBE, ctx, allowed(where))
+        except SERVER_FAILURES as failure:
+            limit.left(where)
+            raise BenchError(f'{where}: {failure!r}') from failure
 
     try:
         if state == 'server':
@@ -746,8 +791,7 @@ def measure_step(repo, state, rounds, questions, ctx, run, order, emit, limit,
                         limit.left(where)
                         error = f'the {server} server failed and was restarted: {failure!r}'
                         row.update(ms=None, bytes=None, error=error[:300])
-                        sessions.pop(server).close()
-                        start(server)
+                        restart(server)
                 else:
                     evict = None
                     if state == 'cold':
@@ -757,8 +801,9 @@ def measure_step(repo, state, rounds, questions, ctx, run, order, emit, limit,
                                             lambda where=where: allowed(where)))
                 limit.left(where)
                 emit(row)
-        memory = {server: peak_rss_kb(session.proc.pid) for server, session in sessions.items()}
-        return {server: kb for server, kb in memory.items() if kb is not None}
+        for server in list(sessions):
+            stop(server)
+        return peaks
     finally:
         for session in sessions.values():
             session.close()

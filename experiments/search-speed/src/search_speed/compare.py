@@ -240,6 +240,12 @@ def summarize(rows):
     return lines
 
 
+def too_few(rows):
+    """The lines with pairs but too few for a verdict, named."""
+    return [f"{line['group']} {line['state']} {line['tool']} ({line['pairs']})"
+            for line in summarize(rows) if line['verdict'] == 'too few pairs']
+
+
 def flips(rows):
     """Every call whose share of right answers differs between the arms."""
     rates = {}
@@ -299,6 +305,12 @@ def report(rows, meta):
         lines.append(f"| {line['group']} | {line['state']} | {line['tool']} | "
                      f"{ms(line['base_p50'])} | {ms(line['head_p50'])} | {change} | "
                      f"{line['faster']} / {line['slower']} | {line['p']:.2g} | {verdict} |")
+    few = too_few(rows)
+    if few:
+        lines += ['', f'**No verdict on {len(few)} line(s): too few pairs.** A line needs '
+                  f'{MIN_PAIRS} matched pairs, and these have fewer: '
+                  f"{', '.join(few)}. A slowdown there would not show. Run more rounds "
+                  '(`--rounds`, `--cold-rounds`) or more repositories.']
     changed = flips(rows)
     lines += ['', '## Correctness', '']
     if not changed:
@@ -394,4 +406,5 @@ def compare(run, base, head, out, repos=None, states=None, rounds=5, cold_rounds
     meta['unmeasured'] = run_plan(items, step, budget)
     meta['seconds'] = round(time.monotonic() - start, 1)
     meta['load']['end'] = list(os.getloadavg())
+    meta['too_few_pairs'] = too_few(rows)
     return write(out, rows, meta)

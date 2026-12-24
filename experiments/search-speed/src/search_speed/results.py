@@ -27,6 +27,9 @@ LABELS = {'codecite-search': 'codecite search', 'codecite-def': 'codecite def', 
 # state: it is compared only between servers.
 STATES = ('warm', 'cold', 'server')
 PLANS = ('quick', 'full')
+# Every step's timed rounds are a multiple of this: the rounds a question needs to see each
+# order of its tools equally often (`bench.round_calls`).
+ROUNDS = 8
 
 
 def read_jsonl(path):
@@ -60,6 +63,8 @@ def write_dir(out, files):
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp, old = out.with_name(f'.{out.name}.tmp'), out.with_name(f'.{out.name}.old')
+    if old.exists() and not out.exists():
+        os.rename(old, out)  # a crash between the two renames below: put the old one back
     for stale in (tmp, old):
         shutil.rmtree(stale, ignore_errors=True)
     tmp.mkdir()
@@ -156,24 +161,28 @@ def fmt_interval(line):
     return f"{fmt_signed(line['low'])} to {fmt_signed(line['high'])}"
 
 
-def tool_table(mine):
-    """Each tool's own median, with the questions and calls it rests on and its failures."""
+def tool_table(every):
+    """Each tool's own median over a step's rows, with the questions and calls it rests on
+    and its failures, the untimed round's beside the timed ones."""
     lines = ['| tool | questions | calls | failed | median ms |',
              '| --- | ---: | ---: | ---: | ---: |']
-    for line in tool_lines(mine):
+    for line in tool_lines([r for r in every if r['round'] >= 1]):
+        failed = fmt_failed(line['failed'], untimed_failed(every, (line['tool'],)))
         lines.append(f"| {LABELS[line['tool']]} | {line['questions']} | {line['calls']} | "
-                     f"{line['failed']} | {fmt_ms(line['median_ms'])} |")
+                     f"{failed} | {fmt_ms(line['median_ms'])} |")
     return lines
 
 
-def difference_table(mine, state):
-    """codecite against each other tool, paired per question."""
+def difference_table(every, state):
+    """codecite against each other tool over a step's rows, paired per question."""
     lines = ['| codecite | against | questions | failed | median difference ms | '
              '95% interval | verdict |',
              '| --- | --- | ---: | ---: | ---: | --- | --- |']
-    for line in difference_lines(mine, state):
+    for line in difference_lines([r for r in every if r['round'] >= 1], state):
+        failed = fmt_failed(line['failed'],
+                            untimed_failed(every, (line['ours'], line['theirs'])))
         lines.append(f"| {LABELS[line['ours']]} | {LABELS[line['theirs']]} | "
-                     f"{line['questions']} | {line['failed']} | "
+                     f"{line['questions']} | {failed} | "
                      f"{fmt_signed(line['median_ms'])} | {fmt_interval(line)} | "
                      f"{line['verdict']} |")
     return lines
@@ -215,9 +224,10 @@ def header(meta):
              '`metadata.json` beside it; see `../../README.md`.', '',
              f"- **Measured:** {meta['measured_at']}, in {meta['seconds']:g} s of its "
              f'{limit} s limit.',
-             f"- **Tool order:** a Williams design over "
+             f"- **Tool order:** a Williams design over the programs, drawn as "
              f"{', '.join(LABELS[t] for t in meta['order'])}, the next sequence for every "
-             f"question and every round; seed {meta['seed']}.",
+             f"question and every round; codecite's two commands run back to back and take "
+             f"turns to go first; seed {meta['seed']}.",
              f"- **Load (1, 5, 15 min):** {fmt_load(meta['load_start'])} at the start, "
              f"{fmt_load(meta['load_end'])} at the end. The run does not wait for a quiet "
              'machine.',
@@ -239,13 +249,13 @@ def summarize(rows, meta):
     lines = header(meta)
     for step in meta['steps']:
         repo, state = step['repo'], step['state']
-        mine = timed(rows, repo, state)
+        every = step_rows(rows, repo, state)
         lines += [f"## {repo}, {state}", '',
                   f"{step['rounds']} timed rounds in {step['seconds']:g} s; load "
                   f"{fmt_load(step['load_before'])} before, {fmt_load(step['load_after'])} "
                   'after.', '',
-                  *tool_table(mine), '', *difference_table(mine, state), '']
-        failures = failure_lines(step_rows(rows, repo, state))
+                  *tool_table(every), '', *difference_table(every, state), '']
+        failures = failure_lines(every)
         if failures:
             lines += ['Failed calls:', '', *failures, '']
     return '\n'.join(lines)

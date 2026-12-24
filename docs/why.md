@@ -49,7 +49,7 @@ reviewer can check. The full transcript, with every tool's output, is on
 It doesn't win everywhere. On plain-English questions Semble finds the
 answer more often. Warm on Linux, zoekt (44 ms) and `rg -l` (91 ms) are as
 fast as `codecite search` (93 ms) or faster. Cold on a small repository,
-`rg` and `git grep` beat it (17 ms and 12 ms against 27 ms).
+`rg` and `git grep` beat it (18 ms and 12 ms against 29 ms).
 [How it compares](comparison.md) has the
 numbers, losses included.
 

@@ -620,41 +620,93 @@ def test_the_sequences_balance_each_position_and_each_predecessor(count):
     assert follows == {(a, b): each for a in order for b in order if a != b}
 
 
-def test_over_ten_rounds_every_tool_follows_every_other_equally_on_each_question():
-    order = bench.tool_order(1)
-    symbols = [q('exact-symbol', 'a', f'q{i}') for i in range(3)]
-    follows, firsts = Counter(), Counter()
-    for rnd in range(1, 11):
-        calls = bench.round_calls(symbols, order, rnd, 'warm')
-        for (qa, a), (qb, b) in itertools.pairwise(calls):
-            if qa['id'] == qb['id']:
-                follows[qa['id'], a, b] += 1
-        firsts.update((question['id'], tool) for question, tool in calls[::len(order)])
-    assert set(firsts.values()) == {2} and len(firsts) == 3 * len(order)
-    # The first run's plain rotation put each tool after one same tool every time.
-    assert set(follows.values()) == {2} and len(follows) == 3 * 5 * 4
+def balance(questions, order, rounds, state):
+    """Per question over `rounds` timed rounds of `state`: how often each program ran in each
+    position, how often each directly followed each other, and how often each codecite
+    command went before the other."""
+    places, follows, firsts = {}, {}, {}
+    first_round = 1 if state == 'cold' else 0
+    for rnd in range(1, rounds + 1):
+        assert first_round <= rnd
+        by_question = {}
+        for question, tool in bench.round_calls(questions, order, rnd, state):
+            by_question.setdefault(question['id'], []).append(tool)
+        for qid, tools_ in by_question.items():
+            programs = list(dict.fromkeys(bench.program_of(tool) for tool in tools_))
+            # A program's commands run back to back, never split by another program.
+            assert [bench.program_of(tool) for tool in tools_] == sorted(
+                (bench.program_of(tool) for tool in tools_), key=programs.index)
+            for at, program in enumerate(programs):
+                places.setdefault(qid, Counter())[program, at] += 1
+            follows.setdefault(qid, Counter()).update(itertools.pairwise(programs))
+            ours = [tool for tool in tools_ if bench.program_of(tool) == 'codecite']
+            if len(ours) == 2:
+                firsts.setdefault(qid, Counter())[ours[0]] += 1
+    return places, follows, firsts
+
+
+def assert_balanced(questions, order, rounds, state):
+    places, follows, firsts = balance(questions, order, rounds, state)
+    assert places
+    for qid, counts in places.items():
+        programs = {program for program, _at in counts}
+        each = rounds // len(programs)
+        assert each * len(programs) == rounds
+        assert counts == {(program, at): each for program in programs
+                          for at in range(len(programs))}, qid
+        assert follows[qid] == {(a, b): each for a in programs for b in programs if a != b}, qid
+    for qid, counts in firsts.items():
+        assert counts == {'codecite-search': rounds // 2, 'codecite-def': rounds // 2}, qid
+    return firsts
+
+
+@pytest.mark.parametrize('plan', [bench.QUICK, bench.FULL])
+def test_every_step_of_both_plans_is_balanced_on_every_question(plan):
+    data = bench.load_questions()
+    for seed in (1, 2):
+        order = bench.tool_order(seed)
+        for repo, state, rounds in plan.steps:
+            assert rounds % bench.ROUNDS == 0
+            questions = bench.repo_questions(data, repo)
+            firsts = assert_balanced(questions, order, rounds, state)
+            # Each repository has questions both codecite commands take.
+            assert firsts
+
+
+def test_fewer_rounds_than_the_design_needs_are_not_balanced():
+    # What the plans' round counts are for: 5 rounds leave a question's programs uneven.
+    with pytest.raises(AssertionError):
+        assert_balanced(QUESTIONS, bench.tool_order(1), 5, 'warm')
+    assert_balanced(QUESTIONS, bench.tool_order(1), bench.ROUNDS, 'warm')
+    assert_balanced(QUESTIONS, bench.tool_order(1), bench.ROUNDS, 'server')
 
 
 def test_the_order_moves_on_with_every_round_and_every_question():
     order = bench.tool_order(1)
     symbols = [q('exact-symbol', 'a', f'q{i}') for i in range(2)]
 
-    def sequence(rnd, at):
+    def programs(rnd, at):
         calls = bench.round_calls(symbols, order, rnd, 'warm')
-        return [tool for question, tool in calls if question['id'] == f'q{at}']
+        return list(dict.fromkeys(bench.program_of(tool) for question, tool in calls
+                                  if question['id'] == f'q{at}'))
 
-    design = bench.sequences(order)
-    assert sequence(1, 0) == design[1] and sequence(1, 1) == design[2]
-    assert sequence(2, 0) == design[2] and sequence(11, 0) == sequence(1, 0)
+    design = bench.sequences(list(dict.fromkeys(map(bench.program_of, order))))
+    assert len(design) == 4
+    assert programs(1, 0) == design[1] and programs(1, 1) == design[2]
+    assert programs(2, 0) == design[2] and programs(5, 0) == programs(1, 0)
 
 
-def test_a_question_fewer_tools_take_gets_a_design_over_those_tools():
+def test_codecites_commands_take_turns_to_go_first():
     order = bench.tool_order(1)
-    terms = [q('rare-term', 'a', 'q0')]  # `codecite def` takes no rare term
-    seen = [tuple(tool for _q, tool in bench.round_calls(terms, order, rnd, 'warm'))
-            for rnd in range(4)]
-    four = [tool for tool in order if tool != 'codecite-def']
-    assert sorted(seen) == sorted(map(tuple, bench.sequences(four)))
+    symbol = [q('exact-symbol', 'a', 'q0')]
+
+    def ours(rnd):
+        return [tool for _q, tool in bench.round_calls(symbol, order, rnd, 'warm')
+                if tool.startswith('codecite')]
+
+    # The turn changes each time the four sequences have gone round.
+    assert ours(0) == ours(1) == ours(2) == ours(3) == ours(8)
+    assert ours(4) == ours(5) == ours(6) == ours(7) == ours(0)[::-1]
 
 
 def test_a_server_round_calls_only_the_tools_with_a_server():
@@ -844,12 +896,12 @@ def test_a_server_reply_that_is_an_error_is_a_failed_call(monkeypatch, tmp_path)
 def test_a_server_call_that_raises_is_a_failed_call_and_the_server_is_restarted(monkeypatch,
                                                                                 tmp_path):
     started, closed = fake_servers(monkeypatch, {'codecite': {
-        'search': mcp.McpError('no reply within 60 s')}})
+        'definition': mcp.McpError('no reply within 60 s')}})
     rows, _memory = step(tmp_path, 'server', 1, questions=QUESTIONS[:1])
     failed = [r for r in rows if r['error']]
-    # Both rounds' searches fail; the run goes on and `def` and zoekt still answer.
+    # Both rounds' definitions fail; the run goes on and `search` and zoekt still answer.
     assert [(r['tool'], r['round'], r['ms']) for r in failed] == [
-        ('codecite-search', 0, None), ('codecite-search', 1, None)]
+        ('codecite-def', 0, None), ('codecite-def', 1, None)]
     assert failed[0]['error'].startswith('the codecite server failed and was restarted: ')
     assert len(rows) == 6 and set(failed[0]) == set(rows[1])
     # A late reply would land in the next call's time, so each failure restarts the server.
@@ -857,9 +909,48 @@ def test_a_server_call_that_raises_is_a_failed_call_and_the_server_is_restarted(
     assert len(closed) == 4
 
 
+def test_a_restarted_server_gets_an_untimed_search_before_its_next_timed_call(monkeypatch,
+                                                                              tmp_path):
+    sessions = []
+    fake_servers(monkeypatch, {'codecite': {'definition': mcp.McpError('no reply')}})
+    start = bench.start_server
+
+    def keep(*args):
+        sessions.append(start(*args))
+        return sessions[-1]
+
+    monkeypatch.setattr(bench, 'start_server', keep)
+    rows, _memory = step(tmp_path, 'server', 1, questions=QUESTIONS[:1])
+    first, _zoekt, second, third = sessions
+    # Each replacement answers one search nobody records before anything else is asked.
+    assert [name for name, _timeout in second.calls][0] == 'search'
+    assert [name for name, _timeout in third.calls][0] == 'search'
+    asked = sum(len([n for n, _t in s.calls]) for s in (first, second, third))
+    recorded = len([r for r in rows if r['tool'].startswith('codecite')])
+    assert asked == recorded + 2
+
+
+def test_a_restarted_servers_peak_memory_is_the_largest_of_its_processes(monkeypatch,
+                                                                         tmp_path):
+    pids = iter(range(100, 200))
+    fake_servers(monkeypatch, {'codecite': {'definition': mcp.McpError('no reply')}})
+    start = bench.start_server
+
+    def numbered(*args):
+        session = start(*args)
+        session.proc = type('Proc', (), {'pid': next(pids)})()
+        return session
+
+    monkeypatch.setattr(bench, 'start_server', numbered)
+    # codecite is 100, then 102 and 103 after its two restarts; zoekt is 101.
+    monkeypatch.setattr(bench, 'peak_rss_kb', {100: 900, 101: 50, 102: 300, 103: None}.get)
+    _rows, memory = step(tmp_path, 'server', 1, questions=QUESTIONS[:1])
+    assert memory == {'codecite': 900, 'zoekt': 50}
+
+
 def test_a_server_that_will_not_restart_stops_the_run(monkeypatch, tmp_path):
     started, _closed = fake_servers(monkeypatch, {'codecite': {
-        'search': mcp.McpError('no reply within 60 s')}})
+        'definition': mcp.McpError('no reply within 60 s')}})
     start = bench.start_server
 
     def once(server, *args):
@@ -869,6 +960,12 @@ def test_a_server_that_will_not_restart_stops_the_run(monkeypatch, tmp_path):
 
     monkeypatch.setattr(bench, 'start_server', once)
     with pytest.raises(bench.BenchError, match="starting codecite's server: codecite would"):
+        step(tmp_path, 'server', 1, questions=QUESTIONS[:1])
+
+
+def test_a_restarted_server_that_cannot_answer_a_search_stops_the_run(monkeypatch, tmp_path):
+    fake_servers(monkeypatch, {'codecite': {'search': mcp.McpError('no reply within 60 s')}})
+    with pytest.raises(bench.BenchError, match="warming codecite's restarted server"):
         step(tmp_path, 'server', 1, questions=QUESTIONS[:1])
 
 

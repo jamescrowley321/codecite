@@ -53,10 +53,13 @@ def provenance(meta):
             f"{meta['limit_seconds']:,} s limit, and a run that passes the limit fails. It does "
             f"not wait for a quiet machine: the 1-minute load was {meta['load_start'][0]:.2f} "
             f"at the start and {meta['load_end'][0]:.2f} at the end. A round puts each "
-            'question through every tool back to back. The order changes with every '
-            'question and round, through a set of sequences in which each tool takes each '
-            'position and directly follows each other tool equally often (a Williams design '
-            f"over {order}; seed {meta['seed']}). Warm is a new process "
+            'question through every tool back to back. The order of the programs (codecite, '
+            '`rg`, `git` and zoekt) changes with every question and round, through a Williams '
+            'design, and codecite\'s two commands run back to back, taking turns to go first. '
+            f'Every step has a multiple of {results.ROUNDS} timed rounds, over which, on every '
+            'question, each program runs in each position equally often and directly follows '
+            'each other program equally often (the tools were drawn as '
+            f"{order}; seed {meta['seed']}). Warm is a new process "
             'with the page cache loaded; cold evicts the tree, the index and the tool from the '
             'page cache before every call. Process start counts in both. To reproduce it, '
             f'{COMMAND}; every table per repository and state is in '

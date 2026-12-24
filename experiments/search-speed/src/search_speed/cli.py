@@ -212,6 +212,11 @@ def compare_command(run_dir, base, head, out, repos, states, rounds, cold_rounds
         fail(error)
     click.echo(path.read_text())
     click.echo(f'wrote {path.parent}')
+    few = results.read_json(path.parent / 'metadata.json', {}).get('too_few_pairs')
+    if few:
+        raise click.ClickException(
+            f"no verdict on {len(few)} line(s), too few pairs: {', '.join(few)}; run more "
+            'rounds or more repositories')
 
 
 def detach_process(log_path):

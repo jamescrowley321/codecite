@@ -17,13 +17,15 @@ fixed plan over five tools, with paired statistics and a separate score pass.
   naming the step, and nothing is written.
 - **Rounds from measured cost.** A warm round costs about 0.6 s (codecite),
   2.4 s (Keycloak), 2.9 s (Kubernetes) and 10 s (Linux); a cold round about
-  2 s, 9 s and 75 s on codecite, Keycloak and Linux. 10 warm, 10 server and 5
-  cold rounds put the 30-minute plan near half its limit.
+  2 s, 9 s and 75 s on codecite, Keycloak and Linux. 16 warm, 8 server and 8
+  cold rounds keep the 30-minute plan well inside its limit.
 - **Order.** Each question runs through every tool back to back. The order is
-  a Williams design over the tools, labelled from a recorded seed, moved on
-  by one sequence per question and per round: each tool takes each position
-  and follows each other tool equally often. A plain rotation balances
-  position only.
+  a Williams design over the four programs, labelled from a recorded seed,
+  moved on by one sequence per question and per round; codecite's two
+  commands share a place and take turns to go first. Every step has a
+  multiple of 8 rounds, over which each program takes each position and
+  follows each other program equally often on every question. A plain
+  rotation balances position only.
 - **`run` never indexes.** `check_ready` probes each repository's tree and
   indexes and stops with the `prepare` command.
 - **Server state.** Renamed from hot. `codecite mcp` and `zoekt-webserver`

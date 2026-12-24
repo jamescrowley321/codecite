@@ -93,8 +93,10 @@ def test_section_names_machine_date_versions_plan_and_seed(tmp_path):
     assert 'codecite 0.0.1, ripgrep 15.1.0, git version 2.34.1, zoekt v1' in text
     assert 'it took 812 s of its 1,800 s limit' in text
     assert 'the 1-minute load was 0.25 at the start and 2.50 at the end' in text
-    assert ('a Williams design over `rg -l`, `zoekt`, `codecite def`, `git grep -l`, '
-            '`codecite search`') in text
+    assert ('Every step has a multiple of 8 timed rounds, over which, on every question, each '
+            'program runs in each position equally often and directly follows each other '
+            'program equally often (the tools were drawn as `rg -l`, `zoekt`, `codecite def`, '
+            '`git grep -l`, `codecite search`; seed 42)') in text
     assert 'seed 42' in text
     assert ('`cd experiments/search-speed && uv run search-speed run --full`, then '
             '`uv run search-speed score && uv run search-speed docs`;') in text

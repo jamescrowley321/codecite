@@ -130,6 +130,28 @@ def test_compare_passes_its_options_and_prints_the_report(monkeypatch, tmp_path)
     assert seen['base'] == tmp_path / 'a' and seen['head'] == tmp_path / 'b'
 
 
+def test_compare_fails_when_a_line_has_too_few_pairs_for_a_verdict(monkeypatch, tmp_path):
+    report = tmp_path / 'out' / 'report.md'
+
+    def compare(run, base, head, out, **kwargs):
+        report.parent.mkdir(parents=True)
+        report.write_text('# the report\n')
+        (report.parent / 'metadata.json').write_text(
+            '{"too_few_pairs": ["small warm codecite-def (10)"]}')
+        return report
+
+    monkeypatch.setattr(cli.compare, 'compare', compare)
+    for name in ('a', 'b'):
+        (tmp_path / name).write_text('')
+    result = CliRunner().invoke(cli.main, [
+        'compare', '--run-dir', str(tmp_path / 'r'), '--base', str(tmp_path / 'a'),
+        '--head', str(tmp_path / 'b'), '--out', str(tmp_path / 'out')])
+    # The report is still printed; the exit says it is not a whole answer.
+    assert result.exit_code == 1 and '# the report' in result.output
+    assert ('no verdict on 1 line(s), too few pairs: small warm codecite-def (10); run more '
+            'rounds or more repositories') in result.output
+
+
 def test_compare_needs_both_binaries(tmp_path):
     result = CliRunner().invoke(cli.main, ['compare', '--run-dir', str(tmp_path),
                                            '--base', str(tmp_path / 'nope'),

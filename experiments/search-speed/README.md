@@ -35,8 +35,8 @@ set number of timed rounds. Both plans are in `src/search_speed/bench.py`
 
 | Plan | Repositories | States | Timed rounds |
 | --- | --- | --- | --- |
-| `run` | codecite, Keycloak, Kubernetes | warm | 10 |
-| `run --full` | codecite, Keycloak, Kubernetes, Linux | warm, server, cold | 10 warm, 10 server, 5 cold |
+| `run` | codecite, Keycloak, Kubernetes | warm | 16 |
+| `run --full` | codecite, Keycloak, Kubernetes, Linux | warm, server, cold | 16 warm, 8 server, 8 cold |
 
 - **No knobs.** `run` takes no rounds, tools, repositories or time limit.
   There are no shares and no scheduler: every step runs all its rounds.
@@ -46,7 +46,7 @@ set number of timed rounds. Both plans are in `src/search_speed/bench.py`
   time the run has left when that is less than 60 s.
 - **A plan that stops fitting gets fewer rounds.** The rounds are chosen from
   what a round costs on the reference machine: the 5-minute plan takes about
-  1 minute there and the 30-minute plan about 12. The limit is not raised.
+  2 minutes there and the 30-minute plan about 20. The limit is not raised.
 - **`run` never indexes.** Before it times anything it checks each
   repository: the work tree is at its pinned commit, and codecite's and
   zoekt's indexes are there and answer one search. If not, it stops and
@@ -63,29 +63,39 @@ set number of timed rounds. Both plans are in `src/search_speed/bench.py`
 
 - A round takes each question in turn and runs it through every tool that
   takes it, back to back.
-- The tools' order comes from a Williams design: a set of sequences in which
-  each tool takes each position equally often and directly follows each
-  other tool equally often. Five tools need ten sequences.
-- The next sequence is used for every question and every round. Over ten
-  rounds a question sees each sequence once, so what one call leaves behind
-  lands on every tool alike. Over five cold rounds a question sees half of
-  them, and the questions between them see them all.
-- A question fewer tools take gets the design over those tools: four
-  sequences for the four tools that take a rare term, six for the three
-  server tools.
-- A seed draws which tool is which in the design. The seed and that order
-  are in `metadata.json`. `--seed` repeats a run's order; without it a new
-  seed is drawn.
+- The order is balanced over the four programs: codecite, `rg`, `git` and
+  zoekt. It comes from a Williams design, a set of four sequences in which
+  each program takes each position once and directly follows each other
+  program once. The next sequence is used for every question and every
+  round.
+- codecite's two commands run back to back in codecite's place. `search` and
+  `def` take turns to go first, and the turn changes each time the four
+  sequences have gone round.
+- Every step has a multiple of 8 timed rounds. Over them, on every question,
+  each program runs in each position equally often, each program directly
+  follows each other program equally often, and each codecite command goes
+  first equally often. A test checks this for every step of both plans.
+- The balance is over programs and not the five commands because `codecite
+  def` takes only some questions. Four tools need 4 sequences and five need
+  10, and no round count this short is a multiple of both.
+- So `codecite def` and `codecite search` are always neighbours on a
+  question both take. Each follows the other in half the rounds.
+- The server state has two programs, so two sequences, and the same turns.
+- A seed draws which program is which in the design. The seed and the drawn
+  order are in `metadata.json`. `--seed` repeats a run's order; without it a
+  new seed is drawn.
 - `codecite def` takes symbols and misses only, so it has fewer questions
   than the other four tools.
 - A call that fails (a bad exit, a timeout, a tool that won't start) is
   recorded with its `error` and has no time. It is counted as failed in every
   table and listed by name. It is never a slow answer or a wrong one. A
   failure in an untimed round is counted beside the timed ones, marked
-  untimed.
+  untimed, in the same tables.
 - A server call that gets no reply is a failed call too. Its server is
-  restarted, since a late reply would land in the next call's time. Only a
-  server that won't start stops the run.
+  restarted, since a late reply would land in the next call's time. The new
+  server answers one untimed search before it is timed again, and the
+  server's peak memory is the largest of its processes. Only a server that
+  won't start, or can't answer that search, stops the run.
 
 ### States
 
@@ -129,8 +139,9 @@ The statistics are in `src/search_speed/paired.py`.
 
 `run` replaces `results/quick/` whole, and `run --full` replaces
 `results/full/`. Nothing is merged between runs. The directory is written
-beside the old one and renamed into place, so a crash leaves one or the
-other.
+beside the old one and renamed into place. A crash between the two renames
+leaves the old one under a hidden name, and the next write puts it back
+first.
 
 - `calls.jsonl`: one line per call, with its wall ms, CPU ms, peak RSS, output
   bytes, exit code and `error`.
@@ -242,7 +253,9 @@ uv run search-speed compare --base ../../../base/target/release/codecite \
   **faster** or **slower** when p < 0.01 and the change is at least 2%. A
   line with under 30 pairs gets no verdict (`too few pairs`): pairs made in
   the same round share the machine's state, and a handful can all lean one
-  way by chance. Every
+  way by chance. The report names those lines and `compare` exits 1: a
+  slowdown there would not show, so run more rounds or more repositories.
+  Every
   question whose share of right answers differs between the arms is listed.
   `report.md`, `calls.jsonl` and `metadata.json` go to
   `RUN_DIR/compare/results/<time>/` (`--out` picks another).

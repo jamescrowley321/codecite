@@ -44,6 +44,23 @@ def test_a_run_that_cannot_be_written_whole_leaves_the_old_one(tmp_path, monkeyp
     assert [p.name for p in tmp_path.iterdir()] == ['full']
 
 
+def test_a_crash_between_the_two_renames_is_put_right_by_the_next_write(tmp_path, monkeypatch):
+    results.write_run(tmp_path / 'full', calls(), meta())
+    before = {p.name: p.read_bytes() for p in (tmp_path / 'full').iterdir()}
+    # The old directory moved aside and the new one not yet in place.
+    (tmp_path / 'full').rename(tmp_path / '.full.old')
+    assert results.read_run(tmp_path / 'full') == ([], None)
+    # The next write puts the old run back before anything else, so even one that fails
+    # leaves it there.
+    monkeypatch.setattr(Path, 'write_text', lambda path, text: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        results.write_dir(tmp_path / 'full', {'calls.jsonl': ''})
+    monkeypatch.undo()
+    assert {p.name: p.read_bytes() for p in (tmp_path / 'full').iterdir()} == before
+    results.write_run(tmp_path / 'full', calls()[:3], meta())
+    assert [p.name for p in tmp_path.iterdir()] == ['full']
+
+
 def test_one_file_is_replaced_whole(tmp_path):
     results.write_json(tmp_path / 'a' / 'index.json', {'x': 1})
     results.write_json(tmp_path / 'a' / 'index.json', {'x': 2})
@@ -59,6 +76,12 @@ def test_a_failure_in_the_untimed_round_is_listed_and_counted_apart():
     assert f"- {results.LABELS[first['tool']]}, {first['id']}, round 0 (untimed): exit 2: boom" \
         in warm
     assert results.untimed_failed(results.step_rows(rows, 'linux', 'warm')) == 1
+    # The step's own tables count it too: that tool's line, and each pair it is in.
+    label = results.LABELS[first['tool']]
+    line = next(text for text in warm.splitlines() if text.startswith(f'| {label} | 7 | 14 |'))
+    assert '| 0 (+1 untimed) |' in line
+    assert warm.count('| 0 (+1 untimed) |') == (4 if first['tool'].startswith('codecite')
+                                                else 3)
     assert results.fmt_failed(0, 1) == '0 (+1 untimed)' and results.fmt_failed(2, 0) == '2'
 
 
@@ -77,9 +100,10 @@ def test_the_summary_header_says_what_the_run_was():
     text = results.summarize(calls(), meta())
     assert text.startswith('# search-speed: the 30-minute plan (`full`)')
     assert '2026-12-21T06:00:00+00:00, in 812.4 s of its 1800 s limit' in text
-    assert ('**Tool order:** a Williams design over rg -l, zoekt, codecite def, git grep -l, '
-            'codecite search, the next sequence for every question and every round; seed 42.'
-            ) in text
+    assert ('**Tool order:** a Williams design over the programs, drawn as rg -l, zoekt, '
+            'codecite def, git grep -l, codecite search, the next sequence for every question '
+            'and every round; codecite\'s two commands run back to back and take turns to go '
+            'first; seed 42.') in text
     assert '0.25, 0.20, 0.10 at the start, 2.50, 1.00, 0.50 at the end' in text
     assert 'does not wait for a quiet machine' in text
 
