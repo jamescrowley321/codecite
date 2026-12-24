@@ -1,0 +1,672 @@
+{
+ "description": "One query per tool and question for questions.json, written once by a model from the question texts alone; see QUERIES.md. Frozen: src/search_speed/work.py holds this file's sha256. `rg-l` and `git-grep-l` are the arguments after `rg -l` and `git grep -l`; `codecite-def` is null where the writer gave no symbol.",
+ "version": 1,
+ "queries": {
+  "kc-feat-device-pkce": {
+   "codecite-search": "DeviceGrantType device code token endpoint PKCE code_verifier checkParamsForPkceEnforcedClient",
+   "codecite-def": null,
+   "rg-l": [
+    "-e",
+    "class DeviceGrantType|class PkceUtils|checkParamsForPkceEnforcedClient",
+    "-t",
+    "java",
+    "-g",
+    "!**/src/test/**",
+    "-g",
+    "!testsuite/**",
+    "-g",
+    "!tests/**"
+   ],
+   "git-grep-l": [
+    "-E",
+    "-e",
+    "class DeviceGrantType|class PkceUtils|checkParamsForPkceEnforcedClient",
+    "--",
+    "*.java",
+    ":!*/src/test/*",
+    ":!testsuite/*",
+    ":!tests/*"
+   ],
+   "zoekt": "(\"class DeviceGrantType\" or \"class PkceUtils\" or checkParamsForPkceEnforcedClient) lang:java -file:test"
+  },
+  "kc-feat-delegation-chain": {
+   "codecite-search": "StandardTokenExchangeProvider subject token actor act claim delegation may_act",
+   "codecite-def": null,
+   "rg-l": [
+    "-e",
+    "class StandardTokenExchangeProvider|class AbstractTokenExchangeProvider|class TokenExchangeContext",
+    "-t",
+    "java",
+    "-g",
+    "!**/src/test/**",
+    "-g",
+    "!testsuite/**",
+    "-g",
+    "!tests/**"
+   ],
+   "git-grep-l": [
+    "-E",
+    "-e",
+    "class StandardTokenExchangeProvider|class AbstractTokenExchangeProvider|class TokenExchangeContext",
+    "--",
+    "*.java",
+    ":!*/src/test/*",
+    ":!testsuite/*",
+    ":!tests/*"
+   ],
+   "zoekt": "(\"class StandardTokenExchangeProvider\" or \"class AbstractTokenExchangeProvider\" or \"class TokenExchangeContext\") lang:java -file:test"
+  },
+  "kc-feat-mldsa-keystore": {
+   "codecite-search": "JavaKeystoreKeyProvider keystore load key algorithm EC RSA ML-DSA",
+   "codecite-def": null,
+   "rg-l": [
+    "-e",
+    "class JavaKeystoreKeyProvider|class JavaKeystoreKeyProviderFactory|class MLDSA|class AbstractMLDSAKeyProvider",
+    "-t",
+    "java",
+    "-g",
+    "!**/src/test/**",
+    "-g",
+    "!testsuite/**",
+    "-g",
+    "!tests/**"
+   ],
+   "git-grep-l": [
+    "-E",
+    "-e",
+    "class JavaKeystoreKeyProvider|class JavaKeystoreKeyProviderFactory|class MLDSA|class AbstractMLDSAKeyProvider",
+    "--",
+    "*.java",
+    ":!*/src/test/*",
+    ":!testsuite/*",
+    ":!tests/*"
+   ],
+   "zoekt": "(\"class JavaKeystoreKeyProvider\" or \"class JavaKeystoreKeyProviderFactory\" or \"class AbstractMLDSAKeyProvider\") lang:java -file:test"
+  },
+  "kc-feat-hybrid-key-exchange": {
+   "codecite-search": "HttpPropertyMappers https-protocols https-cipher-suites TLSv1.3 Profile Feature experimental",
+   "codecite-def": null,
+   "rg-l": [
+    "-e",
+    "class HttpPropertyMappers|class HttpOptions|enum Feature \\{|https-cipher-suites",
+    "-t",
+    "java",
+    "-g",
+    "!**/src/test/**",
+    "-g",
+    "!testsuite/**",
+    "-g",
+    "!tests/**"
+   ],
+   "git-grep-l": [
+    "-E",
+    "-e",
+    "class HttpPropertyMappers|class HttpOptions|enum Feature \\{|https-cipher-suites",
+    "--",
+    "*.java",
+    ":!*/src/test/*",
+    ":!testsuite/*",
+    ":!tests/*"
+   ],
+   "zoekt": "(\"class HttpPropertyMappers\" or \"class HttpOptions\" or \"enum Feature {\" or \"https-cipher-suites\") lang:java -file:test"
+  },
+  "kc-feat-partial-import-orgs": {
+   "codecite-search": "PartialImportManager PartialImportRepresentation ifResourceExists organizations PartialImportDialog",
+   "codecite-def": null,
+   "rg-l": [
+    "-e",
+    "class PartialImportManager|class PartialImportRepresentation|class PartialImportResults|enum ResourceType|PartialImportDialog = ",
+    "-g",
+    "!**/src/test/**",
+    "-g",
+    "!testsuite/**",
+    "-g",
+    "!tests/**",
+    "-g",
+    "*.java",
+    "-g",
+    "*.tsx",
+    "-g",
+    "*.ts"
+   ],
+   "git-grep-l": [
+    "-E",
+    "-e",
+    "class PartialImportManager|class PartialImportRepresentation|class PartialImportResults|enum ResourceType|PartialImportDialog = ",
+    "--",
+    "*.java",
+    "*.tsx",
+    "*.ts",
+    ":!*/src/test/*",
+    ":!testsuite/*",
+    ":!tests/*"
+   ],
+   "zoekt": "(\"class PartialImportManager\" or \"class PartialImportRepresentation\" or \"class PartialImportResults\" or \"PartialImportDialog = \" or \"enum ResourceType\") -file:test"
+  },
+  "kc-feat-idp-links-endpoint": {
+   "codecite-search": "UserResource getFederatedIdentity federated-identity FederatedIdentityRepresentation UserIdentityProviderLinks",
+   "codecite-def": null,
+   "rg-l": [
+    "-e",
+    "Path\\(\"federated-identity\"\\)|UserIdentityProviderLinks = |/federated-identity\"",
+    "-g",
+    "!**/src/test/**",
+    "-g",
+    "!testsuite/**",
+    "-g",
+    "!tests/**",
+    "-g",
+    "*.java",
+    "-g",
+    "*.tsx",
+    "-g",
+    "*.ts"
+   ],
+   "git-grep-l": [
+    "-E",
+    "-e",
+    "Path\\(\"federated-identity\"\\)|UserIdentityProviderLinks = |/federated-identity\"",
+    "--",
+    "*.java",
+    "*.tsx",
+    "*.ts",
+    ":!*/src/test/*",
+    ":!testsuite/*",
+    ":!tests/*"
+   ],
+   "zoekt": "(\"Path(\\\"federated-identity\\\")\" or \"UserIdentityProviderLinks = \" or \"/federated-identity\\\"\") -file:test"
+  },
+  "kc-feat-ldap-local-attributes": {
+   "codecite-search": "ReadonlyLDAPUserModelDelegate setAttribute ReadOnlyException LDAPStorageProvider proxy editMode READ_ONLY",
+   "codecite-def": null,
+   "rg-l": [
+    "-e",
+    "class ReadonlyLDAPUserModelDelegate|class LDAPStorageProvider |class LDAPStorageMapperManager|class ReadOnlyUserModelDelegate",
+    "-t",
+    "java",
+    "-g",
+    "!**/src/test/**",
+    "-g",
+    "!testsuite/**",
+    "-g",
+    "!tests/**"
+   ],
+   "git-grep-l": [
+    "-E",
+    "-e",
+    "class ReadonlyLDAPUserModelDelegate|class LDAPStorageProvider |class LDAPStorageMapperManager|class ReadOnlyUserModelDelegate",
+    "--",
+    "*.java",
+    ":!*/src/test/*",
+    ":!testsuite/*",
+    ":!tests/*"
+   ],
+   "zoekt": "(\"class ReadonlyLDAPUserModelDelegate\" or \"class LDAPStorageProvider \" or \"class LDAPStorageMapperManager\" or \"class ReadOnlyUserModelDelegate\") lang:java -file:test"
+  },
+  "kc-feat-login-theme-parts": {
+   "codecite-search": "login template.ftl registrationLayout header locale alert displayMessage socialProviders",
+   "codecite-def": null,
+   "rg-l": [
+    "-e",
+    "macro registrationLayout",
+    "-g",
+    "!**/src/test/**",
+    "-g",
+    "!testsuite/**",
+    "-g",
+    "!tests/**"
+   ],
+   "git-grep-l": [
+    "-e",
+    "macro registrationLayout",
+    "--",
+    "themes/*",
+    "services/*",
+    "docs/*"
+   ],
+   "zoekt": "\"macro registrationLayout\" -file:test"
+  },
+  "kc-feat-dcql-binding": {
+   "codecite-search": "OID4VP identity provider verify presentation DCQL query credential vct claims",
+   "codecite-def": null,
+   "rg-l": [
+    "-i",
+    "-e",
+    "dcql",
+    "-t",
+    "java",
+    "-g",
+    "!**/src/test/**",
+    "-g",
+    "!testsuite/**",
+    "-g",
+    "!tests/**"
+   ],
+   "git-grep-l": [
+    "-i",
+    "-e",
+    "dcql",
+    "--",
+    "*.java",
+    ":!*/src/test/*",
+    ":!testsuite/*",
+    ":!tests/*"
+   ],
+   "zoekt": "dcql case:no lang:java -file:test"
+  },
+  "kc-feat-cache-transport-keys": {
+   "codecite-search": "JGroups cache transport mTLS certificate generate RSA key size JpaJGroupsCertificateProvider cache-embedded-mtls",
+   "codecite-def": null,
+   "rg-l": [
+    "-e",
+    "class .*JGroupsCertificate|cache-embedded-mtls-rotation|class CachingOptions|class CachingPropertyMappers",
+    "-t",
+    "java",
+    "-g",
+    "!**/src/test/**",
+    "-g",
+    "!testsuite/**",
+    "-g",
+    "!tests/**"
+   ],
+   "git-grep-l": [
+    "-E",
+    "-e",
+    "class .*JGroupsCertificate|cache-embedded-mtls-rotation|class CachingOptions|class CachingPropertyMappers",
+    "--",
+    "*.java",
+    ":!*/src/test/*",
+    ":!testsuite/*",
+    ":!tests/*"
+   ],
+   "zoekt": "(JGroupsCertificate or \"class CachingOptions\" or \"class CachingPropertyMappers\") lang:java -file:test"
+  },
+  "kc-conf-jws-crit": {
+   "codecite-search": "SD-JWT signature verification JWS header verifySignature JwsToken SdJws",
+   "codecite-def": null,
+   "rg-l": [
+    "-e",
+    "void verifySignature\\(|class JwsToken|class SdJws ",
+    "-t",
+    "java",
+    "-g",
+    "**/sdjwt/**",
+    "-g",
+    "!**/src/test/**"
+   ],
+   "git-grep-l": [
+    "-E",
+    "-e",
+    "void verifySignature\\(|class JwsToken|class SdJws ",
+    "--",
+    "*/sdjwt/*.java",
+    ":!*/src/test/*"
+   ],
+   "zoekt": "verifySignature file:sdjwt lang:java -file:test"
+  },
+  "kc-conf-jwt-grant-audience-order": {
+   "codecite-search": "JWTAuthorizationGrantType assertion audience jti SingleUseObjectProvider replay validateTokenAudience",
+   "codecite-def": null,
+   "rg-l": [
+    "-e",
+    "class JWTAuthorizationGrantType|class JWTAuthorizationGrantValidator|class AbstractBaseJWTValidator",
+    "-t",
+    "java",
+    "-g",
+    "!**/src/test/**",
+    "-g",
+    "!testsuite/**",
+    "-g",
+    "!tests/**"
+   ],
+   "git-grep-l": [
+    "-E",
+    "-e",
+    "class JWTAuthorizationGrantType|class JWTAuthorizationGrantValidator|class AbstractBaseJWTValidator",
+    "--",
+    "*.java",
+    ":!*/src/test/*",
+    ":!testsuite/*",
+    ":!tests/*"
+   ],
+   "zoekt": "(\"class JWTAuthorizationGrantType\" or \"class JWTAuthorizationGrantValidator\" or \"class AbstractBaseJWTValidator\") lang:java -file:test"
+  },
+  "kc-conf-scim-filter-unicode-escape": {
+   "codecite-search": "SCIM filter string value unescape backslash quote filter visitor parser",
+   "codecite-def": null,
+   "rg-l": [
+    "-i",
+    "-e",
+    "unescape|replace\\(\"\\\\\\\\",
+    "-t",
+    "java",
+    "-g",
+    "scim/**",
+    "-g",
+    "!**/src/test/**"
+   ],
+   "git-grep-l": [
+    "-i",
+    "-E",
+    "-e",
+    "unescape|replace\\(\"\\\\\\\\",
+    "--",
+    "scim/*.java",
+    ":!*/src/test/*"
+   ],
+   "zoekt": "(unescape or \"\\\\\\\\\\\"\") file:scim file:[Ff]ilter lang:java case:no -file:test"
+  },
+  "kc-conf-uri-scheme-case": {
+   "codecite-search": "UriValidator allowedSchemes scheme validateUri allowFragment",
+   "codecite-def": null,
+   "rg-l": [
+    "-e",
+    "class UriValidator",
+    "-t",
+    "java"
+   ],
+   "git-grep-l": [
+    "-e",
+    "class UriValidator",
+    "--",
+    "*.java"
+   ],
+   "zoekt": "\"class UriValidator\" lang:java"
+  },
+  "kc-conf-scim-schema-subattributes": {
+   "codecite-search": "SCIM schemas endpoint subAttributes multiValued mutability readWrite referenceTypes attribute definition",
+   "codecite-def": null,
+   "rg-l": [
+    "-e",
+    "[sS]ubAttributes",
+    "-t",
+    "java",
+    "-g",
+    "scim/**",
+    "-g",
+    "!**/src/test/**"
+   ],
+   "git-grep-l": [
+    "-i",
+    "-e",
+    "subAttributes",
+    "--",
+    "scim/*.java",
+    ":!*/src/test/*"
+   ],
+   "zoekt": "subAttributes (readWrite or Mutability) file:scim lang:java case:no -file:test"
+  },
+  "kc-conf-hybrid-response-grant-condition": {
+   "codecite-search": "GrantTypeCondition client policy condition grant type response type authorization_code implicit",
+   "codecite-def": null,
+   "rg-l": [
+    "-e",
+    "class GrantTypeCondition",
+    "-t",
+    "java",
+    "-g",
+    "!**/src/test/**",
+    "-g",
+    "!testsuite/**",
+    "-g",
+    "!tests/**"
+   ],
+   "git-grep-l": [
+    "-e",
+    "class GrantTypeCondition",
+    "--",
+    "*.java",
+    ":!*/src/test/*",
+    ":!testsuite/*",
+    ":!tests/*"
+   ],
+   "zoekt": "\"class GrantTypeCondition\" lang:java -file:test"
+  },
+  "kc-conf-device-grant-expired-session": {
+   "codecite-search": "DeviceGrantType device code userSession client session expired invalid_grant",
+   "codecite-def": null,
+   "rg-l": [
+    "-e",
+    "class DeviceGrantType",
+    "-t",
+    "java"
+   ],
+   "git-grep-l": [
+    "-e",
+    "class DeviceGrantType",
+    "--",
+    "*.java"
+   ],
+   "zoekt": "\"class DeviceGrantType\" lang:java"
+  },
+  "kc-conf-token-exchange-no-provider": {
+   "codecite-search": "TokenExchangeGrantType TokenExchangeProvider supports no token exchange provider available",
+   "codecite-def": null,
+   "rg-l": [
+    "-e",
+    "class TokenExchangeGrantType",
+    "-t",
+    "java"
+   ],
+   "git-grep-l": [
+    "-e",
+    "class TokenExchangeGrantType",
+    "--",
+    "*.java"
+   ],
+   "zoekt": "\"class TokenExchangeGrantType\" lang:java"
+  },
+  "kc-ref-rsatokenverifier": {
+   "codecite-search": "RSATokenVerifier",
+   "codecite-def": "RSATokenVerifier",
+   "rg-l": [
+    "-e",
+    "RSATokenVerifier"
+   ],
+   "git-grep-l": [
+    "-e",
+    "RSATokenVerifier"
+   ],
+   "zoekt": "RSATokenVerifier case:yes"
+  },
+  "kc-ref-jaxbutil": {
+   "codecite-search": "JAXBUtil",
+   "codecite-def": "JAXBUtil",
+   "rg-l": [
+    "-e",
+    "JAXBUtil"
+   ],
+   "git-grep-l": [
+    "-e",
+    "JAXBUtil"
+   ],
+   "zoekt": "JAXBUtil case:yes"
+  },
+  "kc-ref-reset-password-email": {
+   "codecite-search": "resetPasswordEmail reset-password-email UserResource",
+   "codecite-def": "UserResource.resetPasswordEmail",
+   "rg-l": [
+    "-e",
+    "resetPasswordEmail|reset-password-email"
+   ],
+   "git-grep-l": [
+    "-E",
+    "-e",
+    "resetPasswordEmail|reset-password-email"
+   ],
+   "zoekt": "resetPasswordEmail or \"reset-password-email\""
+  },
+  "kc-ref-passkeys-conditional-ui": {
+   "codecite-search": "PasskeysConditionalUIAuthenticator PasskeysConditionalUIAuthenticatorFactory PASSKEYS_CONDITIONAL_UI_AUTHENTICATOR",
+   "codecite-def": "PasskeysConditionalUIAuthenticator",
+   "rg-l": [
+    "-i",
+    "-e",
+    "PasskeysConditionalUI|PASSKEYS_CONDITIONAL_UI|passkeys-conditional-ui"
+   ],
+   "git-grep-l": [
+    "-i",
+    "-E",
+    "-e",
+    "PasskeysConditionalUI|PASSKEYS_CONDITIONAL_UI|passkeys-conditional-ui"
+   ],
+   "zoekt": "PasskeysConditionalUI or PASSKEYS_CONDITIONAL_UI or \"passkeys-conditional-ui\" case:no"
+  },
+  "kc-ref-gss-delegation-credential": {
+   "codecite-search": "gss_delegation_credential GSS_DELEGATION_CREDENTIAL gss delegation credential protocol mapper",
+   "codecite-def": null,
+   "rg-l": [
+    "-i",
+    "-e",
+    "gss_delegation_credential|gss delegation credential"
+   ],
+   "git-grep-l": [
+    "-i",
+    "-E",
+    "-e",
+    "gss_delegation_credential|gss delegation credential"
+   ],
+   "zoekt": "gss_delegation_credential or \"gss delegation credential\" case:no"
+  },
+  "kc-ref-surrogate-auth-verify-caller": {
+   "codecite-search": "surrogateAuthRequired isSurrogateAuthRequired setSurrogateAuthRequired verifyCaller getVerifyCaller",
+   "codecite-def": "ClientModel.isSurrogateAuthRequired",
+   "rg-l": [
+    "-i",
+    "-e",
+    "surrogateAuthRequired|surrogate_auth_required|verifyCaller|verify_caller"
+   ],
+   "git-grep-l": [
+    "-i",
+    "-E",
+    "-e",
+    "surrogateAuthRequired|surrogate_auth_required|verifyCaller|verify_caller"
+   ],
+   "zoekt": "surrogateAuthRequired or surrogate_auth_required or verifyCaller or verify_caller case:no"
+  },
+  "kc-q-timer-task-throws": {
+   "codecite-search": "TimerProvider scheduleTask ScheduledTaskRunner run exception Failed to run scheduled task",
+   "codecite-def": null,
+   "rg-l": [
+    "-e",
+    "class ScheduledTaskRunner|class BasicTimerProvider ",
+    "-t",
+    "java"
+   ],
+   "git-grep-l": [
+    "-E",
+    "-e",
+    "class ScheduledTaskRunner|class BasicTimerProvider ",
+    "--",
+    "*.java"
+   ],
+   "zoekt": "\"class ScheduledTaskRunner\" or \"class BasicTimerProvider \" lang:java"
+  },
+  "kc-q-github-private-email": {
+   "codecite-search": "GitHubIdentityProvider user emails primary email searchEmail",
+   "codecite-def": null,
+   "rg-l": [
+    "-e",
+    "class GitHubIdentityProvider ",
+    "-t",
+    "java"
+   ],
+   "git-grep-l": [
+    "-e",
+    "class GitHubIdentityProvider ",
+    "--",
+    "*.java"
+   ],
+   "zoekt": "\"class GitHubIdentityProvider \" lang:java"
+  },
+  "kc-q-otp-setup-wrong-code": {
+   "codecite-search": "UpdateTotp required action processAction invalid totp INVALID_TOTP validateOTPCredential",
+   "codecite-def": null,
+   "rg-l": [
+    "-e",
+    "class UpdateTotp ",
+    "-t",
+    "java"
+   ],
+   "git-grep-l": [
+    "-e",
+    "class UpdateTotp ",
+    "--",
+    "*.java"
+   ],
+   "zoekt": "\"class UpdateTotp \" lang:java"
+  },
+  "kc-q-server-info-cache-health": {
+   "codecite-search": "ServerInfoAdminResource CacheInfo cluster info clustered caches health ServerInfoRepresentation",
+   "codecite-def": null,
+   "rg-l": [
+    "-e",
+    "class ServerInfoAdminResource|implements ServerInfoAwareProviderFactory.*Cache|class .*Cache.*Info.*Provider",
+    "-t",
+    "java",
+    "-g",
+    "!**/src/test/**",
+    "-g",
+    "!testsuite/**",
+    "-g",
+    "!tests/**"
+   ],
+   "git-grep-l": [
+    "-E",
+    "-e",
+    "class ServerInfoAdminResource|class [A-Za-z]*Cache[A-Za-z]*Info[A-Za-z]*",
+    "--",
+    "*.java",
+    ":!*/src/test/*",
+    ":!testsuite/*",
+    ":!tests/*"
+   ],
+   "zoekt": "(\"class ServerInfoAdminResource\" or (ServerInfo cache health)) lang:java -file:test"
+  },
+  "kc-q-workflow-role-step": {
+   "codecite-search": "workflow step grant role revoke role GrantRoleStepProvider client role realm role name",
+   "codecite-def": null,
+   "rg-l": [
+    "-e",
+    "class \\w*Role\\w*StepProvider ",
+    "-t",
+    "java",
+    "-g",
+    "!**/src/test/**",
+    "-g",
+    "!testsuite/**",
+    "-g",
+    "!tests/**"
+   ],
+   "git-grep-l": [
+    "-E",
+    "-e",
+    "class [A-Za-z]*Role[A-Za-z]*StepProvider ",
+    "--",
+    "*.java",
+    ":!*/src/test/*",
+    ":!testsuite/*",
+    ":!tests/*"
+   ],
+   "zoekt": "\"class \\w*Role\\w*StepProvider \" lang:java -file:test"
+  },
+  "kc-q-org-invite-link": {
+   "codecite-search": "OrganizationInvitationResource invite user registration link InviteOrgActionToken sendOrgInviteEmail",
+   "codecite-def": null,
+   "rg-l": [
+    "-e",
+    "class OrganizationInvitationResource|class InviteOrgActionToken ",
+    "-t",
+    "java"
+   ],
+   "git-grep-l": [
+    "-E",
+    "-e",
+    "class OrganizationInvitationResource|class InviteOrgActionToken ",
+    "--",
+    "*.java"
+   ],
+   "zoekt": "\"class OrganizationInvitationResource\" or \"class InviteOrgActionToken \" lang:java"
+  }
+ }
+}

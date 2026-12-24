@@ -296,6 +296,16 @@ The job summary flags a PR that changes either.
   reciprocal rank of the first answer file. A failed call is a failure, not
   a wrong answer. Rare and broad terms are shown apart from the headline:
   their labels are `git grep`'s own output. Two runs give the same files.
+- **Questions shaped like real work (#500):** `uv run search-speed score
+  --set work` scores 30 questions on Keycloak, each from one commit made
+  after the pin: implement a feature, find a conformance gap, plan a
+  refactor, ask a question about the code. Each tool gets one frozen query
+  per question, written by a model from the question text alone. A feature
+  scores the share of the commit's files in the first 10, a gap and a
+  question the reciprocal rank, a refactor recall over every file. Every
+  tool is scored on its first 10 distinct files, or on all of them for a
+  refactor. The set is
+  too small to rank the tools; it is there to be read question by question.
 - **Per PR:** `uv run search-speed compare` times two codecite binaries
   interleaved and calls each line faster, slower or the same (`AGENTS.md`,
   step 6).

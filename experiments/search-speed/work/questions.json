@@ -1,0 +1,635 @@
+{
+ "description": "30 questions shaped like real work on Keycloak (#498, #500): implement a feature, find a conformance gap, plan a refactor, ask a question about the code. Each comes from one commit made after `commit`, the pin of ../questions.json. `text` describes the task as someone would before that commit existed. `label` is the commit's file list under the rule in src/search_speed/work.py (`label`), written by `search-speed work-label`: `answers` are the files a tool is scored on, `neutral` files neither help nor hurt, and `hand` says whether a person edited it. The queries are in queries.json.",
+ "repo": "keycloak",
+ "commit": "d0284ffeb094f3b1e8b2c5a528d2d1c6314a33b1",
+ "questions": [
+  {
+   "id": "kc-feat-device-pkce",
+   "job": "feature",
+   "text": "Enforce a client's PKCE requirement when a device code is redeemed at the token endpoint, as the authorization code grant already does: a client that must use PKCE gets no tokens from the device flow without a valid code verifier (RFC 7636 section 4.6, RFC 8628 section 3.4).",
+   "source": {
+    "commit": "6619484c652985e2c8e95d34656c853c1b366f34"
+   },
+   "label": {
+    "answers": [
+     "services/src/main/java/org/keycloak/protocol/oidc/grants/device/DeviceGrantType.java"
+    ],
+    "neutral": [
+     "tests/base/src/test/java/org/keycloak/tests/oidc/PkceEnforcedClientTest.java"
+    ],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-feat-delegation-chain",
+   "job": "feature",
+   "text": "Support multi-hop delegation in standard token exchange: accept a subject token that already carries an actor from an earlier exchange, and nest the actors in the token that is issued (RFC 8693 sections 4.1 and 4.4).",
+   "source": {
+    "commit": "4c01cd88453c6388338eb160218ca0e20d0234ae"
+   },
+   "label": {
+    "answers": [
+     "server-spi-private/src/main/java/org/keycloak/events/Details.java",
+     "server-spi/src/main/java/org/keycloak/services/clientpolicy/ClientPolicyEvent.java",
+     "services/src/main/java/org/keycloak/protocol/oidc/tokenexchange/TokenExchangeDelegationProvider.java",
+     "services/src/main/java/org/keycloak/services/clientpolicy/condition/GrantTypeCondition.java",
+     "services/src/main/resources/META-INF/services/org.keycloak.services.clientpolicy.executor.ClientPolicyExecutorProviderFactory"
+    ],
+    "neutral": [
+     "docs/guides/securing-apps/token-exchange.adoc",
+     "tests/base/src/test/java/org/keycloak/tests/admin/authz/fgap/PermissionTestUtils.java",
+     "tests/base/src/test/java/org/keycloak/tests/oauth/tokenexchange/ClientAgentDelegationTest.java",
+     "tests/base/src/test/java/org/keycloak/tests/oauth/tokenexchange/ClientDelegationTest.java",
+     "tests/base/src/test/java/org/keycloak/tests/oauth/tokenexchange/TokenExchangeDelegationTest.java"
+    ],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-feat-mldsa-keystore",
+   "job": "feature",
+   "text": "Let a realm load an ML-DSA signing key from a Java keystore file, as it can already load RSA and EC keys from one.",
+   "source": {
+    "commit": "1d6d25e4dad01b42e13084e6c1d4f1a3abadce44"
+   },
+   "label": {
+    "answers": [
+     "core/src/main/java/org/keycloak/jose/jws/AlgorithmType.java",
+     "crypto/default/src/main/java/org/keycloak/crypto/def/BCCertificateUtilsProvider.java",
+     "services/src/main/java/org/keycloak/keys/GeneratedMlDsaKeyProvider.java",
+     "services/src/main/java/org/keycloak/keys/GeneratedMlDsaKeyProviderFactory.java",
+     "services/src/main/java/org/keycloak/keys/JavaKeystoreKeyProvider.java",
+     "services/src/main/java/org/keycloak/keys/JavaKeystoreKeyProviderFactory.java"
+    ],
+    "neutral": [
+     "tests/base/src/test/java/org/keycloak/tests/keys/GeneratedMlDsaKeyProviderTest.java",
+     "tests/base/src/test/java/org/keycloak/tests/keys/JavaKeystoreKeyProviderTest.java"
+    ],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-feat-hybrid-key-exchange",
+   "job": "feature",
+   "text": "Add an experimental feature that offers post-quantum hybrid key exchange groups on the server's TLS connections, and warn at startup when the configured HTTPS protocols or cipher suites rule out TLS 1.3.",
+   "source": {
+    "commit": "4355dc11d9104de6a3ffa6120a38722e27812415"
+   },
+   "label": {
+    "answers": [
+     "common/src/main/java/org/keycloak/common/Profile.java",
+     "quarkus/deployment/src/main/java/org/keycloak/quarkus/deployment/KeycloakProcessor.java",
+     "quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/KeycloakRecorder.java",
+     "quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/configuration/mappers/HttpPropertyMappers.java"
+    ],
+    "neutral": [
+     "docs/documentation/release_notes/topics/27_0_0.adoc",
+     "docs/documentation/tests/src/test/resources/ignored-links",
+     "docs/guides/server/enabletls.adoc",
+     "docs/guides/server/fips.adoc",
+     "docs/guides/server/pinned-guides",
+     "quarkus/runtime/src/test/java/org/keycloak/quarkus/runtime/cli/PicocliTest.java"
+    ],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-feat-partial-import-orgs",
+   "job": "feature",
+   "text": "Let the admin console's partial import bring in the organizations of a realm export file, with a choice of what to do when an organization already exists.",
+   "source": {
+    "commit": "9701ea0553476728c9515a784d810602043620f5"
+   },
+   "label": {
+    "answers": [
+     "core/src/main/java/org/keycloak/representations/idm/PartialImportRepresentation.java",
+     "js/apps/admin-ui/src/organizations/OrganizationModal.tsx",
+     "js/apps/admin-ui/src/realm-settings/PartialImport.tsx",
+     "js/libs/keycloak-admin-client/src/defs/organizationRepresentation.ts",
+     "js/libs/keycloak-admin-client/src/defs/realmRepresentation.ts",
+     "model/storage-private/src/main/java/org/keycloak/storage/datastore/DefaultExportImportManager.java",
+     "server-spi-private/src/main/java/org/keycloak/models/utils/RepresentationToModel.java",
+     "server-spi-private/src/main/java/org/keycloak/partialimport/ResourceType.java",
+     "services/src/main/java/org/keycloak/partialimport/PartialImportManager.java"
+    ],
+    "neutral": [
+     "docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc",
+     "docs/guides/server/importExport.adoc",
+     "js/apps/admin-ui/test/realm-settings/import.spec.ts",
+     "js/apps/admin-ui/test/realm-settings/import.ts"
+    ],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-feat-idp-links-endpoint",
+   "job": "feature",
+   "text": "Add an admin REST endpoint that lists a user's identity provider links without exposing providers the caller may not see, and make the admin console's user page use it.",
+   "source": {
+    "commit": "cf922fc48e5dab04bce84da818a55a9aeec696f0"
+   },
+   "label": {
+    "answers": [
+     "integration/admin-client-core/src/main/java/org/keycloak/admin/client/resource/UserResource.java",
+     "js/apps/admin-ui/src/user/UserIdentityProviderLinks.tsx",
+     "js/libs/keycloak-admin-client/src/resources/users.ts",
+     "model/jpa/src/main/java/org/keycloak/models/jpa/JpaIdentityProviderStorageProvider.java",
+     "services/src/main/java/org/keycloak/services/resources/admin/UserResource.java"
+    ],
+    "neutral": [
+     "tests/base/src/test/java/org/keycloak/tests/admin/PermissionsTest.java",
+     "tests/base/src/test/java/org/keycloak/tests/admin/user/UserFedarationTest.java",
+     "tests/base/src/test/java/org/keycloak/tests/organization/member/OrganizationMemberIdpLinkTest.java"
+    ],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-feat-ldap-local-attributes",
+   "job": "feature",
+   "text": "For a read-only LDAP user federation provider that imports users, allow editing user attributes that are stored only locally and that no LDAP mapper manages. Attributes mapped from LDAP stay read-only.",
+   "source": {
+    "commit": "398ed50b098b2459aefe3c626805934e47a01e6e"
+   },
+   "label": {
+    "answers": [
+     "federation/ldap/src/main/java/org/keycloak/storage/ldap/LDAPStorageProvider.java",
+     "federation/ldap/src/main/java/org/keycloak/storage/ldap/ReadonlyLDAPUserModelDelegate.java",
+     "federation/ldap/src/main/java/org/keycloak/storage/ldap/mappers/HardcodedAttributeMapper.java",
+     "federation/ldap/src/main/java/org/keycloak/storage/ldap/mappers/LDAPStorageMapper.java",
+     "federation/ldap/src/main/java/org/keycloak/storage/ldap/mappers/UserAttributeLDAPStorageMapper.java"
+    ],
+    "neutral": [
+     "docs/documentation/server_admin/topics/user-federation/ldap.adoc",
+     "docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc"
+    ],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-feat-login-theme-parts",
+   "job": "feature",
+   "text": "Let a custom login theme override the page header, the side panel, the alert box and the language selector one at a time, without replacing the whole login page layout.",
+   "source": {
+    "commit": "3ece1a6b072dd1350193ef0117702724965ef6c1"
+   },
+   "label": {
+    "answers": [
+     "themes/src/main/resources/theme/base/login/template.ftl",
+     "themes/src/main/resources/theme/keycloak.v3/login/resources/css/styles.css",
+     "themes/src/main/resources/theme/keycloak.v3/login/theme.properties"
+    ],
+    "neutral": [
+     "docs/documentation/release_notes/topics/27_0_0.adoc",
+     "docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc",
+     "docs/guides/ui-customization/themes.adoc"
+    ],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-feat-dcql-binding",
+   "job": "feature",
+   "text": "When the OpenID4VP identity provider verifies a presentation, require the presented credential to have one of the requested types and to disclose every claim the DCQL query asked for (OpenID4VP 1.0 sections 6 and 8.6).",
+   "source": {
+    "commit": "d97d348075599975cc9fd237c725f37fc5f0f1fe"
+   },
+   "label": {
+    "answers": [
+     "services/src/main/java/org/keycloak/broker/oid4vp/DcqlQuery.java",
+     "services/src/main/java/org/keycloak/broker/oid4vp/OID4VPIdentityProviderEndpoint.java",
+     "services/src/main/java/org/keycloak/broker/oid4vp/mappers/AbstractOID4VPClaimMapper.java",
+     "services/src/main/java/org/keycloak/broker/oid4vp/mappers/ClaimPath.java"
+    ],
+    "neutral": [
+     "services/src/test/java/org/keycloak/broker/oid4vp/mappers/ClaimPathTest.java",
+     "tests/base/src/test/java/org/keycloak/tests/oid4vc/OID4VCBasicWallet.java",
+     "tests/base/src/test/java/org/keycloak/tests/oid4vc/presentation/OID4VPTrustMaterialDelegationTest.java",
+     "tests/base/src/test/java/org/keycloak/tests/oid4vc/presentation/OID4VPX509HashDirectPostTest.java"
+    ],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-feat-cache-transport-keys",
+   "job": "feature",
+   "text": "Generate the certificate that secures cache transport between cluster nodes with a 3072-bit RSA key by default, and add options to choose another key size or to use ECDSA.",
+   "source": {
+    "commit": "045759d0f770696614c71424d8be39660b9e509d"
+   },
+   "label": {
+    "answers": [
+     "common/src/main/java/org/keycloak/common/crypto/CertificateUtilsProvider.java",
+     "common/src/main/java/org/keycloak/common/util/CertificateUtils.java",
+     "crypto/default/src/main/java/org/keycloak/crypto/def/BCCertificateUtilsProvider.java",
+     "crypto/elytron/src/main/java/org/keycloak/crypto/elytron/ElytronCertificateUtilsProvider.java",
+     "crypto/fips1402/src/main/java/org/keycloak/crypto/fips/BCFIPSCertificateUtilsProvider.java",
+     "model/infinispan/pom.xml",
+     "model/infinispan/src/main/java/org/keycloak/jgroups/certificates/CertificateReloadManager.java",
+     "model/infinispan/src/main/java/org/keycloak/jgroups/certificates/DatabaseJGroupsCertificateProvider.java",
+     "model/infinispan/src/main/java/org/keycloak/jgroups/certificates/DefaultJGroupsCertificateProviderFactory.java",
+     "model/infinispan/src/main/java/org/keycloak/jgroups/certificates/JGroupsCertificate.java",
+     "model/infinispan/src/main/java/org/keycloak/jgroups/certificates/ReloadingX509ExtendedTrustManager.java",
+     "model/infinispan/src/main/java/org/keycloak/jgroups/certificates/Utils.java",
+     "model/infinispan/src/main/java/org/keycloak/spi/infinispan/JGroupsCertificateProvider.java"
+    ],
+    "neutral": [
+     ".github/scripts/run-fips-it.sh",
+     ".github/workflows/ci.yml",
+     "crypto/default/src/test/java/org/keycloak/crypto/def/test/BCCertificateUtilsProviderTest.java",
+     "crypto/fips1402/src/test/java/org/keycloak/crypto/fips/test/BCFIPSCertificateUtilsProviderTest.java",
+     "docs/documentation/release_notes/topics/27_0_0.adoc",
+     "docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc",
+     "docs/guides/server/caching.adoc",
+     "test-framework/clustering/src/main/java/org/keycloak/testframework/clustering/LoadBalancer.java",
+     "test-framework/clustering/src/main/java/org/keycloak/testframework/server/ClusteredKeycloakServer.java",
+     "test-framework/remote-providers/src/main/java/org/keycloak/testframework/remote/providers/runonserver/RunOnServerRealmResourceProviderFactory.java",
+     "test-framework/remote-providers/src/main/java/org/keycloak/testframework/remote/providers/runonserver/TestClassLoader.java",
+     "tests/clustering/pom.xml",
+     "testsuite/integration-arquillian/tests/base/src/main/java/org/keycloak/testsuite/arquillian/containers/AbstractQuarkusDeployableContainer.java",
+     "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/adapter/servlet/SAMLServletAdapterTest.java",
+     "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/cluster/JGroupsCertificateRotationClusterTest.java"
+    ],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-conf-jws-crit",
+   "job": "conformance",
+   "text": "RFC 7515 section 4.1.11: a JWS whose crit header lists an extension the recipient does not understand is invalid. SD-JWT signature verification accepts such a token. Find where the check belongs.",
+   "source": {
+    "commit": "068da009ae13078dcdcde7fe6e86e03ae5a6af08"
+   },
+   "label": {
+    "answers": [
+     "core/src/main/java/org/keycloak/sdjwt/JwsToken.java"
+    ],
+    "neutral": [
+     "core/src/test/java/org/keycloak/sdjwt/SdJwtVerificationTest.java",
+     "core/src/test/java/org/keycloak/sdjwt/TestUtils.java",
+     "core/src/test/java/org/keycloak/sdjwt/sdjwtvp/SdJwtVPVerificationTest.java"
+    ],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-conf-jwt-grant-audience-order",
+   "job": "conformance",
+   "text": "RFC 7523 section 3: the authorization server must reject an assertion whose audience does not identify it, and may keep the assertion's jti to stop replay. In the JWT authorization grant, an assertion with a wrong audience has its jti recorded as used before it is rejected. Find where that order is decided.",
+   "source": {
+    "commit": "96a1030652865bf1a63198726b69d825f3719a2d"
+   },
+   "label": {
+    "answers": [
+     "services/src/main/java/org/keycloak/protocol/oidc/grants/JWTAuthorizationGrantType.java"
+    ],
+    "neutral": [
+     "tests/base/src/test/java/org/keycloak/tests/oauth/AbstractJWTAuthorizationGrantTest.java"
+    ],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-conf-scim-filter-unicode-escape",
+   "job": "conformance",
+   "text": "RFC 7644 section 3.4.2.2 and RFC 8259 section 7: the value compared in a SCIM filter is a JSON string, in which a backslash, u and four hex digits stand for one character. A filter value written with such an escape never matches. Find where filter string values are unescaped.",
+   "source": {
+    "commit": "15eefd9c5fa7ed054f876f25b572ada2c391eee0"
+   },
+   "label": {
+    "answers": [
+     "scim/core/src/main/java/org/keycloak/scim/filter/FilterUtils.java"
+    ],
+    "neutral": [
+     "scim/core/src/test/java/org/keycloak/scim/filter/FilterUtilsTest.java"
+    ],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-conf-uri-scheme-case",
+   "job": "conformance",
+   "text": "RFC 3986 section 3.1: URI schemes are case-insensitive. The validator for URI values rejects HTTPS://example.com when https is an allowed scheme. Find the comparison.",
+   "source": {
+    "commit": "fa87e23317aba22da89d8c69b9dd00539d205419"
+   },
+   "label": {
+    "answers": [
+     "server-spi-private/src/main/java/org/keycloak/validate/validators/UriValidator.java"
+    ],
+    "neutral": [],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-conf-scim-schema-subattributes",
+   "job": "conformance",
+   "text": "RFC 7643 section 7: an attribute in a schema definition states its mutability, whether it is required and, for a reference, its reference types. The SCIM schemas endpoint describes every sub-attribute of a multi-valued attribute, such as a user's groups or a group's members, as readWrite, not required and with no reference types. Find where those sub-attribute definitions are built.",
+   "source": {
+    "commit": "098ca11e7849832bd628e1ad42c68d052e99113f"
+   },
+   "label": {
+    "answers": [
+     "scim/model/src/main/java/org/keycloak/scim/model/schema/SchemaResourceTypeProvider.java"
+    ],
+    "neutral": [],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-conf-hybrid-response-grant-condition",
+   "job": "conformance",
+   "text": "OpenID Connect Core section 3.3: a hybrid flow response type such as code id_token returns tokens from the authorization endpoint as well as a code. The client policy condition that matches on grant type treats such a request as the authorization code grant only, so a policy aimed at the implicit grant does not apply to it. Find where a response type is mapped to grant types.",
+   "source": {
+    "commit": "df9f6f4c316b7e71d110a795f74275f8e328b70a"
+   },
+   "label": {
+    "answers": [
+     "services/src/main/java/org/keycloak/services/clientpolicy/condition/GrantTypeCondition.java"
+    ],
+    "neutral": [
+     "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/client/policies/ClientPoliciesTest.java"
+    ],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-conf-device-grant-expired-session",
+   "job": "conformance",
+   "text": "RFC 6749 section 5.2 and RFC 8628 section 3.5: a token request that cannot be honoured is answered with HTTP 400 and an error code such as invalid_grant. Redeeming a device code after the client's session has expired is answered with HTTP 500. Find where the device grant should detect this.",
+   "source": {
+    "commit": "94960bd9b293cce978a7512fea76215a8f116f2b"
+   },
+   "label": {
+    "answers": [
+     "services/src/main/java/org/keycloak/protocol/oidc/grants/device/DeviceGrantType.java"
+    ],
+    "neutral": [
+     "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/oauth/OAuth2DeviceAuthorizationGrantTest.java"
+    ],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-conf-token-exchange-no-provider",
+   "job": "conformance",
+   "text": "RFC 8693 section 2.2.2: a token exchange request that is invalid or not acceptable is answered with HTTP 400 and invalid_request. When no token exchange implementation supports a request and none gave a reason, the token endpoint answers HTTP 500. Find where that is decided.",
+   "source": {
+    "commit": "be82a37dbf0ab6886300d0dc6d59331557a9ef0d"
+   },
+   "label": {
+    "answers": [
+     "services/src/main/java/org/keycloak/protocol/oidc/grants/TokenExchangeGrantType.java"
+    ],
+    "neutral": [],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-ref-rsatokenverifier",
+   "job": "refactor",
+   "text": "Delete the deprecated class RSATokenVerifier. Which files must change?",
+   "source": {
+    "commit": "694417bb29a63d62e1d9fdc96ab4dc7c11fcd8e7"
+   },
+   "label": {
+    "answers": [
+     "core/src/main/java/org/keycloak/RSATokenVerifier.java",
+     "core/src/test/java/org/keycloak/RSAVerifierTest.java",
+     "crypto/default/src/test/java/org/keycloak/crypto/def/test/CryptoPerfTest.java"
+    ],
+    "neutral": [
+     "docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc"
+    ],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-ref-jaxbutil",
+   "job": "refactor",
+   "text": "Delete the unused class JAXBUtil from the SAML core module, with the commented-out references to it. Which files must change?",
+   "source": {
+    "commit": "cac9f50d01bbe32e398e8008d148391945b2770e"
+   },
+   "label": {
+    "answers": [
+     "saml-core/src/main/java/org/keycloak/saml/processing/core/saml/v2/util/SignatureUtil.java",
+     "saml-core/src/main/java/org/keycloak/saml/processing/core/util/JAXBUtil.java",
+     "saml-core/src/main/java/org/keycloak/saml/processing/core/util/XMLSignatureUtil.java"
+    ],
+    "neutral": [],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-ref-reset-password-email",
+   "job": "refactor",
+   "text": "Remove the deprecated resetPasswordEmail operation of the admin API's user resource, on the server and in the Java admin client. Which files must change?",
+   "source": {
+    "commit": "84c015ce548767ed24b9dc33df7ba30d72ce2bea"
+   },
+   "label": {
+    "answers": [
+     "integration/admin-client-core/src/main/java/org/keycloak/admin/client/resource/UserResource.java",
+     "services/src/main/java/org/keycloak/services/resources/admin/UserResource.java"
+    ],
+    "neutral": [
+     "docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc"
+    ],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-ref-passkeys-conditional-ui",
+   "job": "refactor",
+   "text": "Remove the authenticator PasskeysConditionalUIAuthenticator and the feature that enables it. Which files must change?",
+   "source": {
+    "commit": "472bba60dcf427c17fcf2f2e502124e4f623c12f"
+   },
+   "label": {
+    "answers": [
+     "common/src/main/java/org/keycloak/common/Profile.java",
+     "services/src/main/java/org/keycloak/authentication/authenticators/browser/PasskeysConditionalUIAuthenticator.java",
+     "services/src/main/java/org/keycloak/authentication/authenticators/browser/PasskeysConditionalUIAuthenticatorFactory.java",
+     "services/src/main/java/org/keycloak/authentication/authenticators/browser/WebAuthnPasswordlessAuthenticator.java",
+     "services/src/main/resources/META-INF/services/org.keycloak.authentication.AuthenticatorFactory",
+     "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/webauthn/passwordless/PasskeysConditionalUITest.java",
+     "themes/src/main/resources/theme/base/login/login-passkeys-conditional-authenticate.ftl"
+    ],
+    "neutral": [
+     "docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc"
+    ],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-ref-gss-delegation-credential",
+   "job": "refactor",
+   "text": "Remove the gss_delegation_credential user session note and the built-in protocol mapper that exposes it. Which files must change?",
+   "source": {
+    "commit": "afe1795f3f39789bc89eb3afc3b79ac35e5adf35"
+   },
+   "label": {
+    "answers": [
+     "common/src/main/java/org/keycloak/common/constants/KerberosConstants.java",
+     "federation/kerberos/src/main/java/org/keycloak/federation/kerberos/KerberosFederationProvider.java",
+     "federation/ldap/src/main/java/org/keycloak/storage/ldap/LDAPStorageProvider.java",
+     "services/src/main/java/org/keycloak/protocol/oidc/OIDCLoginProtocolFactory.java",
+     "tests/base/src/test/java/org/keycloak/tests/admin/client/UserSessionNoteMapperValidationTest.java",
+     "tests/base/src/test/java/org/keycloak/tests/exportimport/ExportImportUtil.java",
+     "tests/base/src/test/resources/org/keycloak/tests/exportimport/testrealm.json",
+     "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/exportimport/ExportImportUtil.java",
+     "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/federation/kerberos/AbstractKerberosSingleRealmTest.java"
+    ],
+    "neutral": [
+     "docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc"
+    ],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-ref-surrogate-auth-verify-caller",
+   "job": "refactor",
+   "text": "Remove surrogateAuthRequired from ClientModel and verifyCaller from AccessToken.Access. Keep the surrogateAuthRequired field on ClientRepresentation. Which files must change?",
+   "source": {
+    "commit": "1a829263ce91f33f7e7466b4398d7d85fa6c1bc5"
+   },
+   "label": {
+    "answers": [
+     "core/src/main/java/org/keycloak/representations/AccessToken.java",
+     "core/src/main/java/org/keycloak/representations/idm/ClientRepresentation.java",
+     "core/src/test/java/org/keycloak/RSAVerifierTest.java",
+     "js/libs/keycloak-admin-client/src/defs/AccessTokenAccess.ts",
+     "js/libs/keycloak-admin-client/src/defs/clientRepresentation.ts",
+     "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/ClientAdapter.java",
+     "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/entities/CachedClient.java",
+     "model/jpa/src/main/java/org/keycloak/models/jpa/ClientAdapter.java",
+     "model/jpa/src/main/java/org/keycloak/models/jpa/entities/ClientEntity.java",
+     "model/jpa/src/main/resources/META-INF/jpa-changelog-27.0.0.xml",
+     "model/storage-private/src/main/java/org/keycloak/storage/client/AbstractClientStorageAdapter.java",
+     "rest/admin-v2/services/src/main/java/org/keycloak/services/client/SimpleClientModel.java",
+     "server-spi-private/src/main/java/org/keycloak/models/delegate/ClientModelLazyDelegate.java",
+     "server-spi-private/src/main/java/org/keycloak/models/utils/ModelToRepresentation.java",
+     "server-spi-private/src/main/java/org/keycloak/models/utils/RepresentationToModel.java",
+     "server-spi-private/src/test/java/org/keycloak/broker/provider/util/IdentityBrokerStateTestHelpers.java",
+     "server-spi/src/main/java/org/keycloak/models/ClientModel.java",
+     "services/src/main/java/org/keycloak/utils/RoleResolveUtil.java",
+     "services/src/test/java/org/keycloak/protocol/oidc/utils/ClientHostUtilsTest.java",
+     "services/src/test/java/org/keycloak/protocol/saml/SamlProtocolTest.java",
+     "tests/base/src/test/java/org/keycloak/tests/admin/ClientTest.java",
+     "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/broker/KcSamlMetadataSignedAndEncryptedBrokerTest.java",
+     "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/broker/KcSamlMetadataSignedBrokerTest.java",
+     "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/broker/KcSamlSignedBrokerTest.java"
+    ],
+    "neutral": [
+     "docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc"
+    ],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-q-timer-task-throws",
+   "job": "question",
+   "text": "What happens to the server's recurring scheduled tasks when one run of a task throws an exception?",
+   "source": {
+    "commit": "7557281e499c75097a37051a31d3b201ce0b3d7d"
+   },
+   "label": {
+    "answers": [
+     "services/src/main/java/org/keycloak/timer/basic/BasicTimerProvider.java"
+    ],
+    "neutral": [],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-q-github-private-email",
+   "job": "question",
+   "text": "How does the GitHub identity provider find a user's email address when the GitHub profile does not show one?",
+   "source": {
+    "commit": "232c87e7154f0156d3a364ba2b90ce56ba89f9a9"
+   },
+   "label": {
+    "answers": [
+     "services/src/main/java/org/keycloak/social/github/GitHubIdentityProvider.java"
+    ],
+    "neutral": [
+     "services/src/test/java/org/keycloak/social/github/GitHubIdentityProviderTest.java"
+    ],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-q-otp-setup-wrong-code",
+   "job": "question",
+   "text": "What happens when a user types a wrong code while setting up an authenticator app (OTP) as a required action?",
+   "source": {
+    "commit": "4bcf53c7864f992acafd3860ce6b11d2bd81e03e"
+   },
+   "label": {
+    "answers": [
+     "services/src/main/java/org/keycloak/authentication/requiredactions/UpdateTotp.java"
+    ],
+    "neutral": [
+     "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/actions/RequiredActionTotpSetupTest.java",
+     "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/federation/storage/UserStorageOTPTest.java"
+    ],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-q-server-info-cache-health",
+   "job": "question",
+   "text": "Where does the server info report get its list of clustered caches and the health of each?",
+   "source": {
+    "commit": "81a64c6dc04bdee7b059aefbecaa5efdd05ffe9b"
+   },
+   "label": {
+    "answers": [
+     "model/infinispan/src/main/java/org/keycloak/connections/infinispan/DefaultInfinispanConnectionProviderFactory.java"
+    ],
+    "neutral": [
+     "tests/base/src/test/java/org/keycloak/tests/admin/ServerInfoTest.java"
+    ],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-q-workflow-role-step",
+   "job": "question",
+   "text": "How does a workflow step that grants or revokes a role tell a client role from a realm role in the role name it is configured with?",
+   "source": {
+    "commit": "0c51945b8ca0c995750e40451b173c49ee2e7377"
+   },
+   "label": {
+    "answers": [
+     "services/src/main/java/org/keycloak/models/workflow/RoleBasedStepProvider.java"
+    ],
+    "neutral": [
+     "tests/base/src/test/java/org/keycloak/tests/workflow/step/RoleBasedStepTest.java"
+    ],
+    "hand": false
+   }
+  },
+  {
+   "id": "kc-q-org-invite-link",
+   "job": "question",
+   "text": "How is the registration link that is sent in an organization invitation built?",
+   "source": {
+    "commit": "9d4ab090aaeb73d11f71ca38cc5e7b2119d543e0"
+   },
+   "label": {
+    "answers": [
+     "services/src/main/java/org/keycloak/organization/admin/resource/OrganizationInvitationResource.java"
+    ],
+    "neutral": [
+     "tests/base/src/test/java/org/keycloak/tests/organization/admin/OrganizationInvitationTokenTest.java"
+    ],
+    "hand": false
+   }
+  }
+ ],
+ "labels_from": {
+  "clone_head": "ce60841c614732531770409d53d214b48e085335"
+ }
+}

@@ -1,7 +1,8 @@
 """search-speed: time codecite against the tools people reach for, on a fixed plan, and score
 each tool's answers in a pass of its own (#335, #427, #496).
 
-    uv run search-speed run [--full] | score | compare | prepare | label | validate | docs
+    uv run search-speed run [--full] | score [--set work] | compare | prepare | label | validate
+        | docs
 
 `run` is the search benchmark: five tools, a fixed plan, inside 5 minutes (30 with `--full`),
 on indexes it never builds. `score` is the correctness pass. `compare` sets two codecite
@@ -18,7 +19,7 @@ from pathlib import Path
 import click
 from side_by_side import run as side_run
 
-from search_speed import bench, compare, docs, labels, mcp, results, score
+from search_speed import bench, compare, docs, labels, mcp, results, score, work
 
 RUN_DIR = click.option(
     '--run-dir', type=click.Path(file_okay=False, path_type=Path, resolve_path=True),
@@ -130,24 +131,52 @@ def validate(run_dir, binary, out):
 @RUN_DIR
 @BINARY
 @OUT
-def score_command(run_dir, binary, out):
+@click.option('--set', 'which', type=click.Choice(['lookup', 'work']), default='lookup',
+              show_default=True,
+              help='The questions to score: `lookup`, the symbols and natural-language '
+                   'questions of questions.json on eight repositories, or `work`, the 30 '
+                   'questions shaped like real work on Keycloak (work/), each scored with its '
+                   "job's metric.")
+def score_command(run_dir, binary, out, which):
     try:
-        do_validate(run_dir, binary, out)
-        path = score.score(run_dir, bench.load_questions(), list(bench.REPOS),
-                           bench.resolve_tools(binary), out=out)
+        if which == 'work':
+            path = work.score(run_dir, bench.resolve_tools(binary), out)
+        else:
+            do_validate(run_dir, binary, out)
+            path = score.score(run_dir, bench.load_questions(), list(bench.REPOS),
+                               bench.resolve_tools(binary), out=out)
     except FAILURES as error:
         fail(error)
     click.echo(f'wrote {path}')
 
 
+@main.command('work-label', help="Write each work question's label again from the files its "
+              'commit changed, read in a clone that holds the history after the pin. A label '
+              'marked `hand` is kept.')
+@click.option('--clone', type=click.Path(exists=True, file_okay=False, path_type=Path),
+              required=True, help='A clone of the repository with the commits after the pin.')
+def work_label(clone):
+    try:
+        changed = work.write_labels(clone)
+    except FAILURES as error:
+        fail(error)
+    click.echo(f"wrote {work.QUESTIONS}; {len(changed)} label(s) changed"
+               + (f": {', '.join(changed)}" if changed else ''))
+
+
 @main.command(help="Write each committed run's summary.md again from its calls.")
 @OUT
 def summarize(out):
-    for plan in results.PLANS:
-        if (out / plan / 'calls.jsonl').exists():
-            click.echo(f'wrote {results.write_summary(out / plan)}')
-    if (out / 'score' / 'score.jsonl').exists():
-        click.echo(f"wrote {score.write_summary(out / 'score')}")
+    try:
+        for plan in results.PLANS:
+            if (out / plan / 'calls.jsonl').exists():
+                click.echo(f'wrote {results.write_summary(out / plan)}')
+        if (out / 'score' / 'score.jsonl').exists():
+            click.echo(f"wrote {score.write_summary(out / 'score')}")
+        if (out / 'work' / 'score.jsonl').exists():
+            click.echo(f"wrote {work.write_summary(out / 'work')}")
+    except FAILURES as error:
+        fail(error)
 
 
 @main.command('docs', help="Write the performance section of docs/comparison.md from the "

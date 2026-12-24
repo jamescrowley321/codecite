@@ -1,0 +1,17 @@
+{
+ "max_results": 50,
+ "pins": [
+  {
+   "commit": "d0284ffeb094f3b1e8b2c5a528d2d1c6314a33b1",
+   "repo": "keycloak"
+  }
+ ],
+ "queries_sha256": "733497e2f15b3c1a068897ad89c1c493f8b8961c40b4baaa038fdc2b772ad2a9",
+ "questions_sha256": "e7dfd7e7d55c4617ddc3bc7bf0e1fd0f34344c357c418d8d3eb551c0c94c9598",
+ "versions": {
+  "codecite": "codecite 0.0.1",
+  "git": "git version 2.34.1",
+  "rg": "ripgrep 15.1.0",
+  "zoekt": "zoekt v0.0.0-20261211025200-273b279f1963"
+ }
+}
