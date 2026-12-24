@@ -4,6 +4,7 @@ import Layout from '@theme/Layout';
 import CodeBlock from '@theme/CodeBlock';
 
 import data from '../data/examples.json';
+import speed from '../data/search-speed.json';
 import styles from './index.module.css';
 
 const GITHUB = 'https://github.com/jamescrowley321/codecite';
@@ -11,13 +12,19 @@ const GITHUB = 'https://github.com/jamescrowley321/codecite';
 // Every example on this page is real output, written by
 // scripts/docs-examples (`uv run docs_examples.py run`) from an index of the
 // Linux kernel at 7d0a66e4bb90 and of ripgrep 16.0.0. Nothing here is typed
-// by hand: regenerate the JSON to change an example.
+// by hand: regenerate the JSON to change an example. The search times come
+// from experiments/search-speed (`uv run search-speed docs`).
 const EX = data.examples;
 const N = data.numbers;
 
 const fmt = (n: number) => n.toLocaleString('en-US');
 const millions = (n: number) => `${(n / 1_000_000).toFixed(1)} million`;
 const minutes = Math.round(N.linux_index_seconds / 60);
+// What a search costs on Linux: `codecite search`'s median over its
+// questions, written by `uv run search-speed docs` in
+// experiments/search-speed from its committed 30-minute run.
+const LINUX_WARM_MS = Math.round(speed.linux.warm['codecite-search'].median_ms);
+const LINUX_COLD_S = (speed.linux.cold['codecite-search'].median_ms / 1000).toFixed(1);
 
 // A result line: a citation, then ` · ` and what it is. A graph result
 // starts with its distance (`1 · `).
@@ -116,8 +123,8 @@ const POINTS: {title: string; body: ReactNode}[] = [
         One binary and one SQLite file per index, no server and no
         telemetry. The Linux kernel ({fmt(N.linux_files)} files,{' '}
         {millions(N.linux_chunks)} chunks) indexes in about {minutes} minutes,
-        and a search there takes about 50 ms with the index in memory,
-        and about 0.3 s from a cold cache.
+        and a search there takes about {LINUX_WARM_MS} ms with the index
+        in memory, and about {LINUX_COLD_S} s from a cold cache.
       </>
     ),
   },

@@ -290,8 +290,8 @@ triples it. Functions whose names hold `vfs_read` as a part, such as
 
 **What it costs on Linux.** Over 14 questions, a search takes 50 ms at the
 median with the file in the page cache and 283 ms with the cache evicted,
-process start included. `codecite def` takes 3 ms and 29 ms
-([Speed per lookup](comparison.md#speed-per-lookup)).
+process start included. Over its 8 questions, `codecite def` takes 3 ms and
+29 ms ([Speed per lookup](comparison.md#speed-per-lookup)).
 
 **Where it stops.** Search matches words, not meaning. A search by name
 puts the definition first; a question in plain words that shares no name

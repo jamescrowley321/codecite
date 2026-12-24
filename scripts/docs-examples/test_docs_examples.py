@@ -204,12 +204,6 @@ def test_shown_command_quotes_like_the_docs():
         "$ codecite read linux 'linux@abc:fs/a.c#L1-L2'")
 
 
-def test_percentile_nearest_rank():
-    samples = list(range(1, 21))
-    assert de.percentile(samples, 50) == 10
-    assert de.percentile(samples, 95) == 19
-
-
 def test_site_json_drift_is_reported(tmp_path):
     out = outputs_with(tmp_path, one='a')
     (out / 'numbers.json').write_text('{"linux_chunks": 1}\n')

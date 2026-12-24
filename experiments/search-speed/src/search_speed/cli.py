@@ -180,25 +180,34 @@ def summarize(out):
 
 
 @main.command('docs', help="Write the performance section of docs/comparison.md from the "
-              "results, between its search-speed markers.")
+              "results, between its search-speed markers, and the landing page's numbers.")
 @OUT
 @click.option('--page', type=click.Path(dir_okay=False, path_type=Path),
               default=bench.REPO_ROOT / 'docs' / 'comparison.md',
               show_default='docs/comparison.md', help='The page holding the markers.')
-@click.option('--check', is_flag=True, help='Write nothing; fail if the page is out of date.')
-def docs_command(out, page, check):
+@click.option('--site', type=click.Path(dir_okay=False, path_type=Path),
+              default=bench.REPO_ROOT / 'website' / 'src' / 'data' / 'search-speed.json',
+              show_default='website/src/data/search-speed.json',
+              help="The landing page's numbers: each tool's medians, warm and cold.")
+@click.option('--check', is_flag=True, help='Write nothing; fail if either file is out of date.')
+def docs_command(out, page, site, check):
     try:
         old = page.read_text()
-        new = docs.splice(old, docs.section(out))
+        files = [(page, old, docs.splice(old, docs.section(out))),
+                 (site, site.read_text() if site.is_file() else None, docs.site(out))]
     except FAILURES as error:
         fail(error)
     if check:
-        if new != old:
-            raise click.ClickException(f'{page} is out of date; run `uv run search-speed docs`')
-        click.echo(f'{page} is up to date')
+        stale = [str(path) for path, was, now in files if was != now]
+        if stale:
+            raise click.ClickException(f"{', '.join(stale)} out of date; run `uv run "
+                                       'search-speed docs`')
+        for path, _was, _now in files:
+            click.echo(f'{path} is up to date')
         return
-    page.write_text(new)
-    click.echo(f'wrote {page}')
+    for path, _was, now in files:
+        path.write_text(now)
+        click.echo(f'wrote {path}')
 
 
 EXISTING_BINARY = dict(type=click.Path(exists=True, dir_okay=False, path_type=Path,
