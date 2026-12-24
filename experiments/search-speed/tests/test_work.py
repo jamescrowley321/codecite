@@ -39,6 +39,25 @@ def test_a_feature_label_sets_tests_docs_and_ci_aside():
     assert len(got['neutral']) == 8
 
 
+@pytest.mark.parametrize('path', [
+    'quarkus/tests/integration/src/main/java/X.java',  # a nested tests/ module
+    'js/apps/admin-ui/src/user/User.spec.ts', 'js/apps/admin-ui/src/user/User.test.tsx',
+    'js/libs/ui-shared/src/a.test.js', 'operator/src/it/java/OperatorIT.java',
+])
+def test_test_code_in_less_usual_places_is_set_aside_too(path):
+    assert work.label('feature', [path, 'src/A.java']) == dict(answers=['src/A.java'],
+                                                               neutral=[path])
+
+
+@pytest.mark.parametrize('path', [
+    'services/src/main/java/org/keycloak/protocol/AttestationService.java',
+    'js/apps/admin-ui/src/context/latest.ts', 'core/src/main/java/Iterator.java',
+    'js/apps/admin-ui/src/spec/Schema.ts',
+])
+def test_source_that_only_looks_like_test_code_stays_an_answer(path):
+    assert work.label('question', [path]) == dict(answers=[path], neutral=[])
+
+
 def test_a_refactor_label_keeps_tests_and_sets_only_docs_aside():
     got = work.label('refactor', ['core/src/main/java/A.java', 'core/src/test/java/ATest.java',
                                   'docs/documentation/upgrading/changes.adoc'])
@@ -91,6 +110,24 @@ def test_labels_come_from_the_files_a_later_commit_changed_that_exist_at_the_pin
     with pytest.raises(bench.BenchError, match='changed no file'):
         work.touched_at_pin(repo, pin, git(repo, 'rev-parse', 'HEAD'))
     head = git(repo, 'rev-parse', 'HEAD')
+
+    empty = tmp_path / 'empty'
+    empty.mkdir()
+    git(empty, 'init', '-q')
+    nothing = tmp_path / 'nothing.json'
+    nothing.write_text(json.dumps(dict(repo='r', commit=pin, questions=[])))
+    with pytest.raises(bench.BenchError, match='has no HEAD'):
+        work.write_labels(empty, nothing)
+    for broken, why in [
+            (dict(repo='r', questions=[]), 'no pinned commit'),
+            (dict(repo='r', commit=pin, questions=[dict(id='q9', job='feature')]),
+             'q9: no source commit'),
+            (dict(repo='r', commit=pin, questions=[dict(id='q9', source=dict(commit=commit))]),
+             'q9: job None'),
+            (dict(repo='r', commit=pin, questions=[dict(job='feature')]), 'no id')]:
+        nothing.write_text(json.dumps(broken))
+        with pytest.raises(bench.BenchError, match=why):
+            work.write_labels(repo, nothing)
 
     path = tmp_path / 'questions.json'
     kept = dict(question(), id='q2', label=dict(answers=['x'], neutral=[], hand=True))
@@ -197,6 +234,21 @@ def test_each_tool_runs_its_frozen_query():
     ('git-grep-l', ['-i', '-E', '-e', 'a', '--and', '-e', 'b', '--', '*.java', ':!*/test/*'],
      None),
     ('git-grep-l', ['-O', 'x'], '-O is not an allowed flag'),
+    # A pattern may hold dots and slashes; a path may not leave the tree.
+    ('rg-l', ['a..b|/x', 'services/src'], None),
+    ('rg-l', ['-e', '/x', 'services', 'themes/a..b'], None),
+    ('rg-l', ['x', '/etc'], '/etc is a path outside the tree'),
+    ('rg-l', ['-e', 'x', '../other'], '../other is a path outside the tree'),
+    ('rg-l', ['-e', 'x', 'a/../../b'], 'a/../../b is a path outside the tree'),
+    ('rg-l', ['--', 'x', '/'], '/ is a path outside the tree'),
+    ('git-grep-l', ['-e', 'x', '--', '*.java', ':!*/src/test/*', ':(glob)**/a..b'], None),
+    ('git-grep-l', ['x', '/etc/passwd'], '/etc/passwd is a path outside the tree'),
+    ('git-grep-l', ['-e', 'x', '--', '../sibling'], '../sibling is a path outside the tree'),
+    # `:!/abs` is git's short magic for "exclude, from the top": inside the tree.
+    ('git-grep-l', ['-e', 'x', '--', ':!/abs'], None),
+    ('git-grep-l', ['-e', 'x', '--', ':(exclude)/abs'],
+     ':(exclude)/abs is a path outside the tree'),
+    ('git-grep-l', ['-e', 'x', '--', ':(top)../x'], ':(top)../x is a path outside the tree'),
 ])
 def test_a_grep_query_holds_only_allowed_flags(tool, args, why):
     assert work.refused(tool, args) == why
@@ -436,6 +488,98 @@ def test_a_run_that_passes_five_minutes_says_so():
     assert 'took 301 s, over the 300 s' in work.slow(301.2)
 
 
+def fake_tools(monkeypatch, max_results=50):
+    """Every tool as a canned process: the corpus list, a cited search hit, or a path."""
+    def run(cmd, **kwargs):
+        if cmd[1] == 'corpora':
+            out = json.dumps(dict(corpora=[dict(corpus='other', max_results=7),
+                                           dict(corpus='kc', max_results=max_results)]))
+        elif cmd[1] == 'search':
+            out = '2 results\nkc@abc123:src/A.java#L1-L2 · x\nkc@abc123:src/B.java#L3 · y\n'
+        else:
+            out = 'src/B.java\nsrc/A.java\n'
+        return subprocess.CompletedProcess(cmd, 0, out.encode(), b'')
+
+    monkeypatch.setattr(work.subprocess, 'run', run)
+
+
+def test_the_cap_is_read_from_the_corpus_and_a_different_one_is_refused(monkeypatch):
+    fake_tools(monkeypatch)
+    assert work.corpus_limit(CTX) == 50
+    fake_tools(monkeypatch, max_results=20)
+    with pytest.raises(bench.BenchError, match='max_results is 20, not 50'):
+        work.corpus_limit(CTX)
+    monkeypatch.setattr(work.subprocess, 'run', lambda cmd, **kw: subprocess.CompletedProcess(
+        cmd, 0, b'{"corpora": []}', b''))
+    with pytest.raises(bench.BenchError, match='no corpus kc'):
+        work.corpus_limit(CTX)
+    monkeypatch.setattr(work.subprocess, 'run', lambda cmd, **kw: subprocess.CompletedProcess(
+        cmd, 1, b'', b'boom'))
+    with pytest.raises(bench.BenchError, match='boom'):
+        work.corpus_limit(CTX)
+
+
+def test_two_scoring_runs_write_the_same_bytes_and_no_time(monkeypatch, tmp_path, capsys):
+    run_dir = tmp_path / 'run'
+    tree = run_dir / 'trees' / 'kc'
+    (tree / 'src').mkdir(parents=True)
+    (tree / 'src/A.java').write_text('a')
+    questions, frozen = tmp_path / 'questions.json', tmp_path / 'queries.json'
+    asked = [dict(question('feature'), id='f1'), dict(question('refactor', 'Remove A.'), id='r1')]
+    questions.write_text(json.dumps(dict(repo='kc', commit=SHA, questions=asked)))
+    frozen.write_text(json.dumps(dict(queries={
+        'f1': queries()['q1'], 'r1': dict(queries()['q1'], **{'codecite-def': 'A'})})))
+    monkeypatch.setattr(work, 'QUERIES_SHA256', work.sha256(frozen))
+    ready = []
+    monkeypatch.setattr(work.bench, 'check_ready', lambda run, data, repo, programs: ready.append(
+        (repo, data['repos'][repo]['commit'])))
+    monkeypatch.setattr(work.bench, 'versions', lambda programs: dict(rg='ripgrep 15.1.0'))
+    fake_tools(monkeypatch)
+    clock = iter([0.0, 5.0, 100.0, 500.0, 600.0])
+    monkeypatch.setattr(work, 'clock', lambda: next(clock))
+
+    outs = [tmp_path / 'one', tmp_path / 'two']
+    for out in outs:
+        assert work.score(run_dir, PROGRAMS, out, questions, frozen) == out / 'work/summary.md'
+    assert ready == [('kc', SHA)] * 2
+    names = ['metadata.json', 'score.jsonl', 'summary.md']
+    assert sorted(p.name for p in (outs[0] / 'work').iterdir()) == names
+    for name in names:
+        assert (outs[0] / 'work' / name).read_bytes() == (outs[1] / 'work' / name).read_bytes()
+    meta = json.loads((outs[0] / 'work/metadata.json').read_text())
+    assert sorted(meta) == ['max_results', 'pins', 'queries_sha256', 'questions_sha256',
+                            'versions']
+    assert meta['max_results'] == 50
+    rows = results.read_jsonl(outs[0] / 'work/score.jsonl')
+    assert [(r['id'], r['tool']) for r in rows] == [
+        ('f1', 'codecite-search'), ('f1', 'rg-l'), ('f1', 'git-grep-l'), ('f1', 'zoekt'),
+        *[('r1', tool) for tool in results.TOOLS]]
+    assert rows[0]['score'] == 1 and rows[1]['score'] == 1
+    # The first run took 5 s; the second 400 s, and says so.
+    assert capsys.readouterr().err.count('warning: the scoring run took 400 s') == 1
+
+    # A label naming a file that is not in the tree stops the run before any call.
+    asked[0]['label']['answers'] = ['src/Gone.java']
+    questions.write_text(json.dumps(dict(repo='kc', commit=SHA, questions=asked)))
+    with pytest.raises(bench.BenchError, match='src/Gone.java is not a file at the pin'):
+        work.score(run_dir, PROGRAMS, tmp_path / 'three', questions, frozen)
+    assert not (tmp_path / 'three').exists()
+
+
+def test_summarize_reports_changed_questions_as_one_line(monkeypatch, tmp_path):
+    (tmp_path / 'work').mkdir()
+    (tmp_path / 'work/score.jsonl').write_text('{}\n')
+
+    def refuse(out):
+        raise bench.BenchError('questions.json has changed since it was scored')
+
+    monkeypatch.setattr(cli.work, 'write_summary', refuse)
+    got = CliRunner().invoke(cli.main, ['summarize', '--results', str(tmp_path)])
+    assert got.exit_code == 1
+    assert got.output == 'Error: questions.json has changed since it was scored\n'
+    assert not isinstance(got.exception, bench.BenchError)
+
+
 # The committed set.
 def test_the_committed_set_is_30_well_formed_questions_with_frozen_queries():
     data, queries_ = work.load()
@@ -462,6 +606,7 @@ def test_the_committed_results_are_the_committed_set_scored():
     meta = results.read_json(out / 'metadata.json')
     data, queries_ = work.load()
     assert meta['queries_sha256'] == work.QUERIES_SHA256 == work.sha256(work.QUERIES)
+    assert meta['max_results'] == work.SEARCH_LIMIT
     assert meta['questions_sha256'] == work.sha256(work.QUESTIONS)
     asked = {(q['id'], tool) for q in data['questions'] for tool in results.TOOLS
              if queries_[q['id']][tool] is not None}

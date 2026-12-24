@@ -1,4 +1,5 @@
 {
+ "max_results": 50,
  "pins": [
   {
    "commit": "d0284ffeb094f3b1e8b2c5a528d2d1c6314a33b1",

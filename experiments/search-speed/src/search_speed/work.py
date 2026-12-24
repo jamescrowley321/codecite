@@ -67,9 +67,11 @@ RUN_LIMIT = 300
 UNRANKED = ('rg-l', 'git-grep-l')
 TIMEOUT = 60
 
-# Files that are not what a feature, a fix or a question is about: tests, docs and CI.
-SUPPORT = re.compile(r'^(docs|tests|testsuite|test-framework|\.github)/|/(src/)?test/'
-                     r'|\.(adoc|md)$')
+# Files that are not what a feature, a fix or a question is about: tests, docs and CI. Test
+# code is a `tests/` directory at any depth, `src/test/` or `test/`, `src/it/`, and a
+# `.spec` or `.test` JavaScript or TypeScript file wherever it sits.
+SUPPORT = re.compile(r'^(docs|testsuite|test-framework|\.github)/|(^|/)tests/|/(src/)?test/'
+                     r'|/src/it/|\.(spec|test)\.[jt]sx?$|\.(adoc|md)$')
 # For a refactor every file the commit touched has to change, tests included; only docs are
 # set aside (the release notes are in every removal commit).
 DOCS = re.compile(r'^docs/|\.(adoc|md)$')
@@ -133,12 +135,26 @@ def write_labels(clone, path=QUESTIONS):
     ids whose label changed."""
     path = Path(path)
     data = json.loads(path.read_text())
+    # The fields read below, checked first: a missing one is a message naming the question.
+    if not data.get('commit'):
+        raise bench.BenchError(f'{path}: no pinned commit')
+    for q in data.get('questions') or []:
+        if not q.get('id'):
+            raise bench.BenchError(f'{path}: a question with no id')
+        if q.get('job') not in JOBS:
+            raise bench.BenchError(f"{q['id']}: job {q.get('job')!r} is not one of "
+                                   f"{', '.join(JOBS)}")
+        if not (q.get('source') or {}).get('commit'):
+            raise bench.BenchError(f"{q['id']}: no source commit")
 
     def rev(name):
         return subprocess.run(['git', '-C', str(clone), 'rev-parse', '--verify', '-q',
                                f'{name}^{{commit}}'], capture_output=True, text=True
                               ).stdout.strip()
 
+    head = rev('HEAD')
+    if not head:
+        raise bench.BenchError(f'{clone} has no HEAD commit to record the labels against')
     changed = []
     for q in data['questions']:
         old = q.get('label') or {}
@@ -152,7 +168,7 @@ def write_labels(clone, path=QUESTIONS):
                           hand=False)
         if q['label'] != old:
             changed.append(q['id'])
-    data['labels_from'] = dict(clone_head=rev('HEAD'))
+    data['labels_from'] = dict(clone_head=head)
     path.write_text(json.dumps(data, indent=1) + '\n')
     return changed
 
@@ -235,13 +251,27 @@ def check(data, queries, tree=None):
 
 
 # One call.
+PATHSPEC_MAGIC = re.compile(r'^:(\([^)]*\)|[!^/]*)')
+
+
+def outside(path):
+    """Whether a path or git pathspec could name something outside the work tree: it is
+    absolute, or climbs with `..`. Pathspec magic (`:!`, `:(glob)`) is looked past."""
+    path = PATHSPEC_MAGIC.sub('', path)
+    return path.startswith('/') or '..' in path.split('/')
+
+
 def refused(tool, args):
-    """Why a frozen grep query is not run, or None: it holds a flag outside `ALLOWED`."""
-    spec, i, patterns_only = ALLOWED[tool], 0, False
+    """Why a frozen grep query is not run, or None: it holds a flag outside `ALLOWED`, or a
+    path that leaves the work tree. The pattern is `-e`'s value, or else the first plain
+    argument; every other plain argument is a path, and so is everything after git's `--`."""
+    spec, i, plain_only, has_pattern, plain = ALLOWED[tool], 0, False, '-e' in args, []
     while i < len(args):
         arg = args[i]
-        if patterns_only or not arg.startswith('-') or arg in spec['flags']:
-            patterns_only = patterns_only or arg == '--'
+        if plain_only or not arg.startswith('-'):
+            plain.append((arg, plain_only))
+        elif arg in spec['flags']:
+            plain_only = arg == '--'
         elif arg in spec['valued']:
             i += 1
             if i == len(args):
@@ -249,7 +279,32 @@ def refused(tool, args):
         elif not (arg.startswith('--') and arg.split('=', 1)[0] in spec['valued']):
             return f'{arg} is not an allowed flag'
         i += 1
+    for arg, after_dashes in plain:
+        if not has_pattern and not (after_dashes and tool == 'git-grep-l'):
+            has_pattern = True  # the pattern: any text, dots and slashes included
+        elif outside(arg):
+            return f'{arg} is a path outside the tree'
     return None
+
+
+def corpus_limit(ctx):
+    """The prepared corpus's `max_results`, read from `codecite corpora`. It has to be
+    `SEARCH_LIMIT`: every search asks for that many, and `cut` is judged against it, so
+    another cap would fail every call or leave no list marked as cut."""
+    env = adapters.ADAPTERS['codecite-search'].env(ctx)
+    got = subprocess.run([ctx.program('codecite'), 'corpora'], env=env, capture_output=True,
+                         text=True, stdin=subprocess.DEVNULL, timeout=TIMEOUT)
+    if got.returncode:
+        raise bench.BenchError(f'codecite corpora failed: {got.stderr.strip()[:300]}')
+    found = [c for c in json.loads(got.stdout).get('corpora', []) if c.get('corpus') == ctx.corpus]
+    if not found:
+        raise bench.BenchError(f'codecite lists no corpus {ctx.corpus}; run prepare')
+    cap = found[0].get('max_results')
+    if cap != SEARCH_LIMIT:
+        raise bench.BenchError(
+            f"corpus {ctx.corpus}'s max_results is {cap}, not {SEARCH_LIMIT}: the work "
+            'questions are scored at that cap; prepare the corpus with the default manifest')
+    return cap
 
 
 def argv(tool, job, query, ctx):
@@ -367,6 +422,10 @@ def score_question(q, queries, ctx, run=call):
     return rows
 
 
+# The clock a scoring run is timed on, for its warning only: no file holds what it reads.
+clock = time.monotonic
+
+
 def slow(seconds):
     """What to say about a scoring run that took `seconds`, or None when it kept inside
     `RUN_LIMIT`."""
@@ -380,7 +439,7 @@ def score(run_dir, programs, out=bench.RESULTS, questions=QUESTIONS, queries=QUE
     """Score the set and write `out`/work/ whole: score.jsonl, metadata.json and summary.md.
     No file holds a time or a date. A run that passes `RUN_LIMIT` is warned about on stderr.
     Returns the summary's path."""
-    start = time.monotonic()
+    start = clock()
     data, frozen = load(questions, queries)
     repo = data['repo']
     bench.check_ready(run_dir, {'repos': {repo: {'commit': data['commit']}}}, repo, programs)
@@ -388,13 +447,15 @@ def score(run_dir, programs, out=bench.RESULTS, questions=QUESTIONS, queries=QUE
     failures = check(data, frozen, ctx.tree)
     if failures:
         raise bench.BenchError('the work questions cannot be scored:\n' + '\n'.join(failures))
+    cap = corpus_limit(ctx)
     rows = [row for q in data['questions'] for row in score_question(q, frozen[q['id']], ctx)]
     meta = dict(pins=[dict(repo=repo, commit=data['commit'])], versions=bench.versions(programs),
+                max_results=cap,
                 questions_sha256=sha256(questions), queries_sha256=sha256(queries))
     out = Path(out) / 'work'
     results.write_dir(out, {'score.jsonl': results.jsonl(rows), 'metadata.json':
                             results.json_text(meta), 'summary.md': summarize(rows, meta, data)})
-    if warning := slow(time.monotonic() - start):
+    if warning := slow(clock() - start):
         bench.eprint(warning)
     return out / 'summary.md'
 

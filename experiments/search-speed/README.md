@@ -196,7 +196,9 @@ asks what the score pass above does not: the four jobs codecite is used for.
   - Only files that exist at the pin count. A file the commit adds is not in
     any index.
   - For a feature, a gap and a question, tests, docs and CI files are
-    `neutral`. The rest are the answer files.
+    `neutral`. The rest are the answer files. Test code is a `tests/`
+    directory at any depth, `src/test/`, `test/`, `src/it/` and any `.spec`
+    or `.test` JavaScript or TypeScript file.
   - For a refactor every file the commit touched is an answer file, tests
     included. Docs are `neutral`.
   - `hand: true` marks a label a person edited. None is.
@@ -205,7 +207,8 @@ asks what the score pass above does not: the four jobs codecite is used for.
   `codecite def` is asked only where the writer gave a symbol. The file's
   sha256 is in `work.py`, and a changed file is refused.
 - **One call per tool and question,** at file level. `rg` and `git grep` take
-  only the flags in `work.ALLOWED`; another flag is a failed call.
+  only the flags in `work.ALLOWED`, and no path that is absolute or climbs
+  with `..`; either is a failed call.
 
 ### The metric of each job
 
@@ -234,6 +237,8 @@ asks what the score pass above does not: the four jobs codecite is used for.
   (`expected_rr`, `expected_within`). Path order never helps or hurts them.
 - **codecite's cap.** A refactor needs every file, and 50 results can run
   out first. The report marks a refactor list that reached the cap as `cut`.
+  `score` reads the corpus's `max_results` from `codecite corpora`, records
+  it in `metadata.json` and refuses to score when it is not 50.
 - **A failed call is a failure:** counted under `failed`, listed by name, left
   out of every mean. `codecite def` finding no symbol is an answer with no
   file.

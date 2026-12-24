@@ -167,13 +167,16 @@ def work_label(clone):
 @main.command(help="Write each committed run's summary.md again from its calls.")
 @OUT
 def summarize(out):
-    for plan in results.PLANS:
-        if (out / plan / 'calls.jsonl').exists():
-            click.echo(f'wrote {results.write_summary(out / plan)}')
-    if (out / 'score' / 'score.jsonl').exists():
-        click.echo(f"wrote {score.write_summary(out / 'score')}")
-    if (out / 'work' / 'score.jsonl').exists():
-        click.echo(f"wrote {work.write_summary(out / 'work')}")
+    try:
+        for plan in results.PLANS:
+            if (out / plan / 'calls.jsonl').exists():
+                click.echo(f'wrote {results.write_summary(out / plan)}')
+        if (out / 'score' / 'score.jsonl').exists():
+            click.echo(f"wrote {score.write_summary(out / 'score')}")
+        if (out / 'work' / 'score.jsonl').exists():
+            click.echo(f"wrote {work.write_summary(out / 'work')}")
+    except FAILURES as error:
+        fail(error)
 
 
 @main.command('docs', help="Write the performance section of docs/comparison.md from the "
