@@ -397,15 +397,15 @@ codecite: stale: myservice (myservice: HEAD moved from 4f0c2a9d1b7e to 9a3e5c6f2
 | The checkout moved, was deleted or is no longer a git work tree | `can't check <path>: …` | yes |
 | The corpus was written by a codecite from before the quick check | `no freshness record` | yes |
 
-- **A query never looks at the files.** It reads HEAD, and the stat and
-  closing checksum of git's index file, so the check costs the same on
+- **A query never looks at the files.** It reads HEAD and the closing
+  checksum of git's index file, so the check costs the same on
   every repository. That is why it misses a change that isn't staged, in
   either direction: making an unstaged edit, or stashing or restoring one
   the index run read. Run `codecite index`, or let a
   [git hook](#keep-it-current-from-git-hooks) do it, to pick one up.
 - **`git status` is not a change.** git rewrites its index file to refresh
-  the file stats it caches. When that file moved, the check reads it and
-  compares what is staged (each entry's path, mode, object id and stage),
+  the file stats it caches. When that file's checksum moved, the check
+  reads it and compares what is staged (each entry's path, mode, object id and stage),
   so such a rewrite stays quiet. A repository with a split index
   (`core.splitIndex`) is not read this way: any write to its index counts
   as a staged change.

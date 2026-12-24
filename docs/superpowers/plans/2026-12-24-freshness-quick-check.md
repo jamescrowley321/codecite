@@ -16,13 +16,13 @@ off. `codecite index --if-stale` keeps the per-file check.
   before. `Store::check_fresh` is the one place every query passes with its
   `allow_stale`; refusing instead would be an error returned there when
   `Store::query_staleness` is stale.
-- **Two records.** `freshness::Quick` (HEAD, the stat and closing checksum of git's index file, a
+- **Two records.** `freshness::Quick` (HEAD, the size and closing checksum of git's index file, a
   digest of what it stages) goes to `meta` as `local_freshness:<source id>`,
   one small row. `freshness::Snapshot` stays in `source_freshness` for
   `--if-stale`. No schema migration: `meta` already exists.
 - **A refresh is not a change.** git rewrites its index file to refresh
-  cached stat data (`git status`). The check compares the file's inode, size
-  and mtime first; when they moved it reads the file and compares a SHA-256
+  cached stat data (`git status`). The check compares the checksum git
+  ends the file with first; when it moved it reads the file and compares a SHA-256
   of each entry's mode, object id, stage, intent-to-add and skip-worktree
   flags and path. Index versions 2, 3 and 4 and SHA-1 or SHA-256 object ids
   are read; a split index or anything else has no digest, so any write to it

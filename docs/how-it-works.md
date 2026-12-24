@@ -221,7 +221,7 @@ still answers.
   edits. Seeing any of this means looking at every file, and a query never
   does. `codecite index` and `codecite index --if-stale` do.
 - **What it costs.** The same on every repository: it reads HEAD, and the
-  stat and closing checksum of git's index file. After git rewrites that file without
+  closing checksum of git's index file. After git rewrites that file without
   staging anything new, as `git status` can, the check reads the file once
   per query to confirm nothing staged changed, until the next index run.
 - **Turning it off.** `freshness_check = false` in the manifest, or

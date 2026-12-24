@@ -179,7 +179,7 @@ impl Store {
     /// ([`Store::freshness_check`]).
     ///
     /// It costs a few small `meta` reads and, per local source, reading
-    /// HEAD and the stat and closing checksum of git's index file. It
+    /// HEAD and the closing checksum of git's index file. It
     /// never reads `source_freshness` and never visits a file of the work
     /// tree; an unstaged edit, a new untracked file, an unstaged deletion
     /// and a stash or restore of unstaged edits are not seen

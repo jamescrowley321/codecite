@@ -23,13 +23,12 @@
 //! as fresh though the index holds the edits. `codecite index` and
 //! `codecite index --if-stale` find all of these.
 //!
-//! git's index file is judged first by what tells one write of it from the
-//! next ([`index_stat`]): its inode, size and mtime, and the checksum of
-//! its content that git ends the file with. The same checksum means the
-//! same bytes, which an inode, a size and an mtime alone can't promise. A
-//! write need not change what is staged: `git status` rewrites the file to
-//! refresh the stat data it caches. So when the file was written since,
-//! the check reads it and compares a digest of what it stages (each
+//! git's index file is judged first by the checksum of its content that
+//! git ends the file with ([`index_stat`]). The same checksum means the
+//! same bytes, which the file's inode, size and mtime can't promise. Other
+//! bytes need not change what is staged: `git status` rewrites the file to
+//! refresh the stat data it caches. So when the checksum moved, the check
+//! reads the file and compares a digest of what it stages (each
 //! entry's path, mode, object id and stage: [`entries_digest`]), which
 //! such a refresh leaves alone. That costs one read of the file, and only
 //! from the first write after the index run until the next one.
@@ -479,8 +478,8 @@ impl Taken {
 pub struct Quick {
     /// HEAD's commit.
     pub head: String,
-    /// The stat and checksum of git's index file ([`index_stat`]); `""`
-    /// when they can't prove the file unchanged, which sends every check
+    /// The size and checksum of git's index file ([`index_stat`]); `""`
+    /// when nothing can prove the file unchanged, which sends every check
     /// to the digest.
     pub index_stat: String,
     /// The digest of what git's index stages ([`entries_digest`]); `""`
@@ -581,22 +580,25 @@ impl Quick {
     }
 }
 
-/// What tells one write of git's index file in `gitdir` from the next,
-/// for a repository whose object ids are `oid_len` bytes: the file's
-/// identity, size and mtime, and the checksum of its whole content that
-/// git writes as its last `oid_len` bytes. `-` when there is no file.
+/// What tells one content of git's index file in `gitdir` from another,
+/// for a repository whose object ids are `oid_len` bytes: the file's size
+/// and the checksum of its whole content, which git writes as its last
+/// `oid_len` bytes. `-` when there is no file.
 ///
-/// The checksum is what proves the file unchanged. An inode, a size and an
-/// mtime can all come back: staging an edit keeps the size, a file system
+/// The checksum is what proves the file unchanged: it covers every byte,
+/// so the same one means the same content. The file's inode, size and
+/// mtime can't promise that. Staging an edit keeps the size, a file system
 /// hands a freed inode to a later file, and two writes can land in one
-/// tick of its clock. The checksum covers every byte, so the same one
-/// means the same file. It costs one read of those bytes.
+/// tick of its clock. Nor do they move only when the content does: git
+/// often writes the same bytes to a new file, which the checksum sees
+/// through. It costs one read of those bytes.
 ///
-/// git leaves the checksum zero under `index.skipHash`. Then only the stat
-/// is left, and a file written within [`RACY_NS`] of now gives `""`, on
-/// every platform: a later write in the same tick could bring the same
-/// stat back, so every check of such a record compares the digest. So
-/// does a file too short to hold a checksum or one that can't be read.
+/// git leaves the checksum zero under `index.skipHash`. Then the inode,
+/// size and mtime are all there is, and a file written within [`RACY_NS`]
+/// of now gives `""`, on every platform: a later write in the same tick
+/// could bring the same stat back, so every check of such a record
+/// compares the digest. So does a file too short to hold a checksum or
+/// one that can't be read.
 fn index_stat(gitdir: &Path, oid_len: usize) -> String {
     use std::io::{Seek as _, SeekFrom};
 
@@ -605,12 +607,9 @@ fn index_stat(gitdir: &Path, oid_len: usize) -> String {
         Err(err) if err.kind() == io::ErrorKind::NotFound => return "-".to_owned(),
         Err(_) => return String::new(),
     };
-    // The opened file's own stat, so the stat and the checksum are one
+    // The opened file's own size, so the size and the checksum are one
     // file's even when git renames a new one over it meanwhile.
     let Ok(meta) = file.metadata() else {
-        return String::new();
-    };
-    let Some(mtime) = mtime_ns(&meta) else {
         return String::new();
     };
     let mut checksum = vec![0; oid_len];
@@ -623,10 +622,15 @@ fn index_stat(gitdir: &Path, oid_len: usize) -> String {
     if !read || oid_len == 0 {
         return String::new();
     }
-    if checksum.iter().all(|&b| b == 0) && mtime >= now_ns().saturating_sub(RACY_NS) {
-        return String::new();
+    if checksum.iter().any(|&b| b != 0) {
+        return format!("{} {}", meta.len(), hex(&checksum));
     }
-    format!("{} {} {mtime} {}", inode(&meta), meta.len(), hex(&checksum))
+    match mtime_ns(&meta) {
+        Some(mtime) if mtime < now_ns().saturating_sub(RACY_NS) => {
+            format!("{} {} {mtime} -", inode(&meta), meta.len())
+        }
+        _ => String::new(),
+    }
 }
 
 /// An index file larger than this isn't read for its digest, so a query
@@ -1508,12 +1512,14 @@ pub(crate) mod tests {
         assert_eq!(quick(&repo, &record), Some(Change::IndexChanged));
 
         // Unstaging puts the index back, which is no change from a record
-        // taken before the staging.
+        // taken before the staging. git wrote the file twice since, and
+        // the bytes it ends with are the ones the record saw: the
+        // checksum says so without the file being read.
         let record = Quick::take(repo.root()).unwrap();
         repo.git(&["update-index", "--chmod=-x", "src/a.rs"]);
         assert_eq!(quick(&repo, &record), Some(Change::IndexChanged));
         repo.git(&["update-index", "--chmod=+x", "src/a.rs"]);
-        assert_ne!(index_stat_of(&repo), record.index_stat);
+        assert_eq!(index_stat_of(&repo), record.index_stat);
         assert_eq!(quick(&repo, &record), None);
     }
 
@@ -1587,14 +1593,14 @@ pub(crate) mod tests {
     #[test]
     fn the_index_stat_tells_a_write_that_keeps_inode_size_and_mtime() {
         // What inode reuse in one clock tick looks like: another content
-        // behind the same inode, size and mtime. Only the checksum git
-        // ends the file with tells the two apart.
+        // behind the same inode, size and mtime. The checksum git ends
+        // the file with tells the two apart.
         let old = SystemTime::now() - Duration::from_secs(3600);
         let mut content = vec![7; 64];
         let dir = fake_gitdir(&content);
         set_index_mtime(&dir, old);
         let before = index_stat(dir.path(), 20);
-        assert!(before.ends_with(&"07".repeat(20)), "{before}");
+        assert_eq!(before, format!("64 {}", "07".repeat(20)));
 
         content[63] = 8;
         // Written in place, so the inode stays.
@@ -1607,8 +1613,18 @@ pub(crate) mod tests {
         set_index_mtime(&dir, old);
         let after = index_stat(dir.path(), 20);
         assert_ne!(after, before);
-        let stat = |text: &str| text.rsplit_once(' ').unwrap().0.to_owned();
-        assert_eq!(stat(&after), stat(&before));
+    }
+
+    #[test]
+    fn the_index_stat_is_the_same_for_the_same_bytes_in_a_new_file() {
+        // git often writes its index again with nothing in it changed: a
+        // new inode and mtime, the same checksum. That is no write to
+        // look into.
+        let dir = fake_gitdir(&[7; 64]);
+        let before = index_stat(dir.path(), 20);
+        fs::write(dir.path().join("index.lock"), [7; 64]).unwrap();
+        fs::rename(dir.path().join("index.lock"), dir.path().join("index")).unwrap();
+        assert_eq!(index_stat(dir.path(), 20), before);
     }
 
     #[test]
@@ -1621,10 +1637,17 @@ pub(crate) mod tests {
         assert_eq!(index_stat(dir.path(), 20), "");
         set_index_mtime(&dir, SystemTime::now() - Duration::from_secs(3600));
         let settled = index_stat(dir.path(), 20);
-        assert!(settled.ends_with(&"00".repeat(20)), "{settled}");
+        assert!(settled.ends_with(" -"), "{settled}");
+        assert_eq!(settled.split(' ').count(), 4, "{settled}");
+        // The stat is all that record has, so a new file moves it.
+        set_index_mtime(&dir, SystemTime::now() - Duration::from_secs(1800));
+        assert_ne!(index_stat(dir.path(), 20), settled);
         // With a checksum, a file just written needs no such wait.
         let dir = fake_gitdir(&[7; 64]);
-        assert!(index_stat(dir.path(), 20).ends_with(&"07".repeat(20)));
+        assert_eq!(
+            index_stat(dir.path(), 20),
+            format!("64 {}", "07".repeat(20))
+        );
         // Too short to hold a checksum, or missing.
         assert_eq!(index_stat(fake_gitdir(&[7; 19]).path(), 20), "");
         assert_eq!(index_stat(tempfile::tempdir().unwrap().path(), 20), "-");
@@ -1639,7 +1662,7 @@ pub(crate) mod tests {
         repo.commit();
         let record = Quick::take(repo.root()).unwrap();
         assert!(!record.index_stat.is_empty());
-        assert_eq!(record.index_stat.split(' ').count(), 4);
+        assert_eq!(record.index_stat.split(' ').count(), 2);
         assert_eq!(index_stat_of(&repo), record.index_stat);
     }
 
