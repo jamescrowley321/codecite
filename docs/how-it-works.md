@@ -105,9 +105,11 @@ A corpus is a copy, so it can fall behind what it copied. A corpus is
   the corpus, but what it holds can grow old. A corpus with any such source
   has a maximum age, and past it every query on the corpus is refused until
   you index again, queries about a local checkout in it included.
-- **By change.** A local checkout moves as you edit. Every query checks
-  whether it moved since the index run, says so if it did, and still
-  answers. A corpus of local checkouts alone is judged only this way.
+- **By change.** A local checkout moves as you work. Every query makes a
+  quick check: whether its commit or its staged changes moved since the
+  index run. It says so if they did, and still answers. It does not look
+  for edits you haven't staged. A corpus of local checkouts alone is judged
+  only this way.
 
 ## The pipeline at a glance
 
@@ -200,22 +202,38 @@ older one is refused until you index again or pass `--allow-stale`.
 `codecite corpora` also reports `pins_stale` when the manifest now pins a
 commit or document the corpus doesn't hold.
 
-A corpus of local checkouts alone is never refused on age. Instead, every query checks
-whether the work tree changed since indexing: an index run snapshots each
-file's size and modification time before it walks, and a query compares
-them. When something moved, the query prints
+A corpus of local checkouts alone is never refused on age. Instead, every
+query makes a quick check of each checkout: is HEAD still the commit that
+was indexed, and does git's index still stage the same content. When
+either moved, the query prints
 `codecite: stale: <corpus> (<reason>); run codecite index` on stderr and
 still answers.
 
-A timestamp can't prove a file unchanged when the file was modified too
-close to the snapshot. Such a file is racy: one modified within 2 s of the
-snapshot, or after it. The index records the hash of a racy file's content
-and every query hashes the file again. A racy file over 8 MiB is never
-hashed and counts as changed. A directory or git listing that recent sends
-every query to git instead. All of this lasts until the next index run,
-not 2 s: indexing straight after an edit, a checkout or a clone makes each
-query a little slower, and reports a large file just written as changed,
-until you index again.
+- **What it sees.** HEAD on another commit: a commit, a checkout, a merge,
+  a pull, a rebase, a reset to another commit. And other staged content:
+  `git add`, `git rm`, unstaging with `git reset`, and a stash of changes
+  you had staged.
+- **What it misses.** Anything only the work tree shows: an edit you
+  haven't staged, a new untracked file, a file deleted without `git rm`.
+  Also taking unstaged edits away again: if you index with unstaged edits
+  and then `git stash`, `git restore` or `git reset --hard` them, nothing
+  staged changed, so the query stays quiet while the index still holds the
+  edits. Seeing any of this means looking at every file, and a query never
+  does. `codecite index` and `codecite index --if-stale` do.
+- **What it costs.** The same on every repository: it reads HEAD, and the
+  closing checksum of git's index file. After git rewrites that file without
+  staging anything new, as `git status` can, the check reads the file once
+  per query to confirm nothing staged changed, until the next index run.
+- **Turning it off.** `freshness_check = false` in the manifest, or
+  `--allow-stale` on one query.
+
+`codecite index --if-stale` makes the full check, and the quick one with
+it, so it indexes whenever a query would warn. An index run snapshots
+each file's size and modification time before it walks, and `--if-stale`
+compares them. A timestamp can't prove a file unchanged when the file was
+modified within 2 s of the snapshot, or after it, so the snapshot records
+the hash of such a file's content and `--if-stale` hashes the file again.
+One over 8 MiB is never hashed and counts as changed.
 
 ### Chunks
 

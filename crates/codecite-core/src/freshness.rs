@@ -1,21 +1,63 @@
 //! Whether a local checkout changed since the index run read it.
 //!
-//! The index run takes a [`Snapshot`] of each local source before it walks
-//! the files: HEAD's commit, the size and mtime of every file git lists
-//! (tracked, plus untracked files git doesn't ignore; a submodule's
+//! There are two checks, and an index run records what each needs before
+//! it walks the files ([`Taken::take`]), so an edit during the run makes
+//! the source stale, never fresh.
+//!
+//! # The quick check, for queries
+//!
+//! A query only asks whether the checkout moved, without visiting its
+//! files ([`Quick::check`]): HEAD against the indexed commit, read from
+//! `.git` in process ([`head`]), and git's index file for staged changes.
+//! It sees exactly two things: HEAD naming another commit (a commit, a
+//! checkout, a merge, a pull, a rebase, a reset to another commit), and
+//! git's index staging other content (`git add`, `git rm`, an unstaging
+//! `git reset`, and a stash or `git reset --hard` of changes that were
+//! staged).
+//!
+//! It does not see the work tree. An edit that isn't staged, a new
+//! untracked file and a file deleted without `git rm` are missed. So is
+//! taking such changes away again: a checkout indexed with unstaged edits
+//! and then stashed, or put back with `git restore`, `git checkout --
+//! <file>` or `git reset --hard`, stages what it staged before, and reads
+//! as fresh though the index holds the edits. `codecite index` and
+//! `codecite index --if-stale` find all of these.
+//!
+//! git's index file is judged first by the checksum of its content that
+//! git ends the file with ([`index_stat`]). The same checksum means the
+//! same bytes, which the file's inode, size and mtime can't promise. Other
+//! bytes need not change what is staged: `git status` rewrites the file to
+//! refresh the stat data it caches. So when the checksum moved, the check
+//! reads the file and compares a digest of what it stages (each
+//! entry's path, mode, object id and stage: [`entries_digest`]), which
+//! such a refresh leaves alone. That costs one read of the file, and only
+//! from the first write after the index run until the next one.
+//!
+//! The index file is read only as a regular file ([`open_index`]). When
+//! the index run could read nothing from it, there is nothing to compare:
+//! the check judges HEAD alone and never reports a staged change
+//! ([`Quick::judges_index`]), since no index run could clear it.
+//!
+//! Whatever this check reports, the full check reports too
+//! (`Store::full_staleness` runs both), so `codecite index --if-stale`
+//! indexes and the warning clears.
+//!
+//! # The full check, for `codecite index --if-stale`
+//!
+//! [`Snapshot`] holds HEAD's commit, the size and mtime of every file git
+//! lists (tracked, plus untracked files git doesn't ignore; a submodule's
 //! directory is left out), the mtime of every directory git doesn't ignore
 //! (an empty one and one holding only ignored files included, a nested
 //! repository's left out) and of every directory holding a listed file,
 //! and the untracked list itself. Any change to a listed file counts, even
 //! one the manifest's include and exclude globs leave out of the index: the
-//! check errs towards "stale". A query checks the snapshot against the
-//! checkout ([`Snapshot::check`]).
+//! check errs towards "stale". [`Snapshot::check`] stats every file, so no
+//! query runs it.
 //!
-//! The check runs on every query, so its common path spawns no process:
-//! HEAD is read from `.git` in process ([`head`]) and every file is one
-//! `lstat`. Only when a directory's mtime moved, which is how a new file
-//! shows (and also a build writing ignored files), does it ask git for the
-//! untracked list, and the source is stale only if that list grew.
+//! Its common path spawns no process: every file is one `lstat`. Only when
+//! a directory's mtime moved, which is how a new file shows (and also a
+//! build writing ignored files), does it ask git for the untracked list,
+//! and the source is stale only if that list grew.
 //!
 //! Size and mtime alone can't see an edit that keeps a file's size and
 //! lands in the same tick of the file system's clock as the snapshot's
@@ -27,9 +69,7 @@
 //! is recorded with no mtime, which always sends the check to git's
 //! untracked list. Directories are statted before git lists the files, and
 //! files after, so a file created in between is either listed or moves a
-//! directory's mtime past its record. Taking the snapshot before the walk
-//! means an edit during the run makes the source stale, never fresh: the
-//! check errs only towards "stale".
+//! directory's mtime past its record.
 //!
 //! A digest reads only a regular file, opened without following a
 //! symlink, and at most [`MAX_DIGEST_BYTES`] of it: a symlink's digest is
@@ -41,9 +81,7 @@
 //! `git rm --cached`, an edit to `info/exclude`), moves no file or
 //! directory. So the snapshot also records the stat of git's index and of
 //! `info/exclude`, and when either moved the check compares git's full
-//! listing with the snapshot's files. git rewrites its index by renaming a
-//! new file over it, so on Unix its inode changes with every write, in
-//! any tick.
+//! listing with the snapshot's files.
 
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
@@ -91,7 +129,8 @@ pub struct DirStat {
 }
 
 /// A racy file larger than this isn't hashed: it counts as changed until
-/// the next index run, so neither the run nor a query reads it whole.
+/// the next index run, so neither the run nor the full check reads it
+/// whole.
 pub const MAX_DIGEST_BYTES: u64 = 8 * 1024 * 1024;
 
 /// The digest recorded for a racy file too large to hash, or one that
@@ -143,12 +182,17 @@ pub enum Change {
     /// git's index or exclude rules changed which files it lists, with no
     /// file written: `git add -f`, `git rm --cached`, `info/exclude`.
     ListingChanged,
+    /// What git's index stages changed: `git add`, `git rm`, an unstaging
+    /// `git reset`, a stash of staged changes. A stash or a restore of
+    /// changes that were never staged is not one. Only the quick check
+    /// reports it.
+    IndexChanged,
 }
 
 impl Change {
     /// The change as a stable machine-readable word, as JSON's
     /// `stale_reason` kind: `head_moved`, `files_changed`,
-    /// `untracked_added` or `listing_changed`.
+    /// `untracked_added`, `listing_changed` or `index_changed`.
     #[must_use]
     pub fn kind(&self) -> &'static str {
         match self {
@@ -156,6 +200,7 @@ impl Change {
             Change::FileChanged { .. } => "files_changed",
             Change::UntrackedAdded => "untracked_added",
             Change::ListingChanged => "listing_changed",
+            Change::IndexChanged => "index_changed",
         }
     }
 }
@@ -169,6 +214,7 @@ impl fmt::Display for Change {
             Change::FileChanged { path } => write!(f, "{path} changed"),
             Change::UntrackedAdded => f.write_str("new untracked files"),
             Change::ListingChanged => f.write_str("git's list of files changed"),
+            Change::IndexChanged => f.write_str("staged changes differ"),
         }
     }
 }
@@ -411,6 +457,422 @@ impl Snapshot {
     }
 }
 
+/// What an index run records of a local checkout: both checks' records,
+/// taken before the walk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Taken {
+    /// What a query compares.
+    pub quick: Quick,
+    /// What `codecite index --if-stale` compares.
+    pub snapshot: Snapshot,
+}
+
+impl Taken {
+    /// Takes both records of the checkout at `root`, the quick one first,
+    /// so a change while the snapshot is taken moves the checkout past it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Snapshot::take`].
+    pub fn take(root: &Path) -> Result<Taken> {
+        let quick = Quick::take(root)?;
+        let snapshot = Snapshot::take(root)?;
+        Ok(Taken { quick, snapshot })
+    }
+}
+
+/// What a query compares with a local checkout: HEAD and git's index,
+/// never the files. See the module doc.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Quick {
+    /// HEAD's commit.
+    pub head: String,
+    /// The size and checksum of git's index file ([`index_stat`]); `""`
+    /// when nothing can prove the file unchanged, which sends every check
+    /// to the digest.
+    pub index_stat: String,
+    /// The digest of what git's index stages ([`entries_digest`]); `""`
+    /// when the file couldn't be read as one, so any move of its stat
+    /// counts as a change. With no stat either, the index isn't judged
+    /// ([`Quick::judges_index`]).
+    pub index_digest: String,
+}
+
+/// The version [`Quick::encode`] writes first, so a later form is told
+/// from this one.
+const QUICK_VERSION: &str = "1";
+
+impl Quick {
+    /// Takes the record of the checkout at `root`, which must be the top
+    /// of a git work tree with a commit.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Git`] when git can't resolve HEAD, and [`Error::Io`] when
+    /// it can't be run.
+    pub fn take(root: &Path) -> Result<Quick> {
+        let head = head(root)?;
+        // The stat before the read: a write in between moves the file past
+        // its recorded stat, and the next check compares the digests.
+        let (index_stat, index_digest) = match index_gitdir(root) {
+            Some(gitdir) => (
+                index_stat(&gitdir, head.len() / 2),
+                index_digest(&gitdir, &head).unwrap_or_default(),
+            ),
+            None => (String::new(), String::new()),
+        };
+        Ok(Quick {
+            head,
+            index_stat,
+            index_digest,
+        })
+    }
+
+    /// Whether the checkout at `root` moved since the record was taken:
+    /// HEAD first, then what git's index stages. `None` when neither did.
+    /// It reads `.git` only, and never the work tree's files.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Git`] when git can't resolve HEAD, and [`Error::Io`] when
+    /// it can't be run.
+    pub fn check(&self, root: &Path) -> Result<Option<Change>> {
+        let now = head(root)?;
+        if now != self.head {
+            return Ok(Some(Change::HeadMoved {
+                from: self.head.clone(),
+                to: now,
+            }));
+        }
+        let gitdir = index_gitdir(root);
+        if !self.index_stat.is_empty()
+            && gitdir
+                .as_deref()
+                .is_some_and(|gitdir| index_stat(gitdir, now.len() / 2) == self.index_stat)
+        {
+            return Ok(None);
+        }
+        // The file was written since, or its stat proves nothing: a write
+        // that only refreshed git's cached stat data stages the same.
+        let same = match gitdir.and_then(|gitdir| index_digest(&gitdir, &now)) {
+            Some(digest) => digest == self.index_digest,
+            // No digest now. A record that had something to compare saw
+            // the file move. One that had nothing ([`Quick::judges_index`])
+            // has nothing to set against it: the index isn't judged, which
+            // is never a change.
+            None => !self.judges_index(),
+        };
+        Ok((!same).then_some(Change::IndexChanged))
+    }
+
+    /// Whether the record can tell if git's index moved. It can't when
+    /// the index run could read neither a checksum nor a digest from it:
+    /// the file isn't a regular file, can't be opened, or is a split index
+    /// with no checksum that git had just written. [`Quick::check`] then
+    /// judges HEAD alone and never reports a staged change, since a
+    /// warning no index run could clear is worse than none.
+    #[must_use]
+    pub fn judges_index(&self) -> bool {
+        !(self.index_stat.is_empty() && self.index_digest.is_empty())
+    }
+
+    /// The record as stored: the version, HEAD, the index's stat and its
+    /// digest, separated by tabs.
+    #[must_use]
+    pub fn encode(&self) -> String {
+        format!(
+            "{QUICK_VERSION}\t{}\t{}\t{}",
+            self.head, self.index_stat, self.index_digest
+        )
+    }
+
+    /// Reads a stored record back; `None` when it isn't in the stored
+    /// form, or is in a later one.
+    #[must_use]
+    pub fn decode(text: &str) -> Option<Quick> {
+        let mut fields = text.split('\t');
+        let (version, head, index_stat, index_digest) = (
+            fields.next()?,
+            fields.next()?,
+            fields.next()?,
+            fields.next()?,
+        );
+        (version == QUICK_VERSION && fields.next().is_none() && is_object_id(head)).then(|| Quick {
+            head: head.to_owned(),
+            index_stat: index_stat.to_owned(),
+            index_digest: index_digest.to_owned(),
+        })
+    }
+}
+
+/// What tells one content of git's index file in `gitdir` from another,
+/// for a repository whose object ids are `oid_len` bytes: the file's size
+/// and the checksum of its whole content, which git writes as its last
+/// `oid_len` bytes. `-` when there is no file.
+///
+/// The checksum is what proves the file unchanged: it covers every byte,
+/// so the same one means the same content. The file's inode, size and
+/// mtime can't promise that. Staging an edit keeps the size, a file system
+/// hands a freed inode to a later file, and two writes can land in one
+/// tick of its clock. Nor do they move only when the content does: git
+/// often writes the same bytes to a new file, which the checksum sees
+/// through. It costs one read of those bytes.
+///
+/// git leaves the checksum zero under `index.skipHash`. Then the inode,
+/// size and mtime are all there is, and a file written within [`RACY_NS`]
+/// of now gives `""`, on every platform: a later write in the same tick
+/// could bring the same stat back, so every check of such a record
+/// compares the digest. So does a file too short to hold a checksum or
+/// one that can't be read.
+fn index_stat(gitdir: &Path, oid_len: usize) -> String {
+    use std::io::{Seek as _, SeekFrom};
+
+    if oid_len == 0 {
+        return String::new();
+    }
+    let (mut file, meta) = match open_index(gitdir) {
+        Opened::File(file, meta) => (file, meta),
+        Opened::Missing => return "-".to_owned(),
+        Opened::Unreadable => return String::new(),
+    };
+    let mut checksum = vec![0; oid_len];
+    let read = u64::try_from(oid_len)
+        .ok()
+        .and_then(|len| meta.len().checked_sub(len))
+        .is_some_and(|at| {
+            file.seek(SeekFrom::Start(at)).is_ok() && file.read_exact(&mut checksum).is_ok()
+        });
+    if !read {
+        return String::new();
+    }
+    if checksum.iter().any(|&b| b != 0) {
+        return format!("{} {}", meta.len(), hex(&checksum));
+    }
+    match mtime_ns(&meta) {
+        Some(mtime) if mtime < now_ns().saturating_sub(RACY_NS) => {
+            format!("{} {} {mtime} -", inode(&meta), meta.len())
+        }
+        _ => String::new(),
+    }
+}
+
+/// git's index file in a git directory, as [`open_index`] found it.
+enum Opened {
+    /// A regular file, open for reading, with its own metadata.
+    File(fs::File, fs::Metadata),
+    /// No file: a repository with nothing ever staged.
+    Missing,
+    /// Something that isn't a regular file, or one that can't be opened.
+    Unreadable,
+}
+
+/// Opens git's index file in `gitdir`, once, for everything that reads it.
+///
+/// Only a regular file is read. A symlink, a FIFO and a device are
+/// [`Opened::Unreadable`]: a query must not block on one or read one
+/// without end. On Unix the open itself refuses a symlink and never waits
+/// for a FIFO's writer; the metadata is the opened file's own, so what was
+/// judged is what is read.
+fn open_index(gitdir: &Path) -> Opened {
+    let path = gitdir.join("index");
+    let mut options = fs::File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    // Elsewhere there is no such open: the path is judged first.
+    #[cfg(not(unix))]
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_file() => {}
+        Ok(_) => return Opened::Unreadable,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Opened::Missing,
+        Err(_) => return Opened::Unreadable,
+    }
+    match options.open(&path) {
+        Ok(file) => match file.metadata() {
+            Ok(meta) if meta.is_file() => Opened::File(file, meta),
+            _ => Opened::Unreadable,
+        },
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Opened::Missing,
+        Err(_) => Opened::Unreadable,
+    }
+}
+
+/// An index file larger than this isn't read for its digest, so a query
+/// never holds more than this of it in memory: any write to it counts as
+/// a change. git's own index for the Linux kernel is about 10 MiB.
+const MAX_INDEX_BYTES: u64 = 512 * 1024 * 1024;
+
+/// The digest of what the index file in `gitdir` stages, for a repository
+/// whose HEAD is `head` (its length gives the object ids' length). `None`
+/// when the file is missing, too large or not one [`entries_digest`]
+/// reads: [`open_index`] says what is read at all.
+fn index_digest(gitdir: &Path, head: &str) -> Option<String> {
+    let Opened::File(file, meta) = open_index(gitdir) else {
+        return None;
+    };
+    if meta.len() > MAX_INDEX_BYTES {
+        return None;
+    }
+    // The cap holds for what is read, not only for the size the file had
+    // when it was opened: a file that grows meanwhile is cut off and
+    // refused.
+    let mut bytes = Vec::with_capacity(usize::try_from(meta.len()).ok()?);
+    file.take(MAX_INDEX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if u64::try_from(bytes.len()).ok()? > MAX_INDEX_BYTES {
+        return None;
+    }
+    entries_digest(&bytes, head.len() / 2)
+}
+
+/// The lowercase hex SHA-256 of what a git index file stages: each
+/// entry's mode, object id, stage, intent-to-add and skip-worktree flags
+/// and path, in the file's order. The stat data git caches beside each
+/// entry is left out, so a refresh of it (`git status`) gives the same
+/// digest, and any staged change gives another.
+///
+/// Reads index versions 2, 3 and 4 with object ids of `oid_len` bytes.
+/// `None` for anything else: another version, a file cut short, or a split
+/// index (a `link` extension), whose entries live in a second file.
+fn entries_digest(bytes: &[u8], oid_len: usize) -> Option<String> {
+    entries_digest_counted(bytes, oid_len).map(|(digest, _)| digest)
+}
+
+/// [`entries_digest`], and how many bytes it hashed.
+///
+/// A path goes into the digest as the length of the longest prefix it
+/// shares with the path before it, then the bytes after that prefix. That
+/// is the same for the same paths whichever version wrote them, and it
+/// never hashes a shared prefix twice: version 4 stores each path as a
+/// change to the one before, so a crafted file whose every entry adds one
+/// byte to an ever longer path would otherwise cost the square of its
+/// size. The bytes hashed are at most the file's own plus a few per entry.
+fn entries_digest_counted(bytes: &[u8], oid_len: usize) -> Option<(String, usize)> {
+    /// The stat fields before the object id: ten 32-bit numbers, the mode
+    /// the seventh.
+    const STAT_LEN: usize = 40;
+    const MODE_AT: usize = 24;
+    /// In an entry's flags: it has a second, extended flags field.
+    const EXTENDED: u16 = 0x4000;
+    /// In an entry's flags: the merge stage.
+    const STAGE: u16 = 0x3000;
+    /// In the extended flags: skip-worktree and intent-to-add.
+    const KEPT_EXTENDED: u16 = 0x6000;
+
+    let u32_at = |at: usize| {
+        let bytes: [u8; 4] = bytes.get(at..at.checked_add(4)?)?.try_into().ok()?;
+        Some(u32::from_be_bytes(bytes))
+    };
+    let u16_at = |at: usize| {
+        let bytes: [u8; 2] = bytes.get(at..at.checked_add(2)?)?.try_into().ok()?;
+        Some(u16::from_be_bytes(bytes))
+    };
+    if bytes.get(..4)? != b"DIRC" {
+        return None;
+    }
+    let version = u32_at(4)?;
+    if !(2..=4).contains(&version) {
+        return None;
+    }
+    let count = u32_at(8)?;
+    // The file ends with a checksum the length of an object id.
+    let end = bytes.len().checked_sub(oid_len)?;
+    let mut hasher = Sha256::new();
+    let mut hashed = 0;
+    let mut feed = |part: &[u8]| {
+        hasher.update(part);
+        hashed += part.len();
+    };
+    let mut path: Vec<u8> = Vec::new();
+    let mut at: usize = 12;
+    for _ in 0..count {
+        let start = at;
+        let oid_at = start.checked_add(STAT_LEN)?;
+        let flags_at = oid_at.checked_add(oid_len)?;
+        let flags = u16_at(flags_at)?;
+        at = flags_at + 2;
+        let mut extended = 0;
+        if flags & EXTENDED != 0 {
+            if version < 3 {
+                return None;
+            }
+            extended = u16_at(at)?;
+            at += 2;
+        }
+        // How much of the path before this entry's keeps: in version 4,
+        // all but the `strip` bytes the entry drops; else none, and the
+        // entry holds its whole path.
+        let keep = if version == 4 {
+            let (strip, used) = varint(bytes.get(at..end)?)?;
+            at += used;
+            path.len().checked_sub(strip)?
+        } else {
+            0
+        };
+        // The bytes up to a NUL follow what it keeps.
+        let rest = bytes.get(at..end)?;
+        let len = rest.iter().position(|&b| b == 0)?;
+        let added = &rest[..len];
+        // The longest prefix shared with the path before, however much of
+        // it the file itself shared: at most `len` bytes are compared.
+        let shared = path[keep..]
+            .iter()
+            .zip(added)
+            .take_while(|(before, now)| before == now)
+            .count();
+        path.truncate(keep);
+        path.extend_from_slice(added);
+        at += len;
+        if version == 4 {
+            at += 1;
+        } else {
+            // One to eight NULs pad the entry to a multiple of eight bytes.
+            at = start + ((at - start + 8) & !7);
+        }
+        if at > end {
+            return None;
+        }
+        feed(&bytes[start + MODE_AT..start + MODE_AT + 4]);
+        feed(&bytes[oid_at..flags_at]);
+        feed(&(flags & STAGE).to_be_bytes());
+        feed(&(extended & KEPT_EXTENDED).to_be_bytes());
+        feed(&u64::try_from(keep + shared).ok()?.to_be_bytes());
+        feed(&added[shared..]);
+        feed(&[0]);
+    }
+    // The extensions: a four-byte name and a length each.
+    while at < end {
+        if bytes.get(at..at.checked_add(4)?)? == b"link" {
+            return None;
+        }
+        let len = usize::try_from(u32_at(at + 4)?).ok()?;
+        at = at.checked_add(8)?.checked_add(len)?;
+    }
+    (at == end).then(|| (hex(hasher.finalize().as_slice()), hashed))
+}
+
+/// A number in the variable-length form index version 4 writes before a
+/// path, and how many bytes it took.
+fn varint(bytes: &[u8]) -> Option<(usize, usize)> {
+    let mut used = 0;
+    let mut byte = *bytes.get(used)?;
+    used += 1;
+    let mut value = usize::from(byte & 0x7f);
+    while byte & 0x80 != 0 {
+        byte = *bytes.get(used)?;
+        used += 1;
+        value = value
+            .checked_add(1)?
+            .checked_mul(128)?
+            .checked_add(usize::from(byte & 0x7f))?;
+    }
+    Some((value, used))
+}
+
 /// `path` when it is a relative path that stays inside the root: no
 /// leading `/`, no `.` or `..` and no empty part. A stored record is the
 /// only source of these paths, so anything else is malformed.
@@ -500,6 +962,8 @@ fn parent(path: &str) -> &str {
 /// `path`'s own size and mtime, not a symlink's target's; `None` when it
 /// can't be read.
 fn stat(path: &Path) -> Option<Stat> {
+    #[cfg(test)]
+    tests::visit();
     stat_of(&fs::symlink_metadata(path).ok()?)
 }
 
@@ -518,6 +982,8 @@ fn stat_of(meta: &fs::Metadata) -> Option<Stat> {
 /// other type (a FIFO, socket or device, which has no content to read) and
 /// when it can't be read.
 fn digest(path: &Path) -> String {
+    #[cfg(test)]
+    tests::visit();
     let Ok(meta) = fs::symlink_metadata(path) else {
         return String::new();
     };
@@ -806,6 +1272,8 @@ fn ignored_dirs(root: &Path) -> Result<HashSet<String>> {
 
 /// The mtime of the directory `dir` under `root`.
 fn dir_mtime(root: &Path, dir: &str) -> Option<i64> {
+    #[cfg(test)]
+    tests::visit();
     let path = if dir.is_empty() {
         root.to_owned()
     } else {
@@ -910,11 +1378,26 @@ fn head_in_process(root: &Path) -> Option<String> {
         })
 }
 
-/// The git directory of the work tree at `root`: `.git` itself, or the
-/// directory a `.git` file's `gitdir:` line names.
+/// The git directory whose index file the quick check reads: [`gitdir`],
+/// or what git says when that can't tell (`git rev-parse
+/// --absolute-git-dir`), so a layout read in process and one only git
+/// understands are judged alike. `None` only when git has no answer.
+fn index_gitdir(root: &Path) -> Option<PathBuf> {
+    gitdir(root).or_else(|| {
+        let out = git(root, &["rev-parse", "--absolute-git-dir"]).ok()?;
+        let path = String::from_utf8(out).ok()?;
+        let path = path.trim_end_matches(['\n', '\r']);
+        (!path.is_empty()).then(|| PathBuf::from(path))
+    })
+}
+
+/// The git directory of the work tree at `root`: `.git` itself, as a
+/// directory or a symlink to one, or the directory a `.git` file's
+/// `gitdir:` line names.
 fn gitdir(root: &Path) -> Option<PathBuf> {
     let dotgit = root.join(".git");
-    let meta = fs::symlink_metadata(&dotgit).ok()?;
+    // Followed: a `.git` that is a symlink to a directory is that one.
+    let meta = fs::metadata(&dotgit).ok()?;
     if meta.is_dir() {
         return Some(dotgit);
     }
@@ -1014,6 +1497,619 @@ pub(crate) mod tests {
 
     fn check(repo: &Repo, snapshot: &Snapshot) -> Option<Change> {
         snapshot.check(repo.root()).unwrap()
+    }
+
+    thread_local! {
+        /// How many files and directories of a work tree this thread
+        /// looked at: every `stat`, `digest` and `dir_mtime`.
+        static VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    /// Counts one look at a file or directory of a work tree.
+    pub(super) fn visit() {
+        VISITS.with(|visits| visits.set(visits.get() + 1));
+    }
+
+    /// How many looks `run` took on this thread.
+    fn visits(run: impl FnOnce()) -> usize {
+        let before = VISITS.with(std::cell::Cell::get);
+        run();
+        VISITS.with(std::cell::Cell::get) - before
+    }
+
+    fn quick(repo: &Repo, record: &Quick) -> Option<Change> {
+        record.check(repo.root()).unwrap()
+    }
+
+    /// git's index file in `repo`, as the quick check stats it.
+    fn index_stat_of(repo: &Repo) -> String {
+        index_stat(&repo.root().join(".git"), 20)
+    }
+
+    #[test]
+    fn the_quick_check_is_fresh_right_after_take() {
+        let repo = Repo::new();
+        let record = Quick::take(repo.root()).unwrap();
+        assert_eq!(record.head, repo.git(&["rev-parse", "HEAD"]));
+        assert!(!record.index_stat.is_empty() && record.index_stat != "-");
+        assert_eq!(record.index_digest.len(), 64);
+        assert_eq!(quick(&repo, &record), None);
+    }
+
+    #[test]
+    fn the_quick_check_visits_no_file_of_the_work_tree() {
+        let repo = Repo::new();
+        // Under `PER_THREAD` files, so the full check stays on this thread
+        // and its visits are counted here.
+        for n in 0..100 {
+            repo.write(&format!("src/f{n}.rs"), "fn f() {}\n");
+        }
+        repo.commit();
+        let taken = Taken::take(repo.root()).unwrap();
+        let full = visits(|| assert_eq!(check(&repo, &taken.snapshot), None));
+        assert!(full >= 100, "{full}");
+        assert_eq!(visits(|| assert_eq!(quick(&repo, &taken.quick), None)), 0);
+        // Nor when HEAD moved, nor when the index was written.
+        repo.git(&["commit", "-q", "--allow-empty", "-m", "empty"]);
+        assert_eq!(visits(|| assert!(quick(&repo, &taken.quick).is_some())), 0);
+        let record = Quick::take(repo.root()).unwrap();
+        repo.write("src/f0.rs", "fn f() { staged }\n");
+        repo.git(&["add", "src/f0.rs"]);
+        assert_eq!(visits(|| assert!(quick(&repo, &record).is_some())), 0);
+    }
+
+    #[test]
+    fn the_quick_check_sees_a_commit_and_a_checkout() {
+        let repo = Repo::new();
+        let record = Quick::take(repo.root()).unwrap();
+        repo.git(&["commit", "-q", "--allow-empty", "-m", "empty"]);
+        let change = quick(&repo, &record).unwrap();
+        assert_eq!(change.kind(), "head_moved");
+
+        let record = Quick::take(repo.root()).unwrap();
+        repo.git(&["checkout", "-q", "-b", "other", "HEAD~1"]);
+        assert_eq!(quick(&repo, &record).unwrap().kind(), "head_moved");
+        // A new branch at the same commit moves nothing.
+        let record = Quick::take(repo.root()).unwrap();
+        repo.git(&["checkout", "-q", "-b", "same"]);
+        assert_eq!(quick(&repo, &record), None);
+    }
+
+    #[test]
+    fn the_quick_check_sees_staged_changes() {
+        let repo = Repo::new();
+        let record = Quick::take(repo.root()).unwrap();
+        repo.write("src/a.rs", "fn a() { edited }\n");
+        repo.git(&["add", "src/a.rs"]);
+        let change = quick(&repo, &record).unwrap();
+        assert_eq!(change, Change::IndexChanged);
+        assert_eq!(change.kind(), "index_changed");
+        assert_eq!(change.to_string(), "staged changes differ");
+
+        // A new file added, a file removed, an intent to add, a mode.
+        let record = Quick::take(repo.root()).unwrap();
+        repo.write("new.rs", "fn new() {}\n");
+        repo.git(&["add", "new.rs"]);
+        assert_eq!(quick(&repo, &record), Some(Change::IndexChanged));
+
+        let record = Quick::take(repo.root()).unwrap();
+        repo.git(&["rm", "-q", "--cached", "b.md"]);
+        assert_eq!(quick(&repo, &record), Some(Change::IndexChanged));
+
+        let record = Quick::take(repo.root()).unwrap();
+        repo.write("later.rs", "fn later() {}\n");
+        repo.git(&["add", "-N", "later.rs"]);
+        assert_eq!(quick(&repo, &record), Some(Change::IndexChanged));
+
+        let record = Quick::take(repo.root()).unwrap();
+        repo.git(&["update-index", "--chmod=+x", "src/a.rs"]);
+        assert_eq!(quick(&repo, &record), Some(Change::IndexChanged));
+
+        // Unstaging puts the index back, which is no change from a record
+        // taken before the staging. git wrote the file twice since, and
+        // the bytes it ends with are the ones the record saw: the
+        // checksum says so without the file being read.
+        let record = Quick::take(repo.root()).unwrap();
+        repo.git(&["update-index", "--chmod=-x", "src/a.rs"]);
+        assert_eq!(quick(&repo, &record), Some(Change::IndexChanged));
+        repo.git(&["update-index", "--chmod=+x", "src/a.rs"]);
+        assert_eq!(index_stat_of(&repo), record.index_stat);
+        assert_eq!(quick(&repo, &record), None);
+    }
+
+    #[test]
+    fn the_quick_check_misses_what_is_not_staged() {
+        let repo = Repo::new();
+        let record = Quick::take(repo.root()).unwrap();
+        repo.write("src/a.rs", "fn a() { edited, not staged }\n");
+        repo.write("untracked.rs", "fn untracked() {}\n");
+        fs::remove_file(repo.root().join("b.md")).unwrap();
+        assert_eq!(quick(&repo, &record), None);
+        // The full check sees each of them.
+        let taken = Taken::take(repo.root()).unwrap();
+        repo.write("src/a.rs", "fn a() { edited again, not staged }\n");
+        assert_eq!(quick(&repo, &taken.quick), None);
+        assert_eq!(
+            check(&repo, &taken.snapshot).unwrap().kind(),
+            "files_changed"
+        );
+    }
+
+    #[test]
+    fn a_refresh_of_gits_index_is_no_change() {
+        let repo = Repo::new();
+        let record = Quick::take(repo.root()).unwrap();
+        // A touched file makes git cache its new stat: `git status` does
+        // the same refresh. The index file is written, and stages the same.
+        repo.touch("src/a.rs");
+        repo.git(&["update-index", "--refresh"]);
+        assert_ne!(index_stat_of(&repo), record.index_stat);
+        assert_eq!(quick(&repo, &record), None);
+        repo.touch("b.md");
+        repo.git(&["status", "--porcelain"]);
+        assert_eq!(quick(&repo, &record), None);
+        // A staged change after the refresh still shows.
+        repo.write("b.md", "# b, edited\n");
+        repo.git(&["add", "b.md"]);
+        assert_eq!(quick(&repo, &record), Some(Change::IndexChanged));
+    }
+
+    #[test]
+    fn an_index_the_digest_cannot_read_changes_with_any_write() {
+        let repo = Repo::new();
+        repo.git(&["update-index", "--split-index"]);
+        let record = Quick::take(repo.root()).unwrap();
+        assert_eq!(record.index_digest, "");
+        assert_eq!(quick(&repo, &record), None);
+        repo.touch("src/a.rs");
+        repo.git(&["update-index", "--refresh"]);
+        assert_ne!(index_stat_of(&repo), record.index_stat);
+        assert_eq!(quick(&repo, &record), Some(Change::IndexChanged));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_git_directory_is_read_like_any_other() {
+        let repo = Repo::new();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let real = elsewhere.path().join("real.git");
+        fs::rename(repo.root().join(".git"), &real).unwrap();
+        std::os::unix::fs::symlink(&real, repo.root().join(".git")).unwrap();
+        // HEAD is read in process, and the index is judged.
+        assert!(head_in_process(repo.root()).is_some());
+        let record = Quick::take(repo.root()).unwrap();
+        assert!(!record.index_stat.is_empty() && !record.index_digest.is_empty());
+        assert_eq!(quick(&repo, &record), None);
+        repo.write("src/a.rs", "fn a() { staged }\n");
+        repo.git(&["add", "src/a.rs"]);
+        assert_eq!(quick(&repo, &record), Some(Change::IndexChanged));
+        let record = Quick::take(repo.root()).unwrap();
+        assert_eq!(quick(&repo, &record), None);
+    }
+
+    #[test]
+    fn a_git_directory_only_git_can_name_is_asked_of_git() {
+        // A `.git` file in a form `gitdir` doesn't read: git still does.
+        let repo = Repo::new();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let real = elsewhere.path().join("real.git");
+        fs::rename(repo.root().join(".git"), &real).unwrap();
+        fs::write(
+            repo.root().join(".git"),
+            format!("gitdir:   {}\n", real.display()),
+        )
+        .unwrap();
+        let reads = Command::new("git")
+            .arg("-C")
+            .arg(repo.root())
+            .args(["rev-parse", "--absolute-git-dir"])
+            .output()
+            .unwrap();
+        if !reads.status.success() {
+            return; // This git doesn't read the form either.
+        }
+        assert_eq!(gitdir(repo.root()), None);
+        assert_eq!(
+            index_gitdir(repo.root()).map(|dir| fs::canonicalize(dir).unwrap()),
+            Some(fs::canonicalize(&real).unwrap())
+        );
+        let record = Quick::take(repo.root()).unwrap();
+        assert!(record.judges_index());
+        assert_eq!(quick(&repo, &record), None);
+    }
+
+    #[test]
+    fn a_fresh_repository_with_no_index_file_is_fresh_until_one_appears() {
+        let repo = Repo::new();
+        fs::remove_file(repo.root().join(".git/index")).unwrap();
+        let record = Quick::take(repo.root()).unwrap();
+        assert_eq!(record.index_stat, "-");
+        assert!(record.judges_index());
+        assert_eq!(quick(&repo, &record), None);
+        repo.git(&["reset", "-q"]);
+        assert_eq!(quick(&repo, &record), Some(Change::IndexChanged));
+        // And an index run clears it.
+        let record = Quick::take(repo.root()).unwrap();
+        assert_eq!(quick(&repo, &record), None);
+    }
+
+    #[test]
+    fn an_index_that_cannot_be_read_is_not_judged_and_never_a_change() {
+        // Not a regular file: a directory stands in for whatever can't be
+        // opened as one.
+        let repo = Repo::new();
+        fs::remove_file(repo.root().join(".git/index")).unwrap();
+        fs::create_dir(repo.root().join(".git/index")).unwrap();
+        let record = Quick::take(repo.root()).unwrap();
+        assert_eq!((&*record.index_stat, &*record.index_digest), ("", ""));
+        assert!(!record.judges_index());
+        // Every check, and a record taken again, says the same: nothing.
+        assert_eq!(quick(&repo, &record), None);
+        assert_eq!(quick(&repo, &Quick::take(repo.root()).unwrap()), None);
+        // HEAD is still judged.
+        let mut moved = record.clone();
+        moved.head = "0".repeat(40);
+        assert!(matches!(
+            quick(&repo, &moved),
+            Some(Change::HeadMoved { .. })
+        ));
+        // Once the file can be read, the record is behind: a change, which
+        // the next index run clears.
+        fs::remove_dir(repo.root().join(".git/index")).unwrap();
+        repo.git(&["reset", "-q"]);
+        assert_eq!(quick(&repo, &record), Some(Change::IndexChanged));
+        assert_eq!(quick(&repo, &Quick::take(repo.root()).unwrap()), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_index_that_is_no_regular_file_is_never_read() {
+        // A symlink to a device with no end, and a FIFO no one writes to:
+        // reading either would never return. Neither is opened to read.
+        let repo = Repo::new();
+        let index = repo.root().join(".git/index");
+        let gitdir = repo.root().join(".git");
+        let real = fs::read(&index).unwrap();
+
+        fs::remove_file(&index).unwrap();
+        std::os::unix::fs::symlink("/dev/zero", &index).unwrap();
+        assert!(matches!(open_index(&gitdir), Opened::Unreadable));
+        assert_eq!(index_stat(&gitdir, 20), "");
+        assert_eq!(index_digest(&gitdir, &"0".repeat(40)), None);
+
+        // A symlink to a real index is refused too: only the file itself.
+        fs::remove_file(&index).unwrap();
+        fs::write(gitdir.join("index.real"), &real).unwrap();
+        std::os::unix::fs::symlink("index.real", &index).unwrap();
+        assert!(matches!(open_index(&gitdir), Opened::Unreadable));
+
+        fs::remove_file(&index).unwrap();
+        let made = Command::new("mkfifo").arg(&index).status().unwrap();
+        assert!(made.success());
+        assert!(matches!(open_index(&gitdir), Opened::Unreadable));
+        assert_eq!(index_stat(&gitdir, 20), "");
+        assert_eq!(index_digest(&gitdir, &"0".repeat(40)), None);
+
+        fs::remove_file(&index).unwrap();
+        fs::write(&index, &real).unwrap();
+        assert!(matches!(open_index(&gitdir), Opened::File(..)));
+        assert!(index_digest(&gitdir, &"0".repeat(40)).is_some());
+        assert_eq!(index_stat(&gitdir, 0), "");
+    }
+
+    /// A stand-in for a git directory whose `index` file holds `content`.
+    fn fake_gitdir(content: &[u8]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("index"), content).unwrap();
+        dir
+    }
+
+    /// Sets the mtime of `dir`'s index file.
+    fn set_index_mtime(dir: &tempfile::TempDir, mtime: SystemTime) {
+        File::options()
+            .write(true)
+            .open(dir.path().join("index"))
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
+    }
+
+    #[test]
+    fn the_index_stat_tells_a_write_that_keeps_inode_size_and_mtime() {
+        // What inode reuse in one clock tick looks like: another content
+        // behind the same inode, size and mtime. The checksum git ends
+        // the file with tells the two apart.
+        let old = SystemTime::now() - Duration::from_secs(3600);
+        let mut content = vec![7; 64];
+        let dir = fake_gitdir(&content);
+        set_index_mtime(&dir, old);
+        let before = index_stat(dir.path(), 20);
+        assert_eq!(before, format!("64 {}", "07".repeat(20)));
+
+        content[63] = 8;
+        // Written in place, so the inode stays.
+        let mut file = File::options()
+            .write(true)
+            .open(dir.path().join("index"))
+            .unwrap();
+        std::io::Write::write_all(&mut file, &content).unwrap();
+        drop(file);
+        set_index_mtime(&dir, old);
+        let after = index_stat(dir.path(), 20);
+        assert_ne!(after, before);
+    }
+
+    #[test]
+    fn the_index_stat_is_the_same_for_the_same_bytes_in_a_new_file() {
+        // git often writes its index again with nothing in it changed: a
+        // new inode and mtime, the same checksum. That is no write to
+        // look into.
+        let dir = fake_gitdir(&[7; 64]);
+        let before = index_stat(dir.path(), 20);
+        fs::write(dir.path().join("index.lock"), [7; 64]).unwrap();
+        fs::rename(dir.path().join("index.lock"), dir.path().join("index")).unwrap();
+        assert_eq!(index_stat(dir.path(), 20), before);
+    }
+
+    #[test]
+    fn an_index_with_no_checksum_is_racy_while_it_is_new() {
+        // `index.skipHash` leaves the checksum zero, so the stat is all
+        // there is, and it proves nothing about a file just written.
+        let mut content = vec![7; 64];
+        content[44..].fill(0);
+        let dir = fake_gitdir(&content);
+        assert_eq!(index_stat(dir.path(), 20), "");
+        set_index_mtime(&dir, SystemTime::now() - Duration::from_secs(3600));
+        let settled = index_stat(dir.path(), 20);
+        assert!(settled.ends_with(" -"), "{settled}");
+        assert_eq!(settled.split(' ').count(), 4, "{settled}");
+        // The stat is all that record has, so a new file moves it.
+        set_index_mtime(&dir, SystemTime::now() - Duration::from_secs(1800));
+        assert_ne!(index_stat(dir.path(), 20), settled);
+        // With a checksum, a file just written needs no such wait.
+        let dir = fake_gitdir(&[7; 64]);
+        assert_eq!(
+            index_stat(dir.path(), 20),
+            format!("64 {}", "07".repeat(20))
+        );
+        // Too short to hold a checksum, or missing.
+        assert_eq!(index_stat(fake_gitdir(&[7; 19]).path(), 20), "");
+        assert_eq!(index_stat(tempfile::tempdir().unwrap().path(), 20), "-");
+    }
+
+    #[test]
+    fn a_record_taken_right_after_a_commit_still_takes_the_fast_path() {
+        // A git hook indexes straight after git wrote its index: the
+        // checksum, not a wait, is what makes the stat trustworthy.
+        let repo = Repo::new();
+        repo.write("src/a.rs", "fn a() { edited }\n");
+        repo.commit();
+        let record = Quick::take(repo.root()).unwrap();
+        assert!(!record.index_stat.is_empty());
+        assert_eq!(record.index_stat.split(' ').count(), 2);
+        assert_eq!(index_stat_of(&repo), record.index_stat);
+    }
+
+    /// A version 4 index of `count` entries, each adding one byte to the
+    /// path before it: the shape that makes hashing whole paths quadratic.
+    fn crafted_v4(count: u32) -> Vec<u8> {
+        let mut bytes = b"DIRC".to_vec();
+        bytes.extend(4_u32.to_be_bytes());
+        bytes.extend(count.to_be_bytes());
+        for _ in 0..count {
+            bytes.extend([0; 40]); // stat
+            bytes.extend([1; 20]); // object id
+            bytes.extend([0; 2]); // flags
+            bytes.push(0); // strip nothing
+            bytes.extend(b"a\0");
+        }
+        bytes.extend([9; 20]);
+        bytes
+    }
+
+    #[test]
+    fn the_digest_hashes_no_more_than_the_file_holds() {
+        let count = 5_000;
+        let bytes = crafted_v4(count);
+        let (_, hashed) = entries_digest_counted(&bytes, 20).unwrap();
+        // Whole paths would be 1 + 2 + … + 5,000 bytes, over 12 million.
+        let per_entry = 4 + 20 + 2 + 2 + 8 + 1;
+        assert!(hashed <= bytes.len() + per_entry * 5_000, "{hashed}");
+        assert!(hashed < 250_000, "{hashed}");
+        // And for a real index: its own bytes, plus the shared length.
+        let repo = Repo::new();
+        let real = fs::read(repo.root().join(".git/index")).unwrap();
+        let (_, hashed) = entries_digest_counted(&real, 20).unwrap();
+        assert!(hashed <= real.len() + 8 * 3, "{hashed}");
+    }
+
+    #[test]
+    fn the_digest_tells_paths_apart_however_they_share_a_prefix() {
+        // The same entries with one path changed give another digest,
+        // whether the change is inside the shared prefix or after it.
+        let entry = |strip: u8, added: &[u8]| {
+            let mut bytes = vec![0; 40];
+            bytes.extend([1; 20]);
+            bytes.extend([0; 2]);
+            bytes.push(strip);
+            bytes.extend(added);
+            bytes.push(0);
+            bytes
+        };
+        let index = |entries: &[Vec<u8>]| {
+            let mut bytes = b"DIRC".to_vec();
+            bytes.extend(4_u32.to_be_bytes());
+            bytes.extend(u32::try_from(entries.len()).unwrap().to_be_bytes());
+            bytes.extend(entries.concat());
+            bytes.extend([9; 20]);
+            entries_digest(&bytes, 20).unwrap()
+        };
+        // `src/a` then `src/ab`, written three ways.
+        let shared = index(&[entry(0, b"src/a"), entry(0, b"b")]);
+        let partly = index(&[entry(0, b"src/a"), entry(2, b"/ab")]);
+        let whole = index(&[entry(0, b"src/a"), entry(5, b"src/ab")]);
+        assert_eq!(shared, partly);
+        assert_eq!(shared, whole);
+        for other in [
+            index(&[entry(0, b"src/a"), entry(0, b"c")]),
+            index(&[entry(0, b"src/a"), entry(1, b"bb")]),
+            index(&[entry(0, b"src/b"), entry(1, b"ab")]),
+            index(&[entry(0, b"src/a")]),
+        ] {
+            assert_ne!(other, shared);
+        }
+        // Stripping more than the path before holds is not an index.
+        let mut bad = b"DIRC".to_vec();
+        bad.extend(4_u32.to_be_bytes());
+        bad.extend(1_u32.to_be_bytes());
+        bad.extend(entry(1, b"a"));
+        bad.extend([9; 20]);
+        assert_eq!(entries_digest(&bad, 20), None);
+    }
+
+    #[test]
+    fn a_record_whose_stat_proves_nothing_compares_the_digest() {
+        let repo = Repo::new();
+        let mut record = Quick::take(repo.root()).unwrap();
+        record.index_stat = String::new();
+        assert_eq!(quick(&repo, &record), None);
+        repo.write("src/a.rs", "fn a() { edited }\n");
+        repo.git(&["add", "src/a.rs"]);
+        assert_eq!(quick(&repo, &record), Some(Change::IndexChanged));
+        // Neither a stat nor a digest: always a change.
+        record.index_digest = String::new();
+        repo.git(&["reset", "-q"]);
+        assert_eq!(quick(&repo, &record), Some(Change::IndexChanged));
+    }
+
+    #[test]
+    fn the_quick_check_reads_a_linked_worktrees_own_index() {
+        let repo = Repo::new();
+        let linked = tempfile::tempdir().unwrap();
+        let path = linked.path().join("wt");
+        repo.git(&["worktree", "add", "-q", path.to_str().unwrap(), "-b", "wt"]);
+        let record = Quick::take(&path).unwrap();
+        assert_eq!(record.index_digest.len(), 64);
+        assert_eq!(record.check(&path).unwrap(), None);
+        // A staged change in the main work tree is not this one's.
+        repo.write("src/a.rs", "fn a() { edited }\n");
+        repo.git(&["add", "src/a.rs"]);
+        assert_eq!(record.check(&path).unwrap(), None);
+        fs::write(path.join("b.md"), "# b in the linked tree\n").unwrap();
+        let status = Command::new("git")
+            .arg("-C")
+            .arg(&path)
+            .args(["add", "b.md"])
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert_eq!(record.check(&path).unwrap(), Some(Change::IndexChanged));
+    }
+
+    /// The digest of `repo`'s index file.
+    fn digest_of_index(repo: &Repo, oid_len: usize) -> Option<String> {
+        entries_digest(&fs::read(repo.root().join(".git/index")).unwrap(), oid_len)
+    }
+
+    #[test]
+    fn the_digest_is_the_same_in_every_index_version() {
+        let repo = Repo::new();
+        repo.write("src/deep/er/c.rs", "fn c() {}\n");
+        repo.write("src/deep/d.rs", "fn d() {}\n");
+        repo.git(&["add", "-A"]);
+        // An extended flag makes git write version 3.
+        repo.write("later.rs", "fn later() {}\n");
+        repo.git(&["add", "-N", "later.rs"]);
+        let version = |repo: &Repo| fs::read(repo.root().join(".git/index")).unwrap()[7];
+        let mut digests = Vec::new();
+        for wanted in [2, 3, 4] {
+            repo.git(&["update-index", "--index-version", &wanted.to_string()]);
+            if wanted != 2 {
+                assert_eq!(version(&repo), wanted);
+            }
+            digests.push(digest_of_index(&repo, 20).unwrap());
+        }
+        assert_eq!(digests[0], digests[1]);
+        assert_eq!(digests[1], digests[2]);
+    }
+
+    #[test]
+    fn the_digest_reads_a_sha256_repository() {
+        let dir = tempfile::tempdir().unwrap();
+        let init = Command::new("git")
+            .arg("-C")
+            .arg(dir.path())
+            .args(["init", "-q", "-b", "main", "--object-format=sha256"])
+            .env_remove("GIT_DIR")
+            .status()
+            .unwrap();
+        assert!(init.success());
+        let repo = Repo { dir };
+        repo.write("src/a.rs", "fn a() {}\n");
+        repo.commit();
+        let record = Quick::take(repo.root()).unwrap();
+        assert_eq!(record.head.len(), 64);
+        assert_eq!(record.index_digest.len(), 64);
+        assert_eq!(digest_of_index(&repo, 20), None);
+        repo.touch("src/a.rs");
+        repo.git(&["update-index", "--refresh"]);
+        assert_eq!(quick(&repo, &record), None);
+        repo.write("src/a.rs", "fn a() { edited }\n");
+        repo.git(&["add", "src/a.rs"]);
+        assert_eq!(quick(&repo, &record), Some(Change::IndexChanged));
+    }
+
+    #[test]
+    fn the_digest_refuses_what_is_not_an_index() {
+        let repo = Repo::new();
+        let bytes = fs::read(repo.root().join(".git/index")).unwrap();
+        assert!(entries_digest(&bytes, 20).is_some());
+        assert_eq!(entries_digest(b"", 20), None);
+        assert_eq!(entries_digest(b"DIRC", 20), None);
+        assert_eq!(entries_digest(&bytes[..bytes.len() - 1], 20), None);
+        assert_eq!(entries_digest(&bytes[..bytes.len() / 2], 20), None);
+        let mut other = bytes.clone();
+        other[..4].copy_from_slice(b"NOPE");
+        assert_eq!(entries_digest(&other, 20), None);
+        let mut version = bytes.clone();
+        version[7] = 5;
+        assert_eq!(entries_digest(&version, 20), None);
+        // More entries claimed than the file holds.
+        let mut count = bytes.clone();
+        count[8..12].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert_eq!(entries_digest(&count, 20), None);
+        // The digest reads only the file's own bytes, whatever they are.
+        for cut in 0..bytes.len() {
+            let _ = entries_digest(&bytes[..cut], 20);
+            let mut flipped = bytes.clone();
+            flipped[cut] ^= 0xff;
+            let _ = entries_digest(&flipped, 20);
+        }
+    }
+
+    #[test]
+    fn a_quick_record_round_trips_and_refuses_another_form() {
+        let repo = Repo::new();
+        let record = Quick::take(repo.root()).unwrap();
+        assert_eq!(Quick::decode(&record.encode()), Some(record.clone()));
+        let empty = Quick {
+            index_stat: String::new(),
+            index_digest: String::new(),
+            ..record.clone()
+        };
+        assert_eq!(Quick::decode(&empty.encode()), Some(empty));
+        for bad in [
+            "",
+            "1",
+            "1\tnot-a-commit\t-\t",
+            &record.encode().replacen('1', "2", 1),
+            &format!("{}\textra", record.encode()),
+        ] {
+            assert_eq!(Quick::decode(bad), None, "{bad:?}");
+        }
     }
 
     #[test]

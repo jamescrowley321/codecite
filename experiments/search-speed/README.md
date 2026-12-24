@@ -350,10 +350,12 @@ uv run search-speed compare --base ../../../base/target/release/codecite \
 - **Each binary has its own index**, built from scratch by that binary into
   `RUN_DIR/compare/<base|head>/`, so a change to indexing or the schema is
   measured too.
-- **The tree settles before indexing.** codecite's freshness check hashes, on
-  every query, each file modified within 2 s of the index run. `compare`
-  refreshes git's index and waits until nothing in the tree is that recent
-  (side-by-side's `settle`), then indexes both arms.
+- **The tree settles before indexing.** A codecite from before #491 hashes, on
+  every query, each file modified within 2 s of the index run. From #491 on a
+  query reads only HEAD and git's index file, and reads that file whole once
+  git has rewritten it. `compare` refreshes git's index and waits until
+  nothing in the tree is that recent (side-by-side's `settle`), then indexes
+  both arms.
 - **What runs by default.** Warm on the five small history repositories,
   Keycloak and Kubernetes; cold on the five small ones only. Five timed
   rounds after an untimed one. `--repo` and `--state` pick others.

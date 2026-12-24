@@ -15,6 +15,7 @@ name = "mywork"
 max_age_days = 30              # queries refuse an older index that holds any source but a local checkout, unless --allow-stale
 retrieval = "bm25"             # optional: "bm25" (default), "hybrid" or "dense" (see Embed the chunks)
 max_results = 50               # optional: the most results one call returns, 1 to 500 (see Set the most results per call)
+freshness_check = true         # optional: false turns off the check a query makes of local checkouts (see Turn the freshness check off)
 
 # A checkout on this machine, indexed as its HEAD plus uncommitted changes.
 [[source]]
@@ -60,6 +61,7 @@ imports = ["requests", "httpx"]
 | `max_age_days` | 30 | Queries refuse an index older than this when it holds any source other than a local checkout (git, document or guidance), unless `--allow-stale` |
 | `retrieval` | `"bm25"` | How search ranks the corpus: `"bm25"`, `"hybrid"` or `"dense"` (see [Embed the chunks](indexing.md#embed-the-chunks)) |
 | `max_results` | 50 | The most results one call returns, from 1 to 500 (see [Set the most results per call](#set-the-most-results-per-call)) |
+| `freshness_check` | `true` | Whether a query checks the corpus's local checkouts for a change since the index run and says so (see [Turn the freshness check off](#turn-the-freshness-check-off)) |
 | `[policy]` | | The license opt-in (see [Opt in to the license policy](#opt-in-to-the-license-policy)) |
 
 ### Set the most results per call
@@ -91,6 +93,38 @@ max_results = 200
 - 500 is the ceiling so that one call stays bounded: each result's text is
   still capped (a snippet at 40 lines and 4 KiB), which makes 500 results
   at most 2 MiB of snippets.
+
+### Turn the freshness check off
+
+Every query checks each local checkout in the corpus: whether HEAD or the
+staged changes moved since the index run
+([A stale local checkout](indexing.md#a-stale-local-checkout)). When one
+did, the query prints a `stale` line and adds `stale_reason` to its JSON.
+`freshness_check = false` turns the check and its warning off for the
+corpus:
+
+```toml
+freshness_check = false
+```
+
+- It takes `true` (the default) or `false`; anything else is a manifest
+  error.
+- Queries then never say a local checkout changed, on stderr, in JSON or
+  over MCP. Use it when something else keeps the index current, such as a
+  [git hook](indexing.md#keep-it-current-from-git-hooks), or when the
+  warning is noise.
+- `codecite corpora` reports `"freshness_check": false` for such a corpus,
+  and its `stale` no longer counts a local checkout.
+- The age rule is unchanged: a corpus that holds a git, document or
+  guidance source is still refused past its `max_age_days`.
+- `codecite index --if-stale` is unchanged: it still finds every change
+  and indexes.
+- The index run records it in the corpus, so a change takes effect at the
+  next `codecite index`.
+- A work tree's `.codecite.toml` takes the same field (see
+  [Index a work tree without a manifest](indexing.md#index-a-work-tree-without-a-manifest)).
+- For one query, `--allow-stale` (the MCP tools' `allow_stale`) does the
+  same: no check of local checkouts and no warning about them.
 
 ### Source fields
 
