@@ -19,11 +19,13 @@ often than, and at least as fast as, `rg`, `git grep` and zoekt?
 | `search-speed run` | Times the 5-minute plan | Under 300 s, or it fails |
 | `search-speed run --full` | Times the 30-minute plan | Under 1800 s, or it fails |
 | `search-speed score` | Scores every tool's answers, once per question | About a minute |
+| `search-speed score --set work` | Scores the 30 questions shaped like real work | About 10 s |
 | `search-speed compare` | Sets two codecite binaries against each other | [Its own budget](#compare-did-a-change-make-codecite-faster-or-slower-460) |
 | `search-speed prepare` | The index benchmark: builds and times each index | Over half an hour |
 | `search-speed docs` | Writes "Speed per lookup" in `docs/comparison.md` | Seconds |
 
-`label`, `validate` and `summarize` are below, under [Rerun](#rerun).
+`label`, `validate` and `summarize` are below, under [Rerun](#rerun);
+`work-label` is under [Add questions](#add-questions).
 
 ## The timing run
 
@@ -178,6 +180,99 @@ on all eight repositories and writes `results/score/`.
 - **Shown apart: misses.** A miss has no answer file to rank. It is answered
   when no file comes back.
 
+## Questions shaped like real work (#498, #500)
+
+`search-speed score --set work` scores a second question file, `work/`. It
+asks what the score pass above does not: the four jobs codecite is used for.
+
+- **30 questions on Keycloak,** at the pin `questions.json` uses: 10 implement
+  a feature, 8 find a conformance gap, 6 plan a refactor, 6 ask a question
+  about the code.
+- **Each comes from one commit made after the pin.** The text describes the
+  task as someone would before the commit existed. It names no file. Only a
+  refactor names its symbol.
+- **The label is the commit's file list,** under one rule in code
+  (`work.label`). No label is a tool's output.
+  - Only files that exist at the pin count. A file the commit adds is not in
+    any index.
+  - For a feature, a gap and a question, tests, docs and CI files are
+    `neutral`. The rest are the answer files.
+  - For a refactor every file the commit touched is an answer file, tests
+    included. Docs are `neutral`.
+  - `hand: true` marks a label a person edited. None is.
+- **One frozen query per tool and question** (`work/queries.json`), written by
+  a model from the question texts alone. `work/QUERIES.md` says how.
+  `codecite def` is asked only where the writer gave a symbol. The file's
+  sha256 is in `work.py`, and a changed file is refused.
+- **One call per tool and question,** at file level. `rg` and `git grep` take
+  only the flags in `work.ALLOWED`; another flag is a failed call.
+
+### The metric of each job
+
+| Job | Score of one question |
+| --- | --- |
+| Feature | The share of the answer files in the first 10 files returned, over `min(answer files, 10)` |
+| Conformance gap | The reciprocal rank of the first answer file |
+| Refactor | Recall: the share of the answer files returned anywhere in the list |
+| Question | The reciprocal rank of the first answer file |
+
+- **Beside it:** the reciprocal rank for a feature; whether an answer is in
+  the first 5; for a refactor, how many questions were found whole and the
+  precision, where a `neutral` file is neither right nor wrong.
+- **Unranked tools.** `rg -l` and `git grep -l` print in path order. Where a
+  metric needs a rank, their score is the expected value over every ordering
+  of the files they returned, in closed form (`expected_rr`,
+  `expected_within`). Path order never helps or hurts them.
+- **codecite's cap.** `codecite search` prints at most the corpus's
+  `max_results`, 50 in a prepared corpus. A refactor asks for 50 results and
+  the report marks a list that reached it as `cut`. The other jobs ask for 10.
+- **A failed call is a failure:** counted under `failed`, listed by name, left
+  out of every mean. `codecite def` finding no symbol is an answer with no
+  file.
+- **Paired differences.** Per job, `codecite search` minus each other tool on
+  the same questions: the mean and a bootstrap 95% interval over the
+  questions (10,000 resamples, fixed seed). An interval that spans zero is
+  `no difference`. Under five questions there is no verdict.
+- **Deterministic.** `results/work/` holds no time and no date, and two runs
+  write the same bytes.
+
+### What 30 questions can and cannot show
+
+- **They can be read.** Every question's score per tool is in
+  `results/work/summary.md`, so a reader can open the question, the query
+  and the commit and judge the result.
+- **They can show a large, steady gap** on one job, such as a cap that cuts
+  every refactor list.
+- **They cannot rank the tools.** A job has 6 to 10 questions. #498 puts the
+  number needed to call a 3-to-1 split at about 30 differing questions per
+  job. So these results stay out of `README.md` and `docs/comparison.md`.
+- **One repository, one writer.** Keycloak only. The query writer is one
+  model, and it knows Keycloak from its training: many grep queries name a
+  class it expected to find. A private repository would not give it that.
+- **A commit is not a perfect label.** It can hold a second change the
+  question does not describe, or leave out a file that only needed reading.
+  A refactor's commit is wider than the symbol's uses.
+- **File level only.** #498's line-level labels, three calls per tool,
+  enforcement sites and the mechanical keyword row are not here.
+
+### Add questions
+
+1. Pick a commit after the pin whose files are mostly the work itself. Leave
+   out mass renames, formatting, generated files, bots and release commits.
+2. Add the question to `work/questions.json`: `id`, `job`, `text` and
+   `source.commit`. Write the text as the task was before the commit: no file
+   name, and no identifier the commit introduced.
+3. `uv run search-speed work-label --clone <a clone with the history after
+   the pin>` writes the label. The prepared tree is shallow, so use another
+   clone. Read the label against the commit. If you edit it, set `hand:
+   true`.
+4. Have a fresh model session write the new questions' queries, as
+   `work/QUERIES.md` describes. Add them to `work/queries.json` unchanged,
+   raise its `version` and update `QUERIES_SHA256` in `work.py`. Never change
+   a query that has been scored.
+5. `uv run search-speed score --set work`, twice, and check the two runs
+   agree.
+
 ## Questions and labels
 
 - **Tools.** Each command line, environment, index step and output parser
@@ -271,6 +366,7 @@ uv run search-speed prepare           # a new run directory, or when indexing ch
 uv run search-speed run               # the 5-minute plan
 uv run search-speed run --full --detach   # the 30-minute plan; prints the pid and the log path
 uv run search-speed score             # the correctness pass
+uv run search-speed score --set work  # the questions shaped like real work
 uv run search-speed docs              # docs/comparison.md's "Speed per lookup"
 uv run pytest && uv run ruff check
 ```
@@ -296,10 +392,12 @@ uv run pytest && uv run ruff check
 
 ## Results
 
-The committed results are one run of each plan and one score pass:
+The committed results are one run of each plan and one of each score pass:
 
 - `results/quick/summary.md`: the 5-minute plan.
 - `results/full/summary.md`: the 30-minute plan.
 - `results/score/summary.md`: the score pass.
+- `results/work/summary.md`: the questions shaped like real work. It is not
+  part of `docs/comparison.md`.
 
 `docs/comparison.md`, "Speed per lookup", is generated from them.
