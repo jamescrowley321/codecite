@@ -70,8 +70,27 @@ def test_labels_come_from_the_files_a_later_commit_changed_that_exist_at_the_pin
     commit = git(repo, 'rev-parse', 'HEAD')
     # The added file is not at the pin; the deleted one is.
     assert work.touched_at_pin(repo, pin, commit) == ['docs/a.adoc', 'src/A.java', 'src/B.java']
+    assert work.touched_at_pin(repo, pin[:12], commit) == ['docs/a.adoc', 'src/A.java',
+                                                          'src/B.java']
     with pytest.raises(bench.BenchError, match='not after the pin'):
         work.touched_at_pin(repo, commit, pin)
+    with pytest.raises(bench.BenchError, match='not after the pin'):
+        work.touched_at_pin(repo, pin[:12], pin)
+    # A commit or a pin the clone does not hold is its own error, with git's words.
+    with pytest.raises(bench.BenchError, match='has no commit ' + 'e' * 40):
+        work.touched_at_pin(repo, 'e' * 40, commit)
+    # A merge commit lists no files of its own: refused, not labelled empty.
+    git(repo, 'checkout', '-q', '-b', 'side', pin)
+    (repo / 'src/C.java').write_text('c\n')
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-q', '-m', 'side')
+    git(repo, 'merge', '-q', '--no-ff', '-m', 'merge', commit)
+    with pytest.raises(bench.BenchError, match='merge commit'):
+        work.touched_at_pin(repo, pin, git(repo, 'rev-parse', 'HEAD'))
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'empty')
+    with pytest.raises(bench.BenchError, match='changed no file'):
+        work.touched_at_pin(repo, pin, git(repo, 'rev-parse', 'HEAD'))
+    head = git(repo, 'rev-parse', 'HEAD')
 
     path = tmp_path / 'questions.json'
     kept = dict(question(), id='q2', label=dict(answers=['x'], neutral=[], hand=True))
@@ -79,7 +98,9 @@ def test_labels_come_from_the_files_a_later_commit_changed_that_exist_at_the_pin
         dict(id='q1', job='feature', text='t', source=dict(commit=commit[:10])), kept])))
     assert work.write_labels(repo, path) == ['q1']
     assert work.write_labels(repo, path) == []
-    first, second = json.loads(path.read_text())['questions']
+    written = json.loads(path.read_text())
+    assert written['labels_from'] == dict(clone_head=head)
+    first, second = written['questions']
     assert first['source']['commit'] == commit
     assert first['label'] == dict(answers=['src/A.java', 'src/B.java'], neutral=['docs/a.adoc'],
                                   hand=False)
@@ -93,6 +114,11 @@ def test_labels_come_from_the_files_a_later_commit_changed_that_exist_at_the_pin
 # The check.
 def test_a_well_formed_set_passes():
     assert work.check(dict(questions=[question()]), queries()) == []
+
+
+def test_a_question_with_null_text_fails_cleanly():
+    failures = work.check(dict(questions=[dict(question(), text=None)]), queries())
+    assert failures == ['q1: no text']
 
 
 @pytest.mark.parametrize('change, why', [
@@ -146,7 +172,7 @@ def test_a_question_may_not_name_its_answer_file():
 # Command lines.
 def test_each_tool_runs_its_frozen_query():
     assert work.argv('codecite-search', 'feature', 'pkce device', CTX) == [
-        '/opt/codecite', 'search', '--limit', '10', '--', 'kc', 'pkce device']
+        '/opt/codecite', 'search', '--limit', '50', '--', 'kc', 'pkce device']
     assert work.argv('codecite-search', 'refactor', 'A', CTX)[2:4] == ['--limit', '50']
     assert work.argv('codecite-def', 'refactor', 'A.b', CTX) == ['/opt/codecite', 'def', '--',
                                                                  'kc', 'A.b']
@@ -156,7 +182,9 @@ def test_each_tool_runs_its_frozen_query():
     assert work.argv('git-grep-l', 'question', ['-E', 'x|y', '--', '*.java'], CTX) == [
         '/usr/bin/git', 'grep', '-l', '-E', 'x|y', '--', '*.java']
     assert work.argv('zoekt', 'question', 'x lang:java', CTX) == [
-        '/opt/zoekt', '-index_dir', '/r/zoekt/kc', '-l', 'x lang:java']
+        '/opt/zoekt', '-index_dir', '/r/zoekt/kc', '-l', '--', 'x lang:java']
+    # A query that opens with zoekt's negation is still a query, not a flag.
+    assert work.argv('zoekt', 'question', '-file:test x', CTX)[-2:] == ['--', '-file:test x']
 
 
 @pytest.mark.parametrize('tool, args, why', [
@@ -244,6 +272,7 @@ def test_a_feature_scores_the_share_of_answer_files_in_the_first_ten():
     found = ['x1', 'a', 'x2', 'b', *[f'y{i}' for i in range(6)], 'c']
     got = work.measure('feature', 'zoekt', found, LABEL)
     assert (got['score'], got['rr'], got['near'], got['hits']) == (0.5, 0.5, 1.0, 3)
+    assert got['scored'] == 10
     # The denominator is capped at ten.
     many = dict(answers=[f'a{i}' for i in range(13)])
     assert work.measure('feature', 'zoekt', many['answers'], many)['score'] == 1
@@ -263,8 +292,29 @@ def test_a_gap_and_a_question_score_the_reciprocal_rank(job):
     assert work.measure(job, 'codecite-search', ['x'], lab)['score'] == 0
     assert work.measure(job, 'zoekt', [], lab)['score'] == 0
     assert work.measure(job, 'rg-l', ['a', 'x'], lab)['score'] == pytest.approx(0.75)
-    six = work.measure(job, 'zoekt', ['x'] * 5 + ['a'], lab)
-    assert (six['near'], six['rr']) == (0.0, 1 / 6)
+    six = work.measure(job, 'zoekt', [f'x{i}' for i in range(5)] + ['a'], lab)
+    assert (six['near'], six['rr'], six['scored']) == (0.0, 1 / 6, 6)
+
+
+@pytest.mark.parametrize('job', ['feature', 'conformance', 'question'])
+def test_every_tool_is_scored_on_its_first_ten_files(job):
+    lab = dict(answers=['a'], neutral=[])
+    late = [f'x{i}' for i in range(10)] + ['a']
+    for tool in ('codecite-search', 'zoekt'):
+        got = work.measure(job, tool, late, lab)
+        assert (got['score'], got['rr'], got['hits'], got['scored']) == (0, 0, 1, 10)
+    # An unranked list: the chance the answer is in the first ten, and its place there.
+    got = work.measure(job, 'rg-l', late, lab)
+    assert got['scored'] == 10
+    assert got['rr'] == pytest.approx(sum(1 / r for r in range(1, 11)) / 11)
+    assert work.expected_rr(11, 1, top=10) == pytest.approx(got['rr'])
+    assert work.expected_rr(3, 2, top=10) == work.expected_rr(3, 2)
+
+
+def test_a_refactor_is_scored_on_every_file_returned():
+    found = [f'x{i}' for i in range(30)] + ['a']
+    got = work.measure('refactor', 'zoekt', found, dict(answers=['a'], neutral=[]))
+    assert (got['score'], got['scored']) == (1, 31)
 
 
 def test_a_refactor_scores_recall_over_every_answer_file_whatever_the_order():
@@ -294,11 +344,12 @@ def test_a_question_goes_through_every_tool_that_is_asked_it():
     assert list(by) == ['codecite-search', 'rg-l', 'git-grep-l', 'zoekt']  # no def query
     assert (by['codecite-search']['score'], by['codecite-search']['cut']) == (0.5, True)
     assert (by['rg-l']['score'], by['rg-l']['whole'], by['rg-l']['files']) == (1.0, True, 3)
+    assert by['rg-l']['scored'] == 3
     assert by['rg-l']['precision'] == pytest.approx(2 / 3, abs=1e-6)
     assert by['git-grep-l']['score'] == 0
     assert by['zoekt'] == dict(id='q1', job='refactor', tool='zoekt', files=None, bytes=None,
                                error='exit 1: bad query', score=None, hits=None, rr=None,
-                               near=None, precision=None, whole=None, cut=None)
+                               near=None, precision=None, whole=None, cut=None, scored=None)
 
 
 # The report.
@@ -311,7 +362,8 @@ def rows_for(job, scores):
             out.append(dict(id=f'q{i}', job=job, tool=tool, files=None if failed else 3,
                             bytes=None if failed else 30, error='exit 2: boom' if failed else None,
                             score=value, hits=None, rr=value, near=value, precision=value,
-                            whole=None if failed else value == 1, cut=None))
+                            whole=None if failed else value == 1, cut=None,
+                            scored=None if failed else 3))
     return out
 
 
@@ -348,8 +400,10 @@ def test_the_summary_gives_each_job_its_tables_and_names_every_failure():
     text = work.summarize(rows, meta, data)
     assert '3 questions on keycloak at `' + SHA in text
     assert '## Ask a question about the code: reciprocal rank of the first answer file' in text
-    assert '| rg -l | 2 | 1 | 0.25 | 25% | 3 |' in text
+    assert '| rg -l | 2 | 1 | 0.25 | 25% | 3 | 3 |' in text
     assert '| codecite search | 1 | 0 | 0.50 | 0 | 0.50 | 3 | 1 |' in text
+    # codecite search with fewer than ten files to score, by name.
+    assert '- `q0`: 3 files' in text and '- `q1`: 3 files' in text
     assert '| `q1` | `aaaaaaaaaa` | 1 | 0.50 (3) | — | failed | — | — |' in text
     assert '| `r0` | `aaaaaaaaaa` | 2 | 0.50 (3, cut) | 1.00 (3) | — | — | — |' in text
     assert '| codecite search | — | 0.75 (n=2) | 0.50 (n=1) | — |' not in text  # job order
@@ -359,6 +413,27 @@ def test_the_summary_gives_each_job_its_tables_and_names_every_failure():
     assert '## Implement a feature' not in text
     assert work.summarize(rows, meta, data) == text
     assert work.summarize([], meta, data) == ''
+
+
+def test_a_summary_is_refused_when_the_questions_have_changed(tmp_path):
+    questions = tmp_path / 'questions.json'
+    questions.write_text(json.dumps(dict(questions=[dict(question('question'), id='q0')])))
+    out = tmp_path / 'work'
+    out.mkdir()
+    rows = rows_for('question', {'zoekt': [1.0]})
+    (out / 'score.jsonl').write_text(results.jsonl(rows))
+    meta = dict(pins=[dict(repo='keycloak', commit=SHA)], versions={},
+                questions_sha256=work.sha256(questions))
+    (out / 'metadata.json').write_text(results.json_text(meta))
+    assert work.write_summary(out, questions).read_text().startswith('# search-speed')
+    questions.write_text(questions.read_text() + '\n')
+    with pytest.raises(bench.BenchError, match='has changed since'):
+        work.write_summary(out, questions)
+
+
+def test_a_run_that_passes_five_minutes_says_so():
+    assert work.slow(299.0) is None
+    assert 'took 301 s, over the 300 s' in work.slow(301.2)
 
 
 # The committed set.

@@ -302,7 +302,9 @@ The job summary flags a PR that changes either.
   refactor, ask a question about the code. Each tool gets one frozen query
   per question, written by a model from the question text alone. A feature
   scores the share of the commit's files in the first 10, a gap and a
-  question the reciprocal rank, a refactor recall over every file. The set is
+  question the reciprocal rank, a refactor recall over every file. Every
+  tool is scored on its first 10 distinct files, or on all of them for a
+  refactor. The set is
   too small to rank the tools; it is there to be read question by question.
 - **Per PR:** `uv run search-speed compare` times two codecite binaries
   interleaved and calls each line faster, slower or the same (`AGENTS.md`,

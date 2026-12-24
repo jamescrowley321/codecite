@@ -38,6 +38,10 @@ never the labels.
   where order matters and wide for a refactor.
 - **`codecite def` got a symbol on 5 questions,** all refactors. The other
   25 have `null` and no `codecite def` call.
+- **The writer was told codecite prints 10 results** (50 for a refactor).
+  The scorer now asks for 50 on every question and cuts every tool's list to
+  its first 10 files, so codecite is scored on as many files as the others.
+  The queries did not change.
 - **A query that turns out badly stays.** A question can be retired. A query
   is never retuned after scoring.
 

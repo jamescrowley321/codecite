@@ -11,8 +11,12 @@ question, written once from the question text alone (`work/QUERIES.md`) and froz
 job's metric, at file level:
 
 - feature: the share of the answer files in the first ten files returned;
-- conformance, question: the reciprocal rank of the first answer file;
+- conformance, question: the reciprocal rank of the first answer file, in those ten;
 - refactor: recall over every answer file, with no cutoff.
+
+Every tool is scored on the same thing: its first ten distinct files, or for a refactor every
+file. `codecite search` prints results, and several can sit in one file, so it is asked for
+the most the corpus allows and its list is cut to ten files like the others'.
 
 `rg -l` and `git grep -l` print files in path order, not by relevance, so their rank-aware
 scores are the expected value over every ordering of the set they returned. A call that failed
@@ -27,6 +31,7 @@ import random
 import re
 import statistics
 import subprocess
+import time
 from pathlib import Path
 
 from side_by_side import tools
@@ -51,9 +56,13 @@ SHORT = {'feature': 'share in first 10', 'conformance': 'reciprocal rank',
          'refactor': 'recall', 'question': 'reciprocal rank'}
 TOP = 10
 NEAR = 5
-# `codecite search` prints at most the corpus's `max_results`, 50 in a prepared corpus. A
-# refactor asks for all of it; a list that reaches it is marked as cut.
-REFACTOR_LIMIT = 50
+# `codecite search` prints at most the corpus's `max_results`, 50 in a prepared corpus.
+# Every job asks for all of it: a result is a piece of a file, so ten results can be three
+# files, and the other tools print every file they find. A refactor's list that reaches the
+# cap is marked as cut.
+SEARCH_LIMIT = 50
+# The acceptance limit of #500 on one scoring run, in seconds. Passing it is said, not hidden.
+RUN_LIMIT = 300
 # The tools whose output order says nothing about relevance.
 UNRANKED = ('rg-l', 'git-grep-l')
 TIMEOUT = 60
@@ -87,33 +96,55 @@ def label(job, touched):
 
 def touched_at_pin(clone, pin, commit):
     """The files `commit` changed that exist at `pin`, from a clone holding both. A commit
-    that is not after the pin has no label: its work is already in the tree."""
+    that is not after the pin has no label: its work is already in the tree. Nor has a merge
+    commit, or one that changed no file: neither has a file list of its own."""
     def git(*args):
         return subprocess.run(['git', '-C', str(clone), *args], capture_output=True, text=True)
 
-    if git('merge-base', '--is-ancestor', pin, commit).returncode != 0 or pin == commit:
+    def resolve(rev):
+        got = git('rev-parse', '--verify', '-q', f'{rev}^{{commit}}')
+        if got.returncode:
+            raise bench.BenchError(f'{clone} has no commit {rev}')
+        return got.stdout.strip()
+
+    pin, commit = resolve(pin), resolve(commit)
+    after = git('merge-base', '--is-ancestor', pin, commit)
+    if after.returncode not in (0, 1):
+        # 128: an object is missing, as in a clone too shallow to join the two.
+        raise bench.BenchError(f'git merge-base failed in {clone}: {after.stderr.strip()}')
+    if after.returncode == 1 or pin == commit:
         raise bench.BenchError(f'{commit} is not after the pin {pin} in {clone}')
+    if len(git('rev-list', '--parents', '-n', '1', commit).stdout.split()) > 2:
+        raise bench.BenchError(f'{commit} is a merge commit: it has no file list of its own')
     changed = git('diff-tree', '--no-commit-id', '--name-only', '-r', '-z', commit)
     at_pin = git('ls-tree', '-r', '--name-only', '-z', pin)
     if changed.returncode or at_pin.returncode:
         raise bench.BenchError(f'git failed in {clone}: {changed.stderr or at_pin.stderr}')
+    files = [path for path in changed.stdout.split('\0') if path]
+    if not files:
+        raise bench.BenchError(f'{commit} changed no file')
     there = set(at_pin.stdout.split('\0'))
-    return sorted(path for path in changed.stdout.split('\0') if path and path in there)
+    return sorted(path for path in files if path in there)
 
 
 def write_labels(clone, path=QUESTIONS):
-    """Write every question's label again from `clone`'s history. A label marked `hand` is
-    kept as it is. Returns the ids whose label changed."""
+    """Write every question's label again from `clone`'s history, and the clone's HEAD the
+    labels were read at (`labels_from`). A label marked `hand` is kept as it is. Returns the
+    ids whose label changed."""
     path = Path(path)
     data = json.loads(path.read_text())
+
+    def rev(name):
+        return subprocess.run(['git', '-C', str(clone), 'rev-parse', '--verify', '-q',
+                               f'{name}^{{commit}}'], capture_output=True, text=True
+                              ).stdout.strip()
+
     changed = []
     for q in data['questions']:
         old = q.get('label') or {}
         if old.get('hand'):
             continue
-        commit = subprocess.run(['git', '-C', str(clone), 'rev-parse', '--verify', '-q',
-                                 f"{q['source']['commit']}^{{commit}}"], capture_output=True,
-                                text=True).stdout.strip()
+        commit = rev(q['source']['commit'])
         if not commit:
             raise bench.BenchError(f"{q['id']}: {clone} has no commit {q['source']['commit']}")
         q['source']['commit'] = commit
@@ -121,6 +152,7 @@ def write_labels(clone, path=QUESTIONS):
                           hand=False)
         if q['label'] != old:
             changed.append(q['id'])
+    data['labels_from'] = dict(clone_head=rev('HEAD'))
     path.write_text(json.dumps(data, indent=1) + '\n')
     return changed
 
@@ -182,7 +214,7 @@ def check(data, queries, tree=None):
                          if not (Path(tree) / path).is_file()]
         if q.get('job') != 'refactor':
             failures += [f'{qid}: its text names the answer file {path}' for path in answers
-                         if any(re.search(rf'(?<!\w){re.escape(name)}(?!\w)', q.get('text', ''))
+                         if any(re.search(rf'(?<!\w){re.escape(name)}(?!\w)', q.get('text') or '')
                                 for name in names(path))]
         mine = queries.get(qid)
         if not isinstance(mine, dict):
@@ -220,16 +252,13 @@ def refused(tool, args):
     return None
 
 
-def limit(job):
-    return REFACTOR_LIMIT if job == 'refactor' else TOP
-
-
 def argv(tool, job, query, ctx):
     """The command line for one call, or None when the tool is not asked this question
     (`codecite def` without a symbol). `rg` gets `--sort path`, so it prints the same list
-    every time."""
+    every time. `--` goes before a query that is one argument, so one that starts with `-`
+    (zoekt's `-file:test`) is not read as a flag."""
     if tool == 'codecite-search':
-        return [ctx.program('codecite'), 'search', '--limit', str(limit(job)), '--', ctx.corpus,
+        return [ctx.program('codecite'), 'search', '--limit', str(SEARCH_LIMIT), '--', ctx.corpus,
                 query]
     if tool == 'codecite-def':
         return query and [ctx.program('codecite'), 'def', '--', ctx.corpus, query]
@@ -238,7 +267,8 @@ def argv(tool, job, query, ctx):
     if tool == 'git-grep-l':
         return [ctx.program('git'), 'grep', '-l', *query]
     if tool == 'zoekt':
-        return [ctx.program('zoekt'), '-index_dir', str(tools.Zoekt.index_dir(ctx)), '-l', query]
+        return [ctx.program('zoekt'), '-index_dir', str(tools.Zoekt.index_dir(ctx)), '-l', '--',
+                query]
     raise KeyError(tool)
 
 
@@ -268,13 +298,15 @@ def call(tool, job, query, ctx, timeout=TIMEOUT):
 
 
 # Metrics.
-def expected_rr(n, k):
+def expected_rr(n, k, top=None):
     """The expected reciprocal rank of the first of `k` answer files among `n` files in a
-    random order: the first answer is at place r with probability C(n-r, k-1) / C(n, k)."""
+    random order: the first answer is at place r with probability C(n-r, k-1) / C(n, k).
+    With `top`, an answer past that place scores nothing, as for a ranked list cut there."""
     if not k:
         return 0.0
     total = math.comb(n, k)
-    return math.fsum(math.comb(n - r, k - 1) / total / r for r in range(1, n - k + 2))
+    last = n - k + 1 if top is None else min(n - k + 1, top)
+    return math.fsum(math.comb(n - r, k - 1) / total / r for r in range(1, last + 1))
 
 
 def expected_within(n, k, top):
@@ -287,23 +319,26 @@ def expected_within(n, k, top):
 
 def measure(job, tool, found, lab):
     """One answered call's numbers for its job. `score` is the job's metric; `hits` is how
-    many answer files came back at all."""
+    many answer files came back at all; `scored` is how many files the score rests on: every
+    file for a refactor, else the first ten distinct files, the same for every tool."""
     answers, neutral = set(lab['answers']), set(lab.get('neutral') or [])
     is_hit = [path in answers for path in found]
     n, k, ranked = len(found), sum(is_hit), tool not in UNRANKED
-    out = dict(hits=k, rr=None, near=None, precision=None, whole=None)
+    out = dict(hits=k, rr=None, near=None, precision=None, whole=None, scored=n)
     if job == 'refactor':
         wrong = sum(1 for path in found if path not in answers and path not in neutral)
         return dict(out, score=k / len(answers), whole=k == len(answers),
                     precision=k / (k + wrong) if k + wrong else None)
     if ranked:
-        first = next((place for place, hit in enumerate(is_hit, 1) if hit), None)
+        first = next((place for place, hit in enumerate(is_hit[:TOP], 1) if hit), None)
         rr, near = (1 / first if first else 0.0), float(bool(first and first <= NEAR))
         top = sum(is_hit[:TOP])
     else:
-        rr, near = expected_rr(n, k), expected_within(n, k, NEAR)
+        # In a random order: the expected rank within the first ten, and each answer file
+        # is among the first ten with chance 10 / n.
+        rr, near = expected_rr(n, k, TOP), expected_within(n, k, NEAR)
         top = k if n <= TOP else k * TOP / n
-    out.update(rr=rr, near=near)
+    out.update(rr=rr, near=near, scored=min(n, TOP))
     return dict(out, score=top / min(len(answers), TOP) if job == 'feature' else rr)
 
 
@@ -323,18 +358,29 @@ def score_question(q, queries, ctx, run=call):
         found, printed, size, error = run(tool, q['job'], query, ctx)
         row = dict(id=q['id'], job=q['job'], tool=tool, files=None, bytes=size, error=error,
                    score=None, hits=None, rr=None, near=None, precision=None, whole=None,
-                   cut=None)
+                   cut=None, scored=None)
         if error is None:
             row.update(files=len(found), **measure(q['job'], tool, found, q['label']))
             if q['job'] == 'refactor' and tool == 'codecite-search':
-                row['cut'] = printed >= REFACTOR_LIMIT
+                row['cut'] = printed >= SEARCH_LIMIT
         rows.append(rounded(row))
     return rows
 
 
+def slow(seconds):
+    """What to say about a scoring run that took `seconds`, or None when it kept inside
+    `RUN_LIMIT`."""
+    if seconds <= RUN_LIMIT:
+        return None
+    return (f'warning: the scoring run took {seconds:.0f} s, over the {RUN_LIMIT} s it is '
+            'meant to keep inside (#500); look for a stuck tool before trusting a rerun')
+
+
 def score(run_dir, programs, out=bench.RESULTS, questions=QUESTIONS, queries=QUERIES):
     """Score the set and write `out`/work/ whole: score.jsonl, metadata.json and summary.md.
-    No file holds a time or a date. Returns the summary's path."""
+    No file holds a time or a date. A run that passes `RUN_LIMIT` is warned about on stderr.
+    Returns the summary's path."""
+    start = time.monotonic()
     data, frozen = load(questions, queries)
     repo = data['repo']
     bench.check_ready(run_dir, {'repos': {repo: {'commit': data['commit']}}}, repo, programs)
@@ -348,14 +394,23 @@ def score(run_dir, programs, out=bench.RESULTS, questions=QUESTIONS, queries=QUE
     out = Path(out) / 'work'
     results.write_dir(out, {'score.jsonl': results.jsonl(rows), 'metadata.json':
                             results.json_text(meta), 'summary.md': summarize(rows, meta, data)})
+    if warning := slow(time.monotonic() - start):
+        bench.eprint(warning)
     return out / 'summary.md'
 
 
 def write_summary(out, questions=QUESTIONS):
+    """Write summary.md again from the scores beside it. Refused when the question file is
+    not the one that was scored: the table would set old scores beside new labels."""
     out = Path(out)
     path = out / 'summary.md'
-    results.write_text(path, summarize(results.read_jsonl(out / 'score.jsonl'),
-                                       results.read_json(out / 'metadata.json'),
+    meta = results.read_json(out / 'metadata.json')
+    scored, now = (meta or {}).get('questions_sha256'), sha256(questions)
+    if scored != now:
+        raise bench.BenchError(
+            f'{questions} has changed since {out} was scored (sha256 {now}, not {scored}); '
+            'run `search-speed score --set work` again')
+    results.write_text(path, summarize(results.read_jsonl(out / 'score.jsonl'), meta,
                                        json.loads(Path(questions).read_text())))
     return path
 
@@ -379,7 +434,8 @@ def line(rows, tool):
                 precision=mean(r['precision'] for r in answered),
                 whole=sum(1 for r in answered if r['whole']),
                 cut=sum(1 for r in answered if r['cut']),
-                files=statistics.median(r['files'] for r in answered) if answered else None)
+                files=statistics.median(r['files'] for r in answered) if answered else None,
+                scored=statistics.median(r['scored'] for r in answered) if answered else None)
 
 
 def bootstrap_mean(values, resamples=paired.RESAMPLES, seed=paired.BOOTSTRAP_SEED):
@@ -426,14 +482,28 @@ def tool_table(job, rows):
     first = ('mean share of answer files in first 10 | mean reciprocal rank'
              if job == 'feature' else 'mean reciprocal rank')
     out = [f'| tool | questions | failed | {first} | answer in first {NEAR} | '
-           'median files returned |',
-           '| --- | ---: | ---: | ---: | ---: | ---: |' + (' ---: |' if job == 'feature' else '')]
+           'median files returned | median files scored on |',
+           '| --- | ---: | ---: | ---: | ---: | ---: | ---: |'
+           + (' ---: |' if job == 'feature' else '')]
     for got in found:
         scores = (f"{fmt(got['score'])} | {fmt(got['rr'])}" if job == 'feature'
                   else fmt(got['score']))
         out.append(f"| {results.LABELS[got['tool']]} | {got['questions']} | {got['failed']} | "
-                   f"{scores} | {fmt(got['near'], '.0%')} | {fmt(got['files'], 'g')} |")
+                   f"{scores} | {fmt(got['near'], '.0%')} | {fmt(got['files'], 'g')} | "
+                   f"{fmt(got['scored'], 'g')} |")
     return out
+
+
+def short_lists(rows):
+    """The questions where `codecite search`, asked for all the corpus allows, still had
+    fewer than ten distinct files to be scored on, as lines. None for a refactor."""
+    short = [r for r in rows if r['tool'] == 'codecite-search' and not r['error']
+             and r['job'] != 'refactor' and r['scored'] < TOP]
+    if not short:
+        return []
+    return [f'`codecite search` returned fewer than {TOP} distinct files in its '
+            f'{SEARCH_LIMIT} results on {len(short)} of these questions, and was scored on '
+            'what it returned:', '', *(f"- `{r['id']}`: {r['scored']} files" for r in short), '']
 
 
 def difference_table(rows):
@@ -505,10 +575,14 @@ def summarize(rows, meta, data):
            'and CI files are set aside, except for a refactor, where only docs are.',
            '- `rg -l` and `git grep -l` print files in path order. Where a metric needs a '
            'rank, their score is the expected value over every ordering of the files they '
-           'returned.',
+           'returned, cut at ten like the ranked lists.',
            '- `codecite def` is asked only where the query writer gave it a symbol.',
-           f'- `codecite search` is asked for {TOP} results, and for a refactor for '
-           f'{REFACTOR_LIMIT}, the most the corpus allows. `cut` marks a list that reached it.',
+           f'- A feature, a gap and a question are scored on the first {TOP} distinct files '
+           'each tool returned, and a refactor on every file. An answer file past the tenth '
+           'scores nothing, for any tool.',
+           f'- `codecite search` is asked for {SEARCH_LIMIT} results on every question, the '
+           'most the corpus allows: a result is a piece of a file, so several can be one file. '
+           'For a refactor, `cut` marks a list that reached that cap.',
            '- A failed call is counted under `failed` and left out of the means. It is not a '
            'wrong answer.', '',
            "## Overview: each job's own metric", '', *overview(rows), '']
@@ -518,7 +592,7 @@ def summarize(rows, meta, data):
         if not mine:
             continue
         out += [f'## {TITLES[job]}: {METRICS[job]}', '', f'{len(asked)} questions.', '',
-                *tool_table(job, mine), '', *difference_table(mine), '',
+                *tool_table(job, mine), '', *short_lists(mine), *difference_table(mine), '',
                 'Each question: the score, then the files returned in brackets.', '',
                 *question_table(mine, asked), '']
     failures = [f"- {results.LABELS[r['tool']]}, `{r['id']}`: {r['error']}" for r in rows

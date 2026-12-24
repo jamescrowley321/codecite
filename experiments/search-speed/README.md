@@ -212,20 +212,28 @@ asks what the score pass above does not: the four jobs codecite is used for.
 | Job | Score of one question |
 | --- | --- |
 | Feature | The share of the answer files in the first 10 files returned, over `min(answer files, 10)` |
-| Conformance gap | The reciprocal rank of the first answer file |
+| Conformance gap | The reciprocal rank of the first answer file, in the first 10 files |
 | Refactor | Recall: the share of the answer files returned anywhere in the list |
-| Question | The reciprocal rank of the first answer file |
+| Question | The reciprocal rank of the first answer file, in the first 10 files |
+
+- **Every tool is scored on the same list.** For a feature, a gap and a
+  question that is the first 10 distinct files the tool returned; an answer
+  file past the tenth scores nothing. For a refactor it is every file.
+- **codecite is asked for 50 results on every question.** `codecite search`
+  prints results, and a result is a piece of a file, so 10 results are often
+  3 to 5 files. 50 is the corpus's `max_results`. Its list is then cut to 10
+  distinct files like the others'. Where 50 results still hold fewer than 10
+  files, the report names the question and the number it was scored on.
 
 - **Beside it:** the reciprocal rank for a feature; whether an answer is in
   the first 5; for a refactor, how many questions were found whole and the
   precision, where a `neutral` file is neither right nor wrong.
 - **Unranked tools.** `rg -l` and `git grep -l` print in path order. Where a
   metric needs a rank, their score is the expected value over every ordering
-  of the files they returned, in closed form (`expected_rr`,
-  `expected_within`). Path order never helps or hurts them.
-- **codecite's cap.** `codecite search` prints at most the corpus's
-  `max_results`, 50 in a prepared corpus. A refactor asks for 50 results and
-  the report marks a list that reached it as `cut`. The other jobs ask for 10.
+  of the files they returned, cut at 10 like a ranked list, in closed form
+  (`expected_rr`, `expected_within`). Path order never helps or hurts them.
+- **codecite's cap.** A refactor needs every file, and 50 results can run
+  out first. The report marks a refactor list that reached the cap as `cut`.
 - **A failed call is a failure:** counted under `failed`, listed by name, left
   out of every mean. `codecite def` finding no symbol is an answer with no
   file.
@@ -235,6 +243,10 @@ asks what the score pass above does not: the four jobs codecite is used for.
   `no difference`. Under five questions there is no verdict.
 - **Deterministic.** `results/work/` holds no time and no date, and two runs
   write the same bytes.
+- **Under five minutes.** A run takes about 10 s. One that passes 300 s
+  prints a warning.
+- **`summarize` checks the questions.** It refuses to write the summary again
+  when `work/questions.json` is not the file that was scored.
 
 ### What 30 questions can and cannot show
 
@@ -264,8 +276,9 @@ asks what the score pass above does not: the four jobs codecite is used for.
    name, and no identifier the commit introduced.
 3. `uv run search-speed work-label --clone <a clone with the history after
    the pin>` writes the label. The prepared tree is shallow, so use another
-   clone. Read the label against the commit. If you edit it, set `hand:
-   true`.
+   clone. It records the clone's HEAD in `labels_from`, and refuses a merge
+   commit or one that is not after the pin. Read the label against the
+   commit. If you edit it, set `hand: true`.
 4. Have a fresh model session write the new questions' queries, as
    `work/QUERIES.md` describes. Add them to `work/queries.json` unchanged,
    raise its `version` and update `QUERIES_SHA256` in `work.py`. Never change

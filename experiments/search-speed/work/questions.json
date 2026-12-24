@@ -628,5 +628,8 @@
     "hand": false
    }
   }
- ]
+ ],
+ "labels_from": {
+  "clone_head": "ce60841c614732531770409d53d214b48e085335"
+ }
 }

@@ -41,9 +41,12 @@ builds that first version.
 - **Unranked tools.** `rg -l` and `git grep -l` print in path order. Their
   rank-aware scores are the expected value over every ordering of the set
   they returned, in closed form.
+- **The same list for every tool.** A feature, a gap and a question are
+  scored on each tool's first 10 distinct files; a refactor on every file.
 - **codecite's cap.** `codecite search` prints at most the corpus's
-  `max_results`, 50 in the prepared corpus. The refactor job asks for 50 and
-  the report marks a list that reached it. The other jobs ask for 10.
+  `max_results`, 50 in the prepared corpus, and a result is a piece of a
+  file. Every job asks for 50, so 10 distinct files can be filled. The report
+  marks a refactor list that reached the cap.
 - **A failed call is a failure:** counted, named, left out of every mean. A
   query with a flag outside the allowed list is a failed call too.
 - **Report.** `results/work/`: `score.jsonl`, `metadata.json`, `summary.md`.
