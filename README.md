@@ -62,9 +62,11 @@ Keycloak and Linux:
 | `rg -l` (agent's keywords) | 0.28 | 0.74 | 0.15 | 8.2 ms | 91 ms |
 
 **Where it loses:** Semble finds more on plain-English questions, though it
-is far slower per call. Warm on Linux, zoekt (44 ms) and `rg -l` (91 ms) are
-as fast as `codecite search` (93 ms) or faster, and cold on a small
-repository `rg` and `git grep` beat it (18 ms and 12 ms against 29 ms).
+is far slower per call. Warm on Linux, `codecite search` is no faster than
+zoekt or `rg -l`: the table's times are from 2026-12-12, and the later
+question-by-question run finds no difference (50 ms against 55 ms and
+94 ms). Cold on a small repository `rg` and `git grep` beat it (17 ms and
+12 ms against 26 ms).
 `rg` also wins for a literal string you already know.
 [Every loss, with the full comparison and transcripts →](docs/comparison.md)
 

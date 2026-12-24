@@ -116,9 +116,8 @@ const POINTS: {title: string; body: ReactNode}[] = [
         One binary and one SQLite file per index, no server and no
         telemetry. The Linux kernel ({fmt(N.linux_files)} files,{' '}
         {millions(N.linux_chunks)} chunks) indexes in about {minutes} minutes,
-        and a search there for <code>vfs_read</code> takes about{' '}
-        {N.linux_search_p50_ms} ms with the index in memory, and about one
-        to two seconds from a cold cache.
+        and a search there takes about 50 ms with the index in memory,
+        and about 0.3 s from a cold cache.
       </>
     ),
   },

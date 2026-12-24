@@ -288,10 +288,10 @@ and since only one definition is called `vfs_read`, the name boost
 triples it. Functions whose names hold `vfs_read` as a part, such as
 `ksmbd_vfs_read`, come next, because identifier splitting stored that part.
 
-**What it costs on Linux.** This search takes 149 ms at p50 and 160 ms at
-p95, process start included, over 20 runs with the file in the page cache.
-With the cache evicted, searches by name took 3.2 s at p50 and 5.4 s at p95
-(`experiments/cold-cache-search/`, 2026-11-26).
+**What it costs on Linux.** Over 14 questions, a search takes 50 ms at the
+median with the file in the page cache and 283 ms with the cache evicted,
+process start included. `codecite def` takes 3 ms and 29 ms
+([Speed per lookup](comparison.md#speed-per-lookup)).
 
 **Where it stops.** Search matches words, not meaning. A search by name
 puts the definition first; a question in plain words that shares no name
@@ -436,7 +436,7 @@ unchanged.
   graph today
   ([#237](https://github.com/jamescrowley321/codecite/issues/237),
   [#236](https://github.com/jamescrowley321/codecite/issues/236)).
-- Search on a corpus of Linux's size takes seconds with a cold page cache
+- Search on a corpus of Linux's size takes about 0.3 s with a cold page cache
   ([Search speed](https://github.com/jamescrowley321/codecite/milestone/15)).
 - Embeddings are opt-in and experimental: a binary built with the
   `embeddings` feature and a manifest with `retrieval = "hybrid"` fuse a
