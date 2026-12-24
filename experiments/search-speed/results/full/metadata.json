@@ -1,0 +1,266 @@
+{
+ "limit_seconds": 1800,
+ "load_end": [
+  12.2509765625,
+  12.48828125,
+  10.30224609375
+ ],
+ "load_start": [
+  2.88330078125,
+  7.55908203125,
+  7.14892578125
+ ],
+ "machine": {
+  "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+  "memory_gb": 62,
+  "os": "Linux 6.8.0-149-generic",
+  "threads": 22
+ },
+ "measured_at": "2026-12-24T17:35:12+00:00",
+ "order": [
+  "codecite-search",
+  "git-grep-l",
+  "zoekt",
+  "codecite-def",
+  "rg-l"
+ ],
+ "pins": [
+  {
+   "commit": "f7209b41a00bdb8e93ff280c10609278631c8624",
+   "repo": "codecite"
+  },
+  {
+   "commit": "d0284ffeb094f3b1e8b2c5a528d2d1c6314a33b1",
+   "repo": "keycloak"
+  },
+  {
+   "commit": "2b40648ce66b6061d48e8b468e65ee69cc18c424",
+   "repo": "kubernetes"
+  },
+  {
+   "commit": "7d0a66e4bb9081d75c82ec4957c50034cb0ea449",
+   "repo": "linux"
+  }
+ ],
+ "plan": "full",
+ "seconds": 1174.7,
+ "seed": 3409047440,
+ "server_peak_rss_kb": {
+  "codecite": {
+   "codecite": 16536,
+   "zoekt": 74872
+  },
+  "keycloak": {
+   "codecite": 34372,
+   "zoekt": 459124
+  },
+  "kubernetes": {
+   "codecite": 54200,
+   "zoekt": 576544
+  },
+  "linux": {
+   "codecite": 77036,
+   "zoekt": 3021492
+  }
+ },
+ "steps": [
+  {
+   "load_after": [
+    2.67333984375,
+    7.35888671875,
+    7.087890625
+   ],
+   "load_before": [
+    2.732421875,
+    7.44970703125,
+    7.11572265625
+   ],
+   "repo": "codecite",
+   "rounds": 16,
+   "seconds": 9.0,
+   "state": "warm"
+  },
+  {
+   "load_after": [
+    4.3720703125,
+    7.15283203125,
+    7.0263671875
+   ],
+   "load_before": [
+    2.67333984375,
+    7.35888671875,
+    7.087890625
+   ],
+   "repo": "keycloak",
+   "rounds": 16,
+   "seconds": 40.5,
+   "state": "warm"
+  },
+  {
+   "load_after": [
+    5.66015625,
+    7.03759765625,
+    6.9921875
+   ],
+   "load_before": [
+    4.3720703125,
+    7.15283203125,
+    7.0263671875
+   ],
+   "repo": "kubernetes",
+   "rounds": 16,
+   "seconds": 52.9,
+   "state": "warm"
+  },
+  {
+   "load_after": [
+    10.5576171875,
+    9.16748046875,
+    7.880859375
+   ],
+   "load_before": [
+    5.66015625,
+    7.03759765625,
+    6.9921875
+   ],
+   "repo": "linux",
+   "rounds": 16,
+   "seconds": 242.7,
+   "state": "warm"
+  },
+  {
+   "load_after": [
+    10.5576171875,
+    9.16748046875,
+    7.880859375
+   ],
+   "load_before": [
+    10.5576171875,
+    9.16748046875,
+    7.880859375
+   ],
+   "repo": "codecite",
+   "rounds": 8,
+   "seconds": 0.9,
+   "state": "server"
+  },
+  {
+   "load_after": [
+    9.25146484375,
+    8.9462890625,
+    7.82861328125
+   ],
+   "load_before": [
+    10.5576171875,
+    9.16748046875,
+    7.880859375
+   ],
+   "repo": "keycloak",
+   "rounds": 8,
+   "seconds": 14.4,
+   "state": "server"
+  },
+  {
+   "load_after": [
+    8.20947265625,
+    8.7333984375,
+    7.77099609375
+   ],
+   "load_before": [
+    9.25146484375,
+    8.9462890625,
+    7.82861328125
+   ],
+   "repo": "kubernetes",
+   "rounds": 8,
+   "seconds": 12.1,
+   "state": "server"
+  },
+  {
+   "load_after": [
+    5.99853515625,
+    7.96240234375,
+    7.572265625
+   ],
+   "load_before": [
+    8.20947265625,
+    8.7333984375,
+    7.77099609375
+   ],
+   "repo": "linux",
+   "rounds": 8,
+   "seconds": 71.5,
+   "state": "server"
+  },
+  {
+   "load_after": [
+    5.07177734375,
+    7.62353515625,
+    7.46875
+   ],
+   "load_before": [
+    5.99853515625,
+    7.96240234375,
+    7.572265625
+   ],
+   "repo": "codecite",
+   "rounds": 8,
+   "seconds": 16.0,
+   "state": "cold"
+  },
+  {
+   "load_after": [
+    6.35791015625,
+    7.5068359375,
+    7.44580078125
+   ],
+   "load_before": [
+    5.07177734375,
+    7.62353515625,
+    7.46875
+   ],
+   "repo": "keycloak",
+   "rounds": 8,
+   "seconds": 80.2,
+   "state": "cold"
+  },
+  {
+   "load_after": [
+    6.90869140625,
+    7.51953125,
+    7.46337890625
+   ],
+   "load_before": [
+    6.35791015625,
+    7.5068359375,
+    7.44580078125
+   ],
+   "repo": "kubernetes",
+   "rounds": 8,
+   "seconds": 105.5,
+   "state": "cold"
+  },
+  {
+   "load_after": [
+    12.2509765625,
+    12.48828125,
+    10.30224609375
+   ],
+   "load_before": [
+    6.90869140625,
+    7.51953125,
+    7.46337890625
+   ],
+   "repo": "linux",
+   "rounds": 8,
+   "seconds": 528.7,
+   "state": "cold"
+  }
+ ],
+ "versions": {
+  "codecite": "codecite 0.0.1",
+  "git": "git version 2.34.1",
+  "rg": "ripgrep 15.1.0",
+  "zoekt": "zoekt v0.0.0-20261211025200-273b279f1963"
+ }
+}

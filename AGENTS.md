@@ -118,7 +118,12 @@ loop.
    commits the new baseline in the same diff. For speed, run
    `uv run search-speed compare` in `experiments/search-speed` with `main`'s
    binary as `--base` and the branch's as `--head`, and put its report in the
-   PR; a line it calls slower counts as a drop. Then add the `eval` label. The eval workflow runs the
+   PR; a line it calls slower counts as a drop. It times `codecite search`
+   and `codecite def`. It gives no verdict on a line with under 30 pairs,
+   names those lines and exits 1; run it again with more rounds before
+   reading the report as a pass. For codecite against `rg`, `git grep` and zoekt, run
+   `uv run search-speed run` there (5 minutes; `--full` is 30) and put its
+   paired differences in the PR. Then add the `eval` label. The eval workflow runs the
    quick A/B eval, the gate run, once, on the gating panel (Claude Code on
    Haiku, Sonnet and Opus), and keeps its scorecard in one PR comment; to
    rerun it on a new head, take the label off and put it back. At most

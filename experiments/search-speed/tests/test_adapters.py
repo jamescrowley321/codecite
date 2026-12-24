@@ -1,4 +1,5 @@
-"""The line-printing tools' parsers, server replies, and zoekt-webserver as a server."""
+"""The five tools, the score pass's commands, server requests and replies, and
+zoekt-webserver as a server."""
 
 import json
 import socket
@@ -14,23 +15,6 @@ from search_speed import adapters, mcp, webserver
 TREE = Path('/w/fx')
 
 
-def test_line_output_is_parsed_to_files_in_order():
-    out = 'src/b.rs:12:fn a() {}\nsrc/a.rs:3:a();\nsrc/b.rs:40:a\n'
-    for name in ('rg-n', 'git-grep'):
-        hits = adapters.ADAPTERS[name].parse(out, TREE)
-        assert tools.files(hits) == ['src/b.rs', 'src/a.rs']
-        assert hits[0] == tools.Hit('src/b.rs', 12)
-
-
-def test_codecite_grep_parses_citations():
-    # As `codecite grep` prints: a header, then `<citation>: <line>`.
-    out = ('2 matches · indexed 2026-12-12T07:42:52Z\n'
-           'fx@39e9e62aacec:evals/contract.test.mjs#L14: import { runParseStep } from "x";\n'
-           'fx@39e9e62aacec:evals/lib/harness.mjs#L104: export async function runParseStep(\n')
-    assert adapters.ADAPTERS['codecite-grep'].parse(out, TREE) == [
-        tools.Hit('evals/contract.test.mjs', 14), tools.Hit('evals/lib/harness.mjs', 104)]
-
-
 def test_query_for_each_kind():
     one = adapters.query_for({'class': 'rare-term', 'text': 'abandon'})
     assert one == tools.Query(text='abandon', keywords=('abandon',), symbol='abandon')
@@ -39,29 +23,58 @@ def test_query_for_each_kind():
     assert multi == tools.Query(text='how is x done', keywords=('x', 'done'))
 
 
-def test_alternation_escapes_each_keyword():
-    query = tools.Query(text='t', keywords=('a.b', 'c'))
-    assert adapters.alternation(query) == r'a\.b|c'
-
-
-def test_hot_hits_from_each_server():
+def test_server_hits_from_each_server():
     codecite = {'result': {'structuredContent': {'results': [
         {'citation': 'fx@0123abc:src/a.rs#L1-L9', 'snippet': 'x'},
         {'citation': 'fx@0123abc:src/b.rs#L4'}]}}}
-    assert adapters.hot_hits('codecite-search', codecite, TREE) == [
+    assert adapters.server_hits('codecite-search', codecite, TREE) == [
         tools.Hit('src/a.rs', 1, 9), tools.Hit('src/b.rs', 4, None)]
     zoekt = {'Result': {'Files': [{'FileName': 'z.go'}, {'FileName': 'y.go'}]}}
-    assert tools.files(adapters.hot_hits('zoekt', zoekt, TREE)) == ['z.go', 'y.go']
-    assert adapters.hot_hits('zoekt', {'Result': {'Files': None}}, TREE) == []
-    explore = {'result': {'content': [{'type': 'text', 'text': '**`src/c.rs`**\n10\tfn c()'}]}}
-    assert adapters.hot_hits('codegraph-explore', explore, TREE) == [
-        tools.Hit('src/c.rs', 10, 10)]
+    assert tools.files(adapters.server_hits('zoekt', zoekt, TREE)) == ['z.go', 'y.go']
+    assert adapters.server_hits('zoekt', {'Result': {'Files': None}}, TREE) == []
 
 
-def test_every_tool_has_an_adapter_and_every_strict_tool_exists():
-    from search_speed import results
-    assert set(results.TOOLS) == set(adapters.ADAPTERS)
-    assert set(adapters.STRICT) <= set(adapters.ADAPTERS)
+def test_the_five_tools_and_no_other():
+    assert tuple(adapters.ADAPTERS) == ('codecite-search', 'codecite-def', 'rg-l', 'git-grep-l',
+                                        'zoekt')
+    assert set(adapters.SERVER_TOOLS) == {'codecite-search', 'codecite-def', 'zoekt'}
+    assert set(adapters.INDEXED) | set(adapters.SHARED_INDEX) <= set(adapters.ADAPTERS)
+
+
+CTX = tools.Context(tree=TREE, corpus='fx', run=Path('/r'),
+                    programs={n: n for n in ('codecite', 'rg', 'git', 'zoekt',
+                                             'zoekt-webserver')})
+
+
+def test_the_score_pass_sorts_rg_and_leaves_the_rest_as_timed():
+    query = adapters.query_for({'class': 'exact-symbol', 'text': 'parse_config'})
+    assert adapters.score_argv('rg-l', query, CTX) == [
+        'rg', '--sort', 'path', '-l', '-w', '-F', '-e', 'parse_config']
+    for tool in ('codecite-search', 'codecite-def', 'git-grep-l', 'zoekt'):
+        assert adapters.score_argv(tool, query, CTX) == adapters.ADAPTERS[tool].argv(query, CTX)
+    natural = adapters.query_for({'class': 'natural-language', 'text': 'how', 'keywords': []})
+    assert adapters.score_argv('rg-l', natural, CTX) is None
+
+
+def test_server_requests_mirror_the_command_lines():
+    query = adapters.query_for({'class': 'exact-symbol', 'text': 'parse_config'})
+    assert adapters.server_arguments('codecite-search', query, CTX) == dict(
+        query='parse_config', corpus='fx', limit=10)
+    assert adapters.server_arguments('codecite-def', query, CTX) == dict(
+        symbol='parse_config', corpus='fx')
+    assert adapters.server_arguments('zoekt', query, CTX) == dict(
+        Q=r'case:yes ("\\bparse_config\\b")', Opts={})
+    with pytest.raises(KeyError):
+        adapters.server_arguments('rg-l', query, CTX)
+
+
+def test_server_argv():
+    assert adapters.server_argv('codecite', CTX) == ['codecite', 'mcp']
+    assert adapters.server_argv('zoekt', CTX, 7070) == [
+        'zoekt-webserver', '-index', '/r/zoekt/fx', '-listen', '127.0.0.1:7070', '-html=false',
+        '-rpc']
+    with pytest.raises(KeyError):
+        adapters.server_argv('codegraph', CTX)
 
 
 FAKE_ZOEKT = textwrap.dedent('''

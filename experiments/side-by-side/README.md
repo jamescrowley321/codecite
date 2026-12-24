@@ -124,8 +124,7 @@ sample of up to 20 questions per set and repository (`--timed-questions`) is
 timed over `--rounds` (default 2) warm rounds: a new process per call, the
 page cache loaded, process start included, the order shuffled with a fixed
 seed. Before each repository the run waits for a quiet machine (no `rustc`
-or `cargo`, 1-minute load under 3 for 3 minutes; `quiet.py`, from
-search-speed).
+or `cargo`, 1-minute load under 3 for 3 minutes; `quiet.py`).
 
 ## Cost
 

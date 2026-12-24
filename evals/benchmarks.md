@@ -3,8 +3,8 @@
 The deterministic benchmarks: no model, the same answer on every run. CI's
 `bench` job runs the retrieval, history and describe benchmarks and the plain
 BM25 comparator on every PR, and a ranking or indexing change that loses on
-any repository doesn't merge. Assist latency and the zoekt and Semble
-comparators run by hand, locally.
+any repository doesn't merge. Assist latency, search speed and the zoekt and
+Semble comparators run by hand, locally.
 
 | Benchmark | Question it answers | Gates |
 | --- | --- | --- |
@@ -13,6 +13,7 @@ comparators run by hand, locally.
 | [Describe](#describe-benchmark) | Does codecite find code from a description of its behaviour that never names it? | No |
 | [Comparators](#comparators) | How does codecite stand against the tools an agent could use instead? | No: reported only |
 | [Assist latency](#assist-latency) | Is `codecite assist` fast enough to run on every search? | No: a p95 guardrail |
+| [Search speed](#search-speed) | Is codecite right more often than, and at least as fast as, `rg`, `git grep` and zoekt? | No: reported on the PR |
 
 The agent eval is on [Agent eval](agent-eval.md); the
 [overview](README.md) lists both.
@@ -269,3 +270,36 @@ The job summary flags a PR that changes either.
   that printed a block.
 - **Guardrail:** `experiments/assist-latency/` runs it on the retrieval
   corpus against a p95 guardrail of 150 ms.
+
+## Search speed
+
+`experiments/search-speed/` sets `codecite search` and `codecite def` against
+`rg -l`, `git grep -l` and zoekt. Timing and correctness are separate passes.
+
+- **Timing:** `uv run search-speed run` is a fixed 5-minute plan: one small
+  repository, Keycloak and Kubernetes, warm. `--full` is a fixed 30-minute
+  plan that adds Linux, cold, and a running server (`codecite mcp` against
+  `zoekt-webserver`). A run that passes its limit fails. It builds no index.
+- **Order:** a round runs each question through every tool back to back. The
+  order of the programs (codecite, `rg`, `git`, zoekt) changes per question
+  and round through a Williams design, and codecite's two commands take
+  turns to go first. Every step has a multiple of 8 rounds, over which each
+  program takes each position and follows each other program equally often
+  on every question. The seed is in the results. The load is recorded; the run does not wait for a
+  quiet machine.
+- **Reports:** per repository and state, for codecite against each other
+  tool, the median per-question difference in ms, a bootstrap 95% interval
+  over the questions and a verdict. An interval that spans zero is no
+  difference. Each tool's own median is shown with its questions and calls.
+- **Correctness:** `uv run search-speed score` calls each tool once per
+  question with a fixed output order (`rg --sort path`) and scores the
+  reciprocal rank of the first answer file. A failed call is a failure, not
+  a wrong answer. Rare and broad terms are shown apart from the headline:
+  their labels are `git grep`'s own output. Two runs give the same files.
+- **Per PR:** `uv run search-speed compare` times two codecite binaries
+  interleaved and calls each line faster, slower or the same (`AGENTS.md`,
+  step 6).
+- **Results:** `experiments/search-speed/results/` holds one run of each
+  plan and one score pass, and
+  [How it compares](../docs/comparison.md#speed-per-lookup) is generated from
+  them.
