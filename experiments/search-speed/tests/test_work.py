@@ -1,0 +1,408 @@
+"""Questions shaped like real work (#500): labels from history, frozen queries, a metric per
+job, failures kept apart."""
+
+import json
+import subprocess
+from collections import Counter
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+from side_by_side import tools
+
+from search_speed import bench, cli, results, work
+
+PROGRAMS = {'rg': '/opt/rg', 'git': '/usr/bin/git', 'codecite': '/opt/codecite',
+            'zoekt': '/opt/zoekt'}
+CTX = tools.Context(tree=Path('/w/kc'), corpus='kc', run=Path('/r'), programs=PROGRAMS)
+SHA = 'a' * 40
+
+
+def question(job='feature', text='Add a thing.', answers=('src/A.java',), neutral=()):
+    return dict(id='q1', job=job, text=text, source=dict(commit=SHA),
+                label=dict(answers=list(answers), neutral=list(neutral), hand=False))
+
+
+def queries(**changed):
+    return {'q1': {'codecite-search': 'thing', 'codecite-def': None, 'rg-l': ['thing'],
+                   'git-grep-l': ['thing'], 'zoekt': 'thing', **changed}}
+
+
+# Labels.
+def test_a_feature_label_sets_tests_docs_and_ci_aside():
+    got = work.label('feature', [
+        'services/src/main/java/A.java', 'services/src/test/java/ATest.java',
+        'tests/base/src/test/java/BTest.java', 'docs/guides/a.adoc', '.github/workflows/ci.yml',
+        'js/apps/admin-ui/test/a.spec.ts', 'test-framework/core/src/main/java/F.java',
+        'testsuite/utils/src/main/java/T.java', 'themes/src/main/resources/a.ftl', 'README.md'])
+    assert got['answers'] == ['services/src/main/java/A.java', 'themes/src/main/resources/a.ftl']
+    assert len(got['neutral']) == 8
+
+
+def test_a_refactor_label_keeps_tests_and_sets_only_docs_aside():
+    got = work.label('refactor', ['core/src/main/java/A.java', 'core/src/test/java/ATest.java',
+                                  'docs/documentation/upgrading/changes.adoc'])
+    assert got == dict(answers=['core/src/main/java/A.java', 'core/src/test/java/ATest.java'],
+                       neutral=['docs/documentation/upgrading/changes.adoc'])
+
+
+def git(repo, *args):
+    return subprocess.run(['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t',
+                           *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def test_labels_come_from_the_files_a_later_commit_changed_that_exist_at_the_pin(tmp_path):
+    repo = tmp_path / 'repo'
+    repo.mkdir()
+    git(repo, 'init', '-q')
+    for name in ('src/A.java', 'src/B.java', 'docs/a.adoc'):
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text('one\n')
+    git(repo, 'add', '.')
+    git(repo, 'commit', '-q', '-m', 'pin')
+    pin = git(repo, 'rev-parse', 'HEAD')
+    (repo / 'src/A.java').write_text('two\n')
+    (repo / 'docs/a.adoc').write_text('two\n')
+    (repo / 'src/New.java').write_text('new\n')
+    (repo / 'src/B.java').unlink()
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-q', '-m', 'work')
+    commit = git(repo, 'rev-parse', 'HEAD')
+    # The added file is not at the pin; the deleted one is.
+    assert work.touched_at_pin(repo, pin, commit) == ['docs/a.adoc', 'src/A.java', 'src/B.java']
+    with pytest.raises(bench.BenchError, match='not after the pin'):
+        work.touched_at_pin(repo, commit, pin)
+
+    path = tmp_path / 'questions.json'
+    kept = dict(question(), id='q2', label=dict(answers=['x'], neutral=[], hand=True))
+    path.write_text(json.dumps(dict(repo='r', commit=pin, questions=[
+        dict(id='q1', job='feature', text='t', source=dict(commit=commit[:10])), kept])))
+    assert work.write_labels(repo, path) == ['q1']
+    assert work.write_labels(repo, path) == []
+    first, second = json.loads(path.read_text())['questions']
+    assert first['source']['commit'] == commit
+    assert first['label'] == dict(answers=['src/A.java', 'src/B.java'], neutral=['docs/a.adoc'],
+                                  hand=False)
+    assert second['label'] == dict(answers=['x'], neutral=[], hand=True)
+    path.write_text(json.dumps(dict(repo='r', commit=pin, questions=[
+        dict(id='q1', job='feature', text='t', source=dict(commit='f' * 40))])))
+    with pytest.raises(bench.BenchError, match='has no commit'):
+        work.write_labels(repo, path)
+
+
+# The check.
+def test_a_well_formed_set_passes():
+    assert work.check(dict(questions=[question()]), queries()) == []
+
+
+@pytest.mark.parametrize('change, why', [
+    (dict(job='audit'), 'job'),
+    (dict(text=' '), 'no text'),
+    (dict(source=dict(commit='abc')), 'full commit id'),
+    (dict(label=dict(answers=[], neutral=[], hand=False)), 'no answer file'),
+    (dict(label=dict(answers=['x/B.java'], neutral=[])), 'by hand'),
+    (dict(label=dict(answers=['x/B.java'], neutral=['x/B.java'], hand=False)), 'both'),
+])
+def test_a_question_without_its_fields_fails(change, why):
+    failures = work.check(dict(questions=[dict(question(), **change)]), queries())
+    assert len(failures) == 1 and why in failures[0]
+
+
+def test_a_missing_or_malformed_query_fails():
+    q = dict(questions=[question()])
+    assert 'no queries' in work.check(q, {})[0]
+    broken = queries()
+    del broken['q1']['zoekt']
+    assert work.check(q, broken) == ['q1: no zoekt query']
+    assert 'not a list' in work.check(q, queries(**{'rg-l': 'thing'}))[0]
+    assert 'not text' in work.check(q, queries(**{'codecite-search': None}))[0]
+    assert 'not in the set' in work.check(q, dict(queries(), other=queries()['q1']))[0]
+
+
+def test_a_label_must_name_files_at_the_pin(tmp_path):
+    (tmp_path / 'src').mkdir()
+    (tmp_path / 'src/A.java').write_text('x')
+    assert work.check(dict(questions=[question()]), queries(), tmp_path) == []
+    failures = work.check(dict(questions=[question(answers=['src/Gone.java'])]), queries(),
+                          tmp_path)
+    assert failures == ['q1: src/Gone.java is not a file at the pin']
+
+
+def test_a_question_may_not_name_its_answer_file():
+    answers = ['services/DeviceGrantType.java', 'themes/login/template.ftl']
+    leak = question(text='Enforce PKCE in DeviceGrantType when a code is redeemed.',
+                    answers=answers)
+    assert 'names the answer file' in work.check(dict(questions=[leak]), queries())[0]
+    name = question(text='Change template.ftl.', answers=answers)
+    assert 'names the answer file' in work.check(dict(questions=[name]), queries())[0]
+    # An everyday word that is also a file's stem is no leak, and a refactor names its symbol.
+    plain = question(text='Let a theme override the template of the device page.',
+                     answers=answers)
+    assert work.check(dict(questions=[plain]), queries()) == []
+    refactor = question('refactor', 'Delete the class DeviceGrantType.', answers)
+    assert work.check(dict(questions=[refactor]), queries()) == []
+
+
+# Command lines.
+def test_each_tool_runs_its_frozen_query():
+    assert work.argv('codecite-search', 'feature', 'pkce device', CTX) == [
+        '/opt/codecite', 'search', '--limit', '10', '--', 'kc', 'pkce device']
+    assert work.argv('codecite-search', 'refactor', 'A', CTX)[2:4] == ['--limit', '50']
+    assert work.argv('codecite-def', 'refactor', 'A.b', CTX) == ['/opt/codecite', 'def', '--',
+                                                                 'kc', 'A.b']
+    assert work.argv('codecite-def', 'question', None, CTX) is None
+    assert work.argv('rg-l', 'question', ['-i', 'x'], CTX) == ['/opt/rg', '-l', '--sort',
+                                                               'path', '-i', 'x']
+    assert work.argv('git-grep-l', 'question', ['-E', 'x|y', '--', '*.java'], CTX) == [
+        '/usr/bin/git', 'grep', '-l', '-E', 'x|y', '--', '*.java']
+    assert work.argv('zoekt', 'question', 'x lang:java', CTX) == [
+        '/opt/zoekt', '-index_dir', '/r/zoekt/kc', '-l', 'x lang:java']
+
+
+@pytest.mark.parametrize('tool, args, why', [
+    ('rg-l', ['-i', '-e', 'a|b', '-t', 'java', '-g', '!**/src/test/**'], None),
+    ('rg-l', ['--type=java', 'x'], None),
+    ('rg-l', ['--', '-x'], None),
+    ('rg-l', ['-c', 'x'], '-c is not an allowed flag'),
+    ('rg-l', ['--pre=cat', 'x'], '--pre=cat is not an allowed flag'),
+    ('rg-l', ['x', '-e'], '-e has no value'),
+    ('git-grep-l', ['-i', '-E', '-e', 'a', '--and', '-e', 'b', '--', '*.java', ':!*/test/*'],
+     None),
+    ('git-grep-l', ['-O', 'x'], '-O is not an allowed flag'),
+])
+def test_a_grep_query_holds_only_allowed_flags(tool, args, why):
+    assert work.refused(tool, args) == why
+
+
+def fake(monkeypatch, stdout=b'', code=0, stderr=b'', seen=None):
+    def run(cmd, **kwargs):
+        if seen is not None:
+            seen.append(cmd)
+        return subprocess.CompletedProcess(cmd, code, stdout, stderr)
+
+    monkeypatch.setattr(work.subprocess, 'run', run)
+
+
+def test_a_call_returns_its_distinct_files_in_order(monkeypatch):
+    fake(monkeypatch, b'b.java\na.java\nb.java\n')
+    assert work.call('git-grep-l', 'question', ['x'], CTX) == (['b.java', 'a.java'], 3, 21, None)
+
+
+@pytest.mark.parametrize('tool, query, code, stderr, error', [
+    ('rg-l', ['x('], 2, b'regex parse error', 'exit 2: regex parse error'),
+    ('zoekt', 'x', 1, b'bad query', 'exit 1: bad query'),
+    ('codecite-def', 'A', 1, b'Error: the corpus is locked',
+     'exit 1: Error: the corpus is locked'),
+])
+def test_a_failed_call_is_a_failure(monkeypatch, tool, query, code, stderr, error):
+    fake(monkeypatch, b'', code, stderr)
+    assert work.call(tool, 'question', query, CTX) == (None, None, None, error)
+
+
+def test_a_refused_query_is_a_failed_call_that_never_runs(monkeypatch):
+    seen = []
+    fake(monkeypatch, seen=seen)
+    assert work.call('rg-l', 'question', ['--files'], CTX) == (
+        None, None, None, 'query not run: --files is not an allowed flag')
+    assert seen == []
+
+
+def test_a_timeout_is_a_failed_call(monkeypatch):
+    def run(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd, kwargs['timeout'])
+
+    monkeypatch.setattr(work.subprocess, 'run', run)
+    assert work.call('zoekt', 'question', 'x', CTX)[3] == 'timed out after 60 s'
+
+
+def test_no_definition_is_an_answer_with_no_file(monkeypatch):
+    fake(monkeypatch, b'', 1, b'Error: the corpus defines no symbol `A`')
+    assert work.call('codecite-def', 'refactor', 'A', CTX) == ([], 0, 0, None)
+
+
+# Metrics.
+def test_the_expected_reciprocal_rank_of_an_unranked_list():
+    assert work.expected_rr(5, 0) == 0
+    assert work.expected_rr(1, 1) == 1
+    assert work.expected_rr(2, 1) == pytest.approx(0.75)
+    # Two answers among three: first at place 1 two times in three, else at place 2.
+    assert work.expected_rr(3, 2) == pytest.approx(2 / 3 + 1 / 6)
+    assert work.expected_rr(3, 3) == 1
+    assert work.expected_rr(4000, 1) == pytest.approx(sum(1 / r for r in range(1, 4001)) / 4000)
+
+
+def test_the_chance_an_unranked_list_has_an_answer_near_the_top():
+    assert work.expected_within(4, 1, 5) == 1
+    assert work.expected_within(10, 1, 5) == pytest.approx(0.5)
+    assert work.expected_within(10, 0, 5) == 0
+
+
+LABEL = dict(answers=['a', 'b', 'c', 'd'], neutral=['n'])
+
+
+def test_a_feature_scores_the_share_of_answer_files_in_the_first_ten():
+    found = ['x1', 'a', 'x2', 'b', *[f'y{i}' for i in range(6)], 'c']
+    got = work.measure('feature', 'zoekt', found, LABEL)
+    assert (got['score'], got['rr'], got['near'], got['hits']) == (0.5, 0.5, 1.0, 3)
+    # The denominator is capped at ten.
+    many = dict(answers=[f'a{i}' for i in range(13)])
+    assert work.measure('feature', 'zoekt', many['answers'], many)['score'] == 1
+
+
+def test_an_unranked_feature_list_scores_its_expected_share():
+    found = ['a', 'b', *[f'y{i}' for i in range(18)]]
+    assert work.measure('feature', 'rg-l', found, LABEL)['score'] == pytest.approx(
+        2 * 10 / 20 / 4)
+    assert work.measure('feature', 'git-grep-l', ['b', 'a', 'x'], LABEL)['score'] == 0.5
+
+
+@pytest.mark.parametrize('job', ['conformance', 'question'])
+def test_a_gap_and_a_question_score_the_reciprocal_rank(job):
+    lab = dict(answers=['a'], neutral=[])
+    assert work.measure(job, 'codecite-search', ['x', 'y', 'a'], lab)['score'] == 1 / 3
+    assert work.measure(job, 'codecite-search', ['x'], lab)['score'] == 0
+    assert work.measure(job, 'zoekt', [], lab)['score'] == 0
+    assert work.measure(job, 'rg-l', ['a', 'x'], lab)['score'] == pytest.approx(0.75)
+    six = work.measure(job, 'zoekt', ['x'] * 5 + ['a'], lab)
+    assert (six['near'], six['rr']) == (0.0, 1 / 6)
+
+
+def test_a_refactor_scores_recall_over_every_answer_file_whatever_the_order():
+    found = ['x', 'd', 'n', 'a', *[f'y{i}' for i in range(20)], 'b']
+    got = work.measure('refactor', 'rg-l', found, LABEL)
+    assert got['score'] == 0.75 and got['whole'] is False and got['rr'] is None
+    # A neutral file is neither right nor wrong.
+    assert got['precision'] == pytest.approx(3 / 24)
+    whole = work.measure('refactor', 'zoekt', ['a', 'b', 'c', 'd', 'n'], LABEL)
+    assert (whole['score'], whole['whole'], whole['precision']) == (1, True, 1)
+    assert work.measure('refactor', 'zoekt', [], LABEL)['precision'] is None
+
+
+def run_with(answers):
+    def run(tool, job, query, ctx):
+        got = answers.get(tool, ([], 0, 0, None))
+        return got if isinstance(got, tuple) else (got, len(got), 10, None)
+    return run
+
+
+def test_a_question_goes_through_every_tool_that_is_asked_it():
+    q = question('refactor', 'Remove A.', ['a', 'b'])
+    rows = work.score_question(q, queries()['q1'], CTX, run_with({
+        'codecite-search': (['a'], 50, 900, None), 'rg-l': ['a', 'b', 'x'],
+        'zoekt': (None, None, None, 'exit 1: bad query')}))
+    by = {r['tool']: r for r in rows}
+    assert list(by) == ['codecite-search', 'rg-l', 'git-grep-l', 'zoekt']  # no def query
+    assert (by['codecite-search']['score'], by['codecite-search']['cut']) == (0.5, True)
+    assert (by['rg-l']['score'], by['rg-l']['whole'], by['rg-l']['files']) == (1.0, True, 3)
+    assert by['rg-l']['precision'] == pytest.approx(2 / 3, abs=1e-6)
+    assert by['git-grep-l']['score'] == 0
+    assert by['zoekt'] == dict(id='q1', job='refactor', tool='zoekt', files=None, bytes=None,
+                               error='exit 1: bad query', score=None, hits=None, rr=None,
+                               near=None, precision=None, whole=None, cut=None)
+
+
+# The report.
+def rows_for(job, scores):
+    """Rows for questions q0.. with {tool: [score or None for failed]}."""
+    out = []
+    for tool, values in scores.items():
+        for i, value in enumerate(values):
+            failed = value is None
+            out.append(dict(id=f'q{i}', job=job, tool=tool, files=None if failed else 3,
+                            bytes=None if failed else 30, error='exit 2: boom' if failed else None,
+                            score=value, hits=None, rr=value, near=value, precision=value,
+                            whole=None if failed else value == 1, cut=None))
+    return out
+
+
+def test_a_failed_call_is_counted_and_left_out_of_the_mean():
+    got = work.line(rows_for('question', {'zoekt': [1.0, None, 0.5]}), 'zoekt')
+    assert (got['questions'], got['failed'], got['score']) == (3, 1, 0.75)
+    assert work.line([], 'zoekt') is None
+
+
+def test_the_paired_difference_is_over_the_questions_both_answered():
+    rows = rows_for('question', {'codecite-search': [1.0] * 6, 'rg-l': [0.25] * 5 + [None],
+                                 'zoekt': [1.0, 0.0, 1.0, 0.0, 1.0, 0.0],
+                                 'git-grep-l': [0.5, 0.5, None, None, None, None]})
+    lower = work.difference(rows, 'codecite-search', 'rg-l')
+    assert (lower['questions'], lower['mean'], lower['verdict']) == (5, 0.75, 'higher')
+    assert (lower['low'], lower['high']) == (0.75, 0.75)
+    assert work.difference(rows, 'codecite-search', 'zoekt')['verdict'] == 'higher'
+    assert work.difference(rows, 'zoekt', 'codecite-search')['verdict'] == 'lower'
+    assert work.difference(rows, 'codecite-search', 'git-grep-l')['verdict'] == 'too few questions'
+    assert work.difference(rows, 'codecite-search', 'codecite-def') is None
+    mixed = rows_for('question', {'codecite-search': [1.0, 0.0, 1.0, 0.0, 0.5],
+                                  'rg-l': [0.0, 1.0, 0.0, 1.0, 0.5]})
+    assert work.difference(mixed, 'codecite-search', 'rg-l')['verdict'] == 'no difference'
+
+
+def test_the_summary_gives_each_job_its_tables_and_names_every_failure():
+    data = dict(questions=[dict(question('question'), id=f'q{i}') for i in range(2)]
+                + [dict(question('refactor', answers=['a', 'b']), id='r0')])
+    rows = rows_for('question', {'codecite-search': [1.0, 0.5], 'rg-l': [0.25, None]})
+    rows += [dict(r, id='r0') for r in rows_for('refactor', {'codecite-search': [0.5],
+                                                             'codecite-def': [1.0]})]
+    rows[-2]['cut'] = True
+    meta = dict(pins=[dict(repo='keycloak', commit=SHA)], versions=dict(rg='ripgrep 15.1.0'))
+    text = work.summarize(rows, meta, data)
+    assert '3 questions on keycloak at `' + SHA in text
+    assert '## Ask a question about the code: reciprocal rank of the first answer file' in text
+    assert '| rg -l | 2 | 1 | 0.25 | 25% | 3 |' in text
+    assert '| codecite search | 1 | 0 | 0.50 | 0 | 0.50 | 3 | 1 |' in text
+    assert '| `q1` | `aaaaaaaaaa` | 1 | 0.50 (3) | — | failed | — | — |' in text
+    assert '| `r0` | `aaaaaaaaaa` | 2 | 0.50 (3, cut) | 1.00 (3) | — | — | — |' in text
+    assert '| codecite search | — | 0.75 (n=2) | 0.50 (n=1) | — |' not in text  # job order
+    assert '| codecite search | — | — | 0.50 (n=1) | 0.75 (n=2) |' in text
+    assert '| rg -l | — | — | — | 0.25 (n=1) |' in text
+    assert '- rg -l, `q1`: exit 2: boom' in text
+    assert '## Implement a feature' not in text
+    assert work.summarize(rows, meta, data) == text
+    assert work.summarize([], meta, data) == ''
+
+
+# The committed set.
+def test_the_committed_set_is_30_well_formed_questions_with_frozen_queries():
+    data, queries_ = work.load()
+    assert work.check(data, queries_) == []
+    assert data['commit'] == bench.load_questions()['repos'][data['repo']]['commit']
+    assert len(data['questions']) == 30
+    assert Counter(q['job'] for q in data['questions']) == dict(
+        feature=10, conformance=8, refactor=6, question=6)
+    for q in data['questions']:
+        for tool in work.ALLOWED:
+            assert work.refused(tool, queries_[q['id']][tool]) is None, (q['id'], tool)
+
+
+def test_changed_queries_are_refused(tmp_path):
+    path = tmp_path / 'queries.json'
+    path.write_text(work.QUERIES.read_text() + '\n')
+    with pytest.raises(bench.BenchError, match='frozen'):
+        work.load(queries=path)
+
+
+def test_the_committed_results_are_the_committed_set_scored():
+    out = bench.RESULTS / 'work'
+    rows = results.read_jsonl(out / 'score.jsonl')
+    meta = results.read_json(out / 'metadata.json')
+    data, queries_ = work.load()
+    assert meta['queries_sha256'] == work.QUERIES_SHA256 == work.sha256(work.QUERIES)
+    assert meta['questions_sha256'] == work.sha256(work.QUESTIONS)
+    asked = {(q['id'], tool) for q in data['questions'] for tool in results.TOOLS
+             if queries_[q['id']][tool] is not None}
+    assert {(r['id'], r['tool']) for r in rows} == asked
+    assert (out / 'summary.md').read_text() == work.summarize(rows, meta, data)
+
+
+# The command.
+def test_score_takes_the_work_set(monkeypatch, tmp_path):
+    seen = []
+    monkeypatch.setattr(cli.bench, 'resolve_tools', lambda binary: PROGRAMS)
+    monkeypatch.setattr(cli.work, 'score', lambda run, programs, out: seen.append(
+        (run, programs, out)) or out / 'work' / 'summary.md')
+    monkeypatch.setattr(cli, 'do_validate', lambda *args: seen.append('lookup'))
+    got = CliRunner().invoke(cli.main, ['score', '--set', 'work', '--run-dir', str(tmp_path),
+                                        '--results', str(tmp_path / 'out')])
+    assert got.exit_code == 0, got.output
+    assert seen == [(tmp_path, PROGRAMS, tmp_path / 'out')]
+    assert 'work/summary.md' in got.output
