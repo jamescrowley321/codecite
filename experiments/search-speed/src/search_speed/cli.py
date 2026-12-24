@@ -205,8 +205,19 @@ def docs_command(out, page, site, check):
         for path, _was, _now in files:
             click.echo(f'{path} is up to date')
         return
-    for path, _was, now in files:
-        path.write_text(now)
+    # Both or neither: each is written beside its destination first, so a path that can't be
+    # written stops the command before either file changes.
+    drafts = [path.with_name(f'.{path.name}.new') for path, _was, _now in files]
+    try:
+        for draft, (_path, _was, now) in zip(drafts, files, strict=True):
+            draft.write_text(now)
+        for draft, (path, _was, _now) in zip(drafts, files, strict=True):
+            os.replace(draft, path)
+    except OSError as error:
+        for draft in drafts:
+            draft.unlink(missing_ok=True)
+        fail(error)
+    for path, _was, _now in files:
         click.echo(f'wrote {path}')
 
 

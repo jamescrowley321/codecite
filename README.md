@@ -68,7 +68,7 @@ there `codecite search` takes 50 ms warm on Linux.
 **Where it loses, and where it only ties:** Semble finds more on
 plain-English questions, though it is far slower per call. Cold on a small
 repository `rg -l` and `git grep -l` beat `codecite search` (17 ms and 12 ms
-against 26 ms), and as a running server zoekt's beats it there (0.8 ms
+against 26 ms), and as a running server, zoekt beats it there (0.8 ms
 against 1.5 ms). Warm on Linux it ties zoekt and `rg -l`: 50 ms against
 55 ms and 94 ms, no difference question by question.
 `rg` also wins for a literal string you already know.

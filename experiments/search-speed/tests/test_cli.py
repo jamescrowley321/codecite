@@ -83,6 +83,23 @@ def test_docs_writes_then_checks_the_page(tmp_path):
     assert stale.exit_code == 1 and 'search-speed.json' in stale.output
 
 
+def test_docs_that_cannot_write_one_file_writes_neither(tmp_path):
+    from test_docs import write_results
+
+    from search_speed import docs
+    out = write_results(tmp_path / 'results')
+    page = tmp_path / 'page.md'
+    before = f'# Page\n{docs.BEGIN}\n{docs.END}\n'
+    page.write_text(before)
+    site = tmp_path / 'no-such-directory' / 'search-speed.json'
+    result = CliRunner().invoke(cli.main, ['docs', '--results', str(out), '--page', str(page),
+                                           '--site', str(site)])
+    assert result.exit_code == 1 and 'no-such-directory' in result.output
+    assert not isinstance(result.exception, OSError)  # one error line, not a traceback
+    assert page.read_text() == before and not site.exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['page.md', 'results']
+
+
 def test_docs_without_a_full_run_says_which_command_to_run(tmp_path):
     from search_speed import docs
     page = tmp_path / 'page.md'
