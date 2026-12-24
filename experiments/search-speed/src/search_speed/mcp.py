@@ -64,23 +64,31 @@ class Session:
             raise
 
     def send(self, message):
-        self.proc.stdin.write(json.dumps(message).encode() + b'\n')
+        self.write(json.dumps(message).encode() + b'\n')
+
+    def write(self, data):
+        self.proc.stdin.write(data)
         self.proc.stdin.flush()
 
     def request(self, method, params, timeout=None):
-        """(reply, reply bytes, wall ms) for one request; server notifications are skipped."""
+        """(reply, reply bytes, wall ms) for one request; server notifications are skipped.
+        The clock runs from the encoded request being written to the reply's line being
+        read, before it is parsed: the same two points `webserver.Session.post` times."""
         timeout = timeout or self.timeout
         self.next_id += 1
         wanted = self.next_id
+        data = json.dumps(dict(jsonrpc='2.0', id=wanted, method=method,
+                               params=params)).encode() + b'\n'
         start = time.monotonic()
-        self.send(dict(jsonrpc='2.0', id=wanted, method=method, params=params))
+        self.write(data)
         while True:
             line = self.reader.readline(timeout)
+            done = time.monotonic()
             if not line.strip():
                 continue
             message = json.loads(line)
             if message.get('id') == wanted and 'method' not in message:
-                return message, len(line), (time.monotonic() - start) * 1000
+                return message, len(line), (done - start) * 1000
             if 'method' in message and 'id' in message:
                 raise McpError(f"server sent a request the benchmark can't answer: {message}")
 

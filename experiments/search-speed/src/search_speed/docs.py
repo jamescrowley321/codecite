@@ -1,73 +1,38 @@
-"""The performance section of docs/comparison.md, generated from results/.
+"""The "Speed per lookup" section of docs/comparison.md, generated from results/.
 
 `search-speed docs` writes it between the BEGIN and END markers, so a rerun updates the page
-and nothing on it is copied by hand. Every number is a p50 in ms (or a median in bytes) of
-the timed calls, as in summary.md, whose `calls` column says how many each rests on.
+and nothing on it is copied by hand. The timings come from the 30-minute plan's committed run
+(`results/full/`), the answers from the score pass (`results/score/`), and the index cost
+from `prepare` (`results/index.json`) when it is there.
 """
 
-import json
-import statistics
 from pathlib import Path
 
-from search_speed import results
+from search_speed import paired, results, score
 
 BEGIN = '<!-- search-speed:begin -->'
 END = '<!-- search-speed:end -->'
 NAMES = {'keycloak': 'Keycloak', 'kubernetes': 'Kubernetes', 'linux': 'Linux'}
-COMMAND = ('cd experiments/search-speed && uv run search-speed run --detach '
-           '&& uv run search-speed docs')
-# How results from before the time limit (#489) were measured, and how a time-limited run is.
-QUIET_EACH = 'each repository after a quiet wait'
-ROUNDS_FIXED = 'Each number is the p50 of the timed rounds: '
-
-
-def issue(number):
-    return f'[#{number}](https://github.com/jamescrowley321/codecite/issues/{number})'
+COMMAND = ('`cd experiments/search-speed && uv run search-speed run --full`, then '
+           '`uv run search-speed score && uv run search-speed docs`')
 
 
 class DocsError(Exception):
     pass
 
 
-def read_meta(out):
-    path = Path(out) / 'metadata.json'
-    if not path.exists():
-        return {'repos': {}}
-    try:
-        return json.loads(path.read_text())
-    except json.JSONDecodeError as error:
-        raise DocsError(f'{path} is not valid JSON: {error}') from error
-
-
 def name(repo):
     return NAMES.get(repo, repo)
 
 
-def ms(value):
-    return '—' if value is None else f'{value:,.1f}'
-
-
-def size(value):
-    return '—' if value is None else f'{value:,.0f}'
-
-
-def p50(calls, repo, tool, state, classes=None):
-    values = [c['ms'] for c in calls if c['repo'] == repo and c['tool'] == tool
-              and c['state'] == state and (classes is None or c['class'] in classes)
-              and results.answered(c)]
-    return results.p50(values) if values else None
-
-
-def median_bytes(calls, repo, tool, state='warm'):
-    values = [c['bytes'] for c in calls if c['repo'] == repo and c['tool'] == tool
-              and c['state'] == state and c.get('bytes') is not None]
-    return statistics.median(values) if values else None
+def code(tool):
+    return f'`{results.LABELS[tool]}`'
 
 
 def table(header, rows):
     return ['| ' + ' | '.join(header) + ' |',
-            '| --- | ' + ' | '.join('---:' for _ in header[1:]) + ' |',
-            *('| ' + ' | '.join(row) + ' |' for row in rows)]
+            '| ' + ' | '.join('---' for _ in header) + ' |',
+            *('| ' + ' | '.join(str(cell) for cell in row) + ' |' for row in rows)]
 
 
 def machine_text(machine):
@@ -79,151 +44,152 @@ def machine_text(machine):
     return ', '.join(p for p in parts if p)
 
 
-def provenance(repos, meta):
-    entries = meta.get('repos', {})
-    machines, dates, versions = {}, set(), []
-    for repo in repos:
-        entry = entries.get(repo) or {}
-        if not entry.get('machine'):
-            raise DocsError(f'results/metadata.json names no machine for {repo}; rerun measure')
-        if not entry.get('measured_at'):
-            raise DocsError(f'results/metadata.json names no measured date for {repo}; '
-                            'rerun measure')
-        machines.setdefault(machine_text(entry['machine']), []).append(name(repo))
-        dates.add(entry['measured_at'][:10])
-        for tool in ('rg', 'git'):
-            version = (entry.get('versions') or {}).get(tool)
-            if version and version not in versions:
-                versions.append(version)
-    if not versions:
-        raise DocsError('results/metadata.json records no rg or git version; rerun measure')
-    dates = sorted(dates)
-    when = dates[0] if len(dates) == 1 else f'{dates[0]} to {dates[-1]}'
-    where = next(iter(machines)) if len(machines) == 1 else '; '.join(
-        f"{m} ({', '.join(rs)})" for m, rs in machines.items())
-    return (f"Measured {when} on {where}, {quiet_text(repos, entries)}, against "
-            f"{' and '.join(versions)}. {rounds_text(repos, entries)}"
-            'cold evicts the tree, the index and the tool from '
-            'the page cache before every call, warm runs a new process with the cache loaded, '
-            'and hot is a call to a running server (`codecite mcp`, `codegraph serve` or '
-            '`zoekt-webserver`). Cold leaves the embedding tools\' models and Python '
-            'libraries cached, so it is fully cold only for the tools without one. '
-            'To reproduce it, '
-            f'`{COMMAND}`; every table per question class is in '
-            '`experiments/search-speed/results/summary.md`.')
+def provenance(meta):
+    versions = ', '.join(v for v in (meta['versions'].get(p) for p in
+                                     ('codecite', 'rg', 'git', 'zoekt')) if v)
+    order = ', '.join(code(t) for t in meta['order'])
+    return (f"Measured {meta['measured_at'][:10]} (UTC) on {machine_text(meta['machine'])}, "
+            f"with {versions}. The run is a fixed plan: it took {meta['seconds']:,.0f} s of its "
+            f"{meta['limit_seconds']:,} s limit, and a run that passes the limit fails. It does "
+            f"not wait for a quiet machine: the 1-minute load was {meta['load_start'][0]:.2f} "
+            f"at the start and {meta['load_end'][0]:.2f} at the end. A round puts each "
+            'question through every tool back to back. The order of the programs (codecite, '
+            '`rg`, `git` and zoekt) changes with every question and round, through a Williams '
+            'design, and codecite\'s two commands run back to back, taking turns to go first. '
+            f'Every step has a multiple of {results.ROUNDS} timed rounds, over which, on every '
+            'question, each program runs in each position equally often and directly follows '
+            'each other program equally often (the tools were drawn as '
+            f"{order}; seed {meta['seed']}). Warm is a new process "
+            'with the page cache loaded; cold evicts the tree, the index and the tool from the '
+            'page cache before every call. Process start counts in both. To reproduce it, '
+            f'{COMMAND}; every table per repository and state is in '
+            '`experiments/search-speed/results/full/summary.md`, and the 5-minute plan\'s in '
+            '`results/quick/summary.md`.')
 
 
-def by_method(repos, entries):
-    """(time-limited, earlier): the repositories whose metadata records steps, measured by a
-    run held to a time limit, and those from before, measured in fixed rounds after a quiet
-    wait each. A rerun of a few repositories leaves both kinds in one results directory."""
-    limited = [r for r in repos if (entries.get(r) or {}).get('steps')]
-    return limited, [r for r in repos if r not in limited]
+def steps(meta, states):
+    return [s for s in meta['steps'] if s['state'] in states]
 
 
-def names(repos):
-    return ', '.join(name(r) for r in repos)
+def difference_cell(line):
+    if line is None or line['median_ms'] is None:
+        return '—'
+    verdict = line['verdict']
+    if verdict in ('faster', 'slower'):
+        verdict = f'**{verdict}**'
+    return (f"{verdict}: {results.fmt_signed(line['median_ms'])} "
+            f"({results.fmt_interval(line)})")
 
 
-def quiet_text(repos, entries):
-    """How the machine was checked: one quiet-machine check per run once runs are held to a
-    time limit, a wait before each repository in the results from before. With both kinds of
-    result, each is named with its repositories."""
-    limited, earlier = by_method(repos, entries)
-    if not limited:
-        return QUIET_EACH
-    if not earlier:
-        return 'after one quiet-machine check per run'
-    return (f'{names(limited)} after one quiet-machine check per run and {names(earlier)} '
-            'each after a quiet wait')
+def spread(values):
+    """One count, or the fewest and most when they differ."""
+    values = sorted(set(values))
+    return '—' if not values else str(values[0]) if len(values) == 1 else (
+        f'{values[0]}–{values[-1]}')
 
 
-def rounds_text(repos, entries):
-    """What a number rests on. A run held to a time limit shares its time among its
-    (repository, state) steps, so a step may stop before its cap on rounds: the sentence then
-    gives the limit and the fewest and most timed rounds a step completed, and claims no fixed
-    count. Results from before the limit keep their sentence. With both kinds, the limit's
-    sentence covers only the repositories it names, and the others are named as measured in
-    fixed rounds."""
-    limited, earlier = by_method(repos, entries)
-    steps = [step for r in limited for step in entries[r]['steps'].values()]
-    if not steps:
-        return ROUNDS_FIXED
-    limits = sorted({entries[r]['time_limit'] for r in limited if entries[r].get('time_limit')})
-    done = [step.get('completed', 0) for step in steps]
-    short = sum(1 for step in steps if step.get('stopped'))
-    held = (f"The run was held to {' and '.join(f'{n:g}' for n in limits)} s, shared among its "
-            'repository-and-state steps, so a step stops when its share is spent: '
-            if limits else 'Rounds are a cap: ')
-    if earlier:
-        return (f'For {names(limited)}: {held[0].lower()}{held[1:]}{short} of {len(steps)} '
-                f'steps stopped before their cap, and a step completed {min(done)} to '
-                f'{max(done)} timed rounds, so each number is the p50 of the timed calls its '
-                'step made, counted in the `calls` column of `summary.md`. For '
-                f'{names(earlier)}, measured before runs had a time limit, each number is the '
-                'p50 of a fixed number of timed rounds. In every case '
-                )
-    return (f'{held}{short} of {len(steps)} steps stopped before their cap, and a step '
-            f'completed {min(done)} to {max(done)} timed rounds. Each number is the p50 of the '
-            'timed calls its step made, counted in the `calls` column of `summary.md`; ')
+def differences(rows, meta):
+    """codecite's two commands against each other tool, per repository, warm and cold."""
+    out = []
+    for step in steps(meta, ('warm', 'cold')):
+        mine = results.timed(rows, step['repo'], step['state'])
+        every = results.step_rows(rows, step['repo'], step['state'])
+        for ours in results.CODECITE_TOOLS:
+            lines = [paired.difference(mine, ours, theirs) for theirs in results.OTHER_TOOLS]
+            found = [line for line in lines if line]
+            failed = paired.failed(mine, ours) + sum(paired.failed(mine, t)
+                                                     for t in results.OTHER_TOOLS)
+            untimed = results.untimed_failed(every, (ours, *results.OTHER_TOOLS))
+            out.append([name(step['repo']), step['state'], code(ours),
+                        spread(line['questions'] for line in found),
+                        *map(difference_cell, lines), results.fmt_failed(failed, untimed)])
+    return ['**codecite against each tool, question by question.** A question\'s time with a '
+            'tool is the median of its timed rounds. Each cell is the median over the '
+            'questions of codecite\'s time minus the other tool\'s, in ms, so negative is '
+            'codecite faster, with a bootstrap 95% interval over the questions in brackets. '
+            'An interval that spans zero is no difference. `codecite def` takes symbols and '
+            'misses only, so it rests on fewer questions:', '',
+            *table(['repository', 'state', 'command', 'questions',
+                    *(f'against {code(t)}' for t in results.OTHER_TOOLS), 'failed calls'],
+                   out), '']
 
 
-def groups(repos):
-    """The table columns: each large repository, then the small ones pooled."""
-    large = [(name(r), [r]) for r in repos if r in results.LARGE_REPOS]
-    small = [r for r in repos if r not in results.LARGE_REPOS]
-    return large + ([(f'{len(small)} small, pooled', small)] if small else [])
+def median_cell(line):
+    if line is None:
+        return '—'
+    return f"{results.fmt_ms(line['median_ms'])} ({line['questions']})"
 
 
-def right_and_time(timed, repos):
-    """Per kind of question, each tool's share of calls right beside its warm p50: what a fast
-    answer is worth. Empty for results from before calls were scored (#427)."""
-    if not results.scored(timed):
+def medians(rows, meta):
+    """Each tool's own median per repository, warm and cold."""
+    out = []
+    for step in steps(meta, ('warm', 'cold')):
+        mine = results.timed(rows, step['repo'], step['state'])
+        lines = [paired.tool_line(mine, tool) for tool in results.TOOLS]
+        untimed = results.untimed_failed(results.step_rows(rows, step['repo'], step['state']))
+        out.append([name(step['repo']), step['state'], step['rounds'],
+                    *map(median_cell, lines),
+                    results.fmt_failed(sum(line['failed'] for line in lines if line), untimed)])
+    return ['**Each tool\'s own median.** ms, the median over its questions, with the number '
+            'of questions in brackets. Each question is called once per timed round, so a '
+            'number rests on its questions times the rounds, less the failed calls:', '',
+            *table(['repository', 'state', 'rounds', *map(code, results.TOOLS),
+                    'failed calls'], out), '']
+
+
+def servers(rows, meta):
+    """The server state, its own table: codecite's server against zoekt's, and nothing else."""
+    mine_steps = steps(meta, ('server',))
+    if not mine_steps:
         return []
-    lines = []
-    kinds = (('One-token questions', results.SINGLE_CLASSES, ' (for a miss: that return no file)'),
-             ('Natural-language questions', ('natural-language',), ''))
-    for kind, classes, miss in kinds:
-        mine = [c for c in timed if c['class'] in classes]
-        tools = [t for t in results.TOOLS if any(c['tool'] == t for c in mine)]
-        if not tools:
-            continue
-        rows = []
-        for tool in tools:
-            cells = []
-            for _label, members in groups(repos):
-                calls = [c for c in mine if c['tool'] == tool and c['repo'] in members]
-                warm = [c['ms'] for c in calls if c['state'] == 'warm' and results.answered(c)]
-                cells.append('—' if not calls else
-                             f'{results.fmt_share(results.right_share(calls))} · '
-                             f'{ms(results.p50(warm) if warm else None)}')
-            rows.append([f'`{tool}`', *cells])
-        lines += [f'**{kind}: right, and how fast.** Share of calls whose first ten files hold '
-                  f'the labelled answer{miss}, then the warm p50 in ms:', '',
-                  *table(['tool', *[g for g, _m in groups(repos)]], rows), '']
-    return lines
+    tools, out = (*results.CODECITE_TOOLS, 'zoekt'), []
+    for step in mine_steps:
+        mine = results.timed(rows, step['repo'], 'server')
+        lines = [paired.tool_line(mine, tool) for tool in tools]
+        diffs = [paired.difference(mine, ours, 'zoekt') for ours in results.CODECITE_TOOLS]
+        untimed = results.untimed_failed(results.step_rows(rows, step['repo'], 'server'))
+        out.append([name(step['repo']), step['rounds'], *map(median_cell, lines),
+                    *map(difference_cell, diffs),
+                    results.fmt_failed(sum(line['failed'] for line in lines if line), untimed)])
+    return ['**As a running server.** One request to `codecite mcp` (over stdio) or to '
+            '`zoekt-webserver` (over HTTP), timed from the request being written to the reply '
+            'being read, before it is parsed. This is its own state: a server is compared '
+            'only with a server, never with a tool that starts a process per call, and `rg` '
+            'and `git grep` have none. Median ms with the questions in brackets, then '
+            'codecite minus zoekt as above:', '',
+            *table(['repository', 'rounds', *(f'{code(t)} server' for t in tools),
+                    '`search` against zoekt', '`def` against zoekt', 'failed calls'], out), '']
 
 
-def states_table(timed, repos):
-    """Cold, warm and hot p50 for every tool with a server, on the large repositories."""
-    large = [r for r in repos if r in results.LARGE_REPOS]
-    tools = [t for t in results.TOOLS
-             if any(c['tool'] == t and c['state'] == 'hot' for c in timed)]
-    if not results.scored(timed) or not large or not tools:
+def answers(scored):
+    """The score pass's headline, and the classes it leaves out, shown apart."""
+    if not scored:
         return []
-    rows = [[f'`{t}`', *[' / '.join(ms(p50(timed, r, t, s)) for s in ('cold', 'warm', 'hot'))
-                         for r in large]] for t in tools]
-    return ['**Cold, warm and as a server.** p50 ms over every question, cold / warm / hot '
-            '(hot is a call to a running server: `codecite mcp`, `codegraph serve`, '
-            '`zoekt-webserver`):', '', *table(['tool', *map(name, large)], rows), '']
+    repos = len({r['repo'] for r in scored})
+    return ['**Are the answers there?** A separate pass, `search-speed score`: one call per '
+            f'tool and question on {repos} repositories, each tool printing in a fixed order '
+            '(`rg --sort path`), so two runs give the same table. A question scores the '
+            'reciprocal rank of the first labelled answer file in the list returned: 1 when '
+            'it is first, 0 when it is not there. `rg -l` and `git grep -l` list files in '
+            'path order, not by relevance. A failed call is counted as failed, never as a '
+            'wrong answer. Symbols and natural-language questions, whose labels no timed tool '
+            'wrote:', '',
+            *score.rank_table(scored, score.HEADLINE), '',
+            'Rare and broad terms are left out of that table: their labels are '
+            '`git grep -l -w -F`\'s own output, so `git grep -l` is right by construction. '
+            'They are shown here apart:', '',
+            *score.rank_table(scored, score.OWN_OUTPUT), '',
+            'A miss is a token the repository does not hold, so there is no answer to rank; it '
+            'is answered when no file comes back:', '',
+            *score.miss_table(scored), '']
 
 
-def index_cost(index, repos):
+def index_cost(index):
     """Each tool's index on each large repository: time, size and peak memory."""
-    large = [r for r in repos if r in results.LARGE_REPOS and index.get(r)]
-    if not large:
-        return []
+    large = [r for r in results.LARGE_REPOS if index.get(r)]
     tools = [t for t in results.TOOLS if any(t in index[r] for r in large)]
+    if not tools:
+        return []
 
     def cell(row):
         if not row:
@@ -234,81 +200,23 @@ def index_cost(index, repos):
         return (f"{row['seconds']:,.0f} s · "
                 f"{'—' if size is None else f'{size / 1e6:,.0f} MB'} · "
                 f"{row['peak_rss_kb'] / 1024:,.0f} MB RSS")
-    rows = [[f'`{t}`', *[cell(index[r].get(t)) for r in large]] for t in tools]
-    return ['**Building the index.** Wall time, size on disk and peak memory, from scratch:',
-            '', *table(['tool', *map(name, large)], rows), '']
+    rows = [[code(t), *[cell(index[r].get(t)) for r in large]] for t in tools]
+    return ['**Building the index.** Wall time, size on disk and peak memory, from scratch '
+            '(`search-speed prepare`):', '', *table(['tool', *map(name, large)], rows), '']
 
 
-def section(calls, meta, index=None):
-    """The markdown between the markers, ending in a newline."""
-    timed = [c for c in calls if c['round'] > 0]
-    if not timed:
-        raise DocsError('no timed calls in the results; check --results')
-    repos = sorted({c['repo'] for c in timed}, key=results.repo_key)
-    large = [r for r in repos if r in results.LARGE_REPOS]
-    small = [r for r in repos if r not in results.LARGE_REPOS]
-    symbol, miss = {'exact-symbol'}, {'miss'}
+def section(out):
+    """The markdown between the markers, ending in a newline, from the results in `out`."""
+    rows, meta = results.read_run(Path(out) / 'full')
+    if not meta or not rows:
+        raise DocsError(f"no 30-minute run in {Path(out) / 'full'}; run `uv run search-speed "
+                        'run --full`')
+    scored, _meta = score.read(out)
     lines = ['<!-- Generated by `uv run search-speed docs` from '
              'experiments/search-speed/results/; edit the generator, not this block. -->',
-             '', provenance(repos, meta), '',
-             *right_and_time(timed, repos), *states_table(timed, repos),
-             *(index_cost(index or {}, repos) if results.scored(timed) else []),
-             '**Finding a definition.** `codecite def` against a text search for the same '
-             'symbol, p50 ms:', '',
-             *table(['repository', '`def` warm', '`def` hot', '`def` cold', '`rg -n` warm',
-                     '`rg -n` cold', '`git grep` cold'],
-                    [[name(r), ms(p50(timed, r, 'codecite-def', 'warm', symbol)),
-                      ms(p50(timed, r, 'codecite-def', 'hot', symbol)),
-                      ms(p50(timed, r, 'codecite-def', 'cold', symbol)),
-                      ms(p50(timed, r, 'rg-n', 'warm', symbol)),
-                      ms(p50(timed, r, 'rg-n', 'cold', symbol)),
-                      ms(p50(timed, r, 'git-grep', 'cold', symbol))] for r in large]),
-             '', '**A token the repository doesn\'t have.** codecite answers from the index; '
-             '`rg` scans the tree. p50 ms:', '',
-             *table(['repository', '`def` warm', '`def` cold', '`search` warm',
-                     '`search` cold', '`rg -n` warm', '`rg -n` cold'],
-                    [[name(r), ms(p50(timed, r, 'codecite-def', 'warm', miss)),
-                      ms(p50(timed, r, 'codecite-def', 'cold', miss)),
-                      ms(p50(timed, r, 'codecite-search', 'warm', miss)),
-                      ms(p50(timed, r, 'codecite-search', 'cold', miss)),
-                      ms(p50(timed, r, 'rg-n', 'warm', miss)),
-                      ms(p50(timed, r, 'rg-n', 'cold', miss))] for r in large]),
-             '', '**What comes back.** Median bytes of output per call, warm, over every '
-             'question; this is what lands in an agent\'s context:', '',
-             *table(['repository', '`codecite search`', '`codecite def`', '`rg -n`',
-                     '`rg -l`'],
-                    [[name(r), size(median_bytes(timed, r, 'codecite-search')),
-                      size(median_bytes(timed, r, 'codecite-def')),
-                      size(median_bytes(timed, r, 'rg-n')),
-                      size(median_bytes(timed, r, 'rg-l'))] for r in repos]),
-             '', '**Where codecite loses.**', '',
-             '- **Cold search on a large repository.** `codecite search` reads more of a cold '
-             f'index than `rg` reads of the tree ({issue(352)}). p50 ms over every question, '
-             'cold:', '',
-             *('  ' + line for line in table(
-                 ['repository', '`codecite search`', '`rg -n`', '`git grep`'],
-                 [[name(r), ms(p50(timed, r, 'codecite-search', 'cold')),
-                   ms(p50(timed, r, 'rg-n', 'cold')),
-                   ms(p50(timed, r, 'git-grep', 'cold'))] for r in large])),
-             '', '- **Anything cold on a small repository.** Process start and opening the '
-             f'index cost more than `git grep` scanning a small tree ({issue(353)}). p50 ms '
-             'over every question, cold:', '',
-             *('  ' + line for line in table(
-                 ['repository', '`codecite def`', '`codecite search`', '`git grep`', '`rg -n`'],
-                 [[name(r), ms(p50(timed, r, 'codecite-def', 'cold')),
-                   ms(p50(timed, r, 'codecite-search', 'cold')),
-                   ms(p50(timed, r, 'git-grep', 'cold')),
-                   ms(p50(timed, r, 'rg-n', 'cold'))] for r in small])),
-             '', '- **`codecite grep` against `rg`.** `codecite grep` scans the index\'s text '
-             f'instead of the tree ({issue(351)}). p50 ms over every question:', '',
-             *('  ' + line for line in table(
-                 ['repository', '`codecite grep` warm', '`codecite grep` cold', '`rg -n` warm',
-                  '`rg -n` cold'],
-                 [[name(r), ms(p50(timed, r, 'codecite-grep', 'warm')),
-                   ms(p50(timed, r, 'codecite-grep', 'cold')),
-                   ms(p50(timed, r, 'rg-n', 'warm')),
-                   ms(p50(timed, r, 'rg-n', 'cold'))] for r in large]))]
-    return '\n'.join(lines) + '\n'
+             '', provenance(meta), '', *differences(rows, meta), *medians(rows, meta),
+             *servers(rows, meta), *answers(scored), *index_cost(results.read_index(out))]
+    return '\n'.join(lines).rstrip('\n') + '\n'
 
 
 def splice(doc, body):

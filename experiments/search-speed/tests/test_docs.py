@@ -9,92 +9,196 @@ from search_speed import docs, results
 ROOT = Path(__file__).resolve().parents[3]
 RESULTS = Path(__file__).resolve().parents[1] / 'results'
 
-MACHINE = dict(cpu='Test CPU 9000', threads=8, memory_gb=32, os='Linux 6.0')
+MACHINE = dict(cpu='CPU', threads=2, memory_gb=4, os='Linux 6')
+QUESTIONS = [(f'q{i}', 'exact-symbol') for i in range(6)] + [('q6', 'rare-term')]
+# Per (state, tool): ms on every question. codecite search is 80 ms behind rg warm; cold it
+# is ahead on half the questions and behind on the other half.
+TIMES = {
+    'warm': {'codecite-search': 20.0, 'codecite-def': 4.0, 'rg-l': 100.0, 'git-grep-l': 1300.5,
+             'zoekt': 30.0},
+    'cold': {'codecite-search': 500.0, 'codecite-def': 30.0, 'rg-l': 500.0, 'git-grep-l': 800.0,
+             'zoekt': 90.0},
+    'server': {'codecite-search': 15.0, 'codecite-def': 1.0, 'zoekt': 9.0},
+}
 
 
-def call(repo, tool, cls, state, ms, bytes_=100, rnd=1):
-    return dict(repo=repo, id='q', tool=tool, state=state, round=rnd, ms=ms, bytes=bytes_,
-                lines=1, exit=0, **{'class': cls})
-
-
-def meta(*repos, machine=MACHINE, when='2026-12-03T06:00:00+00:00'):
-    return {'repos': {r: dict(commit='c', measured_at=when, machine=machine,
-                              versions={'rg': 'ripgrep 15.1.0', 'git': 'git version 2.34.1'})
-                      for r in repos}}
-
-
-def fixture_calls():
+def calls(repo='linux', rounds=2):
     rows = []
-    for state, (d, rg, gg, s, g) in {'warm': (3.5, 96.0, 300.0, 50.0, 400.0),
-                                     'hot': (1.2, None, None, 1.5, 2.0),
-                                     'cold': (28.0, 1030.5, 788.0, 1800.0, 13600.0)}.items():
-        for cls in ('exact-symbol', 'miss', 'broad-term'):
-            if cls != 'broad-term':
-                rows.append(call('linux', 'codecite-def', cls, state, d, bytes_=250))
-            rows.append(call('linux', 'codecite-search', cls, state, s, bytes_=700))
-            rows.append(call('linux', 'codecite-grep', cls, state, g, bytes_=600))
-            if rg is not None:
-                rows.append(call('linux', 'rg-n', cls, state, rg, bytes_=18000))
-                rows.append(call('linux', 'rg-l', cls, state, rg, bytes_=900))
-                rows.append(call('linux', 'git-grep', cls, state, gg, bytes_=18000))
-    for state, (d, s, gg, rg) in {'warm': (3.1, 4.3, 4.0, 5.6),
-                                  'cold': (17.6, 23.9, 11.8, 16.4)}.items():
-        for cls in ('exact-symbol', 'miss'):
-            rows.append(call('codecite', 'codecite-def', cls, state, d))
-            rows.append(call('codecite', 'codecite-search', cls, state, s))
-            rows.append(call('codecite', 'git-grep', cls, state, gg))
-            rows.append(call('codecite', 'rg-n', cls, state, rg))
-    # Round 0 is untimed and never counts.
-    rows.append(call('linux', 'codecite-def', 'exact-symbol', 'warm', 99999.0, rnd=0))
+    for state, tools in TIMES.items():
+        for rnd in range(0 if state != 'cold' else 1, rounds + 1):
+            for i, (qid, cls) in enumerate(QUESTIONS):
+                for tool, ms in tools.items():
+                    if tool == 'codecite-def' and cls == 'rare-term':
+                        continue
+                    if state == 'cold' and tool == 'codecite-search':
+                        ms += 50 if i % 2 else -50
+                    # Round 0 is untimed and never counts.
+                    rows.append(dict(repo=repo, id=qid, tool=tool, state=state, round=rnd,
+                                     ms=99999.0 if rnd == 0 else ms, bytes=10, error=None,
+                                     **{'class': cls}))
     return rows
 
 
-def test_section_names_machine_date_versions_and_the_command():
-    text = docs.section(fixture_calls(), meta('linux', 'codecite'))
-    assert 'Test CPU 9000, 8 threads, 32 GB of memory, Linux 6.0' in text
-    assert '2026-12-03' in text
-    assert 'ripgrep 15.1.0' in text and 'git version 2.34.1' in text
-    assert 'uv run search-speed docs' in text
+def meta(repo='linux', rounds=2):
+    return dict(plan='full', limit_seconds=1800, seconds=812.4,
+                measured_at='2026-12-21T06:00:00+00:00', seed=42,
+                order=['rg-l', 'zoekt', 'codecite-def', 'git-grep-l', 'codecite-search'],
+                steps=[dict(repo=repo, state=state, rounds=rounds, seconds=12.5,
+                            load_before=[0.1, 0.2, 0.3], load_after=[1.1, 0.4, 0.3])
+                       for state in ('warm', 'server', 'cold')],
+                load_start=[0.25, 0.2, 0.1], load_end=[2.5, 1.0, 0.5],
+                pins=[dict(repo=repo, commit='c')],
+                versions={'codecite': 'codecite 0.0.1', 'rg': 'ripgrep 15.1.0',
+                          'git': 'git version 2.34.1', 'zoekt': 'zoekt v1'},
+                machine=MACHINE, server_peak_rss_kb={})
 
 
-def test_definition_table_shows_large_repos_with_thousands_separators():
-    text = docs.section(fixture_calls(), meta('linux', 'codecite'))
-    row = next(line for line in text.splitlines() if line.startswith('| Linux |')
-               and '28.0' in line)
-    assert row == '| Linux | 3.5 | 1.2 | 28.0 | 96.0 | 1,030.5 | 788.0 |'
-    assert '99999' not in text and '99,999' not in text
+def scored():
+    rows = []
+    for tool in results.TOOLS:
+        rows.append(dict(repo='linux', id='s1', tool=tool, files=3, bytes=120, error=None,
+                         rank=1 if tool.startswith('codecite') else 3,
+                         **{'class': 'exact-symbol'}))
+        rows.append(dict(repo='linux', id='m1', tool=tool, rank=None, bytes=0, error=None,
+                         files=0, **{'class': 'miss'}))
+        if tool != 'codecite-def':
+            rows.append(dict(repo='linux', id='r1', tool=tool, files=2, bytes=40, rank=1,
+                             error=None, **{'class': 'rare-term'}))
+    rows.append(dict(repo='linux', id='s2', tool='zoekt', files=None, bytes=None, rank=None,
+                     error='exit 2: boom', **{'class': 'exact-symbol'}))
+    return rows
 
 
-def test_losses_sit_in_the_same_section_as_the_wins():
-    text = docs.section(fixture_calls(), meta('linux', 'codecite'))
-    wins = text.index('Finding a definition')
-    losses = text.index('Where codecite loses')
-    assert wins < losses
-    loss_text = text[losses:]
-    # Cold search on a large repository, cold anything on a small one, and grep against rg.
-    assert '| Linux | 1,800.0 | 1,030.5 | 788.0 |' in loss_text
-    assert '| codecite | 17.6 | 23.9 | 11.8 | 16.4 |' in loss_text
-    assert '| Linux | 400.0 | 13,600.0 | 96.0 | 1,030.5 |' in loss_text
+def write_results(out, rows=None, run_meta=None):
+    """A results directory with a 30-minute run and a score pass, as the commands write them."""
+    from search_speed import score
+    results.write_run(out / 'full', calls() if rows is None else rows, run_meta or meta())
+    results.write_jsonl(out / 'score' / 'score.jsonl', scored())
+    results.write_json(out / 'score' / 'metadata.json', {'versions': {'rg': 'ripgrep 15.1.0'}})
+    score.write_summary(out / 'score')
+    return out
 
 
-def test_output_size_table_covers_every_repo_measured():
-    text = docs.section(fixture_calls(), meta('linux', 'codecite'))
-    assert '| Linux | 700 | 250 | 18,000 | 900 |' in text
-    assert '| codecite | 100 | 100 | 100 | — |' in text
+def section(tmp_path, **kwargs):
+    return docs.section(write_results(tmp_path / 'results', **kwargs))
 
 
-def test_two_machines_are_both_named():
-    m = meta('linux')
-    m['repos'].update(meta('codecite', machine=dict(MACHINE, cpu='Other CPU'))['repos'])
-    text = docs.section(fixture_calls(), m)
-    assert 'Test CPU 9000' in text and 'Other CPU' in text
+def row(text, start):
+    return next(line for line in text.splitlines() if line.startswith(start))
 
 
-def test_a_repo_without_a_machine_is_refused():
-    m = meta('linux')
-    del m['repos']['linux']['machine']
-    with pytest.raises(docs.DocsError, match='machine'):
-        docs.section(fixture_calls(), m)
+def test_section_names_machine_date_versions_plan_and_seed(tmp_path):
+    text = section(tmp_path)
+    assert 'Measured 2026-12-21 (UTC) on CPU, 2 threads, 4 GB of memory, Linux 6' in text
+    assert 'codecite 0.0.1, ripgrep 15.1.0, git version 2.34.1, zoekt v1' in text
+    assert 'it took 812 s of its 1,800 s limit' in text
+    assert 'the 1-minute load was 0.25 at the start and 2.50 at the end' in text
+    assert ('Every step has a multiple of 8 timed rounds, over which, on every question, each '
+            'program runs in each position equally often and directly follows each other '
+            'program equally often (the tools were drawn as `rg -l`, `zoekt`, `codecite def`, '
+            '`git grep -l`, `codecite search`; seed 42)') in text
+    assert 'seed 42' in text
+    assert ('`cd experiments/search-speed && uv run search-speed run --full`, then '
+            '`uv run search-speed score && uv run search-speed docs`;') in text
+    assert text.endswith('\n') and not text.endswith('\n\n')
+
+
+def test_differences_are_paired_with_an_interval_and_a_verdict(tmp_path):
+    text = section(tmp_path)
+    warm = row(text, '| Linux | warm | `codecite search` |')
+    assert warm.split(' | ')[3] == '7'
+    assert '**faster**: −80.0 (−80.0 to −80.0)' in warm
+    assert '**faster**: −1,280.5' in warm and '**faster**: −10.0' in warm
+    # `codecite def` takes no rare term, so it rests on one question fewer.
+    assert row(text, '| Linux | warm | `codecite def` |').split(' | ')[3] == '6'
+    # Ahead on half the questions and behind on the other half: the interval spans zero.
+    cold = row(text, '| Linux | cold | `codecite search` |')
+    assert 'no difference: −50.0 (−50.0 to +50.0)' in cold
+    assert '**slower**' in cold  # against zoekt, 90 ms
+
+
+def test_each_tools_own_median_shows_its_questions_and_rounds(tmp_path):
+    text = section(tmp_path)
+    assert row(text, '| Linux | warm | 2 |') == (
+        '| Linux | warm | 2 | 20.0 (7) | 4.0 (6) | 100.0 (7) | 1,300.5 (7) | 30.0 (7) | 0 |')
+
+
+def test_a_failure_in_the_untimed_round_shows_in_every_table(tmp_path):
+    rows = calls()
+    for state in ('warm', 'server'):
+        first = next(r for r in rows if r['round'] == 0 and r['state'] == state
+                     and r['tool'] == 'zoekt')
+        first.update(ms=None, error='exit 2: boom')
+    write_results(tmp_path, rows=rows)
+    text = docs.section(tmp_path)
+    # Two rows of the paired table (search and def against zoekt), the medians and the servers.
+    assert text.count('| 0 (+1 untimed) |') == 4
+
+
+def test_the_server_state_is_its_own_table_compared_only_with_zoekt(tmp_path):
+    text = section(tmp_path)
+    server = row(text, '| Linux | 2 | 15.0 (7)')
+    assert server == ('| Linux | 2 | 15.0 (7) | 1.0 (6) | 9.0 (7) | **slower**: +6.0 '
+                      '(+6.0 to +6.0) | **faster**: −8.0 (−8.0 to −8.0) | 0 |')
+    # No server row in the tables of the tools that start a process per call.
+    assert '| Linux | server |' not in text
+    assert 'a server is compared only with a server' in text
+
+
+def test_a_failed_call_is_shown_as_a_failure_in_every_table(tmp_path):
+    rows = calls()
+    for r in rows:
+        if r['tool'] == 'rg-l' and r['id'] == 'q0' and r['round'] > 0:
+            r.update(ms=None, error='exit 2: boom')
+    text = section(tmp_path, rows=rows)
+    # Its question drops out of the pair and of rg's median; the failures are counted.
+    assert row(text, '| Linux | warm | `codecite search` |').endswith('| 2 |')
+    assert row(text, '| Linux | warm | 2 |').endswith('| 100.0 (6) | 1,300.5 (7) | 30.0 (7) '
+                                                       '| 2 |')
+    assert row(text, '| Linux | 2 | 15.0 (7)').endswith('| 0 |')
+    summary = (tmp_path / 'results' / 'full' / 'summary.md').read_text()
+    assert '| rg -l | 6 | 12 | 2 | 100.0 |' in summary
+    assert '- rg -l, q0, round 1: exit 2: boom' in summary
+
+
+def test_the_answers_come_from_the_score_pass_with_own_output_classes_apart(tmp_path):
+    text = section(tmp_path)
+    head, apart = text.split('Rare and broad terms are left out of that table')
+    # zoekt: one answered at rank 3, one failed and left out of the mean.
+    assert '| zoekt | 2 | 1 | 0.33 | 100% | 3 | 120 |' in head
+    assert '| codecite search | 1 | 0 | 1.00 | 100% | 3 | 120 |' in head
+    assert '| git grep -l | 1 | 0 | 1.00 | 100% | 2 | 40 |' in apart
+    assert "`git grep -l -w -F`'s own output" in apart
+    assert '| rg -l | 1 | 0 | 1 |' in apart  # the miss, answered with no file
+
+
+def test_no_score_pass_adds_no_answers_table(tmp_path):
+    out = write_results(tmp_path / 'results')
+    (out / 'score' / 'score.jsonl').unlink()
+    assert 'Are the answers there?' not in docs.section(out)
+
+
+def test_index_cost_shows_the_five_tools_only(tmp_path):
+    out = write_results(tmp_path / 'results')
+    results.write_json(out / 'index.json', {'linux': {
+        'codecite-search': dict(seconds=120.4, cpu_seconds=300, peak_rss_kb=2048000,
+                                bytes=3_500_000_000),
+        'zoekt': dict(error='killed', seconds=600, cpu_seconds=600, peak_rss_kb=1),
+        'semble': dict(seconds=9, cpu_seconds=9, peak_rss_kb=1, bytes=1)}})
+    text = docs.section(out)
+    assert '| `codecite search` | 120 s · 3,500 MB · 2,000 MB RSS |' in text
+    assert '| `zoekt` | failed |' in text and 'semble' not in text
+
+
+def test_no_full_run_is_refused_rather_than_writing_empty_tables(tmp_path):
+    # A mistyped --results directory must not replace the page's numbers.
+    with pytest.raises(docs.DocsError, match='no 30-minute run'):
+        docs.section(tmp_path)
+
+
+def test_unknown_threads_or_memory_are_left_out_not_printed_as_none():
+    assert docs.machine_text(dict(cpu='CPU', threads=None, memory_gb=None, os='Linux 6')) == (
+        'CPU, Linux 6')
 
 
 def test_splice_replaces_only_between_the_markers():
@@ -109,146 +213,39 @@ def test_splice_refuses_missing_or_repeated_markers(doc):
         docs.splice(doc, 'x\n')
 
 
-def test_the_committed_page_matches_the_committed_results():
-    # A rerun that changes results/ without `search-speed docs` fails here.
-    page = (ROOT / 'docs/comparison.md').read_text()
-    want = docs.splice(page, docs.section(results.read_calls(RESULTS),
-                                          docs.read_meta(RESULTS)))
-    assert page == want, 'run `uv run search-speed docs` in experiments/search-speed'
-
-
-def test_no_timed_calls_is_refused_rather_than_writing_empty_tables():
-    # A mistyped --results directory must not replace the page's numbers.
-    with pytest.raises(docs.DocsError, match='no timed calls'):
-        docs.section([], {'repos': {}})
-
-
 def test_splice_refuses_markers_in_reverse_order():
     with pytest.raises(docs.DocsError, match='before'):
         docs.splice(f'{docs.END}\nx\n{docs.BEGIN}\n', 'y\n')
 
 
-def test_a_repo_without_a_measured_date_is_refused():
-    m = meta('linux', 'codecite')
-    del m['repos']['linux']['measured_at']
-    with pytest.raises(docs.DocsError, match='date'):
-        docs.section(fixture_calls(), m)
+def test_the_committed_page_matches_the_committed_results():
+    # A rerun that changes results/ without `search-speed docs` fails here.
+    page = (ROOT / 'docs/comparison.md').read_text()
+    assert page == docs.splice(page, docs.section(RESULTS)), (
+        'run `uv run search-speed docs` in experiments/search-speed')
 
 
-def test_a_repo_without_tool_versions_is_refused():
-    m = meta('linux', 'codecite')
-    for entry in m['repos'].values():
-        entry['versions'] = {}
-    with pytest.raises(docs.DocsError, match='version'):
-        docs.section(fixture_calls(), m)
+@pytest.mark.parametrize('plan', results.PLANS)
+def test_each_committed_summary_matches_its_committed_calls(plan):
+    rows, run_meta = results.read_run(RESULTS / plan)
+    assert rows and run_meta['plan'] == plan
+    assert (RESULTS / plan / 'summary.md').read_text() == results.summarize(rows, run_meta)
 
 
-def test_malformed_metadata_is_a_docs_error(tmp_path):
-    (tmp_path / 'metadata.json').write_text('{not json')
-    with pytest.raises(docs.DocsError, match='metadata.json'):
-        docs.read_meta(tmp_path)
-
-
-def test_unknown_threads_or_memory_are_left_out_not_printed_as_none():
-    text = docs.machine_text(dict(MACHINE, threads=None, memory_gb=None))
-    assert 'None' not in text
-    assert text == 'Test CPU 9000, Linux 6.0'
-
-
-def test_three_dates_read_as_a_range():
-    m = meta('linux', when='2026-12-01T06:00:00+00:00')
-    m['repos'].update(meta('codecite', when='2026-12-03T06:00:00+00:00')['repos'])
-    m['repos'].update(meta('keycloak', when='2026-12-02T06:00:00+00:00')['repos'])
-    calls = fixture_calls() + [call('keycloak', 'rg-n', 'miss', 'warm', 50.0)]
-    text = docs.section(calls, m)
-    assert 'Measured 2026-12-01 to 2026-12-03' in text
-
-
-def test_two_machines_say_which_repository_ran_on_which():
-    m = meta('linux')
-    m['repos'].update(meta('codecite', machine=dict(MACHINE, cpu='Other CPU'))['repos'])
-    text = docs.section(fixture_calls(), m)
-    assert 'Test CPU 9000, 8 threads, 32 GB of memory, Linux 6.0 (Linux)' in text
-    assert 'Other CPU, 8 threads, 32 GB of memory, Linux 6.0 (codecite)' in text
-
-
-# Correctness beside time (#427).
-def scored_calls():
-    rows = []
-    for repo in ('linux', 'codecite'):
-        for state, ms in (('warm', 5.0), ('cold', 50.0), ('hot', 1.0)):
-            for cls, right in (('exact-symbol', True), ('natural-language', False)):
-                for tool in ('codecite-search', 'zoekt', 'rg-n'):
-                    if state == 'hot' and tool == 'rg-n':
-                        continue
-                    rows.append(dict(call(repo, tool, cls, state, ms), right=right,
-                                     answer_at=1 if right else None, files=1, error=None))
-    return rows
-
-
-def test_unscored_results_add_no_correctness_table():
-    text = docs.section(fixture_calls(), meta('linux', 'codecite'))
-    assert 'right, and how fast' not in text and 'Building the index' not in text
-
-
-def test_scored_results_show_the_share_right_beside_the_time():
-    index = {'linux': {'zoekt': dict(seconds=120.0, cpu_seconds=900.0, peak_rss_kb=1048576,
-                                     bytes=3_000_000_000)}}
-    text = docs.section(scored_calls(), meta('linux', 'codecite'), index)
-    assert '**One-token questions: right, and how fast.**' in text
-    assert '| tool | Linux | 1 small, pooled |' in text
-    assert '| `zoekt` | 100% · 5.0 | 100% · 5.0 |' in text
-    assert '**Natural-language questions: right, and how fast.**' in text
-    assert '| `codecite-search` | 0% · 5.0 | 0% · 5.0 |' in text
-    assert '| `zoekt` | 50.0 / 5.0 / 1.0 |' in text
-    assert '| `zoekt` | 120 s · 3,000 MB · 1,024 MB RSS |' in text
-
-
-def test_median_bytes_skips_calls_that_never_ran():
-    rows = [dict(repo='fx', tool='codanna', state='warm', bytes=None),
-            dict(repo='fx', tool='codanna', state='warm', bytes=40)]
-    assert docs.median_bytes(rows, 'fx', 'codanna') == 40
-    assert docs.median_bytes(rows[:1], 'fx', 'codanna') is None
-
-
-def test_results_from_before_the_time_limit_keep_their_sentence():
-    text = docs.section(fixture_calls(), meta('linux', 'codecite'))
-    assert 'each repository after a quiet wait' in text
-    assert 'Each number is the p50 of the timed rounds: cold evicts' in text
-
-
-def test_a_time_limited_run_claims_no_fixed_number_of_rounds():
-    data = meta('linux', 'codecite')
-    stopped = 'stopped in round 2 of 5: its 70 s share of the time limit was spent'
-    data['repos']['linux'].update(time_limit=1800, steps={
-        'warm': dict(rounds=5, completed=1, timed_calls=40, stopped=stopped),
-        'cold': dict(rounds=1, completed=0, timed_calls=9, stopped=stopped)})
-    data['repos']['codecite'].update(time_limit=1800, steps={
-        'warm': dict(rounds=5, completed=5, timed_calls=60)})
-    text = docs.section(fixture_calls(), data)
-    assert 'after one quiet-machine check per run' in text
-    assert 'each repository after a quiet wait' not in text
-    assert 'p50 of the timed rounds' not in text
-    assert ('The run was held to 1800 s, shared among its repository-and-state steps, so a '
-            'step stops when its share is spent: 2 of 3 steps stopped before their cap, and a '
-            'step completed 0 to 5 timed rounds. Each number is the p50 of the timed calls its '
-            'step made, counted in the `calls` column of `summary.md`; cold evicts') in text
-
-
-def test_mixed_results_name_which_repositories_follow_which_method():
-    # Linux remeasured under the time limit on top of older results for codecite.
-    data = meta('linux', 'codecite')
-    data['repos']['linux'].update(time_limit=1800, steps={
-        'warm': dict(rounds=5, completed=2, timed_calls=40,
-                     stopped='stopped in round 3 of 5: its 70 s share of the time limit was '
-                             'spent'),
-        'cold': dict(rounds=1, completed=1, timed_calls=20)})
-    text = docs.section(fixture_calls(), data)
-    assert ('Linux after one quiet-machine check per run and codecite each after a quiet '
-            'wait, against') in text
-    assert ('For Linux: the run was held to 1800 s, shared among its repository-and-state '
-            'steps, so a step stops when its share is spent: 1 of 2 steps stopped before their '
-            'cap, and a step completed 1 to 2 timed rounds, so each number is the p50 of the '
-            'timed calls its step made, counted in the `calls` column of `summary.md`. For '
-            'codecite, measured before runs had a time limit, each number is the p50 of a '
-            'fixed number of timed rounds. In every case cold evicts') in text
+@pytest.mark.parametrize('plan, limit', [('quick', 300), ('full', 1800)])
+def test_each_committed_run_is_its_whole_plan_inside_its_limit(plan, limit):
+    from search_speed import bench
+    rows, run_meta = results.read_run(RESULTS / plan)
+    want = bench.QUICK if plan == 'quick' else bench.FULL
+    assert run_meta['seconds'] < run_meta['limit_seconds'] == limit
+    assert [(s['repo'], s['state'], s['rounds']) for s in run_meta['steps']] == list(want.steps)
+    assert run_meta['order'] == bench.tool_order(run_meta['seed'])
+    # Every tool was called once per question per round.
+    seen = {}
+    for r in rows:
+        key = (r['repo'], r['state'], r['round'], r['id'], r['tool'])
+        seen[key] = seen.get(key, 0) + 1
+    assert set(seen.values()) == {1}
+    for repo, state, rounds in want.steps:
+        timed = {r['round'] for r in results.timed(rows, repo, state)}
+        assert timed == set(range(1, rounds + 1)), (repo, state)

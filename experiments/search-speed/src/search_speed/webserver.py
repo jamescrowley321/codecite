@@ -1,5 +1,5 @@
 """zoekt as a server: one `zoekt-webserver` per repository, its JSON API over one kept-alive
-HTTP connection. `call_tool` has `mcp.Session`'s shape, so the hot state times both alike."""
+HTTP connection. `call_tool` has `mcp.Session`'s shape, so the server state times both alike."""
 
 import http.client
 import json

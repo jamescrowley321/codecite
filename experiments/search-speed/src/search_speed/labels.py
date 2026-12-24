@@ -1,21 +1,23 @@
 """The labelled answer of every one-token question, and whether a call's output holds it (#427).
 
-Each question class has its own rule, derived from the pinned tree with `git grep` alone, so no
-tool this benchmark times decides what counts as right:
+Each question class has its own rule, derived from the pinned tree with `git grep`. That is
+one of the tools timed here, so a class whose label is its output as it stands can't tell the
+tools apart, and the score pass shows those classes apart from its headline:
 
 - exact-symbol, ambiguous-symbol (`definition`): any file that defines the symbol, found by
   a per-language definition pattern on the lines `git grep -w -F` matches (`DEFINITIONS`),
   joined with the frozen source-verified answers of experiments/fts-tuning/queries.json where
   the question comes from there.
-- rare-term, broad-term (`mentions`): any file holding the token as a word. A rare term's files
-  are listed; a broad term's (thousands on Linux) are counted, and found again at run time.
-- miss (`none`): right only when the tool returns no file.
+- rare-term, broad-term (`mentions`): any file holding the token as a word, which is
+  `git grep -l -w -F`'s own output. A rare term's files are listed; a broad term's (thousands
+  on Linux) are counted, and found again at run time.
+- miss (`none`): answered only when the tool returns no file.
 
 The natural-language questions keep the labels of the sets they come from (evals/describe and
 experiments/retrieval-generalization, through side-by-side's loader).
 
-`search-speed label` writes labels.json; `validate` derives it again and refuses a run when the
-committed file and the tree disagree.
+`search-speed label` writes labels.json; `validate` derives it again and fails when the
+committed file and the tree disagree, and `score` runs it first.
 """
 
 import json
@@ -81,33 +83,25 @@ def defines(path, line, symbol):
     return any(re.search(p.replace('{s}', escaped), line) for p in DEFINITIONS[lang])
 
 
-def seconds(left):
-    """A git call's timeout: what `left()` says remains of a caller's time limit (it raises
-    once none does), or None with no limit. A call still running then raises
-    subprocess.TimeoutExpired."""
-    return left() if left else None
-
-
-def at_pin(repo_dir, commit, left=None):
+def at_pin(repo_dir, commit):
     """Whether `repo_dir` is a work tree checked out at `commit` with no tracked file changed:
     then `git grep` reads the files, much faster on Linux than unpacking every object."""
     head = subprocess.run(['git', '-C', str(repo_dir), 'rev-parse', 'HEAD'], capture_output=True,
-                          text=True, timeout=seconds(left)).stdout.strip()
+                          text=True).stdout.strip()
     if head != commit:
         return False
     status = subprocess.run(['git', '-C', str(repo_dir), 'status', '--porcelain', '-uno'],
-                            capture_output=True, text=True, timeout=seconds(left))
+                            capture_output=True, text=True)
     return status.returncode == 0 and not status.stdout.strip()
 
 
-def grep_at(repo_dir, commit, *args, worktree=False, left=None):
+def grep_at(repo_dir, commit, *args, worktree=False):
     """`git grep` at the pinned commit, one thread so a labelling pass stays small: over the
     work tree when `worktree` (one checked out at the pin), else over the commit's objects.
     Returns its output lines with any `<commit>:` prefix taken off."""
     rev = [] if worktree else [commit]
     cmd = ['git', '-C', str(repo_dir), 'grep', '--threads', '1', '-I', *args, *rev, '--']
-    result = subprocess.run(cmd, capture_output=True, text=True, errors='replace',
-                            timeout=seconds(left))
+    result = subprocess.run(cmd, capture_output=True, text=True, errors='replace')
     if result.returncode not in (0, 1):
         raise LabelError(f'git grep failed in {repo_dir}: {result.stderr.strip()}')
     prefix = f'{commit}:'
@@ -115,11 +109,10 @@ def grep_at(repo_dir, commit, *args, worktree=False, left=None):
             for line in result.stdout.splitlines()]
 
 
-def definition_files(repo_dir, commit, symbol, worktree=False, left=None):
+def definition_files(repo_dir, commit, symbol, worktree=False):
     """The files whose lines define `symbol`, sorted."""
     found = set()
-    for row in grep_at(repo_dir, commit, '-n', '-w', '-F', '-e', symbol, worktree=worktree,
-                       left=left):
+    for row in grep_at(repo_dir, commit, '-n', '-w', '-F', '-e', symbol, worktree=worktree):
         path, _, rest = row.partition(':')
         _number, _, text = rest.partition(':')
         if defines(path, text, symbol):
@@ -127,9 +120,8 @@ def definition_files(repo_dir, commit, symbol, worktree=False, left=None):
     return sorted(found)
 
 
-def mention_files(repo_dir, commit, token, worktree=False, left=None):
-    return sorted(grep_at(repo_dir, commit, '-l', '-w', '-F', '-e', token, worktree=worktree,
-                          left=left))
+def mention_files(repo_dir, commit, token, worktree=False):
+    return sorted(grep_at(repo_dir, commit, '-l', '-w', '-F', '-e', token, worktree=worktree))
 
 
 def frozen_answers(path=FTS_QUERIES):
@@ -139,19 +131,19 @@ def frozen_answers(path=FTS_QUERIES):
             for corpus in data['corpora'].values() for q in corpus}
 
 
-def derive(repo_dir, commit, question, frozen=None, worktree=False, left=None):
+def derive(repo_dir, commit, question, frozen=None, worktree=False):
     """One question's label: its rule, its answer files (or their count) and where they came
     from."""
     cls, text = question['class'], question['text']
     if cls in ('exact-symbol', 'ambiguous-symbol'):
-        files = definition_files(repo_dir, commit, text, worktree, left)
+        files = definition_files(repo_dir, commit, text, worktree)
         source = 'definition pattern'
         extra = [p for p in (frozen or {}).get(question['id'], []) if p not in files]
         if (frozen or {}).get(question['id']):
             source += ' and fts-tuning'
         return dict(rule='definition', answers=sorted(files + extra), source=source)
     if cls in ('rare-term', 'broad-term'):
-        files = mention_files(repo_dir, commit, text, worktree, left)
+        files = mention_files(repo_dir, commit, text, worktree)
         label = dict(rule='mentions', files=len(files), source='git grep -l -w -F')
         if len(files) <= LIST_AT_MOST:
             label['answers'] = files
@@ -177,19 +169,17 @@ def check(question, label):
     return None
 
 
-def derive_all(data, repos, repo_dirs, frozen=None, left=None):
+def derive_all(data, repos, repo_dirs, frozen=None):
     """{id: label} for every one-token question of `repos`; `repo_dirs` maps a repository to a
-    git directory holding its pinned commit. `left` holds every git call to a caller's time
-    limit (`seconds`)."""
+    git directory holding its pinned commit."""
     frozen = frozen_answers() if frozen is None else frozen
     out = {}
     for repo in repos:
         entry = data['repos'][repo]
-        worktree = at_pin(repo_dirs[repo], entry['commit'], left)
+        worktree = at_pin(repo_dirs[repo], entry['commit'])
         for q in entry['questions']:
             out[q['id']] = dict(repo=repo, text=q['text'], **{'class': q['class']},
-                                **derive(repo_dirs[repo], entry['commit'], q, frozen, worktree,
-                                         left))
+                                **derive(repo_dirs[repo], entry['commit'], q, frozen, worktree))
     return out
 
 
@@ -222,10 +212,12 @@ def differences(committed, derived):
     return out
 
 
-def answer_at(files, answers, top=TOP):
-    """Position, from 1, of the first answer among the first `top` files, or None."""
+def answer_at(files, answers, top=None):
+    """Position, from 1, of the first answer among the files (the first `top`, if given), or
+    None."""
     answers = set(answers)
-    return next((i for i, f in enumerate(files[:top], 1) if f in answers), None)
+    listed = files if top is None else files[:top]
+    return next((i for i, f in enumerate(listed, 1) if f in answers), None)
 
 
 def judge(files, rule, answers, top=TOP):
