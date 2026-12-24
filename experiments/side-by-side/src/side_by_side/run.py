@@ -199,7 +199,8 @@ def remove_index(ctx, adapter):
 # straight after its checkout pays that on every timed call, which no real checkout does
 # (Keycloak: about 130 ms a call instead of 20), so codecite indexes only once the tree's
 # newest mtime is this far behind (#461). From #491 on a query reads only HEAD and git's
-# index, and the settled tree keeps that to one `lstat` (see `settle`).
+# index: the closing checksum of git's index file, and the whole file only after git
+# changed it (see `settle`).
 RACY_SECONDS = 2.5
 # The longest settle waits; a longer wait means an mtime in the future, so settle refuses it.
 MAX_SETTLE_SECONDS = 2 * RACY_SECONDS

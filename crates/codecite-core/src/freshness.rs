@@ -33,6 +33,15 @@
 //! such a refresh leaves alone. That costs one read of the file, and only
 //! from the first write after the index run until the next one.
 //!
+//! The index file is read only as a regular file ([`open_index`]). When
+//! the index run could read nothing from it, there is nothing to compare:
+//! the check judges HEAD alone and never reports a staged change
+//! ([`Quick::judges_index`]), since no index run could clear it.
+//!
+//! Whatever this check reports, the full check reports too
+//! (`Store::full_staleness` runs both), so `codecite index --if-stale`
+//! indexes and the warning clears.
+//!
 //! # The full check, for `codecite index --if-stale`
 //!
 //! [`Snapshot`] holds HEAD's commit, the size and mtime of every file git
@@ -484,7 +493,8 @@ pub struct Quick {
     pub index_stat: String,
     /// The digest of what git's index stages ([`entries_digest`]); `""`
     /// when the file couldn't be read as one, so any move of its stat
-    /// counts as a change.
+    /// counts as a change. With no stat either, the index isn't judged
+    /// ([`Quick::judges_index`]).
     pub index_digest: String,
 }
 
@@ -504,7 +514,7 @@ impl Quick {
         let head = head(root)?;
         // The stat before the read: a write in between moves the file past
         // its recorded stat, and the next check compares the digests.
-        let (index_stat, index_digest) = match gitdir(root) {
+        let (index_stat, index_digest) = match index_gitdir(root) {
             Some(gitdir) => (
                 index_stat(&gitdir, head.len() / 2),
                 index_digest(&gitdir, &head).unwrap_or_default(),
@@ -534,7 +544,7 @@ impl Quick {
                 to: now,
             }));
         }
-        let gitdir = gitdir(root);
+        let gitdir = index_gitdir(root);
         if !self.index_stat.is_empty()
             && gitdir
                 .as_deref()
@@ -544,11 +554,26 @@ impl Quick {
         }
         // The file was written since, or its stat proves nothing: a write
         // that only refreshed git's cached stat data stages the same.
-        let same = !self.index_digest.is_empty()
-            && gitdir
-                .and_then(|gitdir| index_digest(&gitdir, &now))
-                .is_some_and(|digest| digest == self.index_digest);
+        let same = match gitdir.and_then(|gitdir| index_digest(&gitdir, &now)) {
+            Some(digest) => digest == self.index_digest,
+            // No digest now. A record that had something to compare saw
+            // the file move. One that had nothing ([`Quick::judges_index`])
+            // has nothing to set against it: the index isn't judged, which
+            // is never a change.
+            None => !self.judges_index(),
+        };
         Ok((!same).then_some(Change::IndexChanged))
+    }
+
+    /// Whether the record can tell if git's index moved. It can't when
+    /// the index run could read neither a checksum nor a digest from it:
+    /// the file isn't a regular file, can't be opened, or is a split index
+    /// with no checksum that git had just written. [`Quick::check`] then
+    /// judges HEAD alone and never reports a staged change, since a
+    /// warning no index run could clear is worse than none.
+    #[must_use]
+    pub fn judges_index(&self) -> bool {
+        !(self.index_stat.is_empty() && self.index_digest.is_empty())
     }
 
     /// The record as stored: the version, HEAD, the index's stat and its
@@ -602,15 +627,13 @@ impl Quick {
 fn index_stat(gitdir: &Path, oid_len: usize) -> String {
     use std::io::{Seek as _, SeekFrom};
 
-    let mut file = match fs::File::open(gitdir.join("index")) {
-        Ok(file) => file,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return "-".to_owned(),
-        Err(_) => return String::new(),
-    };
-    // The opened file's own size, so the size and the checksum are one
-    // file's even when git renames a new one over it meanwhile.
-    let Ok(meta) = file.metadata() else {
+    if oid_len == 0 {
         return String::new();
+    }
+    let (mut file, meta) = match open_index(gitdir) {
+        Opened::File(file, meta) => (file, meta),
+        Opened::Missing => return "-".to_owned(),
+        Opened::Unreadable => return String::new(),
     };
     let mut checksum = vec![0; oid_len];
     let read = u64::try_from(oid_len)
@@ -619,7 +642,7 @@ fn index_stat(gitdir: &Path, oid_len: usize) -> String {
         .is_some_and(|at| {
             file.seek(SeekFrom::Start(at)).is_ok() && file.read_exact(&mut checksum).is_ok()
         });
-    if !read || oid_len == 0 {
+    if !read {
         return String::new();
     }
     if checksum.iter().any(|&b| b != 0) {
@@ -633,6 +656,50 @@ fn index_stat(gitdir: &Path, oid_len: usize) -> String {
     }
 }
 
+/// git's index file in a git directory, as [`open_index`] found it.
+enum Opened {
+    /// A regular file, open for reading, with its own metadata.
+    File(fs::File, fs::Metadata),
+    /// No file: a repository with nothing ever staged.
+    Missing,
+    /// Something that isn't a regular file, or one that can't be opened.
+    Unreadable,
+}
+
+/// Opens git's index file in `gitdir`, once, for everything that reads it.
+///
+/// Only a regular file is read. A symlink, a FIFO and a device are
+/// [`Opened::Unreadable`]: a query must not block on one or read one
+/// without end. On Unix the open itself refuses a symlink and never waits
+/// for a FIFO's writer; the metadata is the opened file's own, so what was
+/// judged is what is read.
+fn open_index(gitdir: &Path) -> Opened {
+    let path = gitdir.join("index");
+    let mut options = fs::File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    // Elsewhere there is no such open: the path is judged first.
+    #[cfg(not(unix))]
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_file() => {}
+        Ok(_) => return Opened::Unreadable,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Opened::Missing,
+        Err(_) => return Opened::Unreadable,
+    }
+    match options.open(&path) {
+        Ok(file) => match file.metadata() {
+            Ok(meta) if meta.is_file() => Opened::File(file, meta),
+            _ => Opened::Unreadable,
+        },
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Opened::Missing,
+        Err(_) => Opened::Unreadable,
+    }
+}
+
 /// An index file larger than this isn't read for its digest, so a query
 /// never holds more than this of it in memory: any write to it counts as
 /// a change. git's own index for the Linux kernel is about 10 MiB.
@@ -641,13 +708,25 @@ const MAX_INDEX_BYTES: u64 = 512 * 1024 * 1024;
 /// The digest of what the index file in `gitdir` stages, for a repository
 /// whose HEAD is `head` (its length gives the object ids' length). `None`
 /// when the file is missing, too large or not one [`entries_digest`]
-/// reads.
+/// reads: [`open_index`] says what is read at all.
 fn index_digest(gitdir: &Path, head: &str) -> Option<String> {
-    let path = gitdir.join("index");
-    if fs::symlink_metadata(&path).ok()?.len() > MAX_INDEX_BYTES {
+    let Opened::File(file, meta) = open_index(gitdir) else {
+        return None;
+    };
+    if meta.len() > MAX_INDEX_BYTES {
         return None;
     }
-    entries_digest(&fs::read(path).ok()?, head.len() / 2)
+    // The cap holds for what is read, not only for the size the file had
+    // when it was opened: a file that grows meanwhile is cut off and
+    // refused.
+    let mut bytes = Vec::with_capacity(usize::try_from(meta.len()).ok()?);
+    file.take(MAX_INDEX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if u64::try_from(bytes.len()).ok()? > MAX_INDEX_BYTES {
+        return None;
+    }
+    entries_digest(&bytes, head.len() / 2)
 }
 
 /// The lowercase hex SHA-256 of what a git index file stages: each
@@ -1299,11 +1378,26 @@ fn head_in_process(root: &Path) -> Option<String> {
         })
 }
 
-/// The git directory of the work tree at `root`: `.git` itself, or the
-/// directory a `.git` file's `gitdir:` line names.
+/// The git directory whose index file the quick check reads: [`gitdir`],
+/// or what git says when that can't tell (`git rev-parse
+/// --absolute-git-dir`), so a layout read in process and one only git
+/// understands are judged alike. `None` only when git has no answer.
+fn index_gitdir(root: &Path) -> Option<PathBuf> {
+    gitdir(root).or_else(|| {
+        let out = git(root, &["rev-parse", "--absolute-git-dir"]).ok()?;
+        let path = String::from_utf8(out).ok()?;
+        let path = path.trim_end_matches(['\n', '\r']);
+        (!path.is_empty()).then(|| PathBuf::from(path))
+    })
+}
+
+/// The git directory of the work tree at `root`: `.git` itself, as a
+/// directory or a symlink to one, or the directory a `.git` file's
+/// `gitdir:` line names.
 fn gitdir(root: &Path) -> Option<PathBuf> {
     let dotgit = root.join(".git");
-    let meta = fs::symlink_metadata(&dotgit).ok()?;
+    // Followed: a `.git` that is a symlink to a directory is that one.
+    let meta = fs::metadata(&dotgit).ok()?;
     if meta.is_dir() {
         return Some(dotgit);
     }
@@ -1571,6 +1665,136 @@ pub(crate) mod tests {
         repo.git(&["update-index", "--refresh"]);
         assert_ne!(index_stat_of(&repo), record.index_stat);
         assert_eq!(quick(&repo, &record), Some(Change::IndexChanged));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_git_directory_is_read_like_any_other() {
+        let repo = Repo::new();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let real = elsewhere.path().join("real.git");
+        fs::rename(repo.root().join(".git"), &real).unwrap();
+        std::os::unix::fs::symlink(&real, repo.root().join(".git")).unwrap();
+        // HEAD is read in process, and the index is judged.
+        assert!(head_in_process(repo.root()).is_some());
+        let record = Quick::take(repo.root()).unwrap();
+        assert!(!record.index_stat.is_empty() && !record.index_digest.is_empty());
+        assert_eq!(quick(&repo, &record), None);
+        repo.write("src/a.rs", "fn a() { staged }\n");
+        repo.git(&["add", "src/a.rs"]);
+        assert_eq!(quick(&repo, &record), Some(Change::IndexChanged));
+        let record = Quick::take(repo.root()).unwrap();
+        assert_eq!(quick(&repo, &record), None);
+    }
+
+    #[test]
+    fn a_git_directory_only_git_can_name_is_asked_of_git() {
+        // A `.git` file in a form `gitdir` doesn't read: git still does.
+        let repo = Repo::new();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let real = elsewhere.path().join("real.git");
+        fs::rename(repo.root().join(".git"), &real).unwrap();
+        fs::write(
+            repo.root().join(".git"),
+            format!("gitdir:   {}\n", real.display()),
+        )
+        .unwrap();
+        let reads = Command::new("git")
+            .arg("-C")
+            .arg(repo.root())
+            .args(["rev-parse", "--absolute-git-dir"])
+            .output()
+            .unwrap();
+        if !reads.status.success() {
+            return; // This git doesn't read the form either.
+        }
+        assert_eq!(gitdir(repo.root()), None);
+        assert_eq!(
+            index_gitdir(repo.root()).map(|dir| fs::canonicalize(dir).unwrap()),
+            Some(fs::canonicalize(&real).unwrap())
+        );
+        let record = Quick::take(repo.root()).unwrap();
+        assert!(record.judges_index());
+        assert_eq!(quick(&repo, &record), None);
+    }
+
+    #[test]
+    fn a_fresh_repository_with_no_index_file_is_fresh_until_one_appears() {
+        let repo = Repo::new();
+        fs::remove_file(repo.root().join(".git/index")).unwrap();
+        let record = Quick::take(repo.root()).unwrap();
+        assert_eq!(record.index_stat, "-");
+        assert!(record.judges_index());
+        assert_eq!(quick(&repo, &record), None);
+        repo.git(&["reset", "-q"]);
+        assert_eq!(quick(&repo, &record), Some(Change::IndexChanged));
+        // And an index run clears it.
+        let record = Quick::take(repo.root()).unwrap();
+        assert_eq!(quick(&repo, &record), None);
+    }
+
+    #[test]
+    fn an_index_that_cannot_be_read_is_not_judged_and_never_a_change() {
+        // Not a regular file: a directory stands in for whatever can't be
+        // opened as one.
+        let repo = Repo::new();
+        fs::remove_file(repo.root().join(".git/index")).unwrap();
+        fs::create_dir(repo.root().join(".git/index")).unwrap();
+        let record = Quick::take(repo.root()).unwrap();
+        assert_eq!((&*record.index_stat, &*record.index_digest), ("", ""));
+        assert!(!record.judges_index());
+        // Every check, and a record taken again, says the same: nothing.
+        assert_eq!(quick(&repo, &record), None);
+        assert_eq!(quick(&repo, &Quick::take(repo.root()).unwrap()), None);
+        // HEAD is still judged.
+        let mut moved = record.clone();
+        moved.head = "0".repeat(40);
+        assert!(matches!(
+            quick(&repo, &moved),
+            Some(Change::HeadMoved { .. })
+        ));
+        // Once the file can be read, the record is behind: a change, which
+        // the next index run clears.
+        fs::remove_dir(repo.root().join(".git/index")).unwrap();
+        repo.git(&["reset", "-q"]);
+        assert_eq!(quick(&repo, &record), Some(Change::IndexChanged));
+        assert_eq!(quick(&repo, &Quick::take(repo.root()).unwrap()), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_index_that_is_no_regular_file_is_never_read() {
+        // A symlink to a device with no end, and a FIFO no one writes to:
+        // reading either would never return. Neither is opened to read.
+        let repo = Repo::new();
+        let index = repo.root().join(".git/index");
+        let gitdir = repo.root().join(".git");
+        let real = fs::read(&index).unwrap();
+
+        fs::remove_file(&index).unwrap();
+        std::os::unix::fs::symlink("/dev/zero", &index).unwrap();
+        assert!(matches!(open_index(&gitdir), Opened::Unreadable));
+        assert_eq!(index_stat(&gitdir, 20), "");
+        assert_eq!(index_digest(&gitdir, &"0".repeat(40)), None);
+
+        // A symlink to a real index is refused too: only the file itself.
+        fs::remove_file(&index).unwrap();
+        fs::write(gitdir.join("index.real"), &real).unwrap();
+        std::os::unix::fs::symlink("index.real", &index).unwrap();
+        assert!(matches!(open_index(&gitdir), Opened::Unreadable));
+
+        fs::remove_file(&index).unwrap();
+        let made = Command::new("mkfifo").arg(&index).status().unwrap();
+        assert!(made.success());
+        assert!(matches!(open_index(&gitdir), Opened::Unreadable));
+        assert_eq!(index_stat(&gitdir, 20), "");
+        assert_eq!(index_digest(&gitdir, &"0".repeat(40)), None);
+
+        fs::remove_file(&index).unwrap();
+        fs::write(&index, &real).unwrap();
+        assert!(matches!(open_index(&gitdir), Opened::File(..)));
+        assert!(index_digest(&gitdir, &"0".repeat(40)).is_some());
+        assert_eq!(index_stat(&gitdir, 0), "");
     }
 
     /// A stand-in for a git directory whose `index` file holds `content`.

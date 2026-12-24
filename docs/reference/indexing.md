@@ -291,7 +291,9 @@ corpus, write a [manifest](manifest.md#write-a-manifest) instead.
   change: a commit, a checkout, an edit, staged or not, a new untracked
   file, a deleted file. `--if-stale` looks at every file git lists, so it
   finds the edits a query doesn't look for (see
-  [A stale local checkout](#a-stale-local-checkout));
+  [A stale local checkout](#a-stale-local-checkout)). It makes the
+  query's check too, so whatever a query warns of, `--if-stale` indexes
+  and the warning clears;
 - a local checkout has no freshness record for queries, as in a corpus
   written by a codecite from before the quick check.
 
@@ -405,10 +407,18 @@ codecite: stale: myservice (myservice: HEAD moved from 4f0c2a9d1b7e to 9a3e5c6f2
   [git hook](#keep-it-current-from-git-hooks) do it, to pick one up.
 - **`git status` is not a change.** git rewrites its index file to refresh
   the file stats it caches. When that file's checksum moved, the check
-  reads it and compares what is staged (each entry's path, mode, object id and stage),
-  so such a rewrite stays quiet. A repository with a split index
-  (`core.splitIndex`) is not read this way: any write to its index counts
-  as a staged change.
+  reads it and compares what is staged (each entry's path, mode, object
+  id and stage), so such a rewrite stays quiet. A repository with a split
+  index (`core.splitIndex`) is not read this way: any write to its index
+  counts as a staged change.
+- **An index file a query can't read is not checked.** A query reads
+  git's index only when it is a regular file: not a symlink, a FIFO or a
+  device, and not one it has no permission to open. Otherwise it checks
+  HEAD alone and never reports a staged change, since no index run could
+  clear such a warning. `codecite index` says so on stderr:
+  `codecite: <source>: git's index file can't be read, so queries check
+  HEAD only and miss staged changes`. A `.git` that is a symlink to a
+  directory, or a file naming one (a linked worktree), is read as usual.
 - **To turn the check off**, set `freshness_check = false` in the manifest
   or `.codecite.toml`
   ([Turn the freshness check off](manifest.md#turn-the-freshness-check-off)),

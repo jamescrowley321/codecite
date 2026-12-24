@@ -88,7 +88,7 @@ pub(super) fn quick_key(source_id: i64) -> String {
 /// The `meta` key that records the manifest's `freshness_check`.
 const FRESHNESS_CHECK: &str = "freshness_check";
 
-/// Why `source`'s checkout at `root` is stale: `change`, named.
+/// Why `source` is stale: `change`, named.
 fn stale(source: &str, change: &str) -> Staleness {
     Staleness {
         stale: true,
@@ -202,21 +202,47 @@ impl Store {
         if allow_stale || !self.freshness_check()? {
             return Ok(Staleness::FRESH);
         }
+        Ok(self.quick_change()?.unwrap_or(Staleness::FRESH))
+    }
+
+    /// Every local source's name, root and stored quick record, by name.
+    fn quick_records(&self) -> Result<Vec<(String, String, Option<String>)>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT s.name, s.url, m.value
              FROM source s LEFT JOIN meta m ON m.key = 'local_freshness:' || s.id
              WHERE s.kind = 'local' ORDER BY s.name",
         )?;
         let sources = stmt
-            .query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                ))
-            })?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        for (name, root, record) in sources {
+        Ok(sources)
+    }
+
+    /// The local sources whose quick record can't tell whether git's
+    /// index moved ([`Quick::judges_index`]), by name: a query on them
+    /// checks HEAD alone. An index run says so, since no query does.
+    ///
+    /// # Errors
+    ///
+    /// SQLite errors.
+    pub fn sources_without_an_index_check(&self) -> Result<Vec<String>> {
+        Ok(self
+            .quick_records()?
+            .into_iter()
+            .filter(|(_, _, record)| {
+                record
+                    .as_deref()
+                    .and_then(Quick::decode)
+                    .is_some_and(|quick| !quick.judges_index())
+            })
+            .map(|(name, _, _)| name)
+            .collect())
+    }
+
+    /// The first local source the quick check finds changed, as a query
+    /// reports it; `None` when none did.
+    fn quick_change(&self) -> Result<Option<Staleness>> {
+        for (name, root, record) in self.quick_records()? {
             let change = match record.as_deref().map(Quick::decode) {
                 None => "no freshness record".to_owned(),
                 Some(None) => "malformed freshness record".to_owned(),
@@ -226,9 +252,9 @@ impl Store {
                     Err(err) => unchecked(&root, &err),
                 },
             };
-            return Ok(stale(&name, &change));
+            return Ok(Some(stale(&name, &change)));
         }
-        Ok(Staleness::FRESH)
+        Ok(None)
     }
 
     /// How stale the corpus is to `codecite index --if-stale`, which must
@@ -239,6 +265,12 @@ impl Store {
     /// record (either one missing), HEAD moved, a file changed, new untracked files, git's
     /// listing changed.
     ///
+    /// The quick check runs first, whatever the manifest's
+    /// `freshness_check`, so whatever a query reports this reports too:
+    /// `--if-stale` then indexes, and the warning clears. The snapshot
+    /// alone would miss a file staged as the index run read it, which
+    /// moves git's index and no file.
+    ///
     /// This reads each source's snapshot and stats every file it lists, so
     /// no query calls it.
     ///
@@ -248,6 +280,9 @@ impl Store {
     pub fn full_staleness(&self) -> Result<Staleness> {
         if let Some(old) = self.too_old()? {
             return Ok(old);
+        }
+        if let Some(changed) = self.quick_change()? {
+            return Ok(changed);
         }
         for source in self.local_snapshots()? {
             let change = match source.record {
@@ -635,12 +670,72 @@ mod tests {
             .execute("DROP TABLE source_freshness", [])
             .unwrap();
         assert_eq!(corpus.staleness(), Staleness::FRESH);
-        stage(&repo, "src/a.rs", "fn a() { edited }\n");
-        assert_eq!(corpus.staleness().reason.as_deref(), Some(STAGED));
         assert_eq!(
             corpus.store.full_staleness().unwrap().reason.as_deref(),
             Some("app: no freshness record")
         );
+        stage(&repo, "src/a.rs", "fn a() { edited }\n");
+        assert_eq!(corpus.staleness().reason.as_deref(), Some(STAGED));
+        // The full check makes the query's check first.
+        assert_eq!(
+            corpus.store.full_staleness().unwrap().reason.as_deref(),
+            Some(STAGED)
+        );
+    }
+
+    #[test]
+    fn the_full_check_reports_whatever_a_query_reports() {
+        // Edited, indexed, then staged: no file moved since the snapshot,
+        // only git's index. The full check must not call that fresh while
+        // every query warns.
+        let repo = Repo::new();
+        repo.write("src/a.rs", "fn a() { edited }\n");
+        let mut corpus = Corpus::new();
+        corpus.add_local("app", &repo);
+        assert_eq!(corpus.store.full_staleness().unwrap(), Staleness::FRESH);
+        repo.git(&["add", "src/a.rs"]);
+        assert_eq!(corpus.staleness().reason.as_deref(), Some(STAGED));
+        assert_eq!(
+            corpus.store.full_staleness().unwrap().reason.as_deref(),
+            Some(STAGED)
+        );
+        // Whatever the manifest's `freshness_check`.
+        corpus.store.set_freshness_check(false).unwrap();
+        assert_eq!(corpus.staleness(), Staleness::FRESH);
+        assert_eq!(
+            corpus.store.full_staleness().unwrap().reason.as_deref(),
+            Some(STAGED)
+        );
+    }
+
+    #[test]
+    fn a_source_whose_index_is_not_judged_is_named_and_never_stale() {
+        let repo = Repo::new();
+        let mut corpus = Corpus::new();
+        corpus.add_local("app", &repo);
+        assert!(
+            corpus
+                .store
+                .sources_without_an_index_check()
+                .unwrap()
+                .is_empty()
+        );
+        let head = crate::freshness::head(repo.root()).unwrap();
+        corpus
+            .store
+            .conn
+            .execute(
+                "UPDATE meta SET value = ?1 WHERE key LIKE 'local_freshness:%'",
+                [format!("1\t{head}\t\t")],
+            )
+            .unwrap();
+        assert_eq!(
+            corpus.store.sources_without_an_index_check().unwrap(),
+            ["app"]
+        );
+        std::fs::remove_file(repo.root().join(".git/index")).unwrap();
+        std::fs::create_dir(repo.root().join(".git/index")).unwrap();
+        assert_eq!(corpus.staleness(), Staleness::FRESH);
     }
 
     #[test]

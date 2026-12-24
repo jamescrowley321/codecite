@@ -227,7 +227,8 @@ still answers.
 - **Turning it off.** `freshness_check = false` in the manifest, or
   `--allow-stale` on one query.
 
-`codecite index --if-stale` makes the full check. An index run snapshots
+`codecite index --if-stale` makes the full check, and the quick one with
+it, so it indexes whenever a query would warn. An index run snapshots
 each file's size and modification time before it walks, and `--if-stale`
 compares them. A timestamp can't prove a file unchanged when the file was
 modified within 2 s of the snapshot, or after it, so the snapshot records

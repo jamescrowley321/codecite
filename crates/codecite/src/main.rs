@@ -993,6 +993,12 @@ fn run_index(manifest: &Manifest, from: IndexFrom<'_>, if_stale: bool) -> anyhow
                      embedded so far are kept for the next run"
                 )
             })?;
+            for source in store.sources_without_an_index_check()? {
+                eprintln!(
+                    "codecite: {source}: git's index file can't be read, so queries check \
+                     HEAD only and miss staged changes"
+                );
+            }
             println!("indexed corpus `{corpus}` into {}", path.display());
             println!("{summary}");
             Ok(())

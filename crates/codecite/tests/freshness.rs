@@ -287,6 +287,101 @@ fn a_hard_reset_of_staged_edits_is_stale_until_reindexed() {
     );
 }
 
+/// Checks that when a query warns after `stage`, on a checkout indexed
+/// after `before`, `codecite index --if-stale` indexes and the warning is
+/// gone: the two checks agree, so the warning can be cleared the way it
+/// says.
+fn if_stale_clears_what_a_query_warns_of(before: impl FnOnce(&App), stage: &[&str]) {
+    let app = App::indexed();
+    before(&app);
+    app.index();
+    assert_eq!(app.stale_reason(), None);
+    // Nothing in the work tree moves: only git's index does.
+    git(&app.repo(), stage);
+    assert_eq!(
+        app.stale_reason().as_deref(),
+        Some("app: staged changes differ"),
+        "{stage:?}"
+    );
+    let before = runs(&app);
+    let (stdout, _) = ok(&codecite(&app.repo(), app.home(), &["index", "--if-stale"]));
+    assert!(
+        stdout.contains("indexed corpus `app`"),
+        "{stage:?}: {stdout}"
+    );
+    assert_eq!(runs(&app), before + 1);
+    assert_eq!(app.stale_reason(), None, "{stage:?}");
+    // And it is settled: the next run has nothing to do.
+    ok(&codecite(&app.repo(), app.home(), &["index", "--if-stale"]));
+    assert_eq!(runs(&app), before + 1);
+}
+
+#[test]
+fn if_stale_clears_the_warning_for_an_edit_staged_after_it_was_indexed() {
+    if_stale_clears_what_a_query_warns_of(
+        |app| fs::write(app.repo().join("src/lib.rs"), format!("{LIB}{ADDED}")).unwrap(),
+        &["add", "src/lib.rs"],
+    );
+}
+
+#[test]
+fn if_stale_clears_the_warning_for_an_untracked_file_staged_after_it_was_indexed() {
+    if_stale_clears_what_a_query_warns_of(
+        |app| fs::write(app.repo().join("src/new.rs"), "fn new() {}\n").unwrap(),
+        &["add", "src/new.rs"],
+    );
+}
+
+#[test]
+fn if_stale_clears_the_warning_for_a_staged_mode_change() {
+    if_stale_clears_what_a_query_warns_of(|_| (), &["update-index", "--chmod=+x", "src/lib.rs"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_checkout_whose_git_directory_is_a_symlink_is_checked_like_any_other() {
+    let app = App::indexed();
+    let real = app.home().join("real.git");
+    fs::rename(app.repo().join(".git"), &real).unwrap();
+    std::os::unix::fs::symlink(&real, app.repo().join(".git")).unwrap();
+    app.index();
+    assert_eq!(app.stale_reason(), None);
+    app.stage_edit("// edited\n");
+    assert_eq!(
+        app.stale_reason().as_deref(),
+        Some("app: staged changes differ")
+    );
+    app.index();
+    assert_eq!(app.stale_reason(), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_index_file_that_cannot_be_read_is_said_by_the_run_and_never_stale() {
+    // git follows a symlink in place of its index file; a query reads
+    // only a regular file. The index run says queries check HEAD only,
+    // and no query warns, before or after another run.
+    let app = App::indexed();
+    let gitdir = app.repo().join(".git");
+    fs::rename(gitdir.join("index"), gitdir.join("index.real")).unwrap();
+    std::os::unix::fs::symlink("index.real", gitdir.join("index")).unwrap();
+    for _ in 0..2 {
+        let (_, stderr) = ok(&codecite(&app.repo(), app.home(), &["index"]));
+        assert!(gitdir.join("index").is_symlink(), "git replaced the link");
+        assert!(
+            stderr.contains("app: git's index file can't be read, so queries check HEAD only"),
+            "{stderr}"
+        );
+        assert_eq!(app.stale_reason(), None);
+        let (succeeded, stderr) = run(&app, &["def", "validate_token"]);
+        assert!(succeeded && stderr.is_empty(), "{stderr}");
+    }
+    // HEAD is still checked.
+    fs::write(app.repo().join("README.md"), "# App, again\n").unwrap();
+    git(&app.repo(), &["commit", "-q", "-am", "readme again"]);
+    assert!(app.stale_reason().unwrap().starts_with("app: HEAD moved"));
+}
+
 /// Checks that a query doesn't see `change`, that `codecite index
 /// --if-stale` does and indexes, and that the query then finds `symbol`.
 fn missed_by_a_query_found_by_if_stale(change: impl FnOnce(&App), symbol: Option<&str>) {
