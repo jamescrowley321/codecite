@@ -969,7 +969,8 @@ mod tests {
                 limit: 50,
                 allow_stale: false,
             })
-            .unwrap();
+            .unwrap()
+            .matches;
         let roles: Vec<(&str, &str)> = lines
             .iter()
             .map(|m| (m.citation.as_str(), m.role))

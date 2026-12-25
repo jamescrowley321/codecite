@@ -497,6 +497,64 @@ fn grep_prints_cited_lines() {
 }
 
 #[test]
+fn grep_says_when_matches_were_left_out() {
+    let demo = Demo::new();
+    let printed = |args: &[&str]| {
+        let output = demo.run(args);
+        assert!(output.status.success(), "{}", stderr(&output));
+        String::from_utf8(output.stdout).unwrap()
+    };
+    // Every match: no total in the header, and the JSON's total is the
+    // list's length.
+    let whole: serde_json::Value =
+        serde_json::from_str(&printed(&["grep", "demo", "validate", "--json"])).unwrap();
+    assert_eq!(whole["matches"].as_array().unwrap().len(), 2);
+    assert_eq!(whole["total"], 2);
+    assert_eq!(whole["total_is_lower_bound"], false);
+
+    let text = printed(&["grep", "demo", "validate", "--limit", "1"]);
+    let (header, rest) = text.split_once('\n').unwrap();
+    assert!(header.starts_with("1 match of 2 · indexed "), "{text}");
+    assert!(
+        header.ends_with(" · 1 left out; --limit 2 prints them all"),
+        "{text}"
+    );
+    assert_eq!(rest.lines().count(), 1, "{text}");
+    let cut: serde_json::Value = serde_json::from_str(&printed(&[
+        "grep", "demo", "validate", "--limit", "1", "--json",
+    ]))
+    .unwrap();
+    assert_eq!(cut["matches"][0], whole["matches"][0]);
+    assert_eq!(cut["matches"].as_array().unwrap().len(), 1);
+    assert_eq!(cut["total"], 2);
+    assert_eq!(cut["total_is_lower_bound"], false);
+}
+
+#[test]
+fn a_brace_glob_is_refused_by_grep_and_search() {
+    let demo = Demo::new();
+    let plain = demo.run(&["grep", "demo", "validate", "--path", "src/lib.rs"]);
+    let plain = String::from_utf8(plain.stdout).unwrap();
+    assert!(plain.starts_with("1 match"), "{plain}");
+    for command in ["grep", "search"] {
+        let output = demo.run(&[
+            command,
+            "demo",
+            "validate",
+            "--path",
+            "{src/lib,web/check}.*",
+        ]);
+        assert!(!output.status.success(), "{command}");
+        assert!(output.stdout.is_empty(), "{command}");
+        let err = stderr(&output);
+        assert!(
+            err.contains("invalid path glob \"{src/lib,web/check}.*\": `{a,b}` alternatives are not supported"),
+            "{command}: {err}"
+        );
+    }
+}
+
+#[test]
 fn grep_errors_name_the_problem() {
     let demo = Demo::new();
     for (args, want) in [

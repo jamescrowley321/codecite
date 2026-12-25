@@ -16,7 +16,7 @@ Call order:
 
 1. `codecite search eval "<words the code would use>"`: ranked hits, one line each, cited
 2. `codecite def eval <SYMBOL>`: where a symbol is defined
-3. `codecite grep eval '<regex>'`: every matching line, cited
+3. `codecite grep eval '<regex>'`: matching lines, cited; the header says when some were left out
 4. `codecite read eval '<CITATION>'`: the exact text a citation points at
 
 Quote citations as codecite prints them; `codecite <command> --help` has the flags. The

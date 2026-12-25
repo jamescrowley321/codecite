@@ -33,7 +33,7 @@ pub use graph::{
 };
 
 mod grep;
-pub use grep::{GrepMatch, GrepQuery, GrepResults};
+pub use grep::{GREP_COUNT_BYTES, GrepMatch, GrepQuery, GrepResults};
 
 mod read;
 pub use read::{
@@ -2280,8 +2280,8 @@ mod tests {
                 allow_stale: true,
             })
             .unwrap();
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert_eq!(found[0].citation, "app@abc:src/lib.rs#L1");
+        assert_eq!(found.total, 1, "{found:?}");
+        assert_eq!(found.matches[0].citation, "app@abc:src/lib.rs#L1");
         drop(store);
         fs::remove_dir_all(&dir).unwrap();
     }

@@ -17,9 +17,9 @@ use anyhow::{Context as _, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use codecite_core::{
     Answer, CheckOptions, CiteOptions, CiteResult, Context, ContextQuery, ContextTarget,
-    DEFAULT_MAX_LINES, DEFAULT_SEARCH_LIMIT, Definitions, GrepMatch, GrepQuery, GrepResults,
-    MAX_READ_LINES, MAX_RESULTS_CEILING, ReadOptions, ReadResult, Retrieval, Scope, SearchQuery,
-    SearchResult, SearchResults, Store, escape_controls, is_corpus_name,
+    DEFAULT_MAX_LINES, DEFAULT_SEARCH_LIMIT, Definitions, GrepQuery, GrepResults, MAX_READ_LINES,
+    MAX_RESULTS_CEILING, ReadOptions, ReadResult, Retrieval, Scope, SearchQuery, SearchResult,
+    SearchResults, Store, escape_controls, is_corpus_name,
 };
 use codecite_index::{
     CONFIG_FILE, Clones, Fetcher, Manifest, NamedBy, RepoCorpus, Source, Switch, WalkOptions,
@@ -62,7 +62,7 @@ that `read` resolves back to that text.",
 Start here, inside a repository:
   codecite index                         index the repository you are in
   codecite search \"<words>\"              ranked hits, one line each, cited
-  codecite grep '<regex>'                every matching line, cited
+  codecite grep '<regex>'                matching lines, cited, and how many
   codecite def <SYMBOL>                  where a symbol is defined
   codecite read '<CITATION>'             the exact text a citation points at
   codecite corpora                       what is indexed, and how fresh
@@ -169,6 +169,7 @@ Pass a printed citation to `read` for the full text."
         #[arg(long)]
         language: Option<String>,
         /// Only files whose path matches this glob; `*` matches `/` too.
+        /// There are no `{a,b}` alternatives: run one call per path.
         #[arg(long)]
         path: Option<String>,
         /// Only spec sections, or only code and the documents that are not
@@ -195,14 +196,24 @@ Pass a printed citation to `read` for the full text."
         after_help = "\
 Output: a header `N match(es)` (or `no matches`), with ` · indexed <at>`
 when every match shares it, then one line per match, in index order:
-  <citation>: <matched line>",
+  <citation>: <matched line>
+When matches were left out, the header reads `N match(es)` then
+` of <total>` (` of at least <total>` on a corpus too large to count
+through) and ends with how many were left out. One call prints at most
+the corpus's `max_results`; for every match past that, narrow with
+--path or --language, or run `rg` in the checkout.",
         after_long_help = "Examples:
   codecite grep 'fn \\w+_handler'
   codecite grep \"TODO(\" --fixed
   codecite grep myrepo 'timeout' -i --language rust --limit 20
 Output: a header `N match(es)` (or `no matches`), with ` · indexed <at>`
 when every match shares it, then one line per match, in index order:
-  <citation>: <matched line>"
+  <citation>: <matched line>
+When matches were left out, the header reads `N match(es)` then
+` of <total>` (` of at least <total>` on a corpus too large to count
+through) and ends with how many were left out. One call prints at most
+the corpus's `max_results`; for every match past that, narrow with
+--path or --language, or run `rg` in the checkout."
     )]
     #[command(override_usage = "codecite grep [OPTIONS] [CORPUS] <PATTERN>...")]
     Grep {
@@ -222,6 +233,7 @@ when every match shares it, then one line per match, in index order:
         #[arg(long)]
         language: Option<String>,
         /// Only files whose path matches this glob; `*` matches `/` too.
+        /// There are no `{a,b}` alternatives: run one call per path.
         #[arg(long)]
         path: Option<String>,
         /// Only spec sections, or only code and the documents that are not
@@ -233,8 +245,9 @@ when every match shares it, then one line per match, in index order:
         /// that is less.
         #[arg(long, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_RESULTS_CEILING)))]
         limit: Option<u32>,
-        /// Print the matches as JSON: `{"matches": [...]}`, as the MCP
-        /// `grep` tool returns them.
+        /// Print the matches as JSON, as the MCP `grep` tool returns them:
+        /// `{"matches": [...], "total": N, "total_is_lower_bound": false}`.
+        /// `total` counts every matching line, those left out included.
         #[arg(long)]
         json: bool,
         /// Grep an index older than its manifest's `max_age_days`, and
@@ -1414,14 +1427,15 @@ fn grep(corpus: &str, query: &GrepQuery<'_>, limit: Option<u32>, json: bool) -> 
         limit: store.limit_or_default(limit)?,
         ..query.clone()
     };
-    let (matches, stale) =
+    let max_results = store.max_results()?;
+    let (found, stale) =
         stale_beside(
             &store,
             corpus,
             query.allow_stale,
             || Ok(store.grep(&query)?),
         )?;
-    to_stdout(|out| write_matches(out, matches, json, stale.as_deref()))
+    to_stdout(|out| write_matches(out, found, max_results, json, stale.as_deref()))
 }
 
 /// `codecite def`: opens the corpus read-only and prints every definition
@@ -1798,18 +1812,21 @@ fn write_results(
     out.flush()
 }
 
-/// Writes grep matches to `out`, as `{"matches": [...]}` JSON or in the
-/// short human form.
+/// Writes grep matches to `out`, as `{"matches": [...], "total": N,
+/// "total_is_lower_bound": false}` JSON or in the short human form.
+/// `max_results` is the corpus's, which the human form names when matches
+/// were left out.
 fn write_matches(
     out: &mut impl std::io::Write,
-    matches: Vec<GrepMatch>,
+    found: GrepResults,
+    max_results: u32,
     json: bool,
     stale_reason: Option<&str>,
 ) -> std::io::Result<()> {
     if json {
-        write_json(out, answer(GrepResults { matches }, stale_reason)?)?;
+        write_json(out, answer(found, stale_reason)?)?;
     } else {
-        out.write_all(human_matches(&matches).as_bytes())?;
+        out.write_all(human_matches(&found, max_results).as_bytes())?;
     }
     out.flush()
 }
@@ -1819,21 +1836,67 @@ fn write_matches(
 /// match shares it, otherwise on each match's line. Per match, one line as `rg` prints
 /// `path:line:text`: the citation, any `dirty` mark and unshared
 /// provenance, a colon, then the line it matched, trimmed and cut.
-fn human_matches(matches: &[GrepMatch]) -> String {
+///
+/// When matches were left out, the header's count reads `N matches of
+/// <total>`, or `of at least <total>` when the count stopped at its budget,
+/// and the header ends with how many were left out and how to get them: a
+/// larger `--limit` when `max_results` allows one that holds them all or,
+/// after a count that stopped early, may hold them all; otherwise `rg`.
+fn human_matches(found: &GrepResults, max_results: u32) -> String {
     use std::fmt::Write as _;
 
-    let Some(first) = matches.first() else {
-        return "no matches\n".into();
-    };
-    let shared = matches.iter().all(|m| m.indexed_at == first.indexed_at);
-    let mut out = String::new();
+    let matches = &found.matches;
     let n = matches.len();
+    let left_out = found.total > n || found.total_is_lower_bound;
+    if n == 0 && !left_out {
+        return "no matches\n".into();
+    }
+    let shared = matches
+        .first()
+        .filter(|first| matches.iter().all(|m| m.indexed_at == first.indexed_at));
+    let mut out = String::new();
     // `write!` to a `String` can't fail.
     let _ = write!(out, "{n} match{}", if n == 1 { "" } else { "es" });
-    if shared {
+    if left_out {
+        let at_least = if found.total_is_lower_bound {
+            "at least "
+        } else {
+            ""
+        };
+        let _ = write!(out, " of {at_least}{}", found.total);
+    }
+    if let Some(first) = shared {
         out.push_str(&provenance(&first.indexed_at));
     }
+    if left_out {
+        let left = found.total.saturating_sub(n);
+        let fits = usize::try_from(max_results).is_ok_and(|max| found.total <= max);
+        if left == 0 {
+            out.push_str(" · the count stopped early; ");
+        } else if found.total_is_lower_bound {
+            let _ = write!(out, " · at least {left} left out; ");
+        } else {
+            let _ = write!(out, " · {left} left out; ");
+        }
+        let below_cap = usize::try_from(max_results).is_ok_and(|max| n < max);
+        if fits && !found.total_is_lower_bound {
+            let _ = write!(out, "--limit {} prints them all", found.total);
+        } else if fits && below_cap {
+            // The count stopped early, so a larger limit may still hold
+            // every match.
+            let _ = write!(
+                out,
+                "try --limit {max_results}, then rg in the checkout for every match"
+            );
+        } else {
+            let _ = write!(
+                out,
+                "one call prints at most {max_results}, so run rg in the checkout for every match"
+            );
+        }
+    }
     out.push('\n');
+    let shared = shared.is_some();
     for m in matches {
         out.push_str(&escape_controls(&abbreviate_commit(&m.citation)));
         if m.dirty == Some(true) {
@@ -2278,6 +2341,8 @@ mod tests {
         let help = grep.get_after_long_help().unwrap().to_string();
         assert!(help.contains("`N match(es)"), "{help}");
         assert!(help.contains("no matches"), "{help}");
+        assert!(help.contains("` of <total>`"), "{help}");
+        assert!(help.contains("rg"), "{help}");
         let top = cmd.clone().render_long_help().to_string();
         assert!(
             top.contains("Add --json to search, grep, def or read for structured output. Quote citations as printed."),
@@ -3436,6 +3501,17 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
         }
     }
 
+    use codecite_core::GrepMatch;
+
+    /// Grep results that hold every match.
+    fn whole(matches: Vec<GrepMatch>) -> GrepResults {
+        GrepResults {
+            total: matches.len(),
+            matches,
+            total_is_lower_bound: false,
+        }
+    }
+
     fn matched(citation: &str, text: &str) -> GrepMatch {
         GrepMatch {
             citation: citation.into(),
@@ -3453,7 +3529,13 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
         let mut dirty = matched(&format!("app@{SHA}:src/b.rs#L7"), "  let jti = x;\u{1b}");
         dirty.dirty = Some(true);
         assert_eq!(
-            human_matches(&[matched(&format!("app@{SHA}:src/a.rs#L3"), "jti"), dirty]),
+            human_matches(
+                &whole(vec![
+                    matched(&format!("app@{SHA}:src/a.rs#L3"), "jti"),
+                    dirty
+                ]),
+                50
+            ),
             "2 matches · indexed 2026-10-20T06:00:00Z
 app@0123456789ab:src/a.rs#L3: jti
 app@0123456789ab:src/b.rs#L7 · dirty: let jti = x;\\u{1b}
@@ -3462,7 +3544,7 @@ app@0123456789ab:src/b.rs#L7 · dirty: let jti = x;\\u{1b}
         let mut spec = matched("rfc9449@sha256:0123456789ab#section-4.3/step-2", "The jti");
         spec.indexed_at = "2026-10-21T06:00:00Z".into();
         spec.dirty = None;
-        let out = human_matches(&[matched("app@0123456:a.rs#L1", "x"), spec]);
+        let out = human_matches(&whole(vec![matched("app@0123456:a.rs#L1", "x"), spec]), 50);
         assert_eq!(
             out,
             "2 matches
@@ -3470,12 +3552,99 @@ app@0123456:a.rs#L1 · indexed 2026-10-20T06:00:00Z: x
 rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: The jti
 "
         );
-        assert_eq!(human_matches(&[]), "no matches\n");
+        assert_eq!(human_matches(&whole(Vec::new()), 50), "no matches\n");
         let mut out = Vec::new();
-        write_matches(&mut out, Vec::new(), true, None).unwrap();
-        assert_eq!(out, b"{\"matches\":[]}\n");
-        let err = write_matches(&mut ClosedPipe, Vec::new(), false, None).unwrap_err();
+        write_matches(&mut out, whole(Vec::new()), 50, true, None).unwrap();
+        assert_eq!(
+            out,
+            b"{\"matches\":[],\"total\":0,\"total_is_lower_bound\":false}\n"
+        );
+        let err = write_matches(&mut ClosedPipe, whole(Vec::new()), 50, false, None).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::BrokenPipe);
+    }
+
+    #[test]
+    fn the_grep_header_says_when_matches_were_left_out() {
+        let two = || {
+            vec![
+                matched("app@0123456:a.rs#L1", "x"),
+                matched("app@0123456:a.rs#L2", "x"),
+            ]
+        };
+        let header = |total, total_is_lower_bound, max_results| {
+            let found = GrepResults {
+                matches: two(),
+                total,
+                total_is_lower_bound,
+            };
+            let out = human_matches(&found, max_results);
+            assert_eq!(out.lines().count(), 3, "{out}");
+            out.lines().next().unwrap().to_owned()
+        };
+        // Every match printed: the header as it always was.
+        assert_eq!(
+            header(2, false, 50),
+            "2 matches · indexed 2026-10-20T06:00:00Z"
+        );
+        // A larger limit would print them all.
+        assert_eq!(
+            header(48, false, 50),
+            "2 matches of 48 · indexed 2026-10-20T06:00:00Z · 46 left out; --limit 48 prints them all"
+        );
+        assert_eq!(
+            header(3, false, 3),
+            "2 matches of 3 · indexed 2026-10-20T06:00:00Z · 1 left out; --limit 3 prints them all"
+        );
+        // More than one call prints.
+        assert_eq!(
+            header(348, false, 50),
+            "2 matches of 348 · indexed 2026-10-20T06:00:00Z · 346 left out; \
+             one call prints at most 50, so run rg in the checkout for every match"
+        );
+        // The count stopped at its budget.
+        assert_eq!(
+            header(1203, true, 50),
+            "2 matches of at least 1203 · indexed 2026-10-20T06:00:00Z · at least 1201 left out; \
+             one call prints at most 50, so run rg in the checkout for every match"
+        );
+        assert_eq!(
+            header(2, true, 50),
+            "2 matches of at least 2 · indexed 2026-10-20T06:00:00Z · the count stopped early; \
+             try --limit 50, then rg in the checkout for every match"
+        );
+        assert_eq!(
+            header(7, true, 50),
+            "2 matches of at least 7 · indexed 2026-10-20T06:00:00Z · at least 5 left out; \
+             try --limit 50, then rg in the checkout for every match"
+        );
+        // Already at the most one call prints.
+        assert_eq!(
+            header(2, true, 2),
+            "2 matches of at least 2 · indexed 2026-10-20T06:00:00Z · the count stopped early; \
+             one call prints at most 2, so run rg in the checkout for every match"
+        );
+        // Without a shared index time the note follows the count.
+        let mut mixed = two();
+        mixed[1].indexed_at = "2026-10-21T06:00:00Z".into();
+        let out = human_matches(
+            &GrepResults {
+                matches: mixed,
+                total: 9,
+                total_is_lower_bound: false,
+            },
+            50,
+        );
+        assert!(
+            out.starts_with("2 matches of 9 · 7 left out; --limit 9 prints them all\n"),
+            "{out}"
+        );
+        // One match kept of several.
+        let one = GrepResults {
+            matches: vec![matched("app@0123456:a.rs#L1", "x")],
+            total: 2,
+            total_is_lower_bound: false,
+        };
+        assert!(human_matches(&one, 50).starts_with("1 match of 2 · indexed "));
     }
 
     #[test]

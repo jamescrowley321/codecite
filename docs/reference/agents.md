@@ -46,6 +46,14 @@ when it isn't simply "left out".
   `corpora` reports each corpus's. A `limit` above it is a `limit_too_large`
   tool error naming the corpus and its cap, and `definition`, `references`,
   `callers`, `callees` and `context` stop at it with `total` counting all.
+- `grep` returns at most `limit` matches, with `total` counting every
+  matching line. On a large corpus the count stops 32 MiB of text past the
+  last match returned, and `total_is_lower_bound` is true. When `total` is
+  over the corpus's `max_results`, codecite can't list every match: the
+  agent runs its own `rg` or grep (see
+  [Getting every match](queries.md#getting-every-match)).
+- A `path` with `{a,b}` alternatives is a `bad_path` tool error on `search`
+  and `grep`: the glob has none, and would match nothing.
 - One server serves every corpus, so the `limit` schema's `maximum` is 500,
   the most any corpus may set, and the descriptions say "the corpus's
   `max_results`", never a number a manifest may have changed.

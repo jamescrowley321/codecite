@@ -31,7 +31,10 @@ the index does not cover.
 2. Open: `read` the citation of the best hit to see the exact text.
 3. Answer: quote the citation exactly as codecite printed it.
 
-Use `grep` (the tool) for every line matching a regex, with citations.
+Use `grep` (the tool) for the lines matching a regex, with citations. It
+returns at most `limit` of them: when `total` is larger than `matches` is
+long, or `total_is_lower_bound` is true, lines were left out. Raise `limit`,
+narrow with `path`, or run your own grep when you need every match.
 
 ## Reading results
 

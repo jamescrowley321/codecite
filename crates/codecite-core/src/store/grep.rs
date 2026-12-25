@@ -9,7 +9,9 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::read::{byte_prefix, file_lines};
-use super::search::{MAX_SNIPPET_BYTES, Scope, code_citation, document_citation, spec_citation};
+use super::search::{
+    MAX_SNIPPET_BYTES, Scope, check_path_glob, code_citation, document_citation, spec_citation,
+};
 use super::{Store, stored_role};
 use crate::{Error, Result, Role, SectionNumber};
 
@@ -29,6 +31,7 @@ pub struct GrepQuery<'a> {
     pub language: Option<&'a str>,
     /// Only documents whose path matches this glob (SQLite `GLOB`: `*`
     /// matches any run of characters, `/` included, and case matters).
+    /// It has no `{a,b}` alternatives: one is [`Error::BadPath`].
     pub path: Option<&'a str>,
     /// Only specs or only code. Without it, a grep covers both.
     pub only: Option<Scope>,
@@ -38,12 +41,70 @@ pub struct GrepQuery<'a> {
     pub allow_stale: bool,
 }
 
+/// The most text, in bytes, a grep reads past its last returned match to
+/// count the matches it left out. A full scan of a large corpus takes
+/// seconds where a grep that stops at its limit takes tens of milliseconds,
+/// so the count is bounded: past this much text it stops, and
+/// [`GrepResults::total_is_lower_bound`] says so.
+pub const GREP_COUNT_BYTES: usize = 32 * 1024 * 1024;
+
 /// The matching lines, in index order: what `codecite grep --json` prints
 /// and the MCP `grep` tool returns, as the same JSON.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct GrepResults {
-    /// The matching lines; none when nothing matched.
+    /// The matching lines, at most the query's `limit`; none when nothing
+    /// matched. When `total` is larger than this list is long, or
+    /// `total_is_lower_bound` is set, lines were left out.
     pub matches: Vec<GrepMatch>,
+    /// How many lines matched, those in `matches` included: every one in
+    /// the corpus, unless `total_is_lower_bound` is set.
+    pub total: usize,
+    /// Whether counting stopped before the end of the corpus, 32 MiB of
+    /// text past the last line in `matches`, so that the corpus holds
+    /// `total` matching lines or more.
+    pub total_is_lower_bound: bool,
+}
+
+/// A grep as it runs: the matches kept, the count, and what counting past
+/// the limit has read.
+struct Scan<'a> {
+    re: &'a Regex,
+    /// The most matches to keep.
+    limit: usize,
+    /// The most bytes to read once `limit` matches are kept.
+    budget: usize,
+    matches: Vec<GrepMatch>,
+    total: usize,
+    /// The bytes read since `limit` matches were kept.
+    counted: usize,
+    /// Whether the budget ran out with a line still unread.
+    stopped: bool,
+}
+
+impl Scan<'_> {
+    /// Whether `line` is to be read: always while matches are still kept,
+    /// and after that until the budget is spent, which ends the scan.
+    fn reads(&mut self, line: &str) -> bool {
+        if self.matches.len() < self.limit {
+            return true;
+        }
+        if self.counted >= self.budget {
+            self.stopped = true;
+            return false;
+        }
+        // The line and its line ending.
+        self.counted = self.counted.saturating_add(line.len() + 1);
+        true
+    }
+
+    /// Counts a matching line, and keeps what `cite` makes of it while
+    /// there is room.
+    fn found(&mut self, cite: impl FnOnce() -> GrepMatch) {
+        self.total += 1;
+        if self.matches.len() < self.limit {
+            self.matches.push(cite());
+        }
+    }
 }
 
 /// One matching line, cited.
@@ -133,22 +194,40 @@ impl Store {
     /// number has no canonical citation, like an appendix's, is skipped.
     /// Only the current version of each document is grepped.
     ///
+    /// Once the limit is reached the scan goes on, only counting, so
+    /// [`GrepResults::total`] says how many lines matched. It reads at most
+    /// [`GREP_COUNT_BYTES`] more text; if the corpus has more than that
+    /// left, the total is a lower bound and
+    /// [`GrepResults::total_is_lower_bound`] is set.
+    ///
     /// A pattern that is empty, holds a newline (or `\n`, `\r`) or is not a
-    /// valid regular expression is [`Error::BadPattern`]. An index older than
+    /// valid regular expression is [`Error::BadPattern`], and a `query.path`
+    /// with `{a,b}` alternatives is [`Error::BadPath`]. An index older than
     /// its maximum age is [`Error::StaleIndex`] unless `query.allow_stale`
     /// is set. Then a `query.limit` above the corpus's
     /// [`Store::max_results`] is [`Error::LimitTooLarge`].
-    pub fn grep(&self, query: &GrepQuery<'_>) -> Result<Vec<GrepMatch>> {
+    pub fn grep(&self, query: &GrepQuery<'_>) -> Result<GrepResults> {
+        self.grep_within(query, GREP_COUNT_BYTES)
+    }
+
+    /// [`Store::grep`], counting through at most `budget` bytes of text
+    /// past the last match it returns.
+    fn grep_within(&self, query: &GrepQuery<'_>, budget: usize) -> Result<GrepResults> {
         let re = pattern(query)?;
+        check_path_glob(query.path)?;
         // Freshness first: a stale corpus says so whatever the limit.
         self.check_fresh(query.allow_stale)?;
         self.check_limit(query.limit)?;
         let only_spec = query.only.map(|scope| scope == Scope::Spec);
-        let limit = usize::try_from(query.limit).unwrap_or(usize::MAX);
-        let mut matches = Vec::new();
-        if limit == 0 {
-            return Ok(matches);
-        }
+        let mut scan = Scan {
+            re: &re,
+            limit: usize::try_from(query.limit).unwrap_or(usize::MAX),
+            budget,
+            matches: Vec::new(),
+            total: 0,
+            counted: 0,
+            stopped: false,
+        };
         // Without the text, which a sort would otherwise copy for every
         // file before the first one is scanned.
         let mut docs = self.conn.prepare_cached(
@@ -175,27 +254,33 @@ impl Store {
                 has_text: row.get(7)?,
                 role: stored_role(row, 8)?,
             };
-            if doc.is_fetched() && !doc.has_text {
-                self.grep_spec(&doc, &re, limit, &mut matches)?;
+            // Past the limit the scan only counts, and the count is best
+            // effort: a file with no stored text there ends it as a lower
+            // bound. It fails the call only while matches are still kept.
+            // Any other error, such as one from SQLite, still fails it.
+            let counting = scan.matches.len() >= scan.limit;
+            let scanned = if doc.is_fetched() && !doc.has_text {
+                self.grep_spec(&doc, &mut scan)
             } else {
-                self.grep_code(&doc, &re, limit, &mut matches)?;
+                self.grep_code(&doc, &mut scan)
+            };
+            match scanned {
+                Err(Error::InvalidCorpus { .. }) if counting => scan.stopped = true,
+                scanned => scanned?,
             }
-            if matches.len() >= limit {
+            if scan.stopped {
                 break;
             }
         }
-        Ok(matches)
+        Ok(GrepResults {
+            matches: scan.matches,
+            total: scan.total,
+            total_is_lower_bound: scan.stopped,
+        })
     }
 
-    /// Adds the matching lines of a code file, or of a generic fetched
-    /// document, to `matches`, up to `limit`.
-    fn grep_code(
-        &self,
-        doc: &DocRow,
-        re: &Regex,
-        limit: usize,
-        matches: &mut Vec<GrepMatch>,
-    ) -> Result<()> {
+    /// Scans a code file's lines, or a generic fetched document's.
+    fn grep_code(&self, doc: &DocRow, scan: &mut Scan<'_>) -> Result<()> {
         let mut stmt = self
             .conn
             .prepare_cached("SELECT text FROM document_text WHERE document_id = ?1")?;
@@ -205,36 +290,32 @@ impl Store {
             reason: format!("it holds no text for {}; re-run codecite index", doc.path),
         })?;
         for (n, line) in (1..).zip(file_lines(&text)) {
-            if matches.len() >= limit {
+            if !scan.reads(line) {
                 break;
             }
-            if re.is_match(line) {
-                let (citation, kind) = if doc.is_fetched() {
-                    (
-                        document_citation(&doc.source, &doc.revision, n, n),
-                        "document",
-                    )
-                } else {
-                    (
-                        code_citation(&doc.source, &doc.revision, &doc.path, n, n),
-                        "code",
-                    )
-                };
-                matches.push(doc.matched(citation, kind, line));
+            if scan.re.is_match(line) {
+                scan.found(|| {
+                    let (citation, kind) = if doc.is_fetched() {
+                        (
+                            document_citation(&doc.source, &doc.revision, n, n),
+                            "document",
+                        )
+                    } else {
+                        (
+                            code_citation(&doc.source, &doc.revision, &doc.path, n, n),
+                            "code",
+                        )
+                    };
+                    doc.matched(citation, kind, line)
+                });
             }
         }
         Ok(())
     }
 
-    /// Adds the matching lines of a spec's sections to `matches`, up to
-    /// `limit`, each cited as the step that holds it or else its section.
-    fn grep_spec(
-        &self,
-        doc: &DocRow,
-        re: &Regex,
-        limit: usize,
-        matches: &mut Vec<GrepMatch>,
-    ) -> Result<()> {
+    /// Scans the lines of a spec's sections, each match cited as the step
+    /// that holds it or else its section.
+    fn grep_spec(&self, doc: &DocRow, scan: &mut Scan<'_>) -> Result<()> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT c.id, c.kind, c.start_line, c.end_line, c.number, c.parent_id,
                coalesce(c.text, codecite_lines(t.text, c.start_line, c.end_line))
@@ -269,25 +350,27 @@ impl Store {
         for (id, section, text) in citable {
             let section_steps = steps.get(id).map_or(&[][..], Vec::as_slice);
             for (n, line) in (section.start..).zip(file_lines(text)) {
-                if matches.len() >= limit {
+                if !scan.reads(line) {
                     return Ok(());
                 }
-                if !re.is_match(line) {
+                if !scan.re.is_match(line) {
                     continue;
                 }
-                let step = section_steps.iter().find(|s| s.start <= n && n <= s.end);
-                let (kind, number, parent) = match step {
-                    Some(step) => ("step", &step.number, Some(section.number.clone())),
-                    None => ("section", &section.number, None),
-                };
-                let citation = spec_citation(
-                    &doc.source,
-                    &doc.revision,
-                    kind,
-                    Some(number.clone()),
-                    parent,
-                );
-                matches.push(doc.matched(citation, kind, line));
+                scan.found(|| {
+                    let step = section_steps.iter().find(|s| s.start <= n && n <= s.end);
+                    let (kind, number, parent) = match step {
+                        Some(step) => ("step", &step.number, Some(section.number.clone())),
+                        None => ("section", &section.number, None),
+                    };
+                    let citation = spec_citation(
+                        &doc.source,
+                        &doc.revision,
+                        kind,
+                        Some(number.clone()),
+                        parent,
+                    );
+                    doc.matched(citation, kind, line)
+                });
             }
         }
         Ok(())
@@ -421,6 +504,10 @@ mod tests {
 
     impl Fixture {
         fn grep(&self, query: &GrepQuery<'_>) -> Vec<GrepMatch> {
+            self.results(query).matches
+        }
+
+        fn results(&self, query: &GrepQuery<'_>) -> GrepResults {
             self.store.grep(query).unwrap()
         }
 
@@ -694,6 +781,111 @@ mod tests {
     }
 
     #[test]
+    fn a_cut_list_says_how_many_lines_matched() {
+        let f = fixture();
+        let whole = f.results(&query("jti"));
+        assert_eq!(whole.matches.len(), 6);
+        assert_eq!(whole.total, 6);
+        assert!(!whole.total_is_lower_bound);
+        for limit in [0, 1, 2, 5] {
+            let cut = f.results(&GrepQuery {
+                limit,
+                ..query("jti")
+            });
+            assert_eq!(cut.matches.len(), limit as usize);
+            assert_eq!(cut.total, 6, "limit {limit}");
+            assert!(!cut.total_is_lower_bound, "limit {limit}");
+        }
+        // The count keeps the filters.
+        let filtered = f.results(&GrepQuery {
+            only: Some(Scope::Spec),
+            limit: 1,
+            ..query("jti")
+        });
+        assert_eq!(filtered.total, 3);
+        let none = f.results(&query("nothing matches this"));
+        assert_eq!((none.total, none.total_is_lower_bound), (0, false));
+    }
+
+    #[test]
+    fn counting_stops_at_its_budget_and_says_the_total_is_a_lower_bound() {
+        let f = fixture();
+        let one = GrepQuery {
+            limit: 1,
+            ..query("jti")
+        };
+        // No budget: the scan stops at the line after the last match kept.
+        let bounded = f.store.grep_within(&one, 0).unwrap();
+        assert_eq!(bounded.matches, f.grep(&one));
+        assert_eq!(bounded.total, 1);
+        assert!(bounded.total_is_lower_bound);
+        // A budget that ends inside the next files: some of the count.
+        let bounded = f.store.grep_within(&one, LIB.len()).unwrap();
+        assert!((2..6).contains(&bounded.total), "{}", bounded.total);
+        assert!(bounded.total_is_lower_bound);
+        // A budget the corpus fits in: the exact total.
+        let exact = f.store.grep_within(&one, 1 << 20).unwrap();
+        assert_eq!((exact.total, exact.total_is_lower_bound), (6, false));
+        // The budget is spent only on counting, never on the matches kept.
+        let kept = f.store.grep_within(&query("jti"), 0).unwrap();
+        assert_eq!(kept.matches.len(), 6);
+        assert_eq!((kept.total, kept.total_is_lower_bound), (6, false));
+    }
+
+    /// A corpus from an interrupted index run can hold a file with no text.
+    /// Before the count existed a cut grep never opened the files past its
+    /// last match, so one there must not fail the call now.
+    #[test]
+    fn a_file_with_no_text_past_the_cut_ends_the_count_not_the_call() {
+        let f = fixture();
+        let conn = rusqlite::Connection::open(f.dir.path().join("demo.db")).unwrap();
+        let gone = conn
+            .execute(
+                "DELETE FROM document_text WHERE document_id =
+                   (SELECT id FROM document WHERE path = 'tests/jti.rs')",
+                [],
+            )
+            .unwrap();
+        assert_eq!(gone, 1);
+        let cut = f
+            .store
+            .grep(&GrepQuery {
+                limit: 1,
+                ..query("jti")
+            })
+            .unwrap();
+        assert_eq!(cut.matches.len(), 1);
+        assert_eq!(cut.matches[0].citation, at("src/lib.rs", 1));
+        assert!(cut.total_is_lower_bound);
+        // A call that still wants matches from that file fails as before.
+        let err = f.store.grep(&query("jti")).unwrap_err();
+        assert!(err.to_string().contains("holds no text"), "{err}");
+    }
+
+    #[test]
+    fn a_brace_glob_is_an_error_not_an_empty_list() {
+        let f = fixture();
+        let plain = GrepQuery {
+            path: Some("src/lib.rs"),
+            ..query("jti")
+        };
+        assert_eq!(f.grep(&plain).len(), 2);
+        let err = f
+            .store
+            .grep(&GrepQuery {
+                path: Some("{src/lib,tests/jti}.rs"),
+                ..query("jti")
+            })
+            .unwrap_err();
+        assert_eq!(err.kind(), "bad_path");
+        assert_eq!(
+            err.to_string(),
+            "invalid path glob \"{src/lib,tests/jti}.rs\": `{a,b}` alternatives are not supported; \
+             run one call per path, or write `[{]` for a literal brace"
+        );
+    }
+
+    #[test]
     fn a_generic_document_line_cites_its_line() {
         let f = fixture();
         let mut store = Store::open_read_write(&f.dir.path().join("demo.db")).unwrap();
@@ -905,7 +1097,7 @@ mod tests {
             .write_document(app, &code("min.js", "javascript", false, &long))
             .unwrap();
         store.set_indexed_at(30).unwrap();
-        let matches = store.grep(&query("jti")).unwrap();
+        let matches = store.grep(&query("jti")).unwrap().matches;
         let cut = &matches[0];
         assert!(cut.truncated);
         // An exact prefix of the line, ending on a character boundary, with
@@ -939,8 +1131,22 @@ mod tests {
         };
         let spec = serde_json::to_value(&f.grep(&spec)[0]).unwrap();
         assert!(spec.get("dirty").is_none(), "{spec}");
-        let results = serde_json::to_value(GrepResults { matches: vec![] }).unwrap();
-        assert_eq!(results, serde_json::json!({"matches": []}));
+        let cut = GrepQuery {
+            limit: 1,
+            ..query("jti")
+        };
+        assert_eq!(
+            serde_json::to_value(f.results(&cut)).unwrap(),
+            serde_json::json!({
+                "matches": [serde_json::to_value(&f.grep(&cut)[0]).unwrap()],
+                "total": 6,
+                "total_is_lower_bound": false,
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(f.results(&query("nothing matches this"))).unwrap(),
+            serde_json::json!({"matches": [], "total": 0, "total_is_lower_bound": false})
+        );
     }
 
     /// Moves the corpus's `indexed_at` back by `days`.

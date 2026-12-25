@@ -63,6 +63,10 @@ codecite search identity "token_type_hint" --only spec
   (see [Set the most results per call](manifest.md#set-the-most-results-per-call)).
   A larger `--limit` is refused with an error naming the corpus and its
   cap.
+- `--path` takes a glob in which `*` matches any run of characters, `/`
+  included, `?` one character and `[...]` a class. It has no `{a,b}`
+  alternatives: such a glob is refused with an error (`bad_path`), since it
+  would match nothing. Run one call per path; `[{]` matches a literal brace.
 - A chunk's score triples when a word of the query, or the whole query, is
   its symbol's name, when at most 3 definitions share that name. Java
   same-name methods, including constructors, count with their enclosing
@@ -204,8 +208,19 @@ rfc9449@sha256:2d8657f07291#section-7.1: - An error parameter ([RFC6750], Sectio
 rfc9449@sha256:2d8657f07291#section-12.2: invalid_dpop_proof
 ```
 
-- **Header:** how many matches there are, or `no matches`, with the index
+- **Header:** how many matches are printed, or `no matches`, with the index
   time when every match shares it, as search's does.
+- **When matches were left out,** the header gives the total and ends with
+  what to do. The count reads `3 matches of 12`, and the header ends
+  `· 9 left out; --limit 12 prints them all`, or, when the total is over the
+  corpus's `max_results`,
+  `· 97 left out; one call prints at most 50, so run rg in the checkout for every match`.
+  A header with no `of` lists every match.
+- **On a large corpus the total is a lower bound.** Counting goes on for
+  32 MiB of text past the last match printed and then stops, because a full
+  scan of a large corpus takes seconds. The header then reads
+  `3 matches of at least 1203`. When that lower bound still fits in one call,
+  the header ends `try --limit 50, then rg in the checkout for every match`.
 - **One line per match,** `citation: text`, as `rg` prints
   `path:line:text`:
   - a code or document line cites itself (`repo@sha:path#L12`,
@@ -214,13 +229,32 @@ rfc9449@sha256:2d8657f07291#section-12.2: invalid_dpop_proof
     any match back into its text.
 - **Order:** index order, unscored: each source in the manifest's order, its
   files by path, then lines. So a grep over code and specs lists code first
-  when the manifest does; `--only spec` keeps specs.
+  when the manifest does; `--only spec` keeps specs. The cut follows this
+  order, not relevance, so the lines that matter can be the ones left out.
+- **JSON:** `{"matches": [...], "total": 12, "total_is_lower_bound": false}`.
+  `total` counts every matching line, those in `matches` included, and
+  `total_is_lower_bound` is true when counting stopped early. Lines were
+  left out when `total` is larger than `matches` is long, or
+  `total_is_lower_bound` is true.
+
+### Getting every match
+
+codecite lists at most the corpus's `max_results` matches in one call (50
+unless the manifest raises it, to 500 at most), and has no paging.
+
+- When the total fits, pass it as `--limit`.
+- When it doesn't, narrow the grep with `--path`, `--language` or `--only`
+  until each call's header shows no total.
+- Otherwise codecite can't give the full list: run `rg` (or `git grep`) in
+  the checkout, which prints every matching line. A hook never blocks or
+  rewrites that call.
 
 ### Errors and limits
 
 - A `--limit` above the corpus's `max_results` is refused, as `search`
   refuses it.
 - An invalid regex is an error that says what is wrong with it.
+- A `--path` with `{a,b}` alternatives is an error, as for `search`.
 - So is an empty pattern, or one that holds a newline (`\n`), since each
   line is matched on its own.
 - Appendices, whose sections have no canonical citation yet, are not
