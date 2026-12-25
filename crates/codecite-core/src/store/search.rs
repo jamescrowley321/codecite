@@ -120,6 +120,7 @@ pub struct SearchQuery<'a> {
     pub language: Option<&'a str>,
     /// Only documents whose path matches this glob (SQLite `GLOB`: `*`
     /// matches any run of characters, `/` included, and case matters).
+    /// It has no `{a,b}` alternatives: one is [`Error::BadPath`].
     pub path: Option<&'a str>,
     /// Only specs or only code. Without it, a search covers both.
     pub only: Option<Scope>,
@@ -137,6 +138,46 @@ pub struct SearchQuery<'a> {
     /// the same width ranks by meaningless dot products. Prefer
     /// [`Store::search_with_model`], which checks the model and sets it.
     pub dense: Option<&'a [i8]>,
+}
+
+/// Refuses a path glob with `{a,b}` alternatives with [`Error::BadPath`].
+/// SQLite's `GLOB`, which matches the paths, reads a brace as itself, so
+/// such a glob would match nothing and look like a query with no results.
+/// A brace inside a `[...]` class is a literal one and passes.
+pub(super) fn check_path_glob(path: Option<&str>) -> Result<()> {
+    let Some(glob) = path else {
+        return Ok(());
+    };
+    // Whether a `{` is open, and whether a `,` has followed it.
+    let mut open = None;
+    let mut chars = glob.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '[' => {
+                // A class: `^` and a first `]` are part of it. One with no
+                // closing `]` is not a class, and its `[` is itself.
+                let mut class = chars.clone();
+                class.next_if_eq(&'^');
+                class.next_if_eq(&']');
+                if class.any(|c| c == ']') {
+                    chars = class;
+                }
+            }
+            '{' => open = Some(false),
+            ',' => open = open.map(|_| true),
+            '}' if open == Some(true) => {
+                return Err(Error::BadPath {
+                    glob: glob.into(),
+                    reason: "`{a,b}` alternatives are not supported; run one call per path, \
+                             or write `[{]` for a literal brace"
+                        .into(),
+                });
+            }
+            '}' => open = None,
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// The results of a search, best first: what `codecite search --json`
@@ -361,6 +402,7 @@ impl Store {
     /// when `capped`.
     fn search_as(&self, query: &SearchQuery<'_>, capped: bool) -> Result<Vec<SearchResult>> {
         let fts = fts_query(query.text).ok_or(Error::EmptyQuery)?;
+        check_path_glob(query.path)?;
         // Freshness first: a stale corpus says so whatever the limit.
         self.check_fresh(query.allow_stale)?;
         if capped {
@@ -427,6 +469,7 @@ impl Store {
         }
         // What `search` refuses, it refuses before the model is loaded.
         fts_query(query.text).ok_or(Error::EmptyQuery)?;
+        check_path_glob(query.path)?;
         self.check_fresh(query.allow_stale)?;
         if capped {
             self.check_limit(query.limit)?;
@@ -3121,6 +3164,43 @@ mod tests {
             let err = f.store.search(&query(text)).unwrap_err();
             assert!(matches!(err, Error::EmptyQuery), "{text:?}: {err:?}");
         }
+    }
+
+    #[test]
+    fn a_path_glob_with_brace_alternatives_is_an_error() {
+        for glob in ["{a,b}.py", "src/*.{rs,ts}", "a/{b,{c,d}}/e", "[x]{a,b}"] {
+            let err = check_path_glob(Some(glob)).unwrap_err();
+            assert_eq!(err.kind(), "bad_path", "{glob}");
+            assert!(err.to_string().contains(glob), "{err}");
+        }
+        // No alternatives: a brace alone, a comma outside braces, braces
+        // in a class, and a `[` that opens no class.
+        for glob in [
+            "src/*",
+            "{{name}}/x",
+            "a,b",
+            "{a}",
+            "}a,b{",
+            "[{]a,b[}]",
+            "[]{]a,b}",
+            "[^{]a,b}",
+            "{a}/b,c}",
+            "a[b",
+        ] {
+            assert!(check_path_glob(Some(glob)).is_ok(), "{glob}");
+        }
+        assert!(check_path_glob(Some("a[b{c,d}")).is_err());
+        assert!(check_path_glob(None).is_ok());
+        // A search refuses one where it used to find nothing.
+        let f = fixture();
+        let braces = SearchQuery {
+            path: Some("{src,web}/*"),
+            ..query("jti")
+        };
+        let err = f.store.search(&braces).unwrap_err();
+        assert!(matches!(err, Error::BadPath { .. }), "{err:?}");
+        let err = f.store.search_with_model(&braces, None).unwrap_err();
+        assert!(matches!(err, Error::BadPath { .. }), "{err:?}");
     }
 
     /// Sets the fixture corpus's `max_results` record through a raw

@@ -315,6 +315,12 @@ linux@7d0a66e4bb90:fs/read_write.c#L1182: SYSCALL_DEFINE6(preadv2, unsigned long
 linux@7d0a66e4bb90:fs/read_write.c#L1249: COMPAT_SYSCALL_DEFINE6(preadv2, compat_ulong_t, fd,
 ```
 
+**Where it stops.** One call prints 5 matches, or `--limit` up to the
+corpus's `max_results`. When more lines matched, the header gives the total
+(`5 matches of 147`), or a lower bound on a corpus too large to count
+through (`of at least`). It is not the tool for every match of a common
+pattern: that is `rg`.
+
 For a literal in a checkout, `rg` is just as good. `codecite grep` is for
 when you want the citations, to `read` back or hand to an agent, or when
 the corpus holds sources you don't have checked out. A trigram index for

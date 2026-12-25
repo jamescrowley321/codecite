@@ -179,6 +179,15 @@ pub enum Error {
         reason: String,
     },
 
+    /// A path glob that SQLite's `GLOB` would not read as its writer meant.
+    #[error("invalid path glob {glob:?}: {reason}")]
+    BadPath {
+        /// The glob as given.
+        glob: String,
+        /// What is wrong with it, and what to write instead.
+        reason: String,
+    },
+
     /// The text matches none of the citation forms `read` accepts.
     #[error(
         "{text:?} is not a citation; write repo@sha:path#L10-L42, doc@sha256:<hash>#L3-L9, either of those pinned with #<anchor> for a heading, doc@sha256:<hash>#section-4.3, a spec URL, or a form like RFC 9449 §4.3"
@@ -411,6 +420,7 @@ impl Error {
             Error::EmptyQuery => "empty_query",
             Error::LimitTooLarge { .. } => "limit_too_large",
             Error::BadPattern { .. } => "bad_pattern",
+            Error::BadPath { .. } => "bad_path",
             Error::NotACitation { .. } => "not_a_citation",
             Error::NotASpecCitation { .. } => "not_a_spec_citation",
             Error::BadCitation { .. } => "bad_citation",

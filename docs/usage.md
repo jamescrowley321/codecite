@@ -159,6 +159,14 @@ linux@7d0a66e4bb90:fs/read_write.c#L1249: COMPAT_SYSCALL_DEFINE6(preadv2, compat
   matched one line at a time.
 - `--fixed` (`-F`) takes it as exact text, and `-i` ignores case.
 - Matches come in file order, not ranked.
+- It prints 5 matches unless `--limit` asks for more, at most the corpus's
+  `max_results` (50 by default). When more lines matched, the header says
+  how many, so a partial list never reads as a full one:
+  `5 matches of 147 · indexed … · 142 left out; …`. On a large corpus the
+  count stops early and the header says `of at least`.
+- codecite can't list more matches than `max_results` in one call. To check
+  every use of something, narrow with `--path` or `--language` until the
+  header shows no total, or run `rg` in the checkout.
 - For a quick literal search in a checkout, plain `rg` works just as well.
   Use `grep` when you want citations you can `read` back.
 
@@ -288,7 +296,7 @@ note from this block, so what is measured is what you paste.
 codecite indexes <WHAT> as the corpus `<CORPUS>`. Search it before reading files wholesale or grepping wide:
 
 - `codecite search <CORPUS> "<words the code would use>"`: ranked hits, one line each, cited
-- `codecite grep <CORPUS> '<regex>'`: every matching line, cited
+- `codecite grep <CORPUS> '<regex>'`: matching lines, cited; the header says when some were left out
 - `codecite def <CORPUS> <SYMBOL>`: where a symbol is defined
 - `codecite read <CORPUS> '<CITATION>'`: the exact text a citation points at
 
