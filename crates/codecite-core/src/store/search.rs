@@ -148,8 +148,8 @@ pub(super) fn check_path_glob(path: Option<&str>) -> Result<()> {
     let Some(glob) = path else {
         return Ok(());
     };
-    // Whether a `{` is open, and whether a `,` has followed it.
-    let mut open = None;
+    // One entry per open `{`: whether a `,` has followed it at its level.
+    let mut open: Vec<bool> = Vec::new();
     let mut chars = glob.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
@@ -163,9 +163,13 @@ pub(super) fn check_path_glob(path: Option<&str>) -> Result<()> {
                     chars = class;
                 }
             }
-            '{' => open = Some(false),
-            ',' => open = open.map(|_| true),
-            '}' if open == Some(true) => {
+            '{' => open.push(false),
+            ',' => {
+                if let Some(top) = open.last_mut() {
+                    *top = true;
+                }
+            }
+            '}' if open.pop() == Some(true) => {
                 return Err(Error::BadPath {
                     glob: glob.into(),
                     reason: "`{a,b}` alternatives are not supported; run one call per path, \
@@ -173,7 +177,6 @@ pub(super) fn check_path_glob(path: Option<&str>) -> Result<()> {
                         .into(),
                 });
             }
-            '}' => open = None,
             _ => {}
         }
     }
@@ -3168,7 +3171,15 @@ mod tests {
 
     #[test]
     fn a_path_glob_with_brace_alternatives_is_an_error() {
-        for glob in ["{a,b}.py", "src/*.{rs,ts}", "a/{b,{c,d}}/e", "[x]{a,b}"] {
+        for glob in [
+            "{a,b}.py",
+            "src/*.{rs,ts}",
+            "a/{b,{c,d}}/e",
+            "[x]{a,b}",
+            "{a,{b}}",
+            "{x{y},z}",
+            "src/{lib,{x}}.rs",
+        ] {
             let err = check_path_glob(Some(glob)).unwrap_err();
             assert_eq!(err.kind(), "bad_path", "{glob}");
             assert!(err.to_string().contains(glob), "{err}");
