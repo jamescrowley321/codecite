@@ -255,8 +255,9 @@ impl Store {
                 role: stored_role(row, 8)?,
             };
             // Past the limit the scan only counts, and the count is best
-            // effort: a file that can't be read there ends it as a lower
+            // effort: a file with no stored text there ends it as a lower
             // bound. It fails the call only while matches are still kept.
+            // Any other error, such as one from SQLite, still fails it.
             let counting = scan.matches.len() >= scan.limit;
             let scanned = if doc.is_fetched() && !doc.has_text {
                 self.grep_spec(&doc, &mut scan)
@@ -264,7 +265,7 @@ impl Store {
                 self.grep_code(&doc, &mut scan)
             };
             match scanned {
-                Err(_) if counting => scan.stopped = true,
+                Err(Error::InvalidCorpus { .. }) if counting => scan.stopped = true,
                 scanned => scanned?,
             }
             if scan.stopped {
