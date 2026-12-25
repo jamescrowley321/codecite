@@ -232,3 +232,194 @@ fn the_identity_corpus_indexes_and_its_lookups_resolve() {
         assert!(stderr.contains(name), "{stderr}");
     }
 }
+
+/// A spec section as the chunk table stores it: its document, its number
+/// and its first and last line.
+type SectionLines = (String, String, u32, u32);
+
+/// The sections that are one line long, a heading and nothing else, and
+/// are followed by lines no section holds: the body the heading should
+/// have kept. `sections` is in document and line order.
+///
+/// A heading with only subsections under it is one line long too, but its
+/// first subsection starts two lines on, after one blank line: the page's
+/// text never has two blank lines in a row, so a wider gap holds text. A
+/// document's last section can't be measured this way, and a heading with
+/// nothing after it but the references is just as wrong, so it counts.
+fn sections_without_their_body(sections: &[SectionLines]) -> Vec<String> {
+    let mut lost = Vec::new();
+    for (i, (document, number, start, end)) in sections.iter().enumerate() {
+        if start != end {
+            continue;
+        }
+        let next = sections
+            .get(i + 1)
+            .filter(|(next_document, ..)| next_document == document);
+        match next {
+            Some((_, _, next_start, _)) if *next_start <= end + 2 => {}
+            Some((_, _, next_start, _)) => lost.push(format!(
+                "{document} §{number}: line {start} only, and lines {}-{} are in no section",
+                end + 1,
+                next_start - 1
+            )),
+            None => lost.push(format!(
+                "{document} §{number}: line {start} only, the document's last section"
+            )),
+        }
+    }
+    lost
+}
+
+#[test]
+fn a_one_line_section_before_unowned_lines_is_reported() {
+    let section = |document: &str, number: &str, start, end| -> SectionLines {
+        (document.to_owned(), number.to_owned(), start, end)
+    };
+    let sections = [
+        // A heading over its subsection, one blank line between: fine.
+        section("rfc7636", "4", 10, 10),
+        section("rfc7636", "4.4", 12, 30),
+        // RFC 7636 §4.5 as #506 found it: the heading's first line, then
+        // 14 lines in no section.
+        section("rfc7636", "4.5", 32, 32),
+        section("rfc7636", "4.6", 47, 60),
+        // RFC 7523 §8.2 as it was: its document's last section.
+        section("rfc7523", "8.1", 5, 20),
+        section("rfc7523", "8.2", 22, 22),
+        section("rfc8414", "1", 1, 9),
+    ];
+    assert_eq!(
+        sections_without_their_body(&sections),
+        [
+            "rfc7636 §4.5: line 32 only, and lines 33-46 are in no section",
+            "rfc7523 §8.2: line 22 only, the document's last section",
+        ]
+    );
+}
+
+#[test]
+#[ignore = "downloads every pinned spec and indexes ~/repos/auth/identity-model; run with `cargo test -p codecite --test identity -- --ignored --nocapture`"]
+fn no_section_of_the_identity_corpus_loses_its_body() {
+    let data = tempfile::tempdir().unwrap();
+    let indexed = run(data.path(), &["index", "identity"]);
+    assert!(
+        indexed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&indexed.stderr)
+    );
+
+    let db = rusqlite::Connection::open(data.path().join("codecite/identity.db")).unwrap();
+    let sections: Vec<SectionLines> = db
+        .prepare(
+            "SELECT s.name || '@' || s.revision, c.number, c.start_line, c.end_line
+             FROM chunk c
+             JOIN document d ON d.id = c.document_id
+             JOIN source s ON s.id = d.source_id
+             WHERE s.kind = 'document' AND c.kind = 'section'
+             ORDER BY d.id, c.start_line",
+        )
+        .unwrap()
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    println!("{} spec sections", sections.len());
+    assert!(sections.len() > 2000, "{}", sections.len());
+    let lost = sections_without_their_body(&sections);
+    assert!(lost.is_empty(), "{}", lost.join("\n"));
+
+    // The sections #506 found cut down to their heading's first line.
+    for (citation, title, holds) in [
+        (
+            "RFC 6749 §10.16",
+            "Misuse of Access Token to Impersonate Resource Owner in Implicit Flow",
+            "MUST NOT use the implicit flow",
+        ),
+        (
+            "RFC 7515 §4.1.8",
+            "\"x5t#S256\" (X.509 Certificate SHA-256 Thumbprint) Header Parameter",
+            "base64url-encoded SHA-256 thumbprint",
+        ),
+        (
+            "RFC 7516 §4.1.10",
+            "\"x5t#S256\" (X.509 Certificate SHA-256 Thumbprint) Header Parameter",
+            "same meaning, syntax, and processing rules",
+        ),
+        (
+            "RFC 7519 §10.2",
+            "Sub-Namespace Registration of urn:ietf:params:oauth:token-type:jwt",
+            "urn:ietf:params:oauth:token-type:jwt",
+        ),
+        (
+            "RFC 7523 §8.1",
+            "Sub-Namespace Registration of urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "registers the value \"grant-type:jwt-bearer\"",
+        ),
+        (
+            "RFC 7523 §8.2",
+            "Sub-Namespace Registration of urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+            "registers the value \"client-assertion-type:jwt-bearer\"",
+        ),
+        (
+            "RFC 7636 §4.5",
+            "Client Sends the Authorization Code and the Code Verifier to the Token Endpoint",
+            "endpoint MUST use to verify the \"code_verifier\"",
+        ),
+    ] {
+        let read = run(data.path(), &["read", "identity", citation, "--json"]);
+        assert!(
+            read.status.success(),
+            "{citation}: {}",
+            String::from_utf8_lossy(&read.stderr)
+        );
+        let result: serde_json::Value = serde_json::from_slice(&read.stdout).unwrap();
+        assert_eq!(result["title"], title, "{citation}");
+        let text = result["text"].as_str().unwrap();
+        assert!(text.contains(holds), "{citation}: {text}");
+        println!("{citation}: {} lines", text.lines().count());
+    }
+
+    // `requirements` lists RFC 7636 §4.5's rules.
+    let listed = run(
+        data.path(),
+        &["requirements", "identity", "RFC 7636 §4.5", "--json"],
+    );
+    assert!(
+        listed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&listed.stderr)
+    );
+    let result: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+    let rules: Vec<&str> = result["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|group| group["relation"] == "asked")
+        .flat_map(|group| group["statements"].as_array().unwrap())
+        .map(|statement| statement["text"].as_str().unwrap())
+        .collect();
+    println!("RFC 7636 §4.5 rules: {rules:#?}");
+    for rule in ["REQUIRED. Code verifier", "endpoint MUST use to verify"] {
+        assert!(rules.iter().any(|text| text.contains(rule)), "{rules:?}");
+    }
+
+    // An appendix anchored `section-appendix.a` is a section too. A written
+    // citation can't name an appendix, so this reads the chunk table.
+    let appendix: (String, String, u32, u32) = db
+        .query_row(
+            "SELECT c.title, c.anchor, c.start_line, c.end_line
+             FROM chunk c
+             JOIN document d ON d.id = c.document_id
+             JOIN source s ON s.id = d.source_id
+             WHERE s.name = 'rfc8693' AND c.kind = 'section' AND c.number = 'A.1.1'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .unwrap();
+    println!("RFC 8693 §A.1.1: {appendix:?}");
+    assert_eq!(appendix.0, "Token Exchange Request");
+    assert_eq!(appendix.1, "section-a.1.1");
+    assert!(appendix.2 < appendix.3, "{appendix:?}");
+}

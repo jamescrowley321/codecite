@@ -1,4 +1,5 @@
 # The pinned spec pages are tests fixtures checked by their sha256: keep their bytes.
 crates/codecite-index/tests/fixtures/spec/*.html -text
+crates/codecite-spec/tests/fixtures/spec/rfc7636-wrapped-heading.html -text
 # SCIP indexes are protobuf: keep their bytes.
 crates/codecite-index/tests/fixtures/scip/*/index.scip binary

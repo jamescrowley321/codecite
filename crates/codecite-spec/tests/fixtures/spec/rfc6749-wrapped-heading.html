@@ -1,0 +1,38 @@
+<pre>Internet Engineering Task Force (IETF)                     D. Hardt, Ed.
+Request for Comments: 6749                                     Microsoft
+Obsoletes: <a href="./rfc5849">5849</a>                                             October 2012
+Category: Standards Track
+
+
+                 <span class="h1">The OAuth 2.0 Authorization Framework</span>
+
+<span class="h3"><a class="selflink" id="section-10.16" href="#section-10.16">10.16</a>.  Misuse of Access Token to Impersonate Resource Owner in Implicit</span>
+<span class="h3">        Flow</span>
+
+   For public clients using implicit flows, this specification does not
+   provide any method for the client to determine what client an access
+   token was issued to.
+
+   Authenticating resource owners to clients is out of scope for this
+   specification.  Any specification that uses the authorization process
+   as a form of delegated end-user authentication to the client (e.g.,
+   third-party sign-in service) MUST NOT use the implicit flow without
+   additional security mechanisms that would enable the client to
+   determine if the access token was issued for its use (e.g., audience-
+   restricting the access token).
+
+
+
+
+
+<span class="grey">Hardt                        Standards Track                   [Page 61]</span></pre>
+<hr class='noprint'/><!--NewPage--><pre class='newpage'><span id="page-62" ></span>
+<span class="grey"><a href="./rfc6749">RFC 6749</a>                        OAuth 2.0                   October 2012</span>
+
+
+<span class="h2"><a class="selflink" id="section-11" href="#section-11">11</a>.  IANA Considerations</span>
+
+<span class="h3"><a class="selflink" id="section-11.1" href="#section-11.1">11.1</a>.  OAuth Access Token Types Registry</span>
+
+   This specification establishes the OAuth Access Token Types registry.
+</pre>

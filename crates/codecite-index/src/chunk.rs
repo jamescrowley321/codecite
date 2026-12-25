@@ -15,8 +15,10 @@ pub(crate) use text::{Heading, Lines, markdown_headings, sections, sections_at};
 /// 8 adds class properties holding a function, prototype methods, C
 /// function-like macros and file-scope tables, and drops methods of unnamed
 /// object literals; 9 leaves nested definitions inside their parent once a
-/// file's chunks pass [`CHUNK_BYTES_FACTOR`] times its size.
-pub const CHUNKER_VERSION: u32 = 9;
+/// file's chunks pass [`CHUNK_BYTES_FACTOR`] times its size; 10 keeps the
+/// body of an older RFC's section whose heading wraps onto a second line, and
+/// splits the appendices an xml2rfc v3 page anchors as `section-appendix.a`.
+pub const CHUNKER_VERSION: u32 = 10;
 
 /// The longest window, in lines.
 pub const WINDOW_LINES: u32 = 60;
