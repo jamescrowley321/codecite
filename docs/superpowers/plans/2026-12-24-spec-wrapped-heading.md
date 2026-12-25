@@ -62,7 +62,7 @@ stays the page's own.
    §10.16–§11.1, the second across a page break.
 2. Failing tests in `parse.rs`: both sections keep their full title and
    their body; an unnumbered heading span is not a continuation.
-3. `wrapped_heading` in `html.rs`.
+3. `is_wrapped_heading` in `html.rs`.
 4. Failing test, then `rfc_v3_number`, for the lowercase appendix anchors.
 5. `requirements` end to end in `crates/codecite/tests/requirements.rs`: RFC
    7636 §4.5 from the fixture, RFC 6749 §10.16 from the whole pinned page.
