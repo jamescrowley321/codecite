@@ -92,12 +92,14 @@ pub fn detect(html: &Html) -> Option<SpecFormat> {
 /// nested page can't overflow the stack.
 pub fn render(html: &Html, layout: Layout) -> Rendered {
     let mut out = Writer::default();
-    let mut headings = Vec::new();
+    let mut headings: Vec<Heading> = Vec::new();
     let mut lists: Vec<List> = Vec::new();
     let mut items = Items::default();
     let mut pre_depth = 0usize;
     let mut skipping: Option<NodeId> = None;
     let mut slugs = Slugs::default();
+    // The line the latest heading is on: its last line so far.
+    let mut heading_end: Option<usize> = None;
 
     for edge in html.tree.root().traverse() {
         match edge {
@@ -116,10 +118,21 @@ pub fn render(html: &Html, layout: Layout) -> Rendered {
                         }
                         open(el, &mut out, &mut lists, &mut items, &mut pre_depth);
                         if let Some(numbered) = heading(layout, el, &mut slugs) {
-                            headings.push(Heading {
-                                line: out.next_line(),
-                                numbered,
-                            });
+                            let line = out.next_line();
+                            let wraps = heading_end.is_some_and(|end| end + 1 == line)
+                                && numbered.is_none()
+                                && is_wrapped_heading(layout, el, &out);
+                            match headings.last_mut().and_then(|h| h.numbered.as_mut()) {
+                                Some(above) if wraps => {
+                                    let rest = collapse(&el.text().collect::<String>());
+                                    if !rest.is_empty() {
+                                        above.title.push(' ');
+                                        above.title.push_str(&rest);
+                                    }
+                                }
+                                _ => headings.push(Heading { line, numbered }),
+                            }
+                            heading_end = Some(line);
                         }
                     }
                     _ => {}
@@ -353,6 +366,28 @@ fn heading(layout: Layout, el: ElementRef, slugs: &mut Slugs) -> Option<Option<N
     }
 }
 
+/// Whether the heading span `el`, about to be written on the line after a
+/// heading span, goes on with that heading. An older RFC wraps a heading too
+/// long for one line, and rfc-editor.org puts each line in its own span,
+/// only the first with the section's link:
+///
+/// ```text
+/// <span class="h3"><a class="selflink" id="section-4.5">4.5</a>.  Client Sends … to the</span>
+/// <span class="h3">      Token Endpoint</span>
+/// ```
+///
+/// A wrapped line is indented, to sit under the title's first word. An
+/// unnumbered heading starts in the first column.
+fn is_wrapped_heading(layout: Layout, el: ElementRef, out: &Writer) -> bool {
+    let starts_line = out.line.trim().is_empty();
+    let indented = !out.line.is_empty()
+        || el
+            .text()
+            .next()
+            .is_some_and(|text| text.starts_with([' ', '\u{a0}']));
+    layout == Layout::Spec(SpecFormat::RfcText) && starts_line && indented
+}
+
 fn generic_heading(el: ElementRef, slugs: &mut Slugs) -> Option<Numbered> {
     let title = collapse(&el.text().collect::<String>());
     if title.is_empty() {
@@ -378,7 +413,7 @@ fn generic_heading(el: ElementRef, slugs: &mut Slugs) -> Option<Numbered> {
 fn rfc_v3_heading(el: ElementRef) -> Option<Numbered> {
     let section = el.parent().and_then(ElementRef::wrap)?;
     let anchor = section.value().id()?;
-    let number = section_number(anchor)?;
+    let number = &rfc_v3_number(anchor)?;
     let child = |class| {
         el.child_elements()
             .find(|c| c.value().has_class(class, CaseSensitivity::CaseSensitive))
@@ -389,10 +424,28 @@ fn rfc_v3_heading(el: ElementRef) -> Option<Numbered> {
         None => title_after(el, number),
     };
     Some(Numbered {
-        number: number.to_owned(),
+        number: number.clone(),
         title,
         anchor: anchor.to_owned(),
     })
+}
+
+/// The section number in an xml2rfc v3 anchor, as the heading writes it.
+/// Besides `section-4.3` and `appendix-A.1`, earlier versions of the tool
+/// wrote an appendix as `section-appendix.a` and what is under it as
+/// `section-a.1`, as RFC 8693 and RFC 8705 are published: `A` and `A.1`.
+fn rfc_v3_number(anchor: &str) -> Option<String> {
+    if let Some(number) = section_number(anchor) {
+        return Some(number.to_owned());
+    }
+    let rest = anchor.strip_prefix("section-")?;
+    let rest = rest.strip_prefix("appendix.").unwrap_or(rest);
+    let (letter, below) = rest.split_at(rest.find('.').unwrap_or(rest.len()));
+    if letter.len() != 1 || !letter.bytes().all(|b| b.is_ascii_lowercase()) {
+        return None;
+    }
+    let number = format!("{}{below}", letter.to_ascii_uppercase());
+    is_section_number(&number).then_some(number)
 }
 
 fn rfc_text_heading(el: ElementRef) -> Option<Numbered> {
@@ -678,6 +731,29 @@ mod tests {
         assert_eq!(section_number("appendix-A.1"), Some("A.1"));
         assert_eq!(section_number("section-abstract"), None);
         assert_eq!(section_number("name-introduction"), None);
+        assert_eq!(section_number("section-a.1"), None);
+    }
+
+    #[test]
+    fn rfc_v3_numbers() {
+        let number = |anchor| rfc_v3_number(anchor);
+        assert_eq!(number("section-4.3").as_deref(), Some("4.3"));
+        assert_eq!(number("appendix-A.1").as_deref(), Some("A.1"));
+        assert_eq!(number("section-appendix.a").as_deref(), Some("A"));
+        assert_eq!(number("section-a.1").as_deref(), Some("A.1"));
+        assert_eq!(number("section-b.10.2").as_deref(), Some("B.10.2"));
+        for bad in [
+            "section-abstract",
+            "section-toc.1",
+            "section-appendix.",
+            "section-appendix.ab",
+            "section-appendix.a.",
+            "section-a.x",
+            "section-",
+            "name-a.1",
+        ] {
+            assert_eq!(number(bad), None, "{bad}");
+        }
     }
 
     #[test]
