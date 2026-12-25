@@ -604,6 +604,21 @@ mod tests {
         assert_eq!(doc.section("1").unwrap().strength, [Must]);
     }
 
+    /// A heading broken at a hyphen joins with no space, as rfc-editor's
+    /// plain text breaks `audience-` / `restricting`.
+    #[test]
+    fn a_heading_that_wraps_at_a_hyphen_joins_without_a_space() {
+        let html = "<pre><span class=\"h2\"><a class=\"selflink\" id=\"section-1\">1</a>.  Audience-</span>\n\
+                    <span class=\"h2\">    Restricted Tokens</span>\n\
+                    \n   The client MUST read this.\n</pre>";
+        let doc = split_spec(html).unwrap();
+        assert_ranges_match(&doc);
+        assert_eq!(
+            outline(&doc),
+            [("1", "Audience-Restricted Tokens", "section-1", None)]
+        );
+    }
+
     /// RFC 8693's appendix, as an earlier xml2rfc v3 wrote its anchors:
     /// `section-appendix.a` and `section-a.1`, where later pages have
     /// `appendix-A` and `appendix-A.1`.

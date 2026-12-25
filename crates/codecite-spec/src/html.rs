@@ -126,7 +126,16 @@ pub fn render(html: &Html, layout: Layout) -> Rendered {
                                 Some(above) if wraps => {
                                     let rest = collapse(&el.text().collect::<String>());
                                     if !rest.is_empty() {
-                                        above.title.push(' ');
+                                        // A line broken at a hyphen is one word.
+                                        let hyphenated = above.title.ends_with('-')
+                                            && above
+                                                .title
+                                                .chars()
+                                                .nth_back(1)
+                                                .is_some_and(char::is_alphanumeric);
+                                        if !hyphenated {
+                                            above.title.push(' ');
+                                        }
                                         above.title.push_str(&rest);
                                     }
                                 }
