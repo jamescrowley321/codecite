@@ -1840,8 +1840,8 @@ fn write_matches(
 /// When matches were left out, the header's count reads `N matches of
 /// <total>`, or `of at least <total>` when the count stopped at its budget,
 /// and the header ends with how many were left out and how to get them: a
-/// larger `--limit` when `max_results` allows one that holds them all,
-/// otherwise `rg`.
+/// larger `--limit` when `max_results` allows one that holds them all or,
+/// after a count that stopped early, may hold them all; otherwise `rg`.
 fn human_matches(found: &GrepResults, max_results: u32) -> String {
     use std::fmt::Write as _;
 
@@ -1878,8 +1878,16 @@ fn human_matches(found: &GrepResults, max_results: u32) -> String {
         } else {
             let _ = write!(out, " · {left} left out; ");
         }
+        let below_cap = usize::try_from(max_results).is_ok_and(|max| n < max);
         if fits && !found.total_is_lower_bound {
             let _ = write!(out, "--limit {} prints them all", found.total);
+        } else if fits && below_cap {
+            // The count stopped early, so a larger limit may still hold
+            // every match.
+            let _ = write!(
+                out,
+                "try --limit {max_results}, then rg in the checkout for every match"
+            );
         } else {
             let _ = write!(
                 out,
@@ -3602,7 +3610,18 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
         assert_eq!(
             header(2, true, 50),
             "2 matches of at least 2 · indexed 2026-10-20T06:00:00Z · the count stopped early; \
-             one call prints at most 50, so run rg in the checkout for every match"
+             try --limit 50, then rg in the checkout for every match"
+        );
+        assert_eq!(
+            header(7, true, 50),
+            "2 matches of at least 7 · indexed 2026-10-20T06:00:00Z · at least 5 left out; \
+             try --limit 50, then rg in the checkout for every match"
+        );
+        // Already at the most one call prints.
+        assert_eq!(
+            header(2, true, 2),
+            "2 matches of at least 2 · indexed 2026-10-20T06:00:00Z · the count stopped early; \
+             one call prints at most 2, so run rg in the checkout for every match"
         );
         // Without a shared index time the note follows the count.
         let mut mixed = two();

@@ -150,17 +150,25 @@ pub(super) fn check_path_glob(path: Option<&str>) -> Result<()> {
     };
     // One entry per open `{`: whether a `,` has followed it at its level.
     let mut open: Vec<bool> = Vec::new();
+    // Whether a `]` may still follow.
+    let mut closes = true;
     let mut chars = glob.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
             '[' => {
                 // A class: `^` and a first `]` are part of it. One with no
                 // closing `]` is not a class, and its `[` is itself.
-                let mut class = chars.clone();
-                class.next_if_eq(&'^');
-                class.next_if_eq(&']');
-                if class.any(|c| c == ']') {
-                    chars = class;
+                // Once no `]` is left, none is left for a later `[`
+                // either, so the rest is scanned for one only once.
+                if closes {
+                    let mut class = chars.clone();
+                    class.next_if_eq(&'^');
+                    class.next_if_eq(&']');
+                    if class.any(|c| c == ']') {
+                        chars = class;
+                    } else {
+                        closes = false;
+                    }
                 }
             }
             '{' => open.push(false),

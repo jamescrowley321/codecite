@@ -219,7 +219,8 @@ rfc9449@sha256:2d8657f07291#section-12.2: invalid_dpop_proof
 - **On a large corpus the total is a lower bound.** Counting goes on for
   32 MiB of text past the last match printed and then stops, because a full
   scan of a large corpus takes seconds. The header then reads
-  `3 matches of at least 1203`.
+  `3 matches of at least 1203`. When that lower bound still fits in one call,
+  the header ends `try --limit 50, then rg in the checkout for every match`.
 - **One line per match,** `citation: text`, as `rg` prints
   `path:line:text`:
   - a code or document line cites itself (`repo@sha:path#L12`,

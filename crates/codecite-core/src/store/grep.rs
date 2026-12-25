@@ -254,10 +254,18 @@ impl Store {
                 has_text: row.get(7)?,
                 role: stored_role(row, 8)?,
             };
-            if doc.is_fetched() && !doc.has_text {
-                self.grep_spec(&doc, &mut scan)?;
+            // Past the limit the scan only counts, and the count is best
+            // effort: a file that can't be read there ends it as a lower
+            // bound. It fails the call only while matches are still kept.
+            let counting = scan.matches.len() >= scan.limit;
+            let scanned = if doc.is_fetched() && !doc.has_text {
+                self.grep_spec(&doc, &mut scan)
             } else {
-                self.grep_code(&doc, &mut scan)?;
+                self.grep_code(&doc, &mut scan)
+            };
+            match scanned {
+                Err(_) if counting => scan.stopped = true,
+                scanned => scanned?,
             }
             if scan.stopped {
                 break;
@@ -821,6 +829,36 @@ mod tests {
         let kept = f.store.grep_within(&query("jti"), 0).unwrap();
         assert_eq!(kept.matches.len(), 6);
         assert_eq!((kept.total, kept.total_is_lower_bound), (6, false));
+    }
+
+    /// A corpus from an interrupted index run can hold a file with no text.
+    /// Before the count existed a cut grep never opened the files past its
+    /// last match, so one there must not fail the call now.
+    #[test]
+    fn a_file_with_no_text_past_the_cut_ends_the_count_not_the_call() {
+        let f = fixture();
+        let conn = rusqlite::Connection::open(f.dir.path().join("demo.db")).unwrap();
+        let gone = conn
+            .execute(
+                "DELETE FROM document_text WHERE document_id =
+                   (SELECT id FROM document WHERE path = 'tests/jti.rs')",
+                [],
+            )
+            .unwrap();
+        assert_eq!(gone, 1);
+        let cut = f
+            .store
+            .grep(&GrepQuery {
+                limit: 1,
+                ..query("jti")
+            })
+            .unwrap();
+        assert_eq!(cut.matches.len(), 1);
+        assert_eq!(cut.matches[0].citation, at("src/lib.rs", 1));
+        assert!(cut.total_is_lower_bound);
+        // A call that still wants matches from that file fails as before.
+        let err = f.store.grep(&query("jti")).unwrap_err();
+        assert!(err.to_string().contains("holds no text"), "{err}");
     }
 
     #[test]
