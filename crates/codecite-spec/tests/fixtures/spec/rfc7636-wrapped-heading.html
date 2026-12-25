@@ -1,0 +1,41 @@
+<pre>Internet Engineering Task Force (IETF)                  N. Sakimura, Ed.
+Request for Comments: 7636                     Nomura Research Institute
+Category: Standards Track                                     J. Bradley
+ISSN: 2070-1721                                            Ping Identity
+                                                              N. Agarwal
+                                                                  Google
+                                                          September 2015
+
+
+          <span class="h1">Proof Key for Code Exchange by OAuth Public Clients</span>
+
+<span class="h3"><a class="selflink" id="section-4.5" href="#section-4.5">4.5</a>.  Client Sends the Authorization Code and the Code Verifier to the</span>
+<span class="h3">      Token Endpoint</span>
+
+   Upon receipt of the Authorization Code, the client sends the Access
+   Token Request to the token endpoint.  In addition to the parameters
+   defined in the OAuth 2.0 Access Token Request (<a href="./rfc6749#section-4.1.3">Section&nbsp;4.1.3 of
+   [RFC6749]</a>), it sends the following parameter:
+
+   code_verifier
+      REQUIRED.  Code verifier
+
+   The "code_challenge_method" is bound to the Authorization Code when
+   the Authorization Code is issued.  That is the method that the token
+   endpoint MUST use to verify the "code_verifier".
+
+<span class="h3"><a class="selflink" id="section-4.6" href="#section-4.6">4.6</a>.  Server Verifies code_verifier before Returning the Tokens</span>
+
+   Upon receipt of the request at the token endpoint, the server
+   verifies it by calculating the code challenge from the received
+   "code_verifier" and comparing it with the previously associated
+   "code_challenge", after first transforming it according to the
+   "code_challenge_method" method specified by the client.
+
+Authors' Addresses
+
+   Nat Sakimura (editor)
+   Nomura Research Institute
+
+<span class="grey">Sakimura, et al.             Standards Track                   [Page 20]</span>
+</pre>

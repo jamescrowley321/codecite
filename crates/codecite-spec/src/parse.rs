@@ -483,6 +483,209 @@ mod tests {
         );
     }
 
+    /// RFC 7636 §4.5 and RFC 6749 §10.16 as rfc-editor.org publishes them:
+    /// a heading too long for one line of the RFC goes on in a second
+    /// heading span, indented and with no link.
+    #[test]
+    fn a_heading_that_wraps_keeps_its_title_and_its_body() {
+        let doc = split_spec(include_str!(
+            "../tests/fixtures/spec/rfc7636-wrapped-heading.html"
+        ))
+        .unwrap();
+        assert_eq!(doc.format, SpecFormat::RfcText);
+        assert_eq!(
+            outline(&doc),
+            [
+                (
+                    "4.5",
+                    "Client Sends the Authorization Code and the Code Verifier to the Token Endpoint",
+                    "section-4.5",
+                    None
+                ),
+                (
+                    "4.6",
+                    "Server Verifies code_verifier before Returning the Tokens",
+                    "section-4.6",
+                    None
+                ),
+            ]
+        );
+        assert_ranges_match(&doc);
+        let s = doc.section("4.5").unwrap();
+        assert_eq!(
+            s.text,
+            "4.5.  Client Sends the Authorization Code and the Code Verifier to the\n\
+             \x20     Token Endpoint\n\
+             \n\
+             \x20  Upon receipt of the Authorization Code, the client sends the Access\n\
+             \x20  Token Request to the token endpoint.  In addition to the parameters\n\
+             \x20  defined in the OAuth 2.0 Access Token Request (Section 4.1.3 of\n\
+             \x20  [RFC6749]), it sends the following parameter:\n\
+             \n\
+             \x20  code_verifier\n\
+             \x20     REQUIRED.  Code verifier\n\
+             \n\
+             \x20  The \"code_challenge_method\" is bound to the Authorization Code when\n\
+             \x20  the Authorization Code is issued.  That is the method that the token\n\
+             \x20  endpoint MUST use to verify the \"code_verifier\"."
+        );
+        assert_eq!(s.strength, [Must, Required]);
+        // The section after it starts where it did before.
+        assert_eq!(doc.section("4.6").unwrap().start_line, s.end_line + 2);
+
+        let doc = split_spec(include_str!(
+            "../tests/fixtures/spec/rfc6749-wrapped-heading.html"
+        ))
+        .unwrap();
+        assert_eq!(
+            outline(&doc),
+            [
+                (
+                    "10.16",
+                    "Misuse of Access Token to Impersonate Resource Owner in Implicit Flow",
+                    "section-10.16",
+                    None
+                ),
+                ("11", "IANA Considerations", "section-11", None),
+                (
+                    "11.1",
+                    "OAuth Access Token Types Registry",
+                    "section-11.1",
+                    Some("11")
+                ),
+            ]
+        );
+        assert_ranges_match(&doc);
+        let s = doc.section("10.16").unwrap();
+        assert!(s.text.starts_with(
+            "10.16.  Misuse of Access Token to Impersonate Resource Owner in Implicit\n\
+             \x20       Flow\n\n   For public clients using implicit flows,"
+        ));
+        // The body runs to the page break before §11.
+        assert!(s.text.ends_with("restricting the access token)."));
+        assert_eq!(s.strength, [MustNot]);
+    }
+
+    /// Only an indented span on the line after a numbered heading goes on
+    /// with it. An unnumbered heading span still ends the section.
+    #[test]
+    fn an_unnumbered_heading_span_is_not_a_wrapped_heading() {
+        let html = "<pre><span class=\"h2\"><a class=\"selflink\" id=\"section-1\">1</a>.  One</span>\n\
+                    <span class=\"h2\">Not indented</span>\n\
+                    \n   Text of neither.\n\
+                    \n<span class=\"h2\"><a class=\"selflink\" id=\"section-2\">2</a>.  Two</span>\n\
+                    \n<span class=\"h2\">    Indented, after a blank line</span>\n\
+                    \n   More.\n</pre>";
+        let doc = split_spec(html).unwrap();
+        assert_ranges_match(&doc);
+        assert_eq!(
+            outline(&doc),
+            [
+                ("1", "One", "section-1", None),
+                ("2", "Two", "section-2", None)
+            ]
+        );
+        assert_eq!(doc.section("1").unwrap().text, "1.  One");
+        assert_eq!(doc.section("2").unwrap().text, "2.  Two");
+    }
+
+    #[test]
+    fn a_heading_may_wrap_more_than_once() {
+        let html = "<pre><span class=\"h2\"><a class=\"selflink\" id=\"section-1\">1</a>.  A Title</span>\n\
+                    <span class=\"h2\">    on Three</span>\n\
+                    <span class=\"h2\">    Lines</span>\n\
+                    \n   The client MUST read all three.\n</pre>";
+        let doc = split_spec(html).unwrap();
+        assert_ranges_match(&doc);
+        assert_eq!(
+            outline(&doc),
+            [("1", "A Title on Three Lines", "section-1", None)]
+        );
+        assert_eq!(doc.section("1").unwrap().strength, [Must]);
+    }
+
+    /// A heading broken at a hyphen joins with no space, as rfc-editor's
+    /// plain text breaks `audience-` / `restricting`.
+    #[test]
+    fn a_heading_that_wraps_at_a_hyphen_joins_without_a_space() {
+        let html = "<pre><span class=\"h2\"><a class=\"selflink\" id=\"section-1\">1</a>.  Audience-</span>\n\
+                    <span class=\"h2\">    Restricted Tokens</span>\n\
+                    \n   The client MUST read this.\n</pre>";
+        let doc = split_spec(html).unwrap();
+        assert_ranges_match(&doc);
+        assert_eq!(
+            outline(&doc),
+            [("1", "Audience-Restricted Tokens", "section-1", None)]
+        );
+    }
+
+    /// RFC 8693's appendix, as an earlier xml2rfc v3 wrote its anchors:
+    /// `section-appendix.a` and `section-a.1`, where later pages have
+    /// `appendix-A` and `appendix-A.1`.
+    #[test]
+    fn appendices_with_lowercase_anchors_are_sections() {
+        let html = "<section id=\"section-7\"><h2 id=\"name-iana\">\
+            <a href=\"#section-7\" class=\"section-number selfRef\">7. </a>\
+            <a href=\"#name-iana\" class=\"section-name selfRef\">IANA Considerations</a></h2>\
+            <p>None.</p></section>\
+            <section id=\"section-8\"><h2 id=\"name-references\">\
+            <a href=\"#section-8\" class=\"section-number selfRef\">8. </a>\
+            <a href=\"#name-references\" class=\"section-name selfRef\">References</a></h2>\
+            <dl><dt>[RFC2119]</dt><dd>Bradner, S., \"Key words\".</dd></dl></section>\
+            <div id=\"AdditionalExamples\"><section id=\"section-appendix.a\">\
+            <h2 id=\"name-additional-token-exchange-e\">\
+            <a href=\"#section-appendix.a\" class=\"section-number selfRef\">Appendix A. </a>\
+            <a href=\"#name-additional-token-exchange-e\" class=\"section-name selfRef\">Additional Token Exchange Examples</a></h2>\
+            <p>Two example token exchanges are provided.</p>\
+            <div id=\"ImpersonationExample\"><section id=\"section-a.1\">\
+            <h2 id=\"name-impersonation-token-exchang\">\
+            <a href=\"#section-a.1\" class=\"section-number selfRef\">A.1. </a>\
+            <a href=\"#name-impersonation-token-exchang\" class=\"section-name selfRef\">Impersonation Token Exchange Example</a></h2>\
+            <div id=\"ImpersonationRequest\"><section id=\"section-a.1.1\">\
+            <h3 id=\"name-token-exchange-request\">\
+            <a href=\"#section-a.1.1\" class=\"section-number selfRef\">A.1.1. </a>\
+            <a href=\"#name-token-exchange-request\" class=\"section-name selfRef\">Token Exchange Request</a></h3>\
+            <p>The client MUST authenticate.</p></section></div></section></div></section></div>\
+            <section id=\"section-appendix.b\"><h2 id=\"name-acknowledgements\">\
+            <a href=\"#section-appendix.b\" class=\"section-number selfRef\">Appendix B. </a>\
+            <a href=\"#name-acknowledgements\" class=\"section-name selfRef\">Acknowledgements</a></h2>\
+            <p>Thanks.</p></section>";
+        let doc = split_spec(html).unwrap();
+        assert_eq!(doc.format, SpecFormat::RfcV3);
+        assert_ranges_match(&doc);
+        // The number is written as the heading writes it; the anchor stays
+        // the page's own.
+        assert_eq!(
+            outline(&doc),
+            [
+                ("7", "IANA Considerations", "section-7", None),
+                (
+                    "A",
+                    "Additional Token Exchange Examples",
+                    "section-appendix.a",
+                    None
+                ),
+                (
+                    "A.1",
+                    "Impersonation Token Exchange Example",
+                    "section-a.1",
+                    Some("A")
+                ),
+                (
+                    "A.1.1",
+                    "Token Exchange Request",
+                    "section-a.1.1",
+                    Some("A.1")
+                ),
+                ("B", "Acknowledgements", "section-appendix.b", None),
+            ]
+        );
+        assert_eq!(
+            doc.section("A.1.1").unwrap().text,
+            "A.1.1. Token Exchange Request\n\nThe client MUST authenticate."
+        );
+    }
+
     #[test]
     fn openid_fixture() {
         let doc = split_spec(include_str!("../tests/fixtures/spec/openid.html")).unwrap();

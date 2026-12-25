@@ -52,13 +52,23 @@ fn stdout(output: &Output) -> String {
 /// A home with the corpus `specs` indexed: both pages, put in the
 /// download cache under their hashes, which the indexer checks.
 fn indexed() -> tempfile::TempDir {
+    let pages = DOCUMENTS.map(|(name, sha256, alias)| {
+        let page = fixtures().join(format!("{name}.html"));
+        (name, sha256, alias, page)
+    });
+    indexed_pages(&pages)
+}
+
+/// A home with the corpus `specs` indexed from `pages`: each a document's
+/// name, the sha256 of its file, an alias and the file.
+fn indexed_pages(pages: &[(&str, &str, &str, PathBuf)]) -> tempfile::TempDir {
     let home = tempfile::tempdir().unwrap();
     let cache = home.path().join("cache/codecite/documents");
     fs::create_dir_all(&cache).unwrap();
     fs::create_dir_all(home.path().join("work/corpora")).unwrap();
     let mut manifest = String::from("name = \"specs\"\n");
-    for (name, sha256, alias) in DOCUMENTS {
-        fs::copy(fixtures().join(format!("{name}.html")), cache.join(sha256)).unwrap();
+    for (name, sha256, alias, page) in pages {
+        fs::copy(page, cache.join(sha256)).unwrap();
         manifest.push_str(&format!(
             "\n[[source]]\nkind = \"document\"\nname = \"{name}\"\n\
              url = \"https://example.invalid/{name}.html\"\nsha256 = \"{sha256}\"\n\
@@ -67,7 +77,8 @@ fn indexed() -> tempfile::TempDir {
     }
     fs::write(home.path().join("work/corpora/specs.toml"), manifest).unwrap();
     let out = stdout(&codecite(home.path(), &["index", "specs"]));
-    assert!(out.contains("2 from the cache"), "{out}");
+    let from_cache = format!("{} from the cache", pages.len());
+    assert!(out.contains(&from_cache), "{out}");
     home
 }
 
@@ -199,6 +210,56 @@ fn rfc_6749_2_3_lays_out_its_rules() {
             .unwrap()
             .iter()
             .any(|k| k.as_str().unwrap().starts_with("MUST"))
+    );
+}
+
+/// RFC 7636 §4.5 and RFC 6749 §10.16 have headings that wrap onto a second
+/// line. Each keeps its body, so its rules are listed (#506).
+#[test]
+fn a_section_whose_heading_wraps_lists_its_rules() {
+    // §4.5 and §4.6 cut from RFC 7636's page, pinned by the cut's own hash.
+    let page = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../codecite-spec/tests/fixtures/spec/rfc7636-wrapped-heading.html");
+    let home = indexed_pages(&[(
+        "rfc7636",
+        "1a72d704ed7f6282081decd2fb435f1a3fcd44cf963cfd0cbbc97aa217141280",
+        "PKCE",
+        page,
+    )]);
+    let result = requirements(home.path(), &["RFC 7636 §4.5"]);
+    assert!(
+        result["citation"]
+            .as_str()
+            .unwrap()
+            .ends_with("#section-4.5"),
+        "{result:#}"
+    );
+    assert_eq!(
+        result["title"],
+        "Client Sends the Authorization Code and the Code Verifier to the Token Endpoint"
+    );
+    let asked = group(&result, "4.5");
+    assert_eq!(asked["relation"], "asked");
+    assert!(holds(asked, "REQUIRED. Code verifier"), "{asked:#}");
+    assert!(
+        holds(asked, "endpoint MUST use to verify the \"code_verifier\""),
+        "{asked:#}"
+    );
+
+    // The whole page of RFC 6749.
+    let home = indexed();
+    let result = requirements(home.path(), &["RFC 6749 §10.16"]);
+    assert_eq!(
+        result["title"],
+        "Misuse of Access Token to Impersonate Resource Owner in Implicit Flow"
+    );
+    assert!(
+        holds(
+            group(&result, "10.16"),
+            "MUST NOT use the implicit flow without"
+        ),
+        "{:?}",
+        sections(&result)
     );
 }
 
