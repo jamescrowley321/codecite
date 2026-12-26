@@ -210,7 +210,7 @@ impl Store {
     /// that is not a spec, cited by its lines. A spec has no stored text, so
     /// its sections are matched instead; a line inside one of a section's
     /// steps cites the step, any other line the section. A section whose
-    /// number has no canonical citation, like an appendix's, is skipped.
+    /// number no canonical citation can hold is skipped.
     /// Only the current version of each document is grepped.
     ///
     /// Once the limit is reached the scan goes on, only counting, so
@@ -357,9 +357,9 @@ impl Store {
                 _ => {}
             }
         }
-        // A section whose number no canonical citation can hold, like an
-        // appendix's `A.1`, is left out: its match would carry a citation
-        // `read` refuses.
+        // A section whose number no canonical citation can hold, neither a
+        // section's `4.3` nor an appendix's `A.1`, is left out: its match
+        // would carry a citation `read` refuses.
         let citable = sections
             .iter()
             .filter(|(_, section, _)| section.number.parse::<SectionNumber>().is_ok());
@@ -640,8 +640,14 @@ mod tests {
                     Some("5"),
                     &[],
                 ),
-                // An appendix: no canonical citation can name it.
-                chunk("section", (17, 17), "A.1.  Example jti", Some("A.1"), &[]),
+                // No canonical citation can name this number.
+                chunk(
+                    "section",
+                    (17, 17),
+                    "Annex-1.  Example jti",
+                    Some("Annex-1"),
+                    &[],
+                ),
             ],
         };
         store.write_document(id, &doc).unwrap();
@@ -1251,7 +1257,7 @@ mod tests {
             only: Some(Scope::Spec),
             ..query("jti")
         }) {
-            assert!(!m.citation.contains("A.1"), "{}", m.citation);
+            assert!(!m.citation.contains("Annex"), "{}", m.citation);
         }
     }
 

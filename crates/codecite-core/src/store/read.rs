@@ -569,8 +569,8 @@ impl Store {
                 candidates,
             });
         };
-        // An anchor can find a section, like an appendix, whose number no
-        // canonical citation can hold.
+        // An anchor can find a section whose number no canonical citation
+        // can hold, one that is neither a section's nor an appendix's.
         if section.number.parse::<SectionNumber>().is_err() {
             return Err(Error::UncitableSection {
                 document,
@@ -792,7 +792,8 @@ impl Store {
 
     /// The sections of a document version nearest to `wanted`: those that
     /// share the most leading numbers with it, then the closest in the
-    /// first number that differs.
+    /// first number that differs. An appendix's letter counts as its first
+    /// number, past every numbered section's.
     pub fn nearest_sections(
         &self,
         source: &DocumentVersion,
@@ -804,15 +805,15 @@ impl Store {
              ORDER BY c.id",
         )?;
         let numbers = stmt.query_map([source.id], |row| row.get::<_, String>(0))?;
-        let want = wanted.parts();
+        let want = wanted.order();
         let mut scored = Vec::new();
         for number in numbers {
             let number = number?;
             let Ok(parsed) = number.parse::<SectionNumber>() else {
                 continue;
             };
-            let have = parsed.parts();
-            let shared = want.iter().zip(have).take_while(|(a, b)| a == b).count();
+            let have = parsed.order();
+            let shared = want.iter().zip(&have).take_while(|(a, b)| a == b).count();
             let distance = match (want.get(shared), have.get(shared)) {
                 (Some(a), Some(b)) => a.abs_diff(*b),
                 _ => 0,
@@ -1424,6 +1425,7 @@ mod tests {
                             "4.3.  Checking",
                         ),
                         section("A", "appendix-A", "Acknowledgements", "Appendix A."),
+                        section("Annex-1", "annex-1", "Annex", "Annex 1."),
                     ],
                 ),
             )
@@ -1533,10 +1535,18 @@ mod tests {
         let r = f.ok("rfc9449@sha256:1a2b3c4d5e6f#checking-dpop-proofs");
         assert_eq!(r.citation, "rfc9449@sha256:1a2b3c4d5e6f#section-4.3");
         assert_eq!(r.kind, "section");
-        let err = f
-            .read("rfc9449@sha256:1a2b3c4d5e6f#appendix-A")
-            .unwrap_err();
-        assert!(matches!(err, Error::UncitableSection { .. }), "{err:?}");
+        // An appendix's anchor reads it, cited by its letter, and that
+        // citation reads back.
+        let r = f.ok("rfc9449@sha256:1a2b3c4d5e6f#appendix-A");
+        assert_eq!(r.citation, "rfc9449@sha256:1a2b3c4d5e6f#section-A");
+        assert_eq!(f.ok(&r.citation).text, "Appendix A.");
+        // A number that is neither a section's nor an appendix's has no
+        // citation to come back as.
+        let err = f.read("rfc9449@sha256:1a2b3c4d5e6f#annex-1").unwrap_err();
+        assert!(
+            matches!(&err, Error::UncitableSection { section, .. } if section == "Annex-1"),
+            "{err:?}"
+        );
         // A generic document's headings have no numbers to cite.
         let err = f.read("notes@sha256:9a9b00000000#section-4").unwrap_err();
         assert!(

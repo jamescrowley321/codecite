@@ -75,8 +75,8 @@ pub(crate) fn read_reference(
     options: &ReadOptions,
 ) -> Result<ReadResult> {
     let Some(doc) = r.doc() else {
-        // Only the written forms with `§` or `Section` omit the
-        // document, and they always name a section.
+        // Only the written forms with `§`, `Section` or `Appendix` omit
+        // the document, and they always name a section.
         let SpecTarget::Section(section) = r.target() else {
             return Err(Error::NotACitation { text: text.into() });
         };
@@ -432,9 +432,20 @@ mod tests {
                 "rfc9449@sha256:1a2b3c4d5e6f#section-4.4",
                 "rfc9449@sha256:1a2b3c4d5e6f#section-4.3",
                 "rfc9449@sha256:1a2b3c4d5e6f#section-5",
+                "rfc9449@sha256:1a2b3c4d5e6f#section-A",
             ]),
             "{err:?}"
         );
+        // A missing appendix section is the same error, nearest first.
+        for written in ["RFC 9449 §A.1", "RFC 9449 Appendix B"] {
+            let err = f.read(written).unwrap_err();
+            assert!(
+                matches!(&err, Error::NoSuchSection { document, candidates, .. }
+                if document == "rfc9449@sha256:1a2b3c4d5e6f"
+                && candidates[0] == "rfc9449@sha256:1a2b3c4d5e6f#section-A"),
+                "{written}: {err:?}"
+            );
+        }
         let err = f
             .read("https://openid.net/specs/openid-connect-core-1_0.html#NoSuchAnchor")
             .unwrap_err();
@@ -577,17 +588,52 @@ pub fn validate() {{
     }
 
     #[test]
-    fn a_section_without_a_canonical_citation_is_an_error() {
-        // Appendix numbers like `A` have no canonical citation form, so
-        // read never returns one it could not read back.
-        let err = fixture()
-            .read("https://www.rfc-editor.org/rfc/rfc9449#appendix-A")
-            .unwrap_err();
-        assert!(
-            matches!(&err, Error::UncitableSection { document, section }
-                if document == "rfc9449@sha256:1a2b3c4d5e6f" && section == "A"),
-            "{err:?}"
-        );
+    fn an_appendix_reads_by_its_letter_or_its_anchor() {
+        let f = fixture();
+        let pinned = "rfc9449@sha256:1a2b3c4d5e6f#section-A";
+        // `§A` names no document, and only RFC 9449 has an Appendix A.
+        for written in [
+            "RFC 9449 §A",
+            "RFC 9449 Appendix A",
+            "rfc9449 appendix a",
+            "RFC 9449 Section A",
+            "§A",
+            "Appendix A",
+            "https://www.rfc-editor.org/rfc/rfc9449#appendix-A",
+            "https://www.rfc-editor.org/rfc/rfc9449#section-A",
+            // As an earlier xml2rfc v3 page anchors its appendices.
+            "https://www.rfc-editor.org/rfc/rfc9449.html#section-appendix.a",
+            "https://www.rfc-editor.org/rfc/rfc9449.html#section-a",
+            pinned,
+        ] {
+            let r = f.ok(written);
+            assert_eq!(r.citation, pinned, "{written}");
+            assert_eq!(r.kind, "section", "{written}");
+            assert_eq!(r.text, "Appendix A.  Acknowledgements", "{written}");
+        }
+        // A URL to an appendix section the page lacks is not found, as a
+        // numbered one is.
+        for (url, asked) in [
+            (
+                "https://www.rfc-editor.org/rfc/rfc9449.html#section-a.1",
+                "A.1",
+            ),
+            (
+                "https://www.rfc-editor.org/rfc/rfc9449.html#section-appendix.b",
+                "B",
+            ),
+        ] {
+            let err = f.read(url).unwrap_err();
+            assert!(
+                matches!(&err, Error::NoSuchSection { section, candidates, .. }
+                if section == asked
+                && candidates[0] == "rfc9449@sha256:1a2b3c4d5e6f#section-A"),
+                "{url}: {err:?}"
+            );
+        }
+        // `Appendix 4.3` names no appendix, so it is not §4.3.
+        let err = f.read("RFC 9449 Appendix 4.3").unwrap_err();
+        assert!(matches!(err, Error::BadCitation { .. }), "{err:?}");
     }
 
     #[test]

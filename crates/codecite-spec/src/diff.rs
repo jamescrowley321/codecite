@@ -17,6 +17,7 @@ use regex::Regex;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use crate::written::section_number;
 use crate::{SpecAliases, requirement_keywords};
 
 /// What to diff.
@@ -564,7 +565,36 @@ struct Section {
     steps: Vec<StepText>,
 }
 
-/// A section number as asked for, without `§` or `section-`: `2.4`.
+/// The starts of the anchors the parsers make from a section's number:
+/// an RFC's `section-4.3` and `appendix-A.1`, an earlier xml2rfc v3's
+/// `section-appendix.a` (and `section-a.1`), and an OpenID page's
+/// `rfc.section.4.3` and `rfc.appendix.A`.
+const NUMBER_ANCHORS: [&str; 5] = [
+    "section-",
+    "appendix-",
+    "section-appendix.",
+    "rfc.section.",
+    "rfc.appendix.",
+];
+
+/// Whether `anchor` is made from the section's `number`, not written by
+/// the author: the number itself, or an anchor that ends with one of
+/// [`NUMBER_ANCHORS`] and then the whole number, in any ASCII case. The
+/// number only somewhere inside is not enough: an appendix's is one
+/// capital, which `AuthorizationExamples` holds too.
+fn anchor_from_number(anchor: &str, number: &str) -> bool {
+    let anchor = anchor.to_ascii_lowercase();
+    let number = number.to_ascii_lowercase();
+    anchor == number
+        || NUMBER_ANCHORS
+            .iter()
+            .any(|start| anchor.ends_with(&format!("{start}{number}")))
+}
+
+/// A section number as asked for, without `§` or `section-`: `2.4`. An
+/// appendix is asked for as a written citation names one, `A.1`, `a.1` or
+/// `Appendix A`, and comes back as the index holds it: `A.1`, `A`. What
+/// names no section comes back as written, to be reported as not found.
 fn section_asked(section: &str) -> String {
     let mut s = section.trim();
     for prefix in ["§", "section-", "Section", "section"] {
@@ -572,7 +602,8 @@ fn section_asked(section: &str) -> String {
             s = rest.trim_start();
         }
     }
-    s.trim_end_matches('.').to_owned()
+    let s = s.trim_end_matches('.');
+    section_number(s).map_or_else(|| s.to_owned(), |number| number.to_string())
 }
 
 fn strength(keywords: &[Keyword]) -> Vec<String> {
@@ -701,12 +732,12 @@ pub fn diff(store: &Store, document: &str, options: &DiffOptions<'_>) -> Result<
     let mut pairs: Vec<(Option<&Section>, Option<&Section>)> = Vec::new();
     // An author's anchor (`LogoutToken`) follows a section when a
     // section inserted before it renumbers it; an anchor made from the
-    // number (`section-2.5`, `rfc.section.2.5`) does not. So sections
-    // pair by authored anchor first, then by number.
+    // number (`section-2.5`, `rfc.section.2.5`, `appendix-A`) does not.
+    // So sections pair by authored anchor first, then by number.
     let authored = |s: &Section| {
         s.anchor
             .clone()
-            .filter(|a| !a.contains(s.number.as_str()) && !a.is_empty())
+            .filter(|a| !anchor_from_number(a, &s.number) && !a.is_empty())
     };
     let mut matched: Vec<Option<usize>> = vec![None; new_sections.len()];
     for (k, n) in new_sections.iter().enumerate() {
@@ -865,8 +896,9 @@ pub fn diff(store: &Store, document: &str, options: &DiffOptions<'_>) -> Result<
 }
 
 /// A document version's sections with their steps, in document order.
-/// A section whose number has no canonical citation form, such as an
-/// appendix's `A.1`, is left out, so every change's citation reads back.
+/// A section whose number no canonical citation can hold, neither a
+/// section's `4.3` nor an appendix's `A.1`, is left out, so every change's
+/// citation reads back.
 fn diff_sections(store: &Store, version: &DocumentVersion) -> Result<Vec<Section>> {
     let mut sections: Vec<(i64, Section)> = store
         .version_chunks(version, "section")?
@@ -1405,6 +1437,34 @@ mod tests {
     }
 
     #[test]
+    fn a_section_is_asked_for_as_a_citation_writes_it() {
+        for (asked, number) in [
+            ("2.4", "2.4"),
+            ("§2.4", "2.4"),
+            ("§ 2.4", "2.4"),
+            ("section-2.4", "2.4"),
+            ("Section 2.4", "2.4"),
+            ("section 2.4.", "2.4"),
+            ("A", "A"),
+            ("§A.1", "A.1"),
+            ("a.1", "A.1"),
+            ("section-A.1", "A.1"),
+            ("Section A.1", "A.1"),
+            ("Appendix A", "A"),
+            ("appendix a.1", "A.1"),
+            ("§ Appendix A", "A"),
+            ("APPENDIX B.2.", "B.2"),
+            // What names no section is asked for as written, and not found.
+            ("Appendix 3", "Appendix 3"),
+            ("Abstract", "Abstract"),
+            ("2.4 step 1", "2.4 step 1"),
+            ("", ""),
+        ] {
+            assert_eq!(section_asked(asked), number, "{asked:?}");
+        }
+    }
+
+    #[test]
     fn an_unchanged_section_reports_nothing() {
         let d = diff(&fixture(), Some("2.5"));
         assert!(d.changes.is_empty(), "{:?}", d.changes);
@@ -1690,6 +1750,92 @@ mod tests {
             "{:#?}",
             d.changes
         );
+    }
+
+    /// An appendix's number is one capital, which most authored anchors
+    /// hold somewhere: `AuthorizationExamples` is still the author's.
+    #[test]
+    fn an_appendix_pairs_by_its_authors_anchor_when_one_is_inserted_before_it() {
+        let chunk = |number: &'static str, anchor: &'static str, start: u32, text: &'static str| {
+            ChunkRecord {
+                anchor: Some(anchor),
+                ..section(number, start, text)
+            }
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("moved.db")).unwrap();
+        let examples = "Authorization Examples\n\nA request MUST be signed.";
+        let bindings = "Bindings\n\nThe OP MUST POST it.";
+        write(
+            &mut store,
+            OLD,
+            false,
+            vec![
+                chunk("9", "section-9", 1, "9. Plain\n\nX MUST."),
+                chunk("A", "AuthorizationExamples", 5, examples),
+                chunk("B", "Bindings", 10, bindings),
+            ],
+        );
+        write(
+            &mut store,
+            NEW,
+            true,
+            vec![
+                chunk("9", "section-9", 1, "9. Plain\n\nX MUST."),
+                chunk("A", "AddedNotes", 5, "Added Notes\n\nThe RP SHOULD log it."),
+                chunk("B", "AuthorizationExamples", 10, examples),
+                chunk("C", "Bindings", 20, bindings),
+                chunk("D", "section-appendix.d", 30, "More\n\nY MUST."),
+            ],
+        );
+        store.set_indexed_at(30).unwrap();
+        let d = super::diff(&store, DOC, &DiffOptions::default()).unwrap();
+        let changes: Vec<(&str, &str)> = d
+            .changes
+            .iter()
+            .map(|c| (c.change.as_str(), c.section.as_str()))
+            .collect();
+        // The two authored appendices moved down unchanged, and §9, whose
+        // anchor is made from its number, pairs by that number. D, with an
+        // anchor made from its letter, is in neither way in the old version.
+        assert_eq!(
+            changes,
+            [("added", "A"), ("added", "D")],
+            "{:#?}",
+            d.changes
+        );
+    }
+
+    #[test]
+    fn an_anchor_made_from_the_number_is_not_the_authors() {
+        for (number, anchor) in [
+            ("2.5", "2.5"),
+            ("2.5", "section-2.5"),
+            ("2.5", "rfc.section.2.5"),
+            ("A", "appendix-A"),
+            ("A.1", "appendix-A.1"),
+            ("A", "section-appendix.a"),
+            ("A.1", "section-a.1"),
+            ("A", "rfc.section.A"),
+            ("A", "rfc.appendix.A"),
+            ("A.1", "rfc.section.A.1"),
+        ] {
+            assert!(anchor_from_number(anchor, number), "{anchor} for {number}");
+        }
+        for (number, anchor) in [
+            ("A", "AuthorizationExamples"),
+            ("A", "Acknowledgements"),
+            ("B", "BCRequest"),
+            ("2", "OAuth2Notes"),
+            ("2.5", "section-12.5"),
+            ("2.5", "section-2.5.1"),
+            ("A", "section-a.1"),
+            ("1", "section-a.1"),
+            ("A", "data"),
+            ("A", "é"),
+        ] {
+            assert!(!anchor_from_number(anchor, number), "{anchor} for {number}");
+        }
     }
 
     #[test]

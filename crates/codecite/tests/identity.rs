@@ -405,8 +405,20 @@ fn no_section_of_the_identity_corpus_loses_its_body() {
         assert!(rules.iter().any(|text| text.contains(rule)), "{rules:?}");
     }
 
-    // An appendix anchored `section-appendix.a` is a section too. A written
-    // citation can't name an appendix, so this reads the chunk table.
+    // An appendix anchored `section-appendix.a` is a section too, and a
+    // written citation names it by its letter.
+    for citation in ["RFC 8693 §A.1.1", "RFC 8693 Appendix A.1.1"] {
+        let read = run(data.path(), &["read", "identity", citation, "--json"]);
+        assert!(
+            read.status.success(),
+            "{citation}: {}",
+            String::from_utf8_lossy(&read.stderr)
+        );
+        let result: serde_json::Value = serde_json::from_slice(&read.stdout).unwrap();
+        assert_eq!(result["title"], "Token Exchange Request", "{citation}");
+        let cited = result["citation"].as_str().unwrap();
+        assert!(cited.ends_with("#section-A.1.1"), "{citation}: {cited}");
+    }
     let appendix: (String, String, u32, u32) = db
         .query_row(
             "SELECT c.title, c.anchor, c.start_line, c.end_line

@@ -16,6 +16,9 @@ codecite then:
 - reads the citations people write: `RFC 9449 §4.3`,
   `OIDC Core §3.1.3.7 step 13`, or a spec URL with its anchor (the
   [read reference](reference/queries.md#read) lists every form);
+- cites an appendix by its letter, as `rfc8693@sha256:cad0eccfa08d#section-A.1`,
+  and reads it as `RFC 8693 §A.1`, `RFC 8693 Appendix A` or
+  `RFC 8693 appendix A.1`;
 - lists a section's MUST and SHOULD rules (`requirements`), and what changed
   between two pinned versions of a spec (`diff`).
 
@@ -52,7 +55,8 @@ codecite requirements identity --topic "logout token validation" --document "Bac
 It takes a spec section or step citation in any form `read` does (a step asks
 about its section), or `--topic` and `--document` (a name, an alias or `RFC 6749`), where the
 first of the top ten spec search hits in that document's current version that
-has a citation form (an appendix has none) picks the section. It
+is a numbered section (a topic never picks an appendix; a citation asks for
+one by name) picks the section. It
 reads only what `index` stored. A rule is:
 
 - a sentence with MUST, MUST NOT, REQUIRED, SHALL, SHALL NOT, SHOULD, SHOULD
@@ -76,8 +80,10 @@ subsection (`context`: RFC 6749 §3.2.1 names §2.3, so §3.2 Token Endpoint
 comes too). A subsection's enclosing sections, short of the top-level one,
 come too (`enclosing`), and their links count as its own: asking for RFC 6749
 §2.3.1 brings §2.3 and, through §3.2.1's reference to §2.3, §3.2. A top-level
-section's links are a whole chapter's, so they don't count. Appendices, whose
-numbers have no citation form, are left out.
+section's links are a whole chapter's, so they don't count. An appendix
+section counts as any other does: `RFC 8693 §A.1` asks about one, and a
+reference to one is read as a reference to a section is, written `Appendix A`,
+`Appendix A.1`, `Appendices A and B` or `Section A.1`.
 Each group lists MUST-level rules first, then its steps in order, then
 SHOULD-level rules:
 
@@ -121,7 +127,7 @@ codecite diff identity "OIDC Core" --section 3.1.3.7 --from sha256:c9a06af238e2
 ```
 
 The document is a name or an alias; `--section` takes a number (`2.4`, or
-`§2.4`); `--from` and `--to` take a version's hash, with or without `sha256:`, or a
+`§2.4`) or an appendix's (`A.1`, or `Appendix A`); `--from` and `--to` take a version's hash, with or without `sha256:`, or a
 pinned version as `older_versions` and errors list it
 (`openid-connect-backchannel-1_0@sha256:02343424f9e5`). With `--to` alone,
 `--from` is the version pinned before it.
