@@ -78,6 +78,16 @@ pub struct GrepParams {
     /// no `{a,b}` alternatives (a `bad_path` error): call once per path.
     #[serde(default)]
     pub path: Option<String>,
+    /// Leave out files whose path matches any of these globs, written as
+    /// `path` is: `*` matches `/` too and the whole path must match, so
+    /// `*tests/*` leaves out a `tests` directory at any depth. With `path`,
+    /// a file must match it and none of these. One with `{a,b}`
+    /// alternatives is a `bad_path` error: list each path on its own. It
+    /// holds at most 32 globs; more is a `bad_path` error too. Omitted,
+    /// null or empty, nothing is left out.
+    #[serde(default, deserialize_with = "globs")]
+    #[schemars(length(max = codecite_core::MAX_GREP_EXCLUDES))]
+    pub exclude: Vec<String>,
     /// `spec` for only spec sections, `code` for code and every document
     /// that is not a spec. Omitted, both.
     #[serde(default)]
@@ -284,6 +294,12 @@ fn search_limit<'de, D: Deserializer<'de>>(de: D) -> Result<Option<NonZeroU32>, 
         )));
     }
     Ok(Some(n))
+}
+
+/// A grep's `exclude`: a list of globs, or null for none, as a null `path`
+/// is no path. The store checks the globs and how many there are.
+fn globs<'de, D: Deserializer<'de>>(de: D) -> Result<Vec<String>, D::Error> {
+    Ok(Option::<Vec<String>>::deserialize(de)?.unwrap_or_default())
 }
 
 /// A read's `max_lines`: from 1 to [`MAX_READ_LINES`].
@@ -621,7 +637,7 @@ impl Server {
 
     /// The `grep` tool: the same JSON as `codecite grep --json`.
     #[tool(
-        description = "Find the lines of a corpus's code, documents and specs that match a regular expression, or with `fixed` an exact string: claim names, error messages, header names, patterns like `token_type_hint=\\w+`. Each match is one line with its citation (a code line `repo@sha:path#L12`, a fetched document's line `doc@sha256:<12 hex>#L12`, or the spec step or section holding it), kind, role, indexed_at and text, the line held to 4 KiB with `truncated` true when cut; matches come in index order, unscored. `matches` holds at most `limit` of them and `total` counts every matching line: when `total` is larger than `matches` is long, lines were left out, and index order can put the ones that matter past the cut. On a large corpus the count stops 32 MiB of text past the last match returned; `total_is_lower_bound` is then true and `total` is a minimum. To get them all, raise `limit` (at most the corpus's `max_results`) or narrow with `path` or `language`; past that codecite cannot list every match, so run `rg` in the checkout. Nothing matching is no matches; an unknown corpus, an index older than its maximum age, a `limit` above the corpus's `max_results` (`limit_too_large`), a `path` with `{a,b}` alternatives (`bad_path`), or an empty, invalid or multi-line pattern is an error."
+        description = "Find the lines of a corpus's code, documents and specs that match a regular expression, or with `fixed` an exact string: claim names, error messages, header names, patterns like `token_type_hint=\\w+`. Each match is one line with its citation (a code line `repo@sha:path#L12`, a fetched document's line `doc@sha256:<12 hex>#L12`, or the spec step or section holding it), kind, role, indexed_at and text, the line held to 4 KiB with `truncated` true when cut; matches come in index order, unscored. `exclude` leaves out the files whose path matches any of its globs, such as `[\"*tests/*\"]` when tests fill the list; it holds at most 32 globs. `matches` holds at most `limit` of them and `total` counts every matching line in the files `path` and `exclude` keep: when `total` is larger than `matches` is long, lines were left out, and index order can put the ones that matter past the cut. On a large corpus the count stops 32 MiB of text past the last match returned; `total_is_lower_bound` is then true and `total` is a minimum. To get them all, raise `limit` (at most the corpus's `max_results`) or narrow with `path`, `exclude` or `language`; past that codecite cannot list every match, so run `rg` in the checkout. Nothing matching is no matches; an unknown corpus, an index older than its maximum age, a `limit` above the corpus's `max_results` (`limit_too_large`), a `path` or `exclude` glob with `{a,b}` alternatives or more `exclude` globs than that (`bad_path`), or an empty, invalid or multi-line pattern is an error."
     )]
     async fn grep(
         &self,
@@ -637,6 +653,7 @@ impl Server {
                     ignore_case: params.ignore_case,
                     language: params.language.as_deref(),
                     path: params.path.as_deref(),
+                    exclude: &params.exclude,
                     only: params.only,
                     limit: store.limit_or_default(params.limit.map(NonZeroU32::get))?,
                     allow_stale: params.allow_stale,
@@ -892,6 +909,7 @@ pub fn serve_stdio(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use codecite_core::MAX_GREP_EXCLUDES;
     use codecite_core::{ChunkRecord, DocumentRecord, Keyword, SourceRecord, SymbolRecord};
     use rmcp::ClientHandler;
     use rmcp::model::{CallToolRequestParams, CallToolResult, ClientConfig};
@@ -1410,8 +1428,32 @@ mod tests {
         assert!(answer(&output, "truncated"), "{output}");
         let (input, output) = schema("grep");
         assert_eq!(input["required"], json!(["pattern"]));
-        for field in ["corpus", "fixed", "ignore_case", "language", "path", "only"] {
+        for field in [
+            "corpus",
+            "fixed",
+            "ignore_case",
+            "language",
+            "path",
+            "exclude",
+            "only",
+        ] {
             assert!(input["properties"].get(field).is_some(), "{field}: {input}");
+        }
+        assert_eq!(input["properties"]["exclude"]["type"], "array");
+        assert_eq!(input["properties"]["exclude"]["items"]["type"], "string");
+        assert_eq!(
+            input["properties"]["exclude"]["maxItems"],
+            MAX_GREP_EXCLUDES
+        );
+        let grep = tools.iter().find(|t| t.name == "grep").unwrap();
+        let said = format!("at most {MAX_GREP_EXCLUDES} globs");
+        for text in [
+            grep.description.as_deref().unwrap(),
+            input["properties"]["exclude"]["description"]
+                .as_str()
+                .unwrap(),
+        ] {
+            assert!(text.contains(&said), "{text}");
         }
         assert_eq!(input["properties"]["limit"]["default"], Value::Null);
         assert_eq!(input["properties"]["limit"]["maximum"], 500);
@@ -1580,6 +1622,7 @@ mod tests {
                 ignore_case: false,
                 language: None,
                 path: None,
+                exclude: &[],
                 only: None,
                 limit: 5,
                 allow_stale: false,
@@ -1638,6 +1681,70 @@ mod tests {
         assert_eq!(
             session.err("grep", json!({"pattern": ""})).await["kind"],
             "bad_pattern"
+        );
+        // An exclude leaves its paths out of the matches and the total; one
+        // that leaves out everything is no matches, not an error.
+        let token = session
+            .ok("grep", json!({"pattern": r"\w", "limit": 50}))
+            .await;
+        let total = token["total"].as_u64().unwrap();
+        let in_lib = |found: &Value| {
+            let matches = found["matches"].as_array().unwrap();
+            matches
+                .iter()
+                .filter(|m| m["citation"].as_str().unwrap().contains(":src/lib.rs#"))
+                .count() as u64
+        };
+        let lib = in_lib(&token);
+        assert!(0 < lib && lib < total, "{token}");
+        let excluded = session
+            .ok(
+                "grep",
+                json!({"pattern": r"\w", "limit": 50, "exclude": ["src/lib.rs"]}),
+            )
+            .await;
+        assert_eq!(excluded["total"], total - lib, "{excluded}");
+        assert_eq!(in_lib(&excluded), 0, "{excluded}");
+        let nothing = session
+            .ok("grep", json!({"pattern": "token", "exclude": ["*"]}))
+            .await;
+        assert_eq!(nothing["matches"], json!([]));
+        assert_eq!(nothing["total"], 0);
+        // A null `exclude` is none, as a null `path` is.
+        let null = session
+            .ok(
+                "grep",
+                json!({"pattern": r"\w", "limit": 50, "exclude": null, "path": null}),
+            )
+            .await;
+        assert_eq!(null, token);
+        // More globs than a grep takes is an error naming the cap.
+        let globs: Vec<String> = (0..=MAX_GREP_EXCLUDES)
+            .map(|i| format!("gen{i}/*"))
+            .collect();
+        let at_cap = json!({"pattern": "token", "exclude": globs[..MAX_GREP_EXCLUDES]});
+        assert_eq!(session.ok("grep", at_cap).await["total"], 2);
+        let err = session
+            .err("grep", json!({"pattern": "token", "exclude": globs}))
+            .await;
+        assert_eq!(err["kind"], "bad_path", "{err}");
+        assert!(
+            err["message"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("at most {MAX_GREP_EXCLUDES}")),
+            "{err}"
+        );
+        let err = session
+            .err(
+                "grep",
+                json!({"pattern": "token", "exclude": ["src/*", "{src,web}/*"]}),
+            )
+            .await;
+        assert_eq!(err["kind"], "bad_path", "{err}");
+        assert!(
+            err["message"].as_str().unwrap().contains("\"{src,web}/*\""),
+            "{err}"
         );
         // A brace glob is an error, not an empty list.
         for (tool, args) in [

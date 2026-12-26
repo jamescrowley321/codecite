@@ -603,6 +603,121 @@ fn grep_says_when_matches_were_left_out() {
 }
 
 #[test]
+fn grep_exclude_leaves_paths_out_of_the_list_and_the_count() {
+    let demo = Demo::many_matches();
+    let printed = |args: &[&str]| {
+        let output = demo.run(args);
+        assert!(output.status.success(), "{}", stderr(&output));
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let header = |args: &[&str]| printed(args).lines().next().unwrap().to_owned();
+    // One matching line in each of 20 files under src/ and 20 under tests/.
+    let all = header(&["grep", "demo", "gizmo", "--limit", "3"]);
+    assert!(all.starts_with("3 matches of 40 · indexed "), "{all}");
+    let text = printed(&[
+        "grep",
+        "demo",
+        "gizmo",
+        "--exclude",
+        "tests/*",
+        "--limit",
+        "3",
+    ]);
+    let (first, rest) = text.split_once('\n').unwrap();
+    assert!(first.starts_with("3 matches of 20 · indexed "), "{text}");
+    assert!(
+        first.ends_with(" · 17 left out; --limit 20 prints them all"),
+        "{text}"
+    );
+    assert!(rest.lines().all(|line| line.contains(":src/")), "{text}");
+    // The JSON's total is the same count, and the limit it names holds
+    // every match that passes the filter.
+    let kept = grep(&demo, &["gizmo", "--exclude", "tests/*", "--limit", "20"]);
+    assert_eq!(kept.len(), 20);
+    assert!(
+        citations(&kept).iter().all(|c| c.contains(":src/")),
+        "{kept:#?}"
+    );
+    // Repeated, the excludes add up; with --path a file passes both.
+    let both = header(&[
+        "grep",
+        "demo",
+        "gizmo",
+        "--path",
+        "*.rs",
+        "--exclude",
+        "tests/*",
+        "--exclude",
+        "src/part1*",
+        "--limit",
+        "1",
+    ]);
+    // src/part10, 12, 14, 16 and 18 are left out too.
+    assert!(both.starts_with("1 match of 15 · indexed "), "{both}");
+    // Everything left out reads as nothing found, and exits 0.
+    let none = [
+        "grep",
+        "demo",
+        "gizmo",
+        "--exclude",
+        "src/*",
+        "--exclude",
+        "tests/*",
+    ];
+    assert_eq!(printed(&none), "no matches\n");
+    assert!(grep(&demo, &none[2..]).is_empty());
+}
+
+#[test]
+fn a_brace_glob_in_an_exclude_is_refused() {
+    let demo = Demo::new();
+    let output = demo.run(&[
+        "grep",
+        "demo",
+        "validate",
+        "--exclude",
+        "web/*",
+        "--exclude",
+        "{src,web}/*",
+    ]);
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    let err = stderr(&output);
+    assert!(
+        err.contains(
+            "invalid path glob \"{src,web}/*\": `{a,b}` alternatives are not supported; \
+             give the exclude once per path"
+        ),
+        "{err}"
+    );
+}
+
+#[test]
+fn more_excludes_than_grep_takes_are_refused() {
+    let demo = Demo::new();
+    let globs: Vec<String> = (0..33).map(|i| format!("gen{i}/*")).collect();
+    let args = |n: usize| {
+        let mut args = vec!["grep", "demo", "validate"];
+        for glob in &globs[..n] {
+            args.extend(["--exclude", glob.as_str()]);
+        }
+        args
+    };
+    let at_cap = demo.run(&args(32));
+    assert!(at_cap.status.success(), "{}", stderr(&at_cap));
+    let output = demo.run(&args(33));
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    let err = stderr(&output);
+    assert!(
+        err.contains(
+            "invalid path glob \"gen32/*\": it is one of 33 excludes, and a grep takes at most 32"
+        ),
+        "{err}"
+    );
+}
+
+#[test]
 fn a_brace_glob_is_refused_by_grep_and_search() {
     let demo = Demo::new();
     let plain = demo.run(&["grep", "demo", "validate", "--path", "src/lib.rs"]);

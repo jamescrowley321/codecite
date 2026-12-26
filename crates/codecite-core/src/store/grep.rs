@@ -4,13 +4,14 @@
 use std::collections::HashMap;
 
 use regex::{Regex, RegexBuilder};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, ToSql};
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::read::{byte_prefix, file_lines};
 use super::search::{
-    MAX_SNIPPET_BYTES, Scope, check_path_glob, code_citation, document_citation, spec_citation,
+    MAX_PATH_GLOB_BYTES, MAX_SNIPPET_BYTES, Scope, check_path_glob, code_citation,
+    document_citation, spec_citation,
 };
 use super::{Store, stored_role};
 use crate::{Error, Result, Role, SectionNumber};
@@ -31,8 +32,14 @@ pub struct GrepQuery<'a> {
     pub language: Option<&'a str>,
     /// Only documents whose path matches this glob (SQLite `GLOB`: `*`
     /// matches any run of characters, `/` included, and case matters).
-    /// It has no `{a,b}` alternatives: one is [`Error::BadPath`].
+    /// It has no `{a,b}` alternatives: one is [`Error::BadPath`], and so is
+    /// a glob longer than [`MAX_PATH_GLOB_BYTES`].
     pub path: Option<&'a str>,
+    /// Leave out the documents whose path matches any of these globs, read
+    /// as `path` is. With `path`, a document must match it and none of
+    /// these. One with `{a,b}` alternatives is [`Error::BadPath`], and so
+    /// are more than [`MAX_GREP_EXCLUDES`] of them.
+    pub exclude: &'a [String],
     /// Only specs or only code. Without it, a grep covers both.
     pub only: Option<Scope>,
     /// The most matches to return.
@@ -52,6 +59,13 @@ pub struct GrepQuery<'a> {
 /// `docs/design.md`, `docs/reference/queries.md` and
 /// `docs/reference/agents.md`, which no test reads: change them with it.
 pub const GREP_COUNT_BYTES: usize = 32 * 1024 * 1024;
+
+/// The most globs a grep's `exclude` may hold. Each one is a clause and a
+/// bound value in the statement that picks the files to scan, and each
+/// count of them is a statement of its own to prepare and cache, so the
+/// count is held well under what SQLite binds: a longer list is
+/// [`Error::BadPath`], not an error from SQLite.
+pub const MAX_GREP_EXCLUDES: usize = 32;
 
 /// The matching lines, in index order: what `codecite grep --json` prints
 /// and the MCP `grep` tool returns, as the same JSON.
@@ -207,7 +221,9 @@ impl Store {
     ///
     /// A pattern that is empty, holds a newline (or `\n`, `\r`) or is not a
     /// valid regular expression is [`Error::BadPattern`], and a `query.path`
-    /// with `{a,b}` alternatives is [`Error::BadPath`]. An index older than
+    /// or a `query.exclude` glob with `{a,b}` alternatives is
+    /// [`Error::BadPath`], as are more than [`MAX_GREP_EXCLUDES`] excludes.
+    /// An index older than
     /// its maximum age is [`Error::StaleIndex`] unless `query.allow_stale`
     /// is set. Then a `query.limit` above the corpus's
     /// [`Store::max_results`] is [`Error::LimitTooLarge`].
@@ -220,6 +236,7 @@ impl Store {
     fn grep_within(&self, query: &GrepQuery<'_>, budget: usize) -> Result<GrepResults> {
         let re = pattern(query)?;
         check_path_glob(query.path)?;
+        check_excludes(query.exclude)?;
         // Freshness first: a stale corpus says so whatever the limit.
         self.check_fresh(query.allow_stale)?;
         self.check_limit(query.limit)?;
@@ -235,18 +252,12 @@ impl Store {
         };
         // Without the text, which a sort would otherwise copy for every
         // file before the first one is scanned.
-        let mut docs = self.conn.prepare_cached(
-            "SELECT d.id, d.path, d.dirty, s.name, s.kind, s.revision,
-               s.indexed_at, t.document_id IS NOT NULL, d.role
-             FROM document d JOIN source s ON s.id = d.source_id
-             LEFT JOIN document_text t ON t.document_id = d.id
-             WHERE s.is_current
-               AND (?1 IS NULL OR d.language = ?1)
-               AND (?2 IS NULL OR d.path GLOB ?2)
-               AND (?3 IS NULL OR (s.kind = 'document' AND t.document_id IS NULL) = ?3)
-             ORDER BY s.id, d.path",
-        )?;
-        let mut rows = docs.query(params![query.language, query.path, only_spec])?;
+        let mut docs = self
+            .conn
+            .prepare_cached(&documents_sql(query.exclude.len()))?;
+        let mut values: Vec<&dyn ToSql> = vec![&query.language, &query.path, &only_spec];
+        values.extend(query.exclude.iter().map(|glob| glob as &dyn ToSql));
+        let mut rows = docs.query(&values[..])?;
         while let Some(row) = rows.next()? {
             let doc = DocRow {
                 id: row.get(0)?,
@@ -380,6 +391,66 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// The statement that lists the documents a grep scans, in index order,
+/// leaving out those whose path matches any of `excludes` globs, bound
+/// from `?4` on. With no excludes it is the same text every time, so a grep
+/// without them runs the statement it always did.
+fn documents_sql(excludes: usize) -> String {
+    use std::fmt::Write as _;
+
+    let mut not_excluded = String::new();
+    for n in 0..excludes {
+        // `write!` to a `String` can't fail.
+        let _ = write!(not_excluded, " AND d.path NOT GLOB ?{}", n + 4);
+    }
+    format!(
+        "SELECT d.id, d.path, d.dirty, s.name, s.kind, s.revision,
+           s.indexed_at, t.document_id IS NOT NULL, d.role
+         FROM document d JOIN source s ON s.id = d.source_id
+         LEFT JOIN document_text t ON t.document_id = d.id
+         WHERE s.is_current
+           AND (?1 IS NULL OR d.language = ?1)
+           AND (?2 IS NULL OR d.path GLOB ?2)
+           AND (?3 IS NULL OR (s.kind = 'document' AND t.document_id IS NULL) = ?3)
+           {not_excluded}
+         ORDER BY s.id, d.path"
+    )
+}
+
+/// Refuses an exclude glob with `{a,b}` alternatives, as
+/// [`check_path_glob`] refuses a `path` with them: it would leave nothing
+/// out and look like a filter that worked. The error names what to write
+/// for an exclude, which is given once per path. More than
+/// [`MAX_GREP_EXCLUDES`] globs are refused the same way, naming the first
+/// one past the cap.
+fn check_excludes(excludes: &[String]) -> Result<()> {
+    if let Some(over) = excludes.get(MAX_GREP_EXCLUDES) {
+        return Err(Error::BadPath {
+            glob: over.clone(),
+            reason: format!(
+                "it is one of {} excludes, and a grep takes at most {MAX_GREP_EXCLUDES}; \
+                 cover several paths with one glob, such as `*tests/*`",
+                excludes.len()
+            ),
+        });
+    }
+    for glob in excludes {
+        check_path_glob(Some(glob)).map_err(|err| match err {
+            // A glob that is too long keeps the reason that says so.
+            Error::BadPath { glob: given, .. } if glob.len() <= MAX_PATH_GLOB_BYTES => {
+                Error::BadPath {
+                    glob: given,
+                    reason: "`{a,b}` alternatives are not supported; give the exclude once \
+                             per path, or write `[{]` for a literal brace"
+                        .into(),
+                }
+            }
+            err => err,
+        })?;
+    }
+    Ok(())
 }
 
 /// The query's pattern as a regex: escaped when `fixed`, and matching any
@@ -528,6 +599,7 @@ mod tests {
             ignore_case: false,
             language: None,
             path: None,
+            exclude: &[],
             only: None,
             limit: 50,
             allow_stale: false,
@@ -888,6 +960,173 @@ mod tests {
             "invalid path glob \"{src/lib,tests/jti}.rs\": `{a,b}` alternatives are not supported; \
              run one call per path, or write `[{]` for a literal brace"
         );
+    }
+
+    #[test]
+    fn an_exclude_leaves_out_the_paths_it_matches() {
+        let f = fixture();
+        let globs =
+            |globs: &[&str]| -> Vec<String> { globs.iter().map(|&glob| glob.to_owned()).collect() };
+        let code = |exclude: &[&str]| {
+            f.citations(&GrepQuery {
+                exclude: &globs(exclude),
+                only: Some(Scope::Code),
+                ..query("jti")
+            })
+        };
+        let lib = [at("src/lib.rs", 1), at("src/lib.rs", 3)];
+        assert_eq!(code(&[]), [&lib[..], &[at("tests/jti.rs", 2)]].concat());
+        assert_eq!(code(&["tests/*"]), lib);
+        // `*` matches `/` too and the whole path must match, as for `path`.
+        assert_eq!(code(&["*jti.rs"]), lib);
+        assert_eq!(code(&["tests"]).len(), 3);
+        assert_eq!(code(&["Tests/*"]).len(), 3, "case matters");
+        // Several excludes add up, and one that matches no path does nothing.
+        assert_eq!(code(&["src/*", "nowhere/*"]), [at("tests/jti.rs", 2)]);
+        assert!(code(&["tests/*", "src/*"]).is_empty());
+        // A brace inside a class is a literal one, as for `path`.
+        assert_eq!(code(&["[{]tests/*"]).len(), 3);
+        // With `path`: under the one glob and under none of the others.
+        let both = f.citations(&GrepQuery {
+            path: Some("*.rs"),
+            exclude: &globs(&["tests/*"]),
+            ..query("jti")
+        });
+        assert_eq!(both, lib);
+        // A spec is left out by its document's path, its source's name.
+        let no_spec = f.results(&GrepQuery {
+            exclude: &globs(&["rfc*"]),
+            ..query("jti")
+        });
+        assert_eq!(no_spec.total, 3);
+        assert!(no_spec.matches.iter().all(|m| m.kind == "code"));
+    }
+
+    #[test]
+    fn the_total_counts_only_what_passes_both_filters() {
+        let f = fixture();
+        let exclude = ["tests/*".to_owned()];
+        let cut = f.results(&GrepQuery {
+            exclude: &exclude,
+            limit: 1,
+            ..query("jti")
+        });
+        assert_eq!(cut.matches.len(), 1);
+        assert_eq!(cut.matches[0].citation, at("src/lib.rs", 1));
+        assert_eq!((cut.total, cut.total_is_lower_bound), (5, false));
+        let both = f.results(&GrepQuery {
+            path: Some("*.rs"),
+            exclude: &exclude,
+            limit: 1,
+            ..query("jti")
+        });
+        assert_eq!((both.matches.len(), both.total), (1, 2));
+        // Leaving everything out is nothing matching, not an error.
+        let none = f.results(&GrepQuery {
+            exclude: &["*".to_owned()],
+            ..query("jti")
+        });
+        assert!(none.matches.is_empty());
+        assert_eq!((none.total, none.total_is_lower_bound), (0, false));
+    }
+
+    #[test]
+    fn a_brace_glob_in_an_exclude_is_an_error_not_a_filter_that_does_nothing() {
+        let f = fixture();
+        let err = f
+            .store
+            .grep(&GrepQuery {
+                exclude: &["tests/*".to_owned(), "{tests,web}/*".to_owned()],
+                ..query("jti")
+            })
+            .unwrap_err();
+        assert_eq!(err.kind(), "bad_path");
+        assert_eq!(
+            err.to_string(),
+            "invalid path glob \"{tests,web}/*\": `{a,b}` alternatives are not supported; \
+             give the exclude once per path, or write `[{]` for a literal brace"
+        );
+        // Checked before the index's age, as `path` is.
+        backdate(&f.dir.path().join("demo.db"), 31);
+        let err = f
+            .store
+            .grep(&GrepQuery {
+                exclude: &["{a,b}".to_owned()],
+                ..query("jti")
+            })
+            .unwrap_err();
+        assert_eq!(err.kind(), "bad_path");
+    }
+
+    #[test]
+    fn a_glob_longer_than_the_limit_is_an_error_naming_it() {
+        let f = fixture();
+        let long = format!("src/{}", "a".repeat(crate::MAX_PATH_GLOB_BYTES));
+        let said = "it is 1028 bytes long, and a path glob holds at most 1024";
+        let as_path = f
+            .store
+            .grep(&GrepQuery {
+                path: Some(&long),
+                ..query("jti")
+            })
+            .unwrap_err();
+        let as_exclude = f
+            .store
+            .grep(&GrepQuery {
+                exclude: &["tests/*".to_owned(), long.clone()],
+                ..query("jti")
+            })
+            .unwrap_err();
+        for err in [as_path, as_exclude] {
+            assert_eq!(err.kind(), "bad_path");
+            // The reason is the length's, not the one for alternatives.
+            assert!(err.to_string().ends_with(said), "{err}");
+            assert!(err.to_string().len() < 200, "{err}");
+        }
+        // At the limit, a glob is read as any other.
+        let most = "a".repeat(crate::MAX_PATH_GLOB_BYTES);
+        let kept = f.results(&GrepQuery {
+            exclude: &[most],
+            ..query("jti")
+        });
+        assert_eq!(kept.total, 6);
+    }
+
+    #[test]
+    fn more_excludes_than_the_cap_are_an_error_naming_it() {
+        let f = fixture();
+        let globs = |n: usize| -> Vec<String> { (0..n).map(|i| format!("gen{i}/*")).collect() };
+        // The cap itself is fine, and its globs still filter.
+        let mut most = globs(MAX_GREP_EXCLUDES - 1);
+        most.push("tests/*".into());
+        let kept = f.results(&GrepQuery {
+            exclude: &most,
+            ..query("jti")
+        });
+        assert_eq!(kept.total, 5);
+        let over = globs(MAX_GREP_EXCLUDES + 1);
+        let err = f
+            .store
+            .grep(&GrepQuery {
+                exclude: &over,
+                ..query("jti")
+            })
+            .unwrap_err();
+        assert_eq!(err.kind(), "bad_path");
+        assert_eq!(
+            err.to_string(),
+            "invalid path glob \"gen32/*\": it is one of 33 excludes, and a grep takes at most \
+             32; cover several paths with one glob, such as `*tests/*`"
+        );
+        // Far past what SQLite could bind, still the same error.
+        let err = f
+            .store
+            .grep(&GrepQuery {
+                exclude: &globs(40_000),
+                ..query("jti")
+            })
+            .unwrap_err();
+        assert_eq!(err.kind(), "bad_path");
     }
 
     #[test]
