@@ -142,6 +142,12 @@ first.
   and `--json` gives structured output.
 - When the limit cut the list, the header ends `· more left out; …`. It
   gives no total: a ranked list has none worth printing.
+- A `--limit` over `max_results` prints that many, and the header says
+  `· --limit lowered to 50, the most one call prints`.
+- When no indexed file matches `--path`, the header says so
+  (`no results · --path matches no indexed file, so nothing was searched`):
+  fix the glob before reading it as an absence. `grep` says the same of
+  `--path` and `--exclude`.
 
 ## Grep
 

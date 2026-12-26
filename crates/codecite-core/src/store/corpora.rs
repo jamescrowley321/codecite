@@ -67,7 +67,7 @@ pub struct CorpusInfo {
     pub max_age_days: Option<u32>,
     /// The most results one call on it returns, as the manifest's
     /// `max_results` set it at that run (default 50): `search` and `grep`
-    /// refuse a larger `limit`, and the listings cut there.
+    /// lower a larger `limit` to it, and the listings cut there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_results: Option<u32>,
     /// `false` when the manifest's `freshness_check = false` turned off

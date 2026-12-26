@@ -74,10 +74,11 @@ error that names the field and the range, and nothing is indexed.
 max_results = 200
 ```
 
-- `search` and `grep` refuse a `--limit` (the MCP tools' `limit`) above it,
-  with an error that names the corpus and its cap. With no `--limit` they
-  return 5, or the cap when it is under 5: only a limit the caller set is
-  refused.
+- `search` and `grep` lower a `--limit` (the MCP tools' `limit`) above it
+  to the cap, return that many and say so: in the header, and as
+  `limit_lowered_to` in the JSON. With no `--limit` they return 5, or the
+  cap when it is under 5: only a limit the caller set is reported as
+  lowered.
 - What codecite searches for on its own, such as `requirements` finding a
   topic's section or the hook's lookups, is not held to the cap: what those
   print has its own bounds.
