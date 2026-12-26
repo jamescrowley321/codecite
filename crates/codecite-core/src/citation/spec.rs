@@ -1,4 +1,5 @@
-//! Spec citations: `<doc>@sha256:<12 hex>#section-<n>[/step-<k>]`.
+//! Spec citations: `<doc>@sha256:<12 hex>#section-<n>[/step-<k>]`, where
+//! `<n>` is a section's number (`4.3`) or an appendix's (`A.1`).
 
 use std::fmt;
 use std::str::FromStr;
@@ -54,13 +55,38 @@ impl fmt::Display for ContentHash {
 }
 
 /// A section number such as `3.1.3.7`: one or more numbers joined by `.`.
+/// An appendix's starts with its letter instead: `A`, or `A.1` for a
+/// section under it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct SectionNumber(Vec<u32>);
+pub struct SectionNumber {
+    appendix: Option<char>,
+    numbers: Vec<u32>,
+}
 
 impl SectionNumber {
-    /// The numbers, outermost first: `[3, 1, 3, 7]` for `3.1.3.7`.
+    /// The appendix letter, `A` to `Z`: `Some('A')` for `A.1`, `None` for
+    /// a numbered section.
+    pub fn appendix(&self) -> Option<char> {
+        self.appendix
+    }
+
+    /// The numbers, outermost first: `[3, 1, 3, 7]` for `3.1.3.7`. An
+    /// appendix's are those after its letter: `[1]` for `A.1`, none for `A`.
     pub fn parts(&self) -> &[u32] {
-        &self.0
+        &self.numbers
+    }
+
+    /// The numbers with an appendix letter as a first one, past every
+    /// section's, so numbers compare level by level and appendices come
+    /// after the numbered sections.
+    pub fn order(&self) -> Vec<u64> {
+        let letter = self
+            .appendix
+            .map(|c| u64::from(u32::MAX) + 1 + u64::from(c as u8 - b'A'));
+        letter
+            .into_iter()
+            .chain(self.numbers.iter().map(|&n| u64::from(n)))
+            .collect()
     }
 }
 
@@ -68,22 +94,44 @@ impl FromStr for SectionNumber {
     type Err = CitationError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        s.split('.')
-            .map(|part| parse_number(part, "section"))
-            .collect::<Result<Vec<u32>, _>>()
-            .map(Self)
-            .map_err(|_| CitationError::BadSection { found: s.into() })
+        let bad = || CitationError::BadSection { found: s.into() };
+        let numbers = |rest: &str| {
+            rest.split('.')
+                .map(|part| parse_number(part, "section"))
+                .collect::<Result<Vec<u32>, _>>()
+                .map_err(|_| bad())
+        };
+        // Only an uppercase letter is canonical: `a.1` is no section.
+        let mut chars = s.chars();
+        match chars.next().filter(char::is_ascii_uppercase) {
+            Some(letter) => Ok(Self {
+                appendix: Some(letter),
+                numbers: match chars.as_str() {
+                    "" => Vec::new(),
+                    rest => numbers(rest.strip_prefix('.').ok_or_else(bad)?)?,
+                },
+            }),
+            None => Ok(Self {
+                appendix: None,
+                numbers: numbers(s)?,
+            }),
+        }
     }
 }
 
 impl fmt::Display for SectionNumber {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut parts = self.0.iter();
-        if let Some(first) = parts.next() {
-            write!(f, "{first}")?;
+        let mut dot = false;
+        if let Some(letter) = self.appendix {
+            write!(f, "{letter}")?;
+            dot = true;
         }
-        for part in parts {
-            write!(f, ".{part}")?;
+        for part in &self.numbers {
+            if dot {
+                f.write_str(".")?;
+            }
+            write!(f, "{part}")?;
+            dot = true;
         }
         Ok(())
     }
@@ -199,6 +247,57 @@ mod tests {
         assert_eq!(c.section().parts(), &[3, 1, 3, 7]);
         assert_eq!(c.step(), Some(13));
         assert_eq!(c.to_string(), s);
+    }
+
+    #[test]
+    fn an_appendix_section_round_trips() {
+        for (s, letter, parts) in [
+            ("rfc8693@sha256:1a2b3c4d5e6f#section-A", 'A', &[][..]),
+            ("rfc8693@sha256:1a2b3c4d5e6f#section-A.1", 'A', &[1][..]),
+            (
+                "rfc8693@sha256:1a2b3c4d5e6f#section-B.2.10",
+                'B',
+                &[2, 10][..],
+            ),
+            (
+                "rfc8693@sha256:1a2b3c4d5e6f#section-A.1/step-2",
+                'A',
+                &[1][..],
+            ),
+        ] {
+            let c: SpecCitation = s.parse().unwrap_or_else(|e| panic!("{s}: {e}"));
+            assert_eq!(c.section().appendix(), Some(letter), "{s}");
+            assert_eq!(c.section().parts(), parts, "{s}");
+            assert_eq!(c.to_string(), s);
+        }
+        let numbered: SectionNumber = "4.3".parse().unwrap();
+        assert_eq!(numbered.appendix(), None);
+    }
+
+    #[test]
+    fn a_malformed_appendix_number_is_an_error() {
+        for n in [
+            "a", "a.1", "AB", "A1", "A.", "A..1", "A.01", "A.b", "A.1.B", "1.A", ".A", "É", "É.1",
+            "A-1", "A.1x",
+        ] {
+            let s = format!("rfc8693@sha256:1a2b3c4d5e6f#section-{n}");
+            assert!(
+                matches!(
+                    s.parse::<SpecCitation>(),
+                    Err(CitationError::BadSection { .. })
+                ),
+                "{s}"
+            );
+        }
+    }
+
+    #[test]
+    fn appendices_order_after_numbered_sections() {
+        let order = |s: &str| s.parse::<SectionNumber>().unwrap().order();
+        assert!(order("4294967295") < order("A"));
+        assert!(order("A") < order("A.1"));
+        assert!(order("A.9") < order("B"));
+        assert_eq!(order("4.3"), [4, 3]);
     }
 
     #[test]

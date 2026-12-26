@@ -257,11 +257,15 @@ fn numbered(headings: &[Heading]) -> (Vec<Option<(String, String)>>, bool) {
 /// The section number a heading starts with, in its canonical form, and
 /// the title after it: `("3.1", "Read settings once")` for `3.1. Read
 /// settings once`. `None` without one, or with a number written another
-/// way (`03`, `3..1`).
+/// way (`03`, `3..1`). A lone capital is a word, not an appendix's letter:
+/// `A note on style` is no rule `A`.
 fn written_number(title: &str) -> Option<(String, String)> {
     let (first, rest) = title.split_once(char::is_whitespace)?;
     let number = first.strip_suffix('.').unwrap_or(first);
     let parsed: SectionNumber = number.parse().ok()?;
+    if parsed.appendix().is_some() {
+        return None;
+    }
     let rest = rest.trim();
     (parsed.to_string() == number && !rest.is_empty()).then(|| (number.to_owned(), rest.to_owned()))
 }
@@ -663,6 +667,8 @@ mod tests {
             Some(("2026".into(), "roadmap".into()))
         );
         assert_eq!(written_number("3.1"), None);
+        assert_eq!(written_number("A note on style"), None);
+        assert_eq!(written_number("A.1 Title"), None);
         assert_eq!(written_number("Title 3"), None);
     }
 

@@ -512,11 +512,14 @@ fn parse_source(
                     );
             }
             for number in rules.rules.keys() {
+                // A rule's number has no appendix letter.
                 if number
                     .parse::<SectionNumber>()
+                    .ok()
+                    .filter(|n| n.appendix().is_none())
                     .map(|n| n.to_string())
                     .as_deref()
-                    != Ok(number.as_str())
+                    != Some(number.as_str())
                 {
                     return Err(bad_field(
                         "rules",
@@ -1306,13 +1309,16 @@ updated_by = "openid-connect-core-1_0-errata2"
                 .starts_with("source `g`: in `rules.\"2\"`, unknown language \"c#\""),
             "{err}"
         );
-        let err =
-            Manifest::parse(&manifest(&format!("{base}[source.rules.\"03\"]\n"))).unwrap_err();
-        assert!(
-            err.to_string()
-                .contains("`rules` must be keyed by rule numbers"),
-            "{err}"
-        );
+        // Not canonical, and an appendix's number, which no rule has.
+        for number in ["03", "A", "A.1"] {
+            let err = Manifest::parse(&manifest(&format!("{base}[source.rules.\"{number}\"]\n")))
+                .unwrap_err();
+            assert!(
+                err.to_string()
+                    .contains("`rules` must be keyed by rule numbers"),
+                "{err}"
+            );
+        }
         let err = Manifest::parse(&manifest(&format!(
             "{base}[source.rules.\"1\"]\nglobs = []\n"
         )))

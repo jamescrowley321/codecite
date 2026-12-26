@@ -1,6 +1,7 @@
 //! The spec citation forms people write: `RFC 9449 §4.3`,
 //! `RFC9449 Section 4.3`, `OIDC Core §3.1.3.7 step 13`, `Core 3.1.3.7(13)`, a
-//! bare `§3.1.3.7`, and spec URLs with an anchor. They parse to an unresolved
+//! bare `§3.1.3.7`, an appendix as `RFC 8693 §A.1` or `RFC 8693 Appendix A`,
+//! and spec URLs with an anchor. They parse to an unresolved
 //! [`SpecReference`]; resolving one against a corpus is `read`'s and `cite`'s
 //! job.
 
@@ -118,9 +119,16 @@ impl SpecReference {
             return Self::written(resolve_doc(doc, aliases)?, locator.trim_start()).map(Some);
         }
         let words: Vec<&str> = s.split_whitespace().collect();
-        if let Some(i) = words.iter().position(|w| w.eq_ignore_ascii_case("section")) {
+        let word = |w: &&str| w.eq_ignore_ascii_case("section") || w.eq_ignore_ascii_case(APPENDIX);
+        if let Some(i) = words.iter().position(word) {
             let doc = resolve_doc(&words[..i].join(" "), aliases)?;
-            return Self::written(doc, &words[i + 1..].join(" ")).map(Some);
+            let locator = words[i + 1..].join(" ");
+            let reference = Self::written(doc, &locator)?;
+            // `Appendix 3` names no appendix.
+            if words[i].eq_ignore_ascii_case(APPENDIX) && !reference.is_appendix() {
+                return Err(CitationError::BadSection { found: locator });
+            }
+            return Ok(Some(reference));
         }
         Self::bare(s, aliases)
     }
@@ -166,10 +174,22 @@ impl SpecReference {
         Ok(None)
     }
 
-    /// Builds a reference from a document and the text after `§` or
-    /// `Section`.
+    /// Whether the target is an appendix or a section of one.
+    fn is_appendix(&self) -> bool {
+        matches!(&self.target, SpecTarget::Section(n) if n.appendix().is_some())
+    }
+
+    /// Builds a reference from a document and the text after `§`,
+    /// `Section` or `Appendix`. After `§`, the word `Appendix` may come
+    /// first: `§ Appendix A`.
     fn written(doc: Option<String>, locator: &str) -> Result<Self, CitationError> {
-        let (section, step) = parse_locator(locator)?;
+        let named = appendix_word(locator);
+        let (section, step) = parse_locator(named.unwrap_or(locator))?;
+        if named.is_some() && section.appendix().is_none() {
+            return Err(CitationError::BadSection {
+                found: locator.into(),
+            });
+        }
         Ok(Self {
             doc,
             target: SpecTarget::Section(section),
@@ -226,15 +246,44 @@ fn need_anchor<'a>(url: &str, anchor: Option<&'a str>) -> Result<&'a str, Citati
     }
 }
 
+/// The word that names an appendix, in any ASCII case.
+const APPENDIX: &str = "appendix";
+
+/// What follows the word `Appendix` and its whitespace, when `locator`
+/// starts with them.
+fn appendix_word(locator: &str) -> Option<&str> {
+    let word = locator.get(..APPENDIX.len())?;
+    let rest = &locator[APPENDIX.len()..];
+    (word.eq_ignore_ascii_case(APPENDIX) && rest.starts_with(char::is_whitespace))
+        .then(|| rest.trim_start())
+}
+
 /// Parses `<section>`, `<section>(<step>)` or `<section> step <step>`.
+/// The section is a number, or an appendix's: a letter in either case,
+/// read as its capital, alone or with numbers after it (`A`, `a.1`).
 fn parse_locator(locator: &str) -> Result<(SectionNumber, Option<u32>), CitationError> {
+    // An appendix letter stands alone: the `A` of `Abstract` is none.
+    let mut chars = locator.chars();
+    let letter = chars.next().filter(char::is_ascii_alphabetic).filter(|_| {
+        !chars
+            .as_str()
+            .starts_with(|c: char| c.is_ascii_alphanumeric())
+    });
+    let numbers = if letter.is_some() {
+        chars.as_str()
+    } else {
+        locator
+    };
     // `find` returns a char boundary, so `split_at` cannot panic on
     // multibyte input.
-    let end = locator
+    let end = numbers
         .find(|c: char| !(c.is_ascii_digit() || c == '.'))
-        .unwrap_or(locator.len());
-    let (section, rest) = locator.split_at(end);
-    let section = section.parse()?;
+        .unwrap_or(numbers.len());
+    let (numbers, rest) = numbers.split_at(end);
+    let section = match letter {
+        Some(letter) => format!("{}{numbers}", letter.to_ascii_uppercase()).parse()?,
+        None => numbers.parse()?,
+    };
     let step = if rest.is_empty() {
         None
     } else if let Some(k) = rest.strip_prefix('(').and_then(|r| r.strip_suffix(')')) {
@@ -311,6 +360,71 @@ mod tests {
             Some(13),
         );
         check("§3.1.3.7 step 12", None, &[3, 1, 3, 7], Some(12));
+    }
+
+    /// Parses `s` and checks the document, the section as it is written
+    /// canonically, and the step.
+    fn check_appendix(s: &str, doc: Option<&str>, section: &str, step: Option<u32>) {
+        let r = SpecReference::parse(s, &aliases())
+            .unwrap_or_else(|e| panic!("{s}: {e}"))
+            .unwrap_or_else(|| panic!("{s}: no match"));
+        assert_eq!(r.doc(), doc, "{s}");
+        assert_eq!(
+            r.target(),
+            &SpecTarget::Section(section.parse().unwrap()),
+            "{s}"
+        );
+        assert_eq!(r.step(), step, "{s}");
+    }
+
+    #[test]
+    fn an_appendix_is_cited_by_its_letter() {
+        let rfc = Some("rfc8693");
+        check_appendix("RFC 8693 §A", rfc, "A", None);
+        check_appendix("RFC 8693 §A.1", rfc, "A.1", None);
+        check_appendix("RFC 8693 Appendix A", rfc, "A", None);
+        check_appendix("RFC 8693 appendix A.1", rfc, "A.1", None);
+        check_appendix("RFC8693 APPENDIX B.2.10", rfc, "B.2.10", None);
+        check_appendix("RFC 8693 Section A.1", rfc, "A.1", None);
+        check_appendix("RFC 8693 § Appendix A.1", rfc, "A.1", None);
+        check_appendix("RFC 8693 §a.1", rfc, "A.1", None);
+        check_appendix("RFC 8693 appendix a", rfc, "A", None);
+        check_appendix("§A.1", None, "A.1", None);
+        check_appendix("Appendix A", None, "A", None);
+        check_appendix(
+            "OIDC Core Appendix A.3",
+            Some("openid-connect-core-1_0"),
+            "A.3",
+            None,
+        );
+        check_appendix("RFC 8693 §A.1 step 2", rfc, "A.1", Some(2));
+        check_appendix("RFC 8693 Appendix A.1(2)", rfc, "A.1", Some(2));
+        // A numbered section still parses as before.
+        check("RFC 8693 §2.1", rfc, &[2, 1], None);
+    }
+
+    #[test]
+    fn a_malformed_appendix_is_an_error() {
+        use CitationError::*;
+        let cases: &[(&str, ErrorCheck)] = &[
+            ("RFC 8693 Appendix 3", |e| matches!(e, BadSection { .. })),
+            ("RFC 8693 § Appendix 3", |e| matches!(e, BadSection { .. })),
+            ("RFC 8693 Appendix", |e| matches!(e, BadSection { .. })),
+            ("RFC 8693 §Abstract", |e| matches!(e, BadSection { .. })),
+            ("RFC 8693 §AB", |e| matches!(e, BadSection { .. })),
+            ("RFC 8693 §A1", |e| matches!(e, BadSection { .. })),
+            ("RFC 8693 §A.", |e| matches!(e, BadSection { .. })),
+            ("RFC 8693 §A.01", |e| matches!(e, BadSection { .. })),
+            ("RFC 8693 §É.1", |e| matches!(e, BadSection { .. })),
+            ("RFC 8693 Appendix A.1 and more", |e| {
+                matches!(e, TrailingText { .. })
+            }),
+            ("Foo Appendix A", |e| matches!(e, UnknownDocument { .. })),
+        ];
+        for (s, expected) in cases {
+            let err = SpecReference::parse(s, &aliases()).unwrap_err();
+            assert!(expected(&err), "{s}: {err:?}");
+        }
     }
 
     /// Citation shapes found in ~/repos/auth/identity-model at 9458d60

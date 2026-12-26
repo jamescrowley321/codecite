@@ -257,8 +257,6 @@ unless the manifest raises it, to 500 at most), and has no paging.
 - A `--path` with `{a,b}` alternatives is an error, as for `search`.
 - So is an empty pattern, or one that holds a newline (`\n`), since each
   line is matched on its own.
-- Appendices, whose sections have no canonical citation yet, are not
-  grepped.
 
 ## Read
 
@@ -278,6 +276,7 @@ It accepts:
 | Code citation (a commit may be abbreviated) | `identity-model@9458d60:rust/src/dpop/proof.rs#L207-L212` |
 | Spec citation | `rfc9449@sha256:2d8657f07291#section-4.3` |
 | Spec step | `openid-connect-core-1_0@sha256:4d016752a645#section-3.1.3.7/step-11` |
+| Spec appendix, by its letter | `rfc8693@sha256:cad0eccfa08d#section-A.1`, `RFC 8693 §A.1`, `RFC 8693 Appendix A` |
 | Written forms, with the manifest's aliases | `RFC 9449 §4.3`, `RFC9449 Section 4.3`, `OIDC Core §3.1.3.7 step 13`, `Core 3.1.3.7(13)` |
 | A bare section, when only one current document has it | `§3.1.3.7 step 11` |
 | A spec URL with its anchor | `https://www.rfc-editor.org/rfc/rfc9449.html#section-4.3` |

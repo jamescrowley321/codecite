@@ -865,8 +865,9 @@ pub fn diff(store: &Store, document: &str, options: &DiffOptions<'_>) -> Result<
 }
 
 /// A document version's sections with their steps, in document order.
-/// A section whose number has no canonical citation form, such as an
-/// appendix's `A.1`, is left out, so every change's citation reads back.
+/// A section whose number no canonical citation can hold, neither a
+/// section's `4.3` nor an appendix's `A.1`, is left out, so every change's
+/// citation reads back.
 fn diff_sections(store: &Store, version: &DocumentVersion) -> Result<Vec<Section>> {
     let mut sections: Vec<(i64, Section)> = store
         .version_chunks(version, "section")?

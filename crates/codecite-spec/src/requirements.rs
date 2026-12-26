@@ -207,7 +207,7 @@ pub fn requirements(
 /// The requirements of the section of `document` (a name, an alias or
 /// `RFC 6749`, as a citation names its document)
 /// that a spec search for `topic` ranks first in its current version,
-/// among the first ten hits with a citation form.
+/// among the first ten hits that are numbered sections, not appendices.
 /// No such section is [`Error::NoSectionOnTopic`].
 pub fn requirements_on(
     store: &Store,
@@ -249,9 +249,11 @@ pub fn requirements_on(
         allow_stale: options.allow_stale,
         dense: None,
     })?;
-    // An appendix is indexed and found, but has no citation form.
-    let citable = |citation: &str| matches!(citation.parse(), Ok(Citation::Spec(_)));
-    let Some(top) = results.iter().find(|r| citable(&r.citation)) else {
+    // A topic asks for the section that rules on it. An appendix is
+    // indexed and found, but holds examples and history, so it is never
+    // the pick; a citation asks for one by name.
+    let numbered = |citation: &str| matches!(citation.parse(), Ok(Citation::Spec(c)) if c.section().appendix().is_none());
+    let Some(top) = results.iter().find(|r| numbered(&r.citation)) else {
         return Err(Error::NoSectionOnTopic {
             document: source.pinned(),
             topic: topic.into(),
@@ -650,7 +652,7 @@ mod tests {
     /// A logout spec. §2.2 is the one asked about: it has two steps and a
     /// subsection, names §3, and has §2.1's title in its own; §4.1 names
     /// §2.2, and its parent §4 holds no rule; §2's reference is into
-    /// another document; §5 and the appendix are unrelated or uncitable.
+    /// another document; §5 is unrelated; the appendix's A.1 names §2.2.
     fn fixture() -> (Store, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("demo.db");
@@ -843,6 +845,11 @@ mod tests {
                     "referring".into(),
                     owned(&["An RP MUST validate tokens as in Section 2.2."])
                 ),
+                (
+                    "#section-A.1".into(),
+                    "referring".into(),
+                    owned(&["It MUST zigzag per Section 2.2."])
+                ),
             ]
         );
         let asked = &r.sections[0].statements;
@@ -890,6 +897,7 @@ mod tests {
             ("#section-3", "referenced"),
             ("#section-4", "context"),
             ("#section-4.1", "referring"),
+            ("#section-A.1", "referring"),
         ];
         let want: Vec<(String, String)> = want
             .iter()
@@ -938,7 +946,7 @@ mod tests {
     }
 
     #[test]
-    fn a_topic_skips_hits_that_have_no_citation_form() {
+    fn a_topic_skips_hits_in_an_appendix() {
         let (store, dir) = fixture();
         let options = RequirementsOptions::default();
         // Only the appendix holds "zigzag".
