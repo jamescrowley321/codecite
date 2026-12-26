@@ -33,7 +33,7 @@ pub use graph::{
 };
 
 mod grep;
-pub use grep::{GREP_COUNT_BYTES, GrepMatch, GrepQuery, GrepResults};
+pub use grep::{GREP_COUNT_BYTES, GrepMatch, GrepQuery, GrepResults, MAX_GREP_EXCLUDES};
 
 mod read;
 pub use read::{

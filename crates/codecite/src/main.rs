@@ -242,8 +242,8 @@ corpus's `max_results`; for every match past that, narrow with --path,
         /// Leave out files whose path matches this glob, written as
         /// --path's is: `*` matches `/` too, and the whole path must
         /// match, so `*tests/*` leaves out a `tests` directory at any
-        /// depth. Repeat it for several. With --path, a file must match
-        /// that and no --exclude.
+        /// depth. Repeat it for several, 32 at most. With --path, a file
+        /// must match that and no --exclude.
         #[arg(long, value_name = "GLOB")]
         exclude: Vec<String>,
         /// Only spec sections, or only code and the documents that are not

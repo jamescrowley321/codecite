@@ -210,6 +210,8 @@ printed.
   the `tests` directory at the top, and `*tests/*` is one at any depth
   (and any directory whose name ends in `tests`).
 - With `--path`, a file must match `--path` and no `--exclude`.
+- One call takes at most 32 of them. Cover several paths with one glob
+  where you can.
 - The header's total and the JSON's `total` count only the files both
   filters keep.
 - Leaving out every file prints `no matches`; it is not an error.
@@ -272,7 +274,8 @@ unless the manifest raises it, to 500 at most), and has no paging.
 - An invalid regex is an error that says what is wrong with it.
 - A `--path` with `{a,b}` alternatives is an error, as for `search`. So is
   an `--exclude` with them, which would otherwise leave nothing out: give
-  `--exclude` once per path.
+  `--exclude` once per path. More than 32 `--exclude` options are the same
+  error.
 - So is an empty pattern, or one that holds a newline (`\n`), since each
   line is matched on its own.
 - Appendices, whose sections have no canonical citation yet, are not

@@ -621,6 +621,31 @@ fn a_brace_glob_in_an_exclude_is_refused() {
 }
 
 #[test]
+fn more_excludes_than_grep_takes_are_refused() {
+    let demo = Demo::new();
+    let globs: Vec<String> = (0..33).map(|i| format!("gen{i}/*")).collect();
+    let args = |n: usize| {
+        let mut args = vec!["grep", "demo", "validate"];
+        for glob in &globs[..n] {
+            args.extend(["--exclude", glob.as_str()]);
+        }
+        args
+    };
+    let at_cap = demo.run(&args(32));
+    assert!(at_cap.status.success(), "{}", stderr(&at_cap));
+    let output = demo.run(&args(33));
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    let err = stderr(&output);
+    assert!(
+        err.contains(
+            "invalid path glob \"gen32/*\": it is one of 33 excludes, and a grep takes at most 32"
+        ),
+        "{err}"
+    );
+}
+
+#[test]
 fn a_brace_glob_is_refused_by_grep_and_search() {
     let demo = Demo::new();
     let plain = demo.run(&["grep", "demo", "validate", "--path", "src/lib.rs"]);

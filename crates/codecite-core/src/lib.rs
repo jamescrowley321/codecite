@@ -43,6 +43,7 @@ mod slugs;
 pub use slugs::Slugs;
 
 mod store;
+pub use store::MAX_GREP_EXCLUDES;
 pub use store::{
     Answer, ChunkRecord, ChunkTerms, CiteOptions, CiteResult, ColumnUnit, Context, ContextQuery,
     ContextTarget, Corpora, CorpusInfo, DEFAULT_MAX_AGE_DAYS, DEFAULT_MAX_LINES,

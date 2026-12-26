@@ -35,7 +35,8 @@ pub struct GrepQuery<'a> {
     pub path: Option<&'a str>,
     /// Leave out the documents whose path matches any of these globs, read
     /// as `path` is. With `path`, a document must match it and none of
-    /// these. One with `{a,b}` alternatives is [`Error::BadPath`].
+    /// these. One with `{a,b}` alternatives is [`Error::BadPath`], and so
+    /// are more than [`MAX_GREP_EXCLUDES`] of them.
     pub exclude: &'a [String],
     /// Only specs or only code. Without it, a grep covers both.
     pub only: Option<Scope>,
@@ -51,6 +52,13 @@ pub struct GrepQuery<'a> {
 /// so the count is bounded: past this much text it stops, and
 /// [`GrepResults::total_is_lower_bound`] says so.
 pub const GREP_COUNT_BYTES: usize = 32 * 1024 * 1024;
+
+/// The most globs a grep's `exclude` may hold. Each one is a clause and a
+/// bound value in the statement that picks the files to scan, and each
+/// count of them is a statement of its own to prepare and cache, so the
+/// count is held well under what SQLite binds: a longer list is
+/// [`Error::BadPath`], not an error from SQLite.
+pub const MAX_GREP_EXCLUDES: usize = 32;
 
 /// The matching lines, in index order: what `codecite grep --json` prints
 /// and the MCP `grep` tool returns, as the same JSON.
@@ -207,7 +215,8 @@ impl Store {
     /// A pattern that is empty, holds a newline (or `\n`, `\r`) or is not a
     /// valid regular expression is [`Error::BadPattern`], and a `query.path`
     /// or a `query.exclude` glob with `{a,b}` alternatives is
-    /// [`Error::BadPath`]. An index older than
+    /// [`Error::BadPath`], as are more than [`MAX_GREP_EXCLUDES`] excludes.
+    /// An index older than
     /// its maximum age is [`Error::StaleIndex`] unless `query.allow_stale`
     /// is set. Then a `query.limit` above the corpus's
     /// [`Store::max_results`] is [`Error::LimitTooLarge`].
@@ -406,8 +415,20 @@ fn documents_sql(excludes: usize) -> String {
 /// Refuses an exclude glob with `{a,b}` alternatives, as
 /// [`check_path_glob`] refuses a `path` with them: it would leave nothing
 /// out and look like a filter that worked. The error names what to write
-/// for an exclude, which is given once per path.
+/// for an exclude, which is given once per path. More than
+/// [`MAX_GREP_EXCLUDES`] globs are refused the same way, naming the first
+/// one past the cap.
 fn check_excludes(excludes: &[String]) -> Result<()> {
+    if let Some(over) = excludes.get(MAX_GREP_EXCLUDES) {
+        return Err(Error::BadPath {
+            glob: over.clone(),
+            reason: format!(
+                "it is one of {} excludes, and a grep takes at most {MAX_GREP_EXCLUDES}; \
+                 cover several paths with one glob, such as `*tests/*`",
+                excludes.len()
+            ),
+        });
+    }
     for glob in excludes {
         check_path_glob(Some(glob)).map_err(|err| match err {
             Error::BadPath { glob, .. } => Error::BadPath {
@@ -1021,6 +1042,43 @@ mod tests {
             .store
             .grep(&GrepQuery {
                 exclude: &["{a,b}".to_owned()],
+                ..query("jti")
+            })
+            .unwrap_err();
+        assert_eq!(err.kind(), "bad_path");
+    }
+
+    #[test]
+    fn more_excludes_than_the_cap_are_an_error_naming_it() {
+        let f = fixture();
+        let globs = |n: usize| -> Vec<String> { (0..n).map(|i| format!("gen{i}/*")).collect() };
+        // The cap itself is fine, and its globs still filter.
+        let mut most = globs(MAX_GREP_EXCLUDES - 1);
+        most.push("tests/*".into());
+        let kept = f.results(&GrepQuery {
+            exclude: &most,
+            ..query("jti")
+        });
+        assert_eq!(kept.total, 5);
+        let over = globs(MAX_GREP_EXCLUDES + 1);
+        let err = f
+            .store
+            .grep(&GrepQuery {
+                exclude: &over,
+                ..query("jti")
+            })
+            .unwrap_err();
+        assert_eq!(err.kind(), "bad_path");
+        assert_eq!(
+            err.to_string(),
+            "invalid path glob \"gen32/*\": it is one of 33 excludes, and a grep takes at most \
+             32; cover several paths with one glob, such as `*tests/*`"
+        );
+        // Far past what SQLite could bind, still the same error.
+        let err = f
+            .store
+            .grep(&GrepQuery {
+                exclude: &globs(40_000),
                 ..query("jti")
             })
             .unwrap_err();
