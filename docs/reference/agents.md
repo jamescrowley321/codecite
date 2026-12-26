@@ -46,6 +46,9 @@ when it isn't simply "left out".
   `corpora` reports each corpus's. A `limit` above it is a `limit_too_large`
   tool error naming the corpus and its cap, and `definition`, `references`,
   `callers`, `callees` and `context` stop at it with `total` counting all.
+- `search` returns at most `limit` results, with `more` true when at least
+  one more ranks below them. It gives no total: a ranked list has none that
+  means anything (see [Search output](queries.md#search-output)).
 - `grep` returns at most `limit` matches, with `total` counting every
   matching line in the files `path` and `exclude` keep. On a large corpus the count stops 32 MiB of text past the
   last match returned, and `total_is_lower_bound` is true. When `total` is

@@ -51,6 +51,11 @@ pub struct GrepQuery<'a> {
 /// seconds where a grep that stops at its limit takes tens of milliseconds,
 /// so the count is bounded: past this much text it stops, and
 /// [`GrepResults::total_is_lower_bound`] says so.
+///
+/// The MCP `grep` tool's description and that field's doc comment state
+/// this size, and a test in `codecite-mcp` holds them to it. So do
+/// `docs/design.md`, `docs/reference/queries.md` and
+/// `docs/reference/agents.md`, which no test reads: change them with it.
 pub const GREP_COUNT_BYTES: usize = 32 * 1024 * 1024;
 
 /// The most globs a grep's `exclude` may hold. Each one is a clause and a

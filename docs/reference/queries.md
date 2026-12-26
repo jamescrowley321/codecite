@@ -106,12 +106,26 @@ rfc9449@sha256:2d8657f07291#section-4.3/step-2 · step · Check that the jti has
 - **Header:** how many results there are, or `no results` when no chunk
   holds a word of the query. On a corpus with embeddings, results can come
   from meaning alone: see [With embeddings](#with-embeddings).
+- **When the limit cut the list,** the header ends
+  `· more left out; --limit prints up to 50`: at least one more result
+  ranks below the last one printed, and 50 is the corpus's `max_results`.
+  When the list is already that long it ends
+  `· more left out; one call prints at most 50`. A header without it lists
+  every result.
+- **There is no total.** `grep` counts the lines that match, and a ranked
+  list has no count that means as much: a chunk matches when it holds any
+  word of the query, so most of a total would be the commonest word's
+  chunks, and on a corpus with embeddings every chunk is a candidate. The
+  header says only that the list goes on. To see further down, raise
+  `--limit`; to see less noise, add a word or a `--path`.
 - **One line per result,** best first: its citation, then its kind
   (`function`, `class`, `variable`, `type_alias`, `section`, `step` or
   `window`) and symbol, or a heading's title, then the first line of its
   text.
-- **`--json`** adds each result's score, and a heading section's `title` and
-  `anchor`, which `read` takes in place of the lines.
+- **`--json`** prints `{"results", "more"}`. Each result adds its score,
+  and a heading section's `title` and `anchor`, which `read` takes in place
+  of the lines. `more` is `true` when the limit cut the list, as the header
+  says, and `false` when `results` holds every result.
 - **Index time:** when the results share one, the header gives it once;
   otherwise each line carries its own, before the text:
 

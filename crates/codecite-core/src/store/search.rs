@@ -198,6 +198,12 @@ pub(super) fn check_path_glob(path: Option<&str>) -> Result<()> {
 pub struct SearchResults {
     /// The ranked results; none when nothing matched.
     pub results: Vec<SearchResult>,
+    /// Whether the list stopped at the query's limit with at least one
+    /// more result below it: a larger limit would return more. There is
+    /// no count beside it, because a ranked list has no total that means
+    /// anything: BM25 matches a chunk holding any word of the query, and
+    /// with embeddings every chunk is a candidate.
+    pub more: bool,
 }
 
 /// One ranked result, in the shape the CLI prints as JSON and the MCP
@@ -397,7 +403,7 @@ impl Store {
     /// `query.allow_stale` is set. Then a `query.limit` above the corpus's
     /// [`Store::max_results`] is [`Error::LimitTooLarge`].
     pub fn search(&self, query: &SearchQuery<'_>) -> Result<Vec<SearchResult>> {
-        self.search_as(query, true)
+        Ok(self.search_as(query, true)?.results)
     }
 
     /// [`Store::search`] for a lookup codecite makes on its own to answer
@@ -406,12 +412,12 @@ impl Store {
     /// limit a caller set and for a list a caller receives, and what such
     /// a lookup finally returns has its own bounds.
     pub fn search_internal(&self, query: &SearchQuery<'_>) -> Result<Vec<SearchResult>> {
-        self.search_as(query, false)
+        Ok(self.search_as(query, false)?.results)
     }
 
     /// [`Store::search`], holding `query.limit` to the corpus's cap only
     /// when `capped`.
-    fn search_as(&self, query: &SearchQuery<'_>, capped: bool) -> Result<Vec<SearchResult>> {
+    fn search_as(&self, query: &SearchQuery<'_>, capped: bool) -> Result<SearchResults> {
         let fts = fts_query(query.text).ok_or(Error::EmptyQuery)?;
         check_path_glob(query.path)?;
         // Freshness first: a stale corpus says so whatever the limit.
@@ -424,12 +430,12 @@ impl Store {
             Some(_) => self.dense_model()?,
             None => None,
         };
-        let mut results = match (query.dense, model) {
+        let mut found = match (query.dense, model) {
             (Some(vector), Some(model)) => self.fused(&fts, &names, query, vector, &model)?,
             _ => self.ranked(&fts, &names, query)?,
         };
-        self.add_older_versions(results.iter_mut().filter(|r| r.role == "spec"))?;
-        Ok(results)
+        self.add_older_versions(found.results.iter_mut().filter(|r| r.role == "spec"))?;
+        Ok(found)
     }
 
     /// Searches the corpus the way it records it is ranked
@@ -448,6 +454,21 @@ impl Store {
         query: &SearchQuery<'_>,
         model: Option<&dyn crate::EmbedQuery>,
     ) -> Result<Vec<SearchResult>> {
+        Ok(self.search_results(query, model)?.results)
+    }
+
+    /// [`Store::search_with_model`] with whether the list was cut: the
+    /// same results in the same order, and [`SearchResults::more`] set
+    /// when at least one more result ranks below the last of them. This is
+    /// what `codecite search` prints and the MCP `search` tool returns.
+    ///
+    /// Finding that out costs one more row from a statement that has
+    /// already scored the matches, never another pass over them.
+    pub fn search_results(
+        &self,
+        query: &SearchQuery<'_>,
+        model: Option<&dyn crate::EmbedQuery>,
+    ) -> Result<SearchResults> {
         self.search_with_model_as(query, model, true)
     }
 
@@ -459,7 +480,7 @@ impl Store {
         query: &SearchQuery<'_>,
         model: Option<&dyn crate::EmbedQuery>,
     ) -> Result<Vec<SearchResult>> {
-        self.search_with_model_as(query, model, false)
+        Ok(self.search_with_model_as(query, model, false)?.results)
     }
 
     /// [`Store::search_with_model`], holding `query.limit` to the corpus's
@@ -469,7 +490,7 @@ impl Store {
         query: &SearchQuery<'_>,
         model: Option<&dyn crate::EmbedQuery>,
         capped: bool,
-    ) -> Result<Vec<SearchResult>> {
+    ) -> Result<SearchResults> {
         let mode = self.retrieval()?;
         let Some(model) = model.filter(|_| mode.embeds()) else {
             return self.search_as(query, capped);
@@ -504,16 +525,19 @@ impl Store {
     /// `query.limit` current chunks passing `query`'s filters by the dot
     /// product of their `model` vectors with `vector`, each scored
     /// `1 / (RRF_K + rank)`, rank from 1. A chunk with no vector is left
-    /// out.
+    /// out. `more` is set when another chunk ranks below them: the
+    /// shortlist is longer than the limit, or the scan saw a chunk the
+    /// shortlist had no room for.
     fn dense_search(
         &self,
         query: &SearchQuery<'_>,
         vector: &[i8],
         model: &str,
-    ) -> Result<Vec<SearchResult>> {
+    ) -> Result<SearchResults> {
         let snapshot = self.conn.unchecked_transaction()?;
-        let mut results = self
-            .dense_ranked(vector, model, query)?
+        let (dense, dense_more) = self.dense_ranked(vector, model, query)?;
+        let more = dense_more || dense.len() > query.limit as usize;
+        let mut results = dense
             .into_iter()
             .take(query.limit as usize)
             .enumerate()
@@ -521,7 +545,7 @@ impl Store {
             .collect::<Result<Vec<_>>>()?;
         snapshot.finish()?;
         self.add_older_versions(results.iter_mut().filter(|r| r.role == "spec"))?;
-        Ok(results)
+        Ok(SearchResults { results, more })
     }
 
     /// How search ranks the corpus, as `meta`'s `retrieval` records it: set
@@ -631,6 +655,13 @@ impl Store {
     /// among the current chunks `query`'s filters keep, fused with
     /// [`RRF_K`] and [`RRF_DENSE_WEIGHT`]. Each result's score is its
     /// fused one. With no chunk on the dense side, the search is BM25's.
+    ///
+    /// `more` is set when a larger limit would return more: the fusion
+    /// holds more chunks than the limit, or one of its two lists was
+    /// itself cut. A list that was cut is at least as long as the limit,
+    /// and the chunk it left out is in neither list (were it in the other
+    /// one, the fusion would already be longer than the limit), so a
+    /// larger limit brings it in.
     fn fused(
         &self,
         fts: &str,
@@ -638,41 +669,48 @@ impl Store {
         query: &SearchQuery<'_>,
         vector: &[i8],
         model: &str,
-    ) -> Result<Vec<SearchResult>> {
+    ) -> Result<SearchResults> {
         let snapshot = self.conn.unchecked_transaction()?;
-        let dense = self.dense_ranked(vector, model, query)?;
-        let scored = if dense.is_empty() {
-            self.rank(fts, names, query, precut_size(query))?.0
+        let (dense, dense_more) = self.dense_ranked(vector, model, query)?;
+        let (scored, more) = if dense.is_empty() {
+            let (ranked, _, more) = self.rank(fts, names, query, precut_size(query))?;
+            (ranked, more)
         } else {
             let deep = SearchQuery {
                 limit: query.limit.max(FUSE_BM25),
                 ..*query
             };
-            let (bm25, _) = self.rank(fts, names, &deep, precut_size(&deep))?;
+            let (bm25, _, bm25_more) = self.rank(fts, names, &deep, precut_size(&deep))?;
             let bm25: Vec<i64> = bm25.into_iter().map(|(id, _)| id).collect();
             let mut fused = rrf_scored(&bm25, &dense, RRF_K, RRF_DENSE_WEIGHT);
+            let more = bm25_more || dense_more || fused.len() > query.limit as usize;
             fused.truncate(query.limit as usize);
-            fused
+            (fused, more)
         };
         let results = scored
             .into_iter()
             .map(|(id, score)| self.ranked_result(id, score))
-            .collect();
+            .collect::<Result<_>>();
         snapshot.finish()?;
-        results
+        Ok(SearchResults {
+            results: results?,
+            more,
+        })
     }
 
     /// The dense ranking: the [`FUSE_DENSE`] current chunks passing
     /// `query`'s filters whose `model` vector has the largest dot product
     /// with `vector`, or `query.limit` when that is more, best first, in
     /// one pass over [`DENSE`]. A chunk with no vector, or one of another
-    /// length, is left out.
+    /// length, is left out. The flag says whether the pass saw more chunks
+    /// than the shortlist holds: it visits every candidate anyway, so
+    /// counting them costs nothing.
     fn dense_ranked(
         &self,
         vector: &[i8],
         model: &str,
         query: &SearchQuery<'_>,
-    ) -> Result<Vec<i64>> {
+    ) -> Result<(Vec<i64>, bool)> {
         use std::cmp::Reverse;
         let mut stmt = self.conn.prepare_cached(DENSE)?;
         let only = query.only.map(|scope| scope == Scope::Spec);
@@ -683,6 +721,8 @@ impl Store {
         // The worst of the shortlist on top, to be dropped first.
         let mut best: std::collections::BinaryHeap<Reverse<DenseHit>> =
             std::collections::BinaryHeap::with_capacity(keep + 1);
+        // How many chunks had a vector to rank.
+        let mut seen = 0_usize;
         while let Some(row) = rows.next()? {
             let rusqlite::types::ValueRef::Blob(stored) = row.get_ref(5)? else {
                 continue;
@@ -690,6 +730,7 @@ impl Store {
             if stored.len() != vector.len() {
                 continue;
             }
+            seen += 1;
             let dot = dot_bytes(stored, vector);
             if best.len() == keep && best.peek().is_some_and(|Reverse(worst)| dot < worst.dot) {
                 continue;
@@ -707,11 +748,12 @@ impl Store {
             }
         }
         // Ascending `Reverse` is best first.
-        Ok(best
+        let ranked = best
             .into_sorted_vec()
             .into_iter()
             .map(|Reverse(hit)| hit.id.0)
-            .collect())
+            .collect();
+        Ok((ranked, seen > keep))
     }
 
     /// The best `query.limit` chunks that `chunk_fts` matches for `fts`,
@@ -725,7 +767,7 @@ impl Store {
         fts: &str,
         names: &[String],
         query: &SearchQuery<'_>,
-    ) -> Result<Vec<SearchResult>> {
+    ) -> Result<SearchResults> {
         self.ranked_with(fts, names, query, precut_size(query))
     }
 
@@ -737,21 +779,30 @@ impl Store {
         names: &[String],
         query: &SearchQuery<'_>,
         precut: Option<u32>,
-    ) -> Result<Vec<SearchResult>> {
+    ) -> Result<SearchResults> {
         // One read transaction holds both phases, so an index run that
         // commits between them can't take away a chunk phase 1 chose.
         let snapshot = self.conn.unchecked_transaction()?;
-        let (ranked, _) = self.rank(fts, names, query, precut)?;
+        let (ranked, _, more) = self.rank(fts, names, query, precut)?;
         let results = ranked
             .into_iter()
             .map(|(id, score)| self.ranked_result(id, score))
-            .collect();
+            .collect::<Result<_>>();
         snapshot.finish()?;
-        results
+        Ok(SearchResults {
+            results: results?,
+            more,
+        })
     }
 
-    /// Phase 1: the best `query.limit` chunk IDs and their scores, and how
-    /// they were found.
+    /// Phase 1: the best `query.limit` chunk IDs and their scores, how
+    /// they were found, and whether a match ranks below them.
+    ///
+    /// Every statement is asked for one row more than `query.limit`
+    /// ([`Store::rank_rows`]). The rows come in one total order, so the
+    /// first `query.limit` of them are the rows a statement asked for
+    /// exactly that many returns, and the extra one, dropped here, says a
+    /// larger limit would return more.
     ///
     /// [`RANK`], [`RANK_BOOSTED`] or [`RANK_LEGACY`] scores every match.
     /// With a `precut` of `n`, [`PRECUT`] first takes the `n` best matches
@@ -764,14 +815,16 @@ impl Store {
     /// not boosted and its BM25 score is at most the pre-cut's last,
     /// `raw_n`, so it scores at most `raw_n` × [`MAX_ROLE_WEIGHT`].
     /// Otherwise the full statement runs, as it does for a search with more
-    /// than [`MAX_PRECUT_NAMES`] boosted names.
+    /// than [`MAX_PRECUT_NAMES`] boosted names, and when the candidates hold
+    /// no row past the limit while matches were left out: one of those
+    /// might be the next result, and only the full statement knows.
     fn rank(
         &self,
         fts: &str,
         names: &[String],
         query: &SearchQuery<'_>,
         precut: Option<u32>,
-    ) -> Result<(Ranked, Phase1)> {
+    ) -> Result<(Ranked, Phase1, bool)> {
         // Too many names would make the boost lookup's keys too many.
         let precut = precut.filter(|_| names.len() <= MAX_PRECUT_NAMES);
         // The old delimiter lookup can match a stored name containing the
@@ -804,8 +857,9 @@ impl Store {
         {
             return Ok(ranked);
         }
-        let ranked = self.rank_rows(full, fts, &bound_names, query, None)?;
-        Ok((ranked, Phase1::Full))
+        let mut ranked = self.rank_rows(full, fts, &bound_names, query, None)?;
+        let more = cut_to_limit(&mut ranked, query.limit);
+        Ok((ranked, Phase1::Full, more))
     }
 
     /// The `_CUT` statement `sql` over the pre-cut of `n` and the chunks the
@@ -819,7 +873,7 @@ impl Store {
         keys: &[String],
         query: &SearchQuery<'_>,
         n: u32,
-    ) -> Result<Option<(Ranked, Phase1)>> {
+    ) -> Result<Option<(Ranked, Phase1, bool)>> {
         let (w_symbol, w_path, w_text) = COLUMN_WEIGHTS;
         let mut stmt = self.conn.prepare_cached(PRECUT)?;
         let precut: Vec<(i64, f64)> = stmt
@@ -830,7 +884,7 @@ impl Store {
         // Every statement matches the same full-text query, so no match
         // here is no result anywhere.
         if precut.is_empty() {
-            return Ok(Some((Vec::new(), Phase1::Empty)));
+            return Ok(Some((Vec::new(), Phase1::Empty, false)));
         }
         let complete = precut.len() < n as usize;
         let mut candidates: Vec<i64> = precut.iter().map(|&(id, _)| id).collect();
@@ -844,29 +898,37 @@ impl Store {
             }
         }
         let candidates = serde_json::to_string(&candidates).expect("IDs serialize to JSON");
-        let ranked = self.rank_rows(sql, fts, bound_names, query, Some(&candidates))?;
-        // Fewer than `n` rows: the pre-cut held every match.
+        let mut ranked = self.rank_rows(sql, fts, bound_names, query, Some(&candidates))?;
+        let more = cut_to_limit(&mut ranked, query.limit);
+        // Fewer than `n` rows: the pre-cut held every match, so the
+        // candidates' extra row is the only way there can be more.
         if complete {
-            return Ok(Some((ranked, Phase1::Complete)));
+            return Ok(Some((ranked, Phase1::Complete, more)));
         }
         let Some(&(_, raw_n)) = precut.last() else {
             return Ok(None);
         };
-        // Fewer than `query.limit` rows: the filters dropped candidates,
-        // and a match left out might take their place.
-        if ranked.len() != query.limit as usize {
+        // No row past `query.limit`: the filters dropped candidates. With
+        // fewer rows than the limit, a match left out might take their
+        // place; with exactly the limit, one might be the next result, and
+        // the candidates can't say whether any passes the filters.
+        if !more {
             return Ok(None);
         }
         let Some(&(_, last)) = ranked.last() else {
             return Ok(None);
         };
         // Strictly greater: a match left out can neither pass the last
-        // result nor tie with it and win the tie-break.
-        Ok((last > raw_n * MAX_ROLE_WEIGHT).then_some((ranked, Phase1::Proved)))
+        // result nor tie with it and win the tie-break. The extra row is a
+        // match the filters keep, so there is more whatever was left out.
+        Ok((last > raw_n * MAX_ROLE_WEIGHT).then_some((ranked, Phase1::Proved, true)))
     }
 
     /// Runs the phase 1 statement `sql` for `query`, over the candidates
-    /// `cut` (a JSON array of chunk IDs) for a `_CUT` statement.
+    /// `cut` (a JSON array of chunk IDs) for a `_CUT` statement. It asks
+    /// for one row more than `query.limit`, which [`cut_to_limit`] drops:
+    /// the statement has scored and ordered its matches by then, so the
+    /// extra row costs one more entry in its sort.
     fn rank_rows(
         &self,
         sql: &str,
@@ -878,6 +940,7 @@ impl Store {
         let (w_symbol, w_path, w_text) = COLUMN_WEIGHTS;
         let mut stmt = self.conn.prepare_cached(sql)?;
         let only = query.only.map(|scope| scope == Scope::Spec);
+        let rows_asked = query.limit.saturating_add(1);
         let row = |row: &rusqlite::Row<'_>| Ok((row.get(0)?, row.get(1)?));
         let rows = match cut {
             None => stmt.query_map(
@@ -889,7 +952,7 @@ impl Store {
                     w_text,
                     query.language,
                     query.path,
-                    query.limit,
+                    rows_asked,
                     NAME_BOOST,
                     only,
                 ],
@@ -904,7 +967,7 @@ impl Store {
                     w_text,
                     query.language,
                     query.path,
-                    query.limit,
+                    rows_asked,
                     NAME_BOOST,
                     only,
                     cut,
@@ -1205,6 +1268,16 @@ const PRECUT: &str = "SELECT rowid, -bm25(chunk_fts, ?2, ?3, ?4) AS raw
      WHERE chunk_fts MATCH ?1
      ORDER BY raw DESC
      LIMIT ?5";
+
+/// Cuts phase 1's rows, asked for with one more than `limit`
+/// ([`Store::rank_rows`]), to `limit`, and says whether there was a row to
+/// drop: a match ranking below the last one kept.
+fn cut_to_limit(ranked: &mut Ranked, limit: u32) -> bool {
+    let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+    let more = ranked.len() > limit;
+    ranked.truncate(limit);
+    more
+}
 
 /// The pre-cut's size for `query`, or `None` to score every match.
 ///
@@ -2378,14 +2451,26 @@ mod tests {
         let bits = |rows: Vec<(i64, f64)>| -> Vec<(i64, u64)> {
             rows.into_iter().map(|(id, s)| (id, s.to_bits())).collect()
         };
-        let (full, how) = store.rank(&fts, &names, q, None).unwrap();
+        let (full, how, more) = store.rank(&fts, &names, q, None).unwrap();
         assert_eq!(how, Phase1::Full);
+        // `more` is set exactly when a larger limit returns more rows.
+        let every = SearchQuery {
+            limit: 1_000_000,
+            ..q.clone()
+        };
+        let (all, _, all_more) = store.rank(&fts, &names, &every, None).unwrap();
+        assert!(!all_more, "query {q:?}");
+        assert_eq!(more, all.len() > q.limit as usize, "query {q:?}");
         let full = bits(full);
+        // The rows are the first of the rows a larger limit returns.
+        let prefix: Vec<(i64, f64)> = all.into_iter().take(q.limit as usize).collect();
+        assert_eq!(full, bits(prefix), "query {q:?}");
         precuts
             .iter()
             .map(|&precut| {
-                let (cut, how) = store.rank(&fts, &names, q, Some(precut)).unwrap();
+                let (cut, how, cut_more) = store.rank(&fts, &names, q, Some(precut)).unwrap();
                 assert_eq!(bits(cut), full, "query {q:?}, pre-cut {precut}");
+                assert_eq!(cut_more, more, "query {q:?}, pre-cut {precut}");
                 how
             })
             .collect()
@@ -2445,7 +2530,7 @@ mod tests {
         let names = f.store.boosted_names(q.text).unwrap();
         assert_eq!(
             f.store.search(&q).unwrap(),
-            f.store.ranked_with(&fts, &names, &q, None).unwrap()
+            f.store.ranked_with(&fts, &names, &q, None).unwrap().results
         );
     }
 
@@ -2507,7 +2592,7 @@ mod tests {
             ..query("frobnicate")
         };
         let names = store.boosted_names(q.text).unwrap();
-        let (full, _) = store.rank(&fts, &names, &q, None).unwrap();
+        let (full, _, _) = store.rank(&fts, &names, &q, None).unwrap();
         assert_eq!(precut.last(), Some(&full[0].0), "{precut:?} {full:?}");
         let how = assert_precut_ranks_as_full(&store, &q, 1);
         assert_eq!(how, Phase1::Proved);
@@ -3949,5 +4034,189 @@ mod tests {
             plain
         );
         assert_eq!(model.calls(), 0);
+    }
+
+    /// `q` at each of `limits`, with the corpus's cap lifted: the results
+    /// are the ones [`Store::search`] returns, and `more` is set exactly
+    /// when one more than the limit returns a longer list.
+    fn assert_more_is_exact(store: &Store, q: &SearchQuery<'_>, limits: &[u32]) -> Vec<bool> {
+        limits
+            .iter()
+            .map(|&limit| {
+                let at = SearchQuery { limit, ..q.clone() };
+                let next = SearchQuery {
+                    limit: limit + 1,
+                    ..q.clone()
+                };
+                let found = store.search_as(&at, false).unwrap();
+                let longer = store.search_as(&next, false).unwrap().results;
+                assert!(found.results.len() <= limit as usize, "{at:?}");
+                assert_eq!(
+                    found.more,
+                    longer.len() > found.results.len(),
+                    "limit {limit}, {} results, {} at the next limit: {at:?}",
+                    found.results.len(),
+                    longer.len()
+                );
+                found.more
+            })
+            .collect()
+    }
+
+    #[test]
+    fn more_says_a_larger_limit_returns_more() {
+        let f = fixture();
+        let all = f.search("jti token validate");
+        let n = u32::try_from(all.len()).unwrap();
+        assert!(n >= 3, "{all:?}");
+        for limit in 1..=n + 1 {
+            let q = SearchQuery {
+                limit,
+                ..query("jti token validate")
+            };
+            let found = f.store.search_results(&q, None).unwrap();
+            // The same list, in the same order, as far as the limit goes.
+            assert_eq!(found.results, all[..all.len().min(limit as usize)]);
+            assert_eq!(found.more, limit < n, "limit {limit} of {n}");
+            // The other entry points return that list too.
+            assert_eq!(f.store.search(&q).unwrap(), found.results);
+            assert_eq!(f.store.search_with_model(&q, None).unwrap(), found.results);
+        }
+        // Nothing matched: nothing more.
+        let none = f.store.search_results(&query("zzzz"), None).unwrap();
+        assert!(none.results.is_empty() && !none.more);
+        // A filter's results are counted after the filter.
+        for q in [
+            SearchQuery {
+                only: Some(Scope::Spec),
+                ..query("jti token validate")
+            },
+            SearchQuery {
+                only: Some(Scope::Code),
+                ..query("jti token validate")
+            },
+            SearchQuery {
+                language: Some("rust"),
+                ..query("jti token validate")
+            },
+            SearchQuery {
+                path: Some("src/*"),
+                ..query("jti token validate")
+            },
+        ] {
+            assert_more_is_exact(&f.store, &q, &[1, 2, 3, 4, 5, 10]);
+        }
+    }
+
+    #[test]
+    fn more_is_serialized_beside_the_results() {
+        let f = fixture();
+        let q = SearchQuery {
+            limit: 1,
+            ..query("jti token validate")
+        };
+        let json = serde_json::to_value(f.store.search_results(&q, None).unwrap()).unwrap();
+        assert_eq!(json["more"], true);
+        assert_eq!(json["results"].as_array().unwrap().len(), 1);
+        let json = serde_json::to_value(f.store.search_results(&query("zzzz"), None).unwrap());
+        assert_eq!(
+            json.unwrap(),
+            serde_json::json!({"results": [], "more": false})
+        );
+    }
+
+    #[test]
+    fn more_holds_on_a_fused_and_on_a_dense_corpus() {
+        let (_dir, store) = embedded();
+        let limits = [1, 2, 3, 4, 5, 6, 7, 10];
+        // Fused: `widget` matches two chunks and the vectors add three.
+        for text in ["widget", "widget sprocket", "nomatch"] {
+            let said = assert_more_is_exact(&store, &dense_query(text), &limits);
+            assert!(said[0] && !said[7], "{text}: {said:?}");
+            let rust = SearchQuery {
+                language: Some("rust"),
+                ..dense_query(text)
+            };
+            assert_more_is_exact(&store, &rust, &limits);
+        }
+        // Dense alone: five current chunks have a vector.
+        store.set_retrieval(Retrieval::Dense).unwrap();
+        let model = FakeModel::new(TEST_MODEL);
+        for limit in 1..=7 {
+            let q = SearchQuery {
+                limit,
+                ..query("widget")
+            };
+            let found = store.search_results(&q, Some(&model)).unwrap();
+            assert_eq!(found.results.len(), 5.min(limit as usize));
+            assert_eq!(found.more, limit < 5, "limit {limit}");
+            assert_eq!(
+                store.search_with_model(&q, Some(&model)).unwrap(),
+                found.results
+            );
+        }
+    }
+
+    /// A corpus of `n` one-chunk files, each with a vector: every file says
+    /// `gear`, and the first `cogs` say `cog` too.
+    fn embedded_files(n: usize, cogs: usize) -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+        let app = store.upsert_source(&code_source("app")).unwrap();
+        for i in 0..n {
+            let path = format!("src/f{i:03}.rs");
+            let cog = if i < cogs { " cog" } else { "" };
+            let text = format!("fn f{i}() {{ gear{cog} }}");
+            let one = chunk("function", (1, 1), &text, None);
+            store
+                .write_document(app, &file(&path, "rust", false, vec![one]))
+                .unwrap();
+        }
+        store.set_indexed_at(30).unwrap();
+        let chunks = store.chunks_to_embed().unwrap();
+        let hashes: Vec<(i64, [u8; 32])> = chunks.iter().map(|(id, h, _)| (*id, *h)).collect();
+        store.set_embed_hashes(&hashes).unwrap();
+        let rows: Vec<([u8; 32], Vec<i8>)> = chunks
+            .into_iter()
+            .enumerate()
+            .map(|(i, (_, hash, _))| (hash, vec![(i % 120) as i8, (i / 120) as i8, 0, 0]))
+            .collect();
+        store.put_embeddings(TEST_MODEL, &rows).unwrap();
+        store.set_embeddings_model(Some(TEST_MODEL)).unwrap();
+        (dir, store)
+    }
+
+    #[test]
+    fn more_is_exact_where_the_fusion_lists_stop() {
+        // Limits on both sides of each list's length: BM25's 50 and the
+        // dense ranking's 200.
+        let limits = [1, 5, 49, 50, 51, 60, 199, 200, 201, 230, 259, 260, 261];
+        let (_dir, store) = embedded_files(260, 60);
+        store.set_max_results(MAX_RESULTS_CEILING).unwrap();
+        // Every chunk matches and every chunk has a vector.
+        let said = assert_more_is_exact(&store, &dense_query("gear"), &limits);
+        assert_eq!(
+            said,
+            limits.map(|limit| limit < 260),
+            "260 chunks at {limits:?}"
+        );
+        // 60 match; the dense ranking still holds every chunk.
+        let said = assert_more_is_exact(&store, &dense_query("cog"), &limits);
+        assert_eq!(said, limits.map(|limit| limit < 260));
+        // Nothing matches: the dense ranking alone.
+        let said = assert_more_is_exact(&store, &dense_query("nomatch"), &limits);
+        assert_eq!(said, limits.map(|limit| limit < 260));
+        // A dense corpus.
+        store.set_retrieval(Retrieval::Dense).unwrap();
+        let model = FakeModel::new(TEST_MODEL);
+        for limit in limits {
+            let q = SearchQuery {
+                limit,
+                ..query("gear")
+            };
+            let found = store.search_results(&q, Some(&model)).unwrap();
+            assert_eq!(found.results.len(), 260.min(limit as usize));
+            assert_eq!(found.more, limit < 260, "limit {limit}");
+        }
     }
 }
