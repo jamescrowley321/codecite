@@ -142,6 +142,12 @@ first.
   and `--json` gives structured output.
 - When the limit cut the list, the header ends `· more left out; …`. It
   gives no total: a ranked list has none worth printing.
+- A `--limit` over `max_results` prints that many, and the header says
+  `· --limit lowered to 50, the most one call prints`.
+- When no indexed file matches `--path`, the header says so
+  (`no results · --path matches no indexed file, so nothing was searched`):
+  fix the glob before reading it as an absence. `grep` says the same of
+  `--path` and `--exclude`.
 
 ## Grep
 
@@ -198,8 +204,9 @@ ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
 - A commit can be abbreviated. Lines can be a range (`#L10-L42`) or one line
   (`#L12`).
 - `read` prints 80 lines unless `--max-lines` asks for more, 500 at most. A
-  cut read's last line says how many lines it printed of how many, and for a
-  range over 500 lines gives the citation that continues it (`next: …`).
+  cut read's last line says how many lines it printed of how many. When one
+  read can't print the rest (the range is over 500 lines, or the 64 KiB cap
+  cut the text), it also gives the citation that continues it (`next: …`).
 - A Markdown heading works by its GitHub anchor, such as
   `myrepo@18975fe:docs/design.md#summary`.
 - A citation that doesn't name exactly one span is an error listing the

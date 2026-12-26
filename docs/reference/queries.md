@@ -61,8 +61,9 @@ codecite search identity "token_type_hint" --only spec
   when that is under 5. The most it takes is the
   corpus's `max_results`: 50 unless the manifest sets it, from 1 to 500
   (see [Set the most results per call](manifest.md#set-the-most-results-per-call)).
-  A larger `--limit` is refused with an error naming the corpus and its
-  cap.
+  A larger `--limit` is lowered to that cap, and the header says so (see
+  [Search output](#search-output)). A `--limit` of 0, or one that is no
+  number, is an error.
 - `--path` takes a glob in which `*` matches any run of characters, `/`
   included, `?` one character and `[...]` a class. It has no `{a,b}`
   alternatives: such a glob is refused with an error (`bad_path`), since it
@@ -112,6 +113,16 @@ rfc9449@sha256:2d8657f07291#section-4.3/step-2 · step · Check that the jti has
   When the list is already that long it ends
   `· more left out; one call prints at most 50`. A header without it lists
   every result.
+- **When `--limit` was over the corpus's `max_results`,** the call prints
+  that many and the header says
+  `· --limit lowered to 50, the most one call prints`, then `· more left out`
+  when the list was cut there. The JSON carries `"limit_lowered_to": 50`.
+- **When no indexed file matches `--path`,** the header is
+  `no results · --path matches no indexed file, so nothing was searched`,
+  and the JSON carries `"path_keeps_no_file": true`. The glob is wrong for
+  this corpus, which is not the same as no result in files that exist: `*`
+  matches `/` too, and the whole path must match. Both JSON fields are left
+  out when they have nothing to say.
 - **There is no total.** `grep` counts the lines that match, and a ranked
   list has no count that means as much: a chunk matches when it holds any
   word of the query, so most of a total would be the commonest word's
@@ -228,7 +239,9 @@ printed.
   where you can.
 - The header's total and the JSON's `total` count only the files both
   filters keep.
-- Leaving out every file prints `no matches`; it is not an error.
+- Leaving out every file is not an error. It prints
+  `no matches · --path and --exclude keep no indexed file, so nothing was searched`
+  (see [Grep output](#grep-output)).
 
 ### Grep output
 
@@ -248,6 +261,18 @@ rfc9449@sha256:2d8657f07291#section-12.2: invalid_dpop_proof
   corpus's `max_results`,
   `· 97 left out; one call prints at most 50, so run rg in the checkout for every match`.
   A header with no `of` lists every match.
+- **When `--limit` was over the corpus's `max_results`,** the call prints
+  that many and the header says so before any count of what was left out:
+  `50 matches of 147 · indexed … · --limit lowered to 50, the most one call prints · 97 left out; run rg in the checkout for every match`.
+  The JSON carries `"limit_lowered_to": 50`.
+- **When `--path` and `--exclude` keep no indexed file,** the header is
+  `no matches · --path and --exclude keep no indexed file, so nothing was searched`,
+  and the JSON carries `"path_keeps_no_file": true`. A plain `no matches`
+  means files were searched and no line matched; this one means the globs
+  are wrong for the corpus. It looks only at the paths, across every
+  source: a glob that some file matches, in a language `--language` leaves
+  out, is a plain `no matches`. The check runs only when nothing matched,
+  so a grep that finds a line pays nothing for it.
 - **On a large corpus the total is a lower bound.** Counting goes on for
   32 MiB of text past the last match printed and then stops, because a full
   scan of a large corpus takes seconds. The header then reads
@@ -267,7 +292,8 @@ rfc9449@sha256:2d8657f07291#section-12.2: invalid_dpop_proof
   `total` counts every matching line, those in `matches` included, and
   `total_is_lower_bound` is true when counting stopped early. Lines were
   left out when `total` is larger than `matches` is long, or
-  `total_is_lower_bound` is true.
+  `total_is_lower_bound` is true. `limit_lowered_to` and
+  `path_keeps_no_file` are added only when they have something to say.
 
 ### Getting every match
 
@@ -283,8 +309,9 @@ unless the manifest raises it, to 500 at most), and has no paging.
 
 ### Errors and limits
 
-- A `--limit` above the corpus's `max_results` is refused, as `search`
-  refuses it.
+- A `--limit` above the corpus's `max_results` is lowered to it, as
+  `search` lowers it, and the header says so. A `--limit` of 0, or one that
+  is no number, is an error.
 - An invalid regex is an error that says what is wrong with it.
 - A `--path` with `{a,b}` alternatives is an error, as for `search`. So is
   an `--exclude` with them, which would otherwise leave nothing out: give

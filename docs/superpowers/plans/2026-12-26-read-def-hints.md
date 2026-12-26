@@ -43,6 +43,8 @@ uncut read is byte for byte what it was.
    hinted call.
 4. MCP (`crates/codecite-mcp/src/server.rs`): the `read` tool's description
    and a test of the fields.
-5. Docs: `docs/usage.md` and the agent snippet, `docs/reference/queries.md`,
+5. Docs: `docs/usage.md` (its agent snippet stays as it is: no line in it
+   becomes false, and the evals hold its size against another arm's note),
+   `docs/reference/queries.md`,
    `docs/reference/agents.md`, `docs/design.md`, the plugin skill, and the
    example outputs under `scripts/docs-examples/output/`.
