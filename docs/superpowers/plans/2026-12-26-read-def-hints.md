@@ -14,13 +14,15 @@ uncut read is byte for byte what it was.
   definition, and an ambiguous name would still print none. So the human form
   gains one last line with the `codecite read <corpus> '<citation>'` call for
   the first definition, and says the other citations read the same way when
-  there are several. The JSON is unchanged: it already has each `citation`
+  there are several. The call carries `--allow-stale` when `def` ran with
+  it, and is left out when escaping changed the citation. The JSON is unchanged: it already has each `citation`
   and a `snippet`.
 - **`next` continues from the last whole line printed**, not from line 501:
   a reader who follows it skips nothing whatever `--max-lines` was.
 - **`next` appears only when `--max-lines` can't finish the job**: more than
-  `MAX_READ_LINES` lines cited, or the byte cap cut the text. A first line
-  over the byte cap has no `next`, since no citation reads further into it.
+  `MAX_READ_LINES` lines cited, or the byte cap cut the text. No citation
+  reads further into a line, so when the cap cuts the first line `next`
+  starts at the line after it, and a lone line over the cap has none.
 - **A spec section has counts and no `next`**: it is cited whole, never by
   line.
 - **New JSON fields are absent on an uncut read**, so its JSON is unchanged

@@ -321,6 +321,8 @@ that stops early ends with one line saying what it left out:
 
 - `next` cites the lines after the last whole one printed. Read it, and its
   own `next`, until a read is not truncated.
+- When the 64 KiB cap cuts the first line, no line is whole (`0 of N lines`)
+  and `next` starts at the line after it; a lone line over the cap has none.
 - A spec section or step is cited whole, never by line, so it has no `next`.
 - A read that isn't cut prints no such line, and its JSON has none of these
   fields.
@@ -431,7 +433,9 @@ read a body: codecite read app 'app@0123456789ab:src/client.rs#L4-L6' (any citat
   definitions there are. The last line is the call that prints the first
   definition's: `read the body: codecite read <corpus> '<citation>'` for one
   definition, `read a body: … (any citation above reads the same way)` for
-  several. `--json` has no such line: each result has its `citation` and a
+  several. The call ends `--allow-stale` when `def` ran with it, and is left
+  out when the citation holds a control character, which is printed escaped
+  and would not read back. `--json` has no such line: each result has its `citation` and a
   `snippet` of up to 40 lines.
 - `--json` prints `{"symbol", "ambiguous", "total", "results"}`. Each result
   also carries `id`, the symbol ID the graph tools take, and `providers` and

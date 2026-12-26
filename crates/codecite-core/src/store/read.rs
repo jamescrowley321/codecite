@@ -100,7 +100,9 @@ pub struct ReadResult {
     /// When truncated lines of a file or fetched document can't all come
     /// back in one read (more were cited than `MAX_READ_LINES`, or the
     /// byte budget cut them), the citation of the lines after `lines`:
-    /// read it to continue. A spec section or step has none.
+    /// read it to continue. When the byte budget cut the first line
+    /// (`lines` is 0), it starts at the line after that one. A lone line
+    /// over the budget, and a spec section or step, have none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next: Option<String>,
     /// For the current version of a document that has older pinned
@@ -182,12 +184,13 @@ struct Cut {
 }
 
 impl Cut {
-    /// The citation of lines `start + lines` to `end` of `cited`, when
-    /// the text needs one and holds at least one whole line: a first line
-    /// over the byte budget has no citation that reads further.
+    /// The citation of the lines of `cited` after the text, up to `end`,
+    /// when the text needs one. With no whole line the byte budget cut
+    /// the first one, and no citation reads further into a line, so the
+    /// next part starts at the line after it; a lone line has none.
     fn next(&self, cited: &str, start: u32, end: u32) -> Option<String> {
-        let from = start.checked_add(self.lines)?;
-        if !self.needs_next || self.lines == 0 || from > end {
+        let from = start.checked_add(self.lines.max(1))?;
+        if !self.needs_next || from > end {
             return None;
         }
         Some(if from == end {
@@ -1305,6 +1308,16 @@ mod tests {
         // No line is whole, so no citation reads further.
         assert_eq!((r.lines, r.total_lines), (Some(0), Some(1)));
         assert_eq!((r.max_lines_ceiling, &r.next), (None, &None));
+        // A range that starts with the long line still has its other
+        // lines to read: the next citation starts after the cut line.
+        let both = store
+            .read("app@0123456:dist/min.js#L1-L2", &ReadOptions::default())
+            .unwrap();
+        assert_eq!((both.lines, both.total_lines), (Some(0), Some(2)));
+        let next = format!("app@{HEAD}:dist/min.js#L2");
+        assert_eq!(both.next.as_deref(), Some(next.as_str()));
+        let rest = store.read(&next, &ReadOptions::default()).unwrap();
+        assert_eq!((rest.text.as_str(), rest.truncated), ("next", false));
         // The citation still names the whole line, and reads the same back.
         assert_eq!(r.citation, format!("app@{HEAD}:dist/min.js#L1"));
         assert_eq!(store.read(&r.citation, &options).unwrap(), r);
