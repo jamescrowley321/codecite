@@ -122,7 +122,7 @@ codecite search myrepo "nonce" --path "src/auth/*" --json
 <!-- example: search-vfs-read -->
 ```console
 $ codecite search linux vfs_read --limit 3
-3 results · indexed 2026-12-05T06:26:53Z
+3 results · indexed 2026-12-05T06:26:53Z · more left out; --limit prints up to 50
 linux@7d0a66e4bb90:fs/read_write.c#L552-L581 · function vfs_read · ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
 linux@7d0a66e4bb90:drivers/net/netdevsim/dev.c#L227-L238 · function nsim_bus_dev_max_vfs_read · static ssize_t nsim_bus_dev_max_vfs_read(struct file *file, char __user *data,
 linux@7d0a66e4bb90:fs/smb/server/vfs.c#L355-L406 · function ksmbd_vfs_read · /**
@@ -140,6 +140,8 @@ first.
 - `--language`, `--path` and `--limit` (default 5, at most the corpus's
   `max_results`, which is 50 unless its manifest says otherwise) narrow it,
   and `--json` gives structured output.
+- When the limit cut the list, the header ends `· more left out; …`. It
+  gives no total: a ranked list has none worth printing.
 
 ## Grep
 

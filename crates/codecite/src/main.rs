@@ -18,8 +18,8 @@ use clap::{Parser, Subcommand, ValueEnum};
 use codecite_core::{
     Answer, CheckOptions, CiteOptions, CiteResult, Context, ContextQuery, ContextTarget,
     DEFAULT_MAX_LINES, DEFAULT_SEARCH_LIMIT, Definitions, GrepQuery, GrepResults, MAX_READ_LINES,
-    MAX_RESULTS_CEILING, ReadOptions, ReadResult, Retrieval, Scope, SearchQuery, SearchResult,
-    SearchResults, Store, escape_controls, is_corpus_name,
+    MAX_RESULTS_CEILING, ReadOptions, ReadResult, Retrieval, Scope, SearchQuery, SearchResults,
+    Store, escape_controls, is_corpus_name,
 };
 use codecite_index::{
     CONFIG_FILE, Clones, Fetcher, Manifest, NamedBy, RepoCorpus, Source, Switch, WalkOptions,
@@ -144,7 +144,8 @@ enum Command {
     #[command(
         after_help = "\
 Output: a header `N result(s)` (or `no results`), with ` · indexed <at>`
-when every hit shares it, then one line per hit, best first:
+when every hit shares it and ` · more left out; …` when the limit cut the
+list, then one line per hit, best first:
   <citation> · <kind>[ <symbol or section title>] · <first snippet line>
 Pass a printed citation to `read` for the full text.",
         after_long_help = "Examples:
@@ -152,7 +153,8 @@ Pass a printed citation to `read` for the full text.",
   codecite search \"parse error\" --language rust --limit 5
   codecite search myrepo \"token\" --path \"src/auth/*\" --json
 Output: a header `N result(s)` (or `no results`), with ` · indexed <at>`
-when every hit shares it, then one line per hit, best first:
+when every hit shares it and ` · more left out; …` when the limit cut the
+list, then one line per hit, best first:
   <citation> · <kind>[ <symbol or section title>] · <first snippet line>
 Pass a printed citation to `read` for the full text."
     )]
@@ -1411,10 +1413,11 @@ fn search(
         limit: store.limit_or_default(limit)?,
         ..query.clone()
     };
-    let (results, stale) = stale_beside(&store, corpus, query.allow_stale, || {
-        Ok(store.search_with_model(&query, model.as_deref())?)
+    let max_results = store.max_results()?;
+    let (found, stale) = stale_beside(&store, corpus, query.allow_stale, || {
+        Ok(store.search_results(&query, model.as_deref())?)
     })?;
-    to_stdout(|out| write_results(out, results, json, stale.as_deref()))
+    to_stdout(|out| write_results(out, found, max_results, json, stale.as_deref()))
 }
 
 /// `codecite grep`: opens the corpus read-only and prints the matching
@@ -1795,19 +1798,22 @@ fn write_diff(
     out.flush()
 }
 
-/// Writes the results to `out`, as `{"results": [...]}` JSON or in the
-/// short human form. Unlike `println!`, which panics when stdout
-/// is closed, a failed write comes back as an error.
+/// Writes the results to `out`, as `{"more": false, "results": [...]}`
+/// JSON or in the short human form. `max_results` is the corpus's, which
+/// the human form names when the limit cut the list. Unlike `println!`,
+/// which panics when stdout is closed, a failed write comes back as an
+/// error.
 fn write_results(
     out: &mut impl std::io::Write,
-    results: Vec<SearchResult>,
+    found: SearchResults,
+    max_results: u32,
     json: bool,
     stale_reason: Option<&str>,
 ) -> std::io::Result<()> {
     if json {
-        write_json(out, answer(SearchResults { results }, stale_reason)?)?;
+        write_json(out, answer(found, stale_reason)?)?;
     } else {
-        out.write_all(human(&results).as_bytes())?;
+        out.write_all(human(&found, max_results).as_bytes())?;
     }
     out.flush()
 }
@@ -2072,9 +2078,15 @@ const HUMAN_COMMIT_CHARS: usize = 12;
 /// a section's title), then any `dirty` and `older version pinned` marks,
 /// `indexed_at` if not shared, and the snippet's first non-blank line. No rank and no
 /// score, which `--json` keeps.
-fn human(results: &[SearchResult]) -> String {
+///
+/// When the limit cut the list (`found.more`), the header ends by saying
+/// so and what a larger `--limit` can do: `max_results` is the corpus's,
+/// the most one call prints. It gives no total, because a ranked list has
+/// none that means anything.
+fn human(found: &SearchResults, max_results: u32) -> String {
     use std::fmt::Write as _;
 
+    let results = &found.results;
     let Some(first) = results.first() else {
         return "no results\n".into();
     };
@@ -2085,6 +2097,16 @@ fn human(results: &[SearchResult]) -> String {
     let _ = write!(out, "{n} result{}", if n == 1 { "" } else { "s" });
     if shared {
         out.push_str(&provenance(&first.indexed_at));
+    }
+    if found.more {
+        if usize::try_from(max_results).is_ok_and(|max| n < max) {
+            let _ = write!(out, " · more left out; --limit prints up to {max_results}");
+        } else {
+            let _ = write!(
+                out,
+                " · more left out; one call prints at most {max_results}"
+            );
+        }
     }
     out.push('\n');
     for r in results {
@@ -2210,6 +2232,7 @@ pub(crate) fn project_dirs() -> anyhow::Result<directories::ProjectDirs> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use codecite_core::SearchResult;
 
     #[test]
     fn a_pass_takes_its_policy_from_the_text_its_manifest_was_read_from() {
@@ -3286,7 +3309,7 @@ code · indexed 2026-10-20T06:00:00Z
         let mut r = result("repo@0123456789abcdef0123456789abcdef01234567:src/a.rs#L1-L3");
         r.snippet = "\n  fn a() {\n  body\n".into();
         assert_eq!(
-            human(&[r]),
+            human_all(&[r]),
             "1 result · indexed 2026-10-29T00:00:00Z\n\
              repo@0123456789ab:src/a.rs#L1-L3 · function a · fn a() {\n"
         );
@@ -3296,7 +3319,7 @@ code · indexed 2026-10-20T06:00:00Z
     fn a_hit_without_a_snippet_ends_at_its_symbol() {
         let mut r = result("repo@0123456789abcdef0123456789abcdef01234567:src/a.rs#L1");
         r.snippet = "  \n".into();
-        assert!(human(&[r]).ends_with("src/a.rs#L1 · function a\n"));
+        assert!(human_all(&[r]).ends_with("src/a.rs#L1 · function a\n"));
     }
 
     #[test]
@@ -3304,7 +3327,7 @@ code · indexed 2026-10-20T06:00:00Z
         let a = result("x@0123456789abcdef0123456789abcdef01234567:a#L1");
         let mut b = result("y@0123456789abcdef0123456789abcdef01234567:b#L1");
         b.indexed_at = "2026-10-30T00:00:00Z".into();
-        let text = human(&[a, b]);
+        let text = human_all(&[a, b]);
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines, ["2 results", lines[1], lines[2]], "{text}");
         assert!(
@@ -3318,7 +3341,7 @@ code · indexed 2026-10-20T06:00:00Z
         let mut dirty = code("src/b.rs", None, "\n  \n    let x = 1;  \nmore");
         dirty.dirty = Some(true);
         assert_eq!(
-            human(&[
+            human_all(&[
                 code("src/a.rs", Some("validate"), "fn validate() {\n    a();\n}"),
                 dirty
             ]),
@@ -3328,12 +3351,12 @@ app@0123456789ab:src/b.rs#L1-L5 · function · dirty · let x = 1;
 "
         );
         assert_eq!(
-            human(&[code("a.rs", None, "x")]),
+            human_all(&[code("a.rs", None, "x")]),
             "1 result · indexed 2026-10-20T06:00:00Z
 app@0123456789ab:a.rs#L1-L5 · function · x
 "
         );
-        assert_eq!(human(&[]), "no results\n");
+        assert_eq!(human_all(&[]), "no results\n");
     }
 
     #[test]
@@ -3343,13 +3366,13 @@ app@0123456789ab:a.rs#L1-L5 · function · x
         let mut later = code("c.rs", None, "y");
         later.indexed_at = "2026-10-21T06:00:00Z".into();
         assert_eq!(
-            human(&[code("a.rs", None, "x"), blank]),
+            human_all(&[code("a.rs", None, "x"), blank]),
             "2 results
 app@0123456789ab:a.rs#L1-L5 · function · indexed 2026-10-20T06:00:00Z · x
 app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
 "
         );
-        let out = human(&[code("a.rs", None, "x"), later]);
+        let out = human_all(&[code("a.rs", None, "x"), later]);
         assert!(out.starts_with("2 results\napp@"), "{out}");
         assert!(out.contains("indexed 2026-10-21T06:00:00Z · y\n"), "{out}");
     }
@@ -3363,7 +3386,7 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
         r.anchor = Some("install".into());
         r.snippet = "## Install\nRun it.".into();
         assert_eq!(
-            human(&[r]).lines().nth(1),
+            human_all(&[r]).lines().nth(1),
             Some("app@0123456789ab:README.md#L4-L7 · section Install · ## Install")
         );
         let mut page = result("notes@sha256:1a2b3c4d5e6f#L3-L4");
@@ -3372,7 +3395,7 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
         page.title = Some("Rollout".into());
         page.snippet = "## Rollout".into();
         assert_eq!(
-            human(&[page]).lines().nth(1),
+            human_all(&[page]).lines().nth(1),
             Some("notes@sha256:1a2b3c4d5e6f#L3-L4 · section Rollout · ## Rollout")
         );
     }
@@ -3397,7 +3420,7 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
         short.citation = "app@0123456:a.rs#L1-L5".into();
         let mut not_hex = code("a.rs", None, "x");
         not_hex.citation = format!("app@{}g:a.rs#L1-L5", &SHA[..39]);
-        let out = human(&[spec, short, not_hex]);
+        let out = human_all(&[spec, short, not_hex]);
         assert!(
             out.contains("rfc9449@sha256:0123456789ab#section-4.3/step-2 · step · Check the jti."),
             "{out}"
@@ -3412,14 +3435,14 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
     #[test]
     fn the_human_form_cuts_a_long_snippet_line() {
         let long = "é".repeat(130);
-        let out = human(&[code("a.rs", None, &long)]);
+        let out = human_all(&[code("a.rs", None, &long)]);
         let line = out.lines().nth(1).unwrap();
         assert!(
             line.ends_with(&format!(" · {}…", "é".repeat(120))),
             "{line}"
         );
         let exact = "a".repeat(120);
-        let out = human(&[code("a.rs", None, &exact)]);
+        let out = human_all(&[code("a.rs", None, &exact)]);
         assert!(
             out.lines()
                 .nth(1)
@@ -3727,15 +3750,78 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
     #[test]
     fn a_closed_stdout_is_an_error_not_a_panic() {
         for json in [true, false] {
-            let err = write_results(&mut ClosedPipe, Vec::new(), json, None).unwrap_err();
+            let err = write_results(&mut ClosedPipe, none(), 50, json, None).unwrap_err();
             assert_eq!(err.kind(), std::io::ErrorKind::BrokenPipe);
         }
         let mut out = Vec::new();
-        write_results(&mut out, Vec::new(), false, None).unwrap();
+        write_results(&mut out, none(), 50, false, None).unwrap();
         assert_eq!(out, b"no results\n");
         let mut out = Vec::new();
-        write_results(&mut out, Vec::new(), true, None).unwrap();
-        assert_eq!(out, b"{\"results\":[]}\n");
+        write_results(&mut out, none(), 50, true, None).unwrap();
+        assert_eq!(out, b"{\"more\":false,\"results\":[]}\n");
+    }
+
+    /// A search that found nothing.
+    fn none() -> SearchResults {
+        SearchResults {
+            results: Vec::new(),
+            more: false,
+        }
+    }
+
+    /// The human form of a list the limit didn't cut.
+    fn human_all(results: &[SearchResult]) -> String {
+        let found = SearchResults {
+            results: results.to_vec(),
+            more: false,
+        };
+        human(&found, 50)
+    }
+
+    #[test]
+    fn the_header_says_when_the_limit_cut_the_list() {
+        let cut = |n: usize, max_results: u32| {
+            let results = (0..n).map(|i| code(&format!("src/{i}.rs"), None, "x"));
+            let found = SearchResults {
+                results: results.collect(),
+                more: true,
+            };
+            let text = human(&found, max_results);
+            assert_eq!(text.lines().count(), 1 + n, "{text}");
+            text.lines().next().unwrap().to_owned()
+        };
+        // A larger limit prints more, up to the corpus's cap.
+        assert_eq!(
+            cut(5, 50),
+            "5 results · indexed 2026-10-20T06:00:00Z · more left out; --limit prints up to 50"
+        );
+        assert_eq!(
+            cut(1, 3),
+            "1 result · indexed 2026-10-20T06:00:00Z · more left out; --limit prints up to 3"
+        );
+        // At the cap, no limit prints more.
+        assert_eq!(
+            cut(50, 50),
+            "50 results · indexed 2026-10-20T06:00:00Z · more left out; one call prints at most 50"
+        );
+        // Every other part of the header stays, and so does a list that
+        // wasn't cut.
+        let a = code("a.rs", None, "x");
+        let mut b = code("b.rs", None, "x");
+        b.indexed_at = "2026-10-30T00:00:00Z".into();
+        let mixed = SearchResults {
+            results: vec![a.clone(), b],
+            more: true,
+        };
+        assert!(
+            human(&mixed, 50).starts_with("2 results · more left out; --limit prints up to 50\n"),
+            "{}",
+            human(&mixed, 50)
+        );
+        assert_eq!(
+            human_all(&[a]).lines().next(),
+            Some("1 result · indexed 2026-10-20T06:00:00Z")
+        );
     }
 
     #[test]
@@ -3754,7 +3840,7 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
             snippet_truncated: false,
             older_versions: None,
         };
-        let out = human(&[result]);
+        let out = human_all(&[result]);
         assert!(
             !out.chars()
                 .any(|c| c.is_control() && c != '\n' && c != '\t')
