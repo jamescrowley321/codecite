@@ -87,7 +87,7 @@ flowchart TD
   q["query text"] --> terms["terms, split as the index splits them<br/>validateToken → validate, token, validatetoken"]
   terms --> fts["FTS5 match on any term, current sources,<br/>--language, --path and --only filters"]
   fts --> bm25["bm25 with column weights<br/>symbol 10 · path 5 · text 1"]
-  bm25 --> role["× the document's role weight<br/>source and spec 1 · docs 0.8<br/>examples 0.6 · tests 0.4"]
+  bm25 --> role["× the role weight: the document's, or test<br/>for a test inside a source file<br/>source and spec 1 · docs 0.8<br/>examples 0.6 · tests 0.4"]
   q --> names["names: each word, and<br/>all the words run together"]
   names --> few{"shared by 1 to 3<br/>definitions?"}
   few -- yes --> boost["× 3 for chunks of that symbol"]

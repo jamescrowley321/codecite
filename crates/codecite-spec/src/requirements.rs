@@ -656,6 +656,7 @@ mod tests {
             parent,
             strength: &[Keyword::Must],
             symbol: None,
+            test: false,
         }
     }
 

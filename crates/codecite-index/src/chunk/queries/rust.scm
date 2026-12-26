@@ -11,3 +11,7 @@
 (const_item name: (identifier) @name) @variable
 (static_item name: (identifier) @name) @variable
 (type_item name: (type_identifier) @name) @alias
+; Attributes, for the chunker to find test code by: `#[test]` and its kin,
+; `#[cfg(test)]`, and the inner `#![cfg(test)]`. They name no definition.
+(attribute_item) @attribute
+(inner_attribute_item) @attribute

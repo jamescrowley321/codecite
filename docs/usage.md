@@ -136,7 +136,8 @@ first.
   headings, not the question's phrasing. Search matches words, not meaning.
 - Names match however they're written: `validate token` finds
   `validateToken`, `validate_token` and `validate-token`.
-- Code ranks above docs, examples and tests for the same match.
+- Code ranks above docs, examples and tests for the same match, tests
+  written inside a source file (a Rust `#[test]`) included.
 - `--language`, `--path` and `--limit` (default 5, at most the corpus's
   `max_results`, which is 50 unless its manifest says otherwise) narrow it,
   and `--json` gives structured output.

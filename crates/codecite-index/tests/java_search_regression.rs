@@ -64,6 +64,7 @@ fn exact_class_search_returns_declaration_among_short_same_file_matches() {
                     display_name: &s.name,
                     kind: s.kind.as_str(),
                 }),
+                test: false,
             })
             .collect(),
     };

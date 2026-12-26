@@ -52,8 +52,8 @@ const NAME_BOOST: f64 = 3.0;
 
 /// The largest factor a document's role puts on a score: the largest
 /// [`Role::weight`], derived from every role. A manifest's role globs pick
-/// a role, never a weight, so no stored `role_weight` is larger. The
-/// pre-cut's proof rests on it.
+/// a role, never a weight, and a chunk's own weight is a role's too, so no
+/// stored `role_weight` is larger. The pre-cut's proof rests on it.
 const MAX_ROLE_WEIGHT: f64 = Role::MAX_WEIGHT;
 
 /// How many matches, per result asked for, phase 1's pre-cut keeps by
@@ -248,7 +248,8 @@ pub struct SearchResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub anchor: Option<String>,
     /// What the chunk's document is for: `source`, `test`, `example`,
-    /// `docs` or `spec`.
+    /// `docs` or `spec`. Test code inside a file of another role, such as
+    /// a Rust `#[test]` function, is `test`.
     pub role: &'static str,
     /// The ranking score, higher first: BM25 times the role's weight, times
     /// a boost when the query names the chunk's symbol. Results of every
@@ -943,6 +944,20 @@ impl Store {
         Ok((last > raw_n * MAX_ROLE_WEIGHT).then_some((ranked, Phase1::Proved, true)))
     }
 
+    /// The search statement `sql` as this file can run it. A file read at
+    /// a schema from before chunks had their own role has no such columns,
+    /// so there every chunk takes its document's role and weight, which is
+    /// what the same file answered when it was written.
+    fn for_schema<'a>(&self, sql: &'a str) -> std::borrow::Cow<'a, str> {
+        if self.chunk_roles {
+            return std::borrow::Cow::Borrowed(sql);
+        }
+        std::borrow::Cow::Owned(
+            sql.replace(CHUNK_WEIGHT, "d.role_weight")
+                .replace(CHUNK_ROLE, "d.role"),
+        )
+    }
+
     /// Runs the phase 1 statement `sql` for `query`, over the candidates
     /// `cut` (a JSON array of chunk IDs) for a `_CUT` statement. It asks
     /// for one row more than `query.limit`, which [`cut_to_limit`] drops:
@@ -957,7 +972,7 @@ impl Store {
         cut: Option<&str>,
     ) -> Result<Ranked> {
         let (w_symbol, w_path, w_text) = COLUMN_WEIGHTS;
-        let mut stmt = self.conn.prepare_cached(sql)?;
+        let mut stmt = self.conn.prepare_cached(&self.for_schema(sql))?;
         let only = query.only.map(|scope| scope == Scope::Spec);
         let rows_asked = query.limit.saturating_add(1);
         let row = |row: &rusqlite::Row<'_>| Ok((row.get(0)?, row.get(1)?));
@@ -1001,7 +1016,7 @@ impl Store {
     /// fetched document stored without its text is a spec; one stored with
     /// its text is a generic page.
     fn ranked_result(&self, id: i64, score: f64) -> Result<SearchResult> {
-        let mut stmt = self.conn.prepare_cached(FETCH)?;
+        let mut stmt = self.conn.prepare_cached(&self.for_schema(FETCH))?;
         let result = stmt.query_row([id], |row| {
             let kind: String = row.get(0)?;
             let start: u32 = row.get(1)?;
@@ -1159,6 +1174,28 @@ pub(super) fn register_functions(conn: &Connection) -> rusqlite::Result<()> {
     )
 }
 
+/// The role weight phase 1 multiplies a chunk's BM25 score by: the chunk's
+/// own when it stores one (test code inside a source file, #528), its
+/// document's otherwise. Both are columns of rows the statement reads
+/// anyway.
+macro_rules! chunk_weight {
+    () => {
+        "coalesce(c.role_weight, d.role_weight)"
+    };
+}
+
+/// The role [`FETCH`] reports: the chunk's own, or its document's.
+macro_rules! chunk_role {
+    () => {
+        "coalesce(c.role, d.role)"
+    };
+}
+
+/// [`chunk_weight!`] and [`chunk_role!`], for [`Store::for_schema`] to
+/// replace.
+const CHUNK_WEIGHT: &str = chunk_weight!();
+const CHUNK_ROLE: &str = chunk_role!();
+
 /// Phase 1's statements share one text: `$score` multiplies the weighted
 /// BM25 score, `$joins` adds tables, and `$cut` adds a `WHERE` clause. The
 /// full statements pass an empty `$cut`; the `_CUT` ones restrict the
@@ -1169,7 +1206,8 @@ macro_rules! rank_sql {
     ($score:literal, $joins:literal, $cut:expr) => {
         concat!(
             "SELECT c.id,
-       -bm25(chunk_fts, ?3, ?4, ?5) * d.role_weight",
+       -bm25(chunk_fts, ?3, ?4, ?5) * ",
+            chunk_weight!(),
             $score,
             " AS score
      FROM chunk_fts
@@ -1335,17 +1373,21 @@ fn boost_keys(names: &[String]) -> Vec<String> {
 /// Phase 2 of a search: what a result shows of the chunk `?1`, its text
 /// included. A chunk of a document that stores its text stores none of its
 /// own, so its text is cut from the document's.
-const FETCH: &str = "SELECT c.kind, c.start_line, c.end_line, c.number, p.number,
+const FETCH: &str = concat!(
+    "SELECT c.kind, c.start_line, c.end_line, c.number, p.number,
        coalesce(c.text, codecite_lines(t.text, c.start_line, c.end_line)), d.path,
        d.dirty, s.name, s.kind, s.revision, s.indexed_at, sym.display_name,
-       t.document_id IS NOT NULL, c.title, c.anchor, d.role
+       t.document_id IS NOT NULL, c.title, c.anchor, ",
+    chunk_role!(),
+    "
      FROM chunk c
      JOIN document d ON d.id = c.document_id
      LEFT JOIN document_text t ON t.document_id = d.id
      JOIN source s ON s.id = d.source_id
      LEFT JOIN chunk p ON p.id = c.parent_id
      LEFT JOIN symbol sym ON sym.id = c.symbol_id
-     WHERE c.id = ?1";
+     WHERE c.id = ?1"
+);
 
 /// How many definitions share the name key `?1`. A method nested in a class
 /// of the same name in the same file (a Java or C# constructor, say) counts
@@ -1491,7 +1533,7 @@ mod tests {
     const SHA256: &str = "1a2b3c4d5e6f00000000000000000000000000000000000000000000000000ff";
     // The original join-based query is retained as a correctness oracle.
     const ORIGINAL_RANK: &str = "SELECT c.id,
-       -bm25(chunk_fts, ?3, ?4, ?5) * d.role_weight
+       -bm25(chunk_fts, ?3, ?4, ?5) * coalesce(c.role_weight, d.role_weight)
          * CASE WHEN instr(?2, char(31) || sym.name_key || char(31)) > 0
                 THEN ?9 ELSE 1.0 END AS score
      FROM chunk_fts
@@ -1577,6 +1619,7 @@ mod tests {
                 display_name: name,
                 kind: "function",
             }),
+            test: false,
         }
     }
 
@@ -1799,6 +1842,109 @@ mod tests {
         let results = store.search(&query("add middleware")).unwrap();
         let roles: Vec<&str> = results.iter().map(|r| r.role).collect();
         assert_eq!(roles, ["test", "source", "example"], "{results:?}");
+    }
+
+    #[test]
+    fn test_code_inside_a_source_file_ranks_as_a_test_files_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+        let app = store.upsert_source(&code_source("app")).unwrap();
+        // The same text three times, so only the role tells the chunks
+        // apart: in a source file, in a test inside that file and in a
+        // test file.
+        let text = "validate_nonce(token, audience)";
+        let in_file_test = ChunkRecord {
+            test: true,
+            ..chunk("function", (10, 10), text, Some("nonce_is_checked"))
+        };
+        let docs = [
+            file(
+                "src/validate.rs",
+                "rust",
+                false,
+                vec![chunk("function", (1, 1), text, Some("check")), in_file_test],
+            ),
+            file(
+                "tests/validate.rs",
+                "rust",
+                false,
+                vec![chunk(
+                    "function",
+                    (1, 1),
+                    text,
+                    Some("nonce_in_a_test_file"),
+                )],
+            ),
+        ];
+        for doc in &docs {
+            store.write_document(app, doc).unwrap();
+        }
+        store.set_indexed_at(30).unwrap();
+        let results = store.search(&query("validate nonce audience")).unwrap();
+        let got: Vec<(&str, &str)> = results
+            .iter()
+            .map(|r| (r.symbol.as_deref().unwrap(), r.role))
+            .collect();
+        // Path, then line, breaks the tie between the two tests.
+        assert_eq!(
+            got,
+            [
+                ("check", "source"),
+                ("nonce_is_checked", "test"),
+                ("nonce_in_a_test_file", "test"),
+            ],
+            "{results:?}"
+        );
+        // The in-file test carries the role and weight a test file's
+        // document does; every other chunk stores none of its own.
+        let stored: Vec<(Option<String>, Option<f64>)> = store
+            .conn
+            .prepare("SELECT role, role_weight FROM chunk ORDER BY id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let test = (Some("test".to_owned()), Some(Role::Test.weight()));
+        assert_eq!(stored, [(None, None), test, (None, None)]);
+        // Same weight, and the symbol's length is all that tells the two
+        // tests' scores apart.
+        assert!(results[0].score > 2.0 * results[1].score, "{results:?}");
+        assert!(results[2].score > 0.9 * results[1].score, "{results:?}");
+
+        // A query that asks for the test by name still finds it first: the
+        // name boost outweighs the role, as it does for a test file's.
+        for name in ["nonce_is_checked", "nonce_in_a_test_file"] {
+            let results = store.search(&query(name)).unwrap();
+            assert_eq!(results[0].symbol.as_deref(), Some(name), "{results:?}");
+            assert_eq!(results[0].role, "test");
+        }
+
+        // The pre-cut and the full statement agree on it.
+        let q = query("validate nonce audience");
+        let fts = fts_query(q.text).unwrap();
+        let full = store.ranked_with(&fts, &[], &q, None).unwrap();
+        let cut = store.ranked_with(&fts, &[], &q, Some(1)).unwrap();
+        assert_eq!(full.results, cut.results);
+        assert_eq!(full.results[1].role, "test");
+        drop(store);
+
+        // The file as schema 21 left it has no role on a chunk. It is
+        // read-compatible: every chunk there has its document's role.
+        let path = dir.path().join("demo.db");
+        let raw = rusqlite::Connection::open(&path).unwrap();
+        raw.execute_batch(
+            "ALTER TABLE chunk DROP COLUMN role;
+             ALTER TABLE chunk DROP COLUMN role_weight;
+             UPDATE meta SET value = '21' WHERE key = 'schema_version';",
+        )
+        .unwrap();
+        drop(raw);
+        let store = Store::open_read_only(&path).unwrap();
+        assert!(store.schema_warning().is_some());
+        let results = store.search(&query("validate nonce audience")).unwrap();
+        let roles: Vec<&str> = results.iter().map(|r| r.role).collect();
+        assert_eq!(roles, ["source", "source", "test"], "{results:?}");
     }
 
     #[test]

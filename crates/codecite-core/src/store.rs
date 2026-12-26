@@ -215,7 +215,20 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0021_chunk_embed_hash.sql"),
         read_compatible: true,
     },
+    // Adds `chunk.role` and `chunk.role_weight`, a chunk's own role when it
+    // is not its document's. Search reads them only from a file that has
+    // them ([`CHUNK_ROLE_VERSION`]); in an older file every chunk has its
+    // document's role, as it did when the file was written.
+    Migration {
+        sql: include_str!("../migrations/0022_chunk_role.sql"),
+        read_compatible: true,
+    },
 ];
+
+/// The version whose migration adds `chunk.role` and `chunk.role_weight`,
+/// which search ranks by. An older file, still read-compatible, is ranked
+/// by its documents' roles alone.
+const CHUNK_ROLE_VERSION: u32 = 22;
 
 /// The version whose migration adds `chunk.embed_sha256`, which the dense
 /// ranking joins on. An older file, still read-compatible, is searched by
@@ -412,6 +425,10 @@ pub struct Store {
     path: PathBuf,
     /// Why a file opened for queries is read at an older schema.
     schema_warning: Option<String>,
+    /// Whether the file's chunks have their own role columns: false for a
+    /// file opened for queries below [`CHUNK_ROLE_VERSION`]. Read once at
+    /// the open, so a search asks nothing more to know it.
+    chunk_roles: bool,
     vacuum_error: Option<String>,
     /// The exclusive lock on `<path>.lock` an index run holds, released
     /// when the store is dropped.
@@ -508,6 +525,7 @@ impl Store {
             conn,
             path: path.to_path_buf(),
             schema_warning: None,
+            chunk_roles: true,
             vacuum_error,
             lock: None,
         })
@@ -563,6 +581,7 @@ impl Store {
             conn,
             path: path.to_path_buf(),
             schema_warning,
+            chunk_roles: found >= CHUNK_ROLE_VERSION,
             vacuum_error: None,
             lock: None,
         })

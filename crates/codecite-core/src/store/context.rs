@@ -544,6 +544,7 @@ mod tests {
             parent: None,
             strength,
             symbol: None,
+            test: false,
         }
     }
 

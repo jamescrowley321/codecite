@@ -635,6 +635,7 @@ mod tests {
                     display_name: name,
                     kind: "function",
                 }),
+                test: false,
             };
             store
                 .write_document(
