@@ -297,10 +297,82 @@ fn the_human_form_counts_hits_whose_provenance_differs() {
     assert!(output.status.success(), "{}", stderr(&output));
     let text = String::from_utf8(output.stdout).unwrap();
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines[0], "2 results", "{text}");
+    // No shared index time to give; the limit of 2 did cut the list.
+    assert_eq!(
+        lines[0], "2 results · more left out; --limit prints up to 50",
+        "{text}"
+    );
     assert_eq!(lines.len(), 1 + json.len(), "{text}");
     assert!(
         lines[1..].iter().all(|l| l.contains(" · indexed ")),
+        "{text}"
+    );
+}
+
+#[test]
+fn search_says_when_the_limit_cut_the_list() {
+    let demo = Demo::many_matches();
+    let printed = |args: &[&str]| {
+        let output = demo.run(args);
+        assert!(output.status.success(), "{}", stderr(&output));
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let json =
+        |args: &[&str]| -> serde_json::Value { serde_json::from_str(&printed(args)).unwrap() };
+    // 40 files say `gizmo`. The default limit of 5 cuts the list, and the
+    // header says so without a total.
+    let text = printed(&["search", "demo", "gizmo"]);
+    let (header, rest) = text.split_once('\n').unwrap();
+    assert!(header.starts_with("5 results · indexed "), "{text}");
+    assert!(
+        header.ends_with(" · more left out; --limit prints up to 50"),
+        "{text}"
+    );
+    assert_eq!(rest.lines().count(), 5, "{text}");
+    let cut = json(&["search", "demo", "gizmo", "--json"]);
+    assert_eq!(cut["more"], true);
+    // A limit that holds every result: no signal, and the cut list was
+    // the start of this one.
+    let whole = json(&["search", "demo", "gizmo", "--limit", "40", "--json"]);
+    assert_eq!(whole["results"].as_array().unwrap().len(), 40);
+    assert_eq!(whole["more"], false);
+    assert_eq!(
+        cut["results"].as_array().unwrap(),
+        &whole["results"].as_array().unwrap()[..5]
+    );
+    let text = printed(&["search", "demo", "gizmo", "--limit", "40"]);
+    let header = text.lines().next().unwrap();
+    assert!(header.starts_with("40 results · indexed "), "{text}");
+    assert!(!header.contains("more"), "{text}");
+    // One short of them all is still cut.
+    let short = json(&["search", "demo", "gizmo", "--limit", "39", "--json"]);
+    assert_eq!(short["more"], true);
+    // A filter's results are what the limit cuts: 20 of the files are in
+    // `src/`.
+    let src = ["search", "demo", "gizmo", "--path", "src/*", "--json"];
+    let twenty = json(&[&src[..], &["--limit", "20"]].concat());
+    assert_eq!(twenty["results"].as_array().unwrap().len(), 20);
+    assert_eq!(twenty["more"], false);
+    assert_eq!(json(&[&src[..], &["--limit", "19"]].concat())["more"], true);
+    // Nothing found, nothing more.
+    assert_eq!(printed(&["search", "demo", "zzzz"]), "no results\n");
+    let none = json(&["search", "demo", "zzzz", "--json"]);
+    assert_eq!(none["more"], false);
+
+    // At the corpus's cap no limit prints more, and the header says that.
+    let indexed = index_with_max_results(&demo, "3");
+    assert!(indexed.status.success(), "{}", stderr(&indexed));
+    let text = printed(&["search", "demo", "gizmo"]);
+    let header = text.lines().next().unwrap();
+    assert!(header.starts_with("3 results · indexed "), "{text}");
+    assert!(
+        header.ends_with(" · more left out; one call prints at most 3"),
+        "{text}"
+    );
+    let text = printed(&["search", "demo", "gizmo", "--limit", "2"]);
+    let header = text.lines().next().unwrap();
+    assert!(
+        header.ends_with(" · more left out; --limit prints up to 3"),
         "{text}"
     );
 }
