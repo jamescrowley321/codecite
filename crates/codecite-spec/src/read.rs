@@ -601,12 +601,35 @@ pub fn validate() {{
             "Appendix A",
             "https://www.rfc-editor.org/rfc/rfc9449#appendix-A",
             "https://www.rfc-editor.org/rfc/rfc9449#section-A",
+            // As an earlier xml2rfc v3 page anchors its appendices.
+            "https://www.rfc-editor.org/rfc/rfc9449.html#section-appendix.a",
+            "https://www.rfc-editor.org/rfc/rfc9449.html#section-a",
             pinned,
         ] {
             let r = f.ok(written);
             assert_eq!(r.citation, pinned, "{written}");
             assert_eq!(r.kind, "section", "{written}");
             assert_eq!(r.text, "Appendix A.  Acknowledgements", "{written}");
+        }
+        // A URL to an appendix section the page lacks is not found, as a
+        // numbered one is.
+        for (url, asked) in [
+            (
+                "https://www.rfc-editor.org/rfc/rfc9449.html#section-a.1",
+                "A.1",
+            ),
+            (
+                "https://www.rfc-editor.org/rfc/rfc9449.html#section-appendix.b",
+                "B",
+            ),
+        ] {
+            let err = f.read(url).unwrap_err();
+            assert!(
+                matches!(&err, Error::NoSuchSection { section, candidates, .. }
+                if section == asked
+                && candidates[0] == "rfc9449@sha256:1a2b3c4d5e6f#section-A"),
+                "{url}: {err:?}"
+            );
         }
         // `Appendix 4.3` names no appendix, so it is not §4.3.
         let err = f.read("RFC 9449 Appendix 4.3").unwrap_err();

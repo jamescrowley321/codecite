@@ -152,7 +152,7 @@ impl SpecReference {
             let doc = format!("rfc{}", parse_number(n, "RFC")?);
             let anchor = need_anchor(url, anchor)?;
             let target = match anchor.strip_prefix("section-") {
-                Some(section) => SpecTarget::Section(section.parse()?),
+                Some(section) => SpecTarget::Section(url_section(section)?),
                 None => SpecTarget::Anchor(anchor.into()),
             };
             return Ok(Some(Self {
@@ -232,6 +232,30 @@ fn resolve_doc(text: &str, aliases: &SpecAliases) -> Result<Option<String>, Cita
         return Ok(Some(format!("rfc{}", parse_number(n.trim(), "RFC")?)));
     }
     Err(CitationError::UnknownDocument { found: text.into() })
+}
+
+/// The section an RFC URL's `section-<n>` anchor names; `section` is what
+/// follows `section-`. Besides the canonical `4.3` and `A.1`, it takes
+/// the anchors an earlier xml2rfc v3 wrote for an appendix, which a reader
+/// copies from such a page: `appendix.a` for Appendix A and `a.1` for A.1.
+/// The section is looked up by its number, so the URL resolves whichever
+/// way the indexed page anchors it.
+fn url_section(section: &str) -> Result<SectionNumber, CitationError> {
+    if let Ok(number) = section.parse() {
+        return Ok(number);
+    }
+    let bad = || CitationError::BadSection {
+        found: section.into(),
+    };
+    let rest = section.strip_prefix("appendix.").unwrap_or(section);
+    let mut chars = rest.chars();
+    let letter = chars
+        .next()
+        .filter(char::is_ascii_lowercase)
+        .ok_or_else(bad)?;
+    format!("{}{}", letter.to_ascii_uppercase(), chars.as_str())
+        .parse()
+        .map_err(|_| bad())
 }
 
 /// The anchor of a recognized spec URL, which must be present, non-empty
@@ -587,6 +611,47 @@ mod tests {
             "rfc9449",
             section("4.3"),
         );
+    }
+
+    /// An earlier xml2rfc v3 anchors an appendix `section-appendix.a` and
+    /// what is under it `section-a.1`, as RFC 8693 is published. A URL
+    /// copied from such a page names the section `A` or `A.1`.
+    #[test]
+    fn a_url_with_an_earlier_v3_appendix_anchor_names_the_appendix() {
+        for (fragment, number) in [
+            ("section-appendix.a", "A"),
+            ("section-appendix.b", "B"),
+            ("section-a", "A"),
+            ("section-a.1", "A.1"),
+            ("section-a.1.1", "A.1.1"),
+            ("section-A.1", "A.1"),
+        ] {
+            for page in ["rfc8693", "rfc8693.html"] {
+                let url = format!("https://www.rfc-editor.org/rfc/{page}#{fragment}");
+                check_url(&url, "rfc8693", section(number));
+            }
+        }
+        // Anything else after `section-` is still a bad section.
+        for fragment in [
+            "section-appendix.",
+            "section-appendix.ab",
+            "section-appendix.a.",
+            "section-appendix.1",
+            "section-appendix.A",
+            "section-ab.1",
+            "section-a1",
+            "section-a.",
+            "section-a.01",
+            "section-abstract",
+            "section-é.1",
+        ] {
+            let url = format!("https://www.rfc-editor.org/rfc/rfc8693.html#{fragment}");
+            let err = SpecReference::parse(&url, &aliases()).unwrap_err();
+            assert!(
+                matches!(err, CitationError::BadSection { .. }),
+                "{url}: {err:?}"
+            );
+        }
     }
 
     /// URL shapes found in ~/repos/auth/identity-model at 9458d60

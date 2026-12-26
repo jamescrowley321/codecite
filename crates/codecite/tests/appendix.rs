@@ -93,6 +93,23 @@ fn the_forms_a_reader_types_read_an_appendix() {
         ("RFC 9449 appendix A.1", "A.1", "Added nonces."),
         ("RFC9449 Section A.1", "A.1", "Added nonces."),
         ("RFC 9449 § Appendix a.1", "A.1", "Added nonces."),
+        // A URL, with the page's own anchor and with the anchors an
+        // earlier xml2rfc v3 page has.
+        (
+            "https://www.rfc-editor.org/rfc/rfc9449.html#appendix-A.1",
+            "A.1",
+            "Added nonces.",
+        ),
+        (
+            "https://www.rfc-editor.org/rfc/rfc9449.html#section-a.1",
+            "A.1",
+            "Added nonces.",
+        ),
+        (
+            "https://www.rfc-editor.org/rfc/rfc9449.html#section-appendix.a",
+            "A",
+            "Document History",
+        ),
     ] {
         let result = read(home.path(), written);
         assert_eq!(
@@ -187,6 +204,47 @@ fn an_appendix_that_is_not_indexed_is_not_found_like_a_section() {
         let missing = format!("{document} has no section Z; nearest: ");
         assert!(none.contains(&missing), "{command}: {none}");
     }
+}
+
+#[test]
+fn a_link_to_an_appendix_by_its_earlier_v3_anchor_is_checked() {
+    let home = indexed();
+    let cite = |link: &str| -> Value {
+        let out = codecite(home.path(), &["cite", "specs", link, "--json"]);
+        serde_json::from_str(&stdout(&out)).unwrap_or_else(|e| panic!("{link}: {e}"))
+    };
+    let page = "https://www.rfc-editor.org/rfc/rfc9449.html";
+    for (link, number) in [
+        (format!("[RFC 9449 §A.1]({page}#section-a.1)"), "A.1"),
+        (format!("[§A]({page}#section-appendix.a)"), "A"),
+    ] {
+        let result = cite(&link);
+        assert_eq!(result["resolved"], true, "{link}: {result}");
+        assert_eq!(result["citation"], canonical("rfc9449", number), "{link}");
+    }
+    // The text and the anchor disagree, and an appendix the page lacks.
+    for (link, code) in [
+        (
+            format!("[RFC 9449 §A]({page}#section-a.1)"),
+            "anchor_label_mismatch",
+        ),
+        (
+            format!("[RFC 9449 §A.9]({page}#section-a.9)"),
+            "no_such_section",
+        ),
+    ] {
+        let result = cite(&link);
+        assert_eq!(result["resolved"], false, "{link}: {result}");
+        assert!(result.to_string().contains(code), "{link}: {result}");
+    }
+    // `read` reports the missing one as it does a missing section.
+    let out = codecite(
+        home.path(),
+        &["read", "specs", &format!("{page}#section-a.9")],
+    );
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("has no section A.9; nearest: "), "{stderr}");
 }
 
 #[test]

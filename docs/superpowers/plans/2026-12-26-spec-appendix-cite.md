@@ -31,6 +31,12 @@ is not a digit or a dot.
   `RFC 8693 Section A.1`, `§ Appendix A`, and the bare `§A.1` when one
   current document has it. `Appendix 3` is a bad citation, not §3. The letter
   stands alone: `§Abstract` is still a bad section.
+- **An RFC URL takes the earlier v3 anchors too:** `…/rfc8693.html#section-a.1`
+  and `#section-appendix.a`, as a reader copies them from such a page, name
+  `A.1` and `A`. The URL is read by section number, not by the page's
+  anchor, so it resolves however the indexed page spells the anchor, and a
+  missing one is `no_such_section` with the nearest sections. Anything else
+  after `section-` is a bad section, as before.
 - **A missing appendix is `no_such_section`,** with the nearest sections.
   For nearness the letter counts as a first number past every numbered
   section's, so `§A.9` offers `A` and `A.1` first and `§4.9` still offers
