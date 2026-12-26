@@ -18,8 +18,8 @@ use clap::{Parser, Subcommand, ValueEnum};
 use codecite_core::{
     Answer, CheckOptions, CiteOptions, CiteResult, Context, ContextQuery, ContextTarget,
     DEFAULT_MAX_LINES, DEFAULT_SEARCH_LIMIT, Definitions, GrepQuery, GrepResults, MAX_READ_LINES,
-    MAX_RESULTS_CEILING, ReadOptions, ReadResult, Retrieval, Scope, SearchQuery, SearchResults,
-    Store, escape_controls, is_corpus_name,
+    ReadOptions, ReadResult, Retrieval, Scope, SearchQuery, SearchResults, Store, escape_controls,
+    is_corpus_name,
 };
 use codecite_index::{
     CONFIG_FILE, Clones, Fetcher, Manifest, NamedBy, RepoCorpus, Source, Switch, WalkOptions,
@@ -147,6 +147,10 @@ Output: a header `N result(s)` (or `no results`), with ` · indexed <at>`
 when every hit shares it and ` · more left out; …` when the limit cut the
 list, then one line per hit, best first:
   <citation> · <kind>[ <symbol or section title>] · <first snippet line>
+A --limit over the corpus's `max_results` prints that many, and the header
+says ` · --limit lowered to <max_results>, the most one call prints`. When
+no indexed file matches --path, the header is `no results · --path matches
+no indexed file, so nothing was searched`.
 Pass a printed citation to `read` for the full text.",
         after_long_help = "Examples:
   codecite search retry backoff
@@ -156,6 +160,10 @@ Output: a header `N result(s)` (or `no results`), with ` · indexed <at>`
 when every hit shares it and ` · more left out; …` when the limit cut the
 list, then one line per hit, best first:
   <citation> · <kind>[ <symbol or section title>] · <first snippet line>
+A --limit over the corpus's `max_results` prints that many, and the header
+says ` · --limit lowered to <max_results>, the most one call prints`. When
+no indexed file matches --path, the header is `no results · --path matches
+no indexed file, so nothing was searched`.
 Pass a printed citation to `read` for the full text."
     )]
     #[command(override_usage = "codecite search [OPTIONS] [CORPUS] <QUERY>...")]
@@ -178,13 +186,16 @@ Pass a printed citation to `read` for the full text."
         /// specs. Without it, both.
         #[arg(long, value_enum)]
         only: Option<Only>,
-        /// The most results to print, at most the corpus's `max_results`
-        /// (default 50). Left out, 5, or the corpus's `max_results` when
-        /// that is less.
-        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_RESULTS_CEILING)))]
+        /// The most results to print, 1 or more. One over the corpus's
+        /// `max_results` (default 50) is lowered to it, and the header
+        /// says so. Left out, 5, or the corpus's `max_results` when that
+        /// is less.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
         limit: Option<u32>,
         /// Print the results as JSON: `{"results": [...]}`, as the MCP
-        /// `search` tool returns them.
+        /// `search` tool returns them, with `limit_lowered_to` when
+        /// --limit was lowered and `path_keeps_no_file: true` when no
+        /// indexed file matches --path.
         #[arg(long)]
         json: bool,
         /// Search an index older than its manifest's `max_age_days`, and
@@ -203,8 +214,12 @@ When matches were left out, the header reads `N match(es)` then
 ` of <total>` (` of at least <total>` on a corpus too large to count
 through) and ends with how many were left out. The total counts only
 the files --path and --exclude keep. One call prints at most the
-corpus's `max_results`; for every match past that, narrow with --path,
---exclude or --language, or run `rg` in the checkout.",
+corpus's `max_results`: a --limit over it prints that many, and the header
+says ` · --limit lowered to <max_results>, the most one call prints`. For
+every match past that, narrow with --path, --exclude or --language, or run
+`rg` in the checkout. When --path and --exclude keep no indexed file, the
+header is `no matches · --path and --exclude keep no indexed file, so
+nothing was searched`.",
         after_long_help = "Examples:
   codecite grep 'fn \\w+_handler'
   codecite grep \"TODO(\" --fixed
@@ -217,8 +232,12 @@ When matches were left out, the header reads `N match(es)` then
 ` of <total>` (` of at least <total>` on a corpus too large to count
 through) and ends with how many were left out. The total counts only
 the files --path and --exclude keep. One call prints at most the
-corpus's `max_results`; for every match past that, narrow with --path,
---exclude or --language, or run `rg` in the checkout."
+corpus's `max_results`: a --limit over it prints that many, and the header
+says ` · --limit lowered to <max_results>, the most one call prints`. For
+every match past that, narrow with --path, --exclude or --language, or run
+`rg` in the checkout. When --path and --exclude keep no indexed file, the
+header is `no matches · --path and --exclude keep no indexed file, so
+nothing was searched`."
     )]
     #[command(override_usage = "codecite grep [OPTIONS] [CORPUS] <PATTERN>...")]
     Grep {
@@ -252,14 +271,18 @@ corpus's `max_results`; for every match past that, narrow with --path,
         /// specs. Without it, both.
         #[arg(long, value_enum)]
         only: Option<Only>,
-        /// The most matches to print, at most the corpus's `max_results`
-        /// (default 50). Left out, 5, or the corpus's `max_results` when
-        /// that is less.
-        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_RESULTS_CEILING)))]
+        /// The most matches to print, 1 or more. One over the corpus's
+        /// `max_results` (default 50) is lowered to it, and the header
+        /// says so. Left out, 5, or the corpus's `max_results` when that
+        /// is less.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
         limit: Option<u32>,
         /// Print the matches as JSON, as the MCP `grep` tool returns them:
         /// `{"matches": [...], "total": N, "total_is_lower_bound": false}`.
         /// `total` counts every matching line, those left out included.
+        /// `limit_lowered_to` is added when --limit was lowered, and
+        /// `path_keeps_no_file: true` when --path and --exclude keep no
+        /// indexed file.
         #[arg(long)]
         json: bool,
         /// Grep an index older than its manifest's `max_age_days`, and
@@ -1424,7 +1447,7 @@ fn check_corpus_name(corpus: &str) -> anyhow::Result<()> {
 /// `codecite search`: opens the corpus read-only and prints its results,
 /// as JSON or in a short human form. `limit` is `--limit`, which replaces
 /// `query`'s: left out, the default or the corpus's `max_results` when that
-/// is less, so only a limit the caller set is refused.
+/// is less, so only a limit the caller set is reported as lowered.
 fn search(
     corpus: &str,
     query: &SearchQuery<'_>,
@@ -1862,6 +1885,12 @@ fn write_matches(
     out.flush()
 }
 
+/// The header's note that `--limit` was over the corpus's `max_results`
+/// and the call ran with `lowered`, that cap.
+fn limit_lowered(lowered: u32) -> String {
+    format!(" · --limit lowered to {lowered}, the most one call prints")
+}
+
 /// The short human form of grep matches, as [`human`]'s for search: a
 /// header with how many matches there are, and `indexed_at` when every
 /// match shares it, otherwise on each match's line. Per match, one line as `rg` prints
@@ -1873,6 +1902,10 @@ fn write_matches(
 /// and the header ends with how many were left out and how to get them: a
 /// larger `--limit` when `max_results` allows one that holds them all or,
 /// after a count that stopped early, may hold them all; otherwise `rg`.
+///
+/// A `--limit` that was lowered to the corpus's cap is said before that
+/// ([`limit_lowered`]). When nothing matched because `--path` and
+/// `--exclude` kept no indexed file, the header says nothing was searched.
 fn human_matches(found: &GrepResults, max_results: u32) -> String {
     use std::fmt::Write as _;
 
@@ -1880,6 +1913,11 @@ fn human_matches(found: &GrepResults, max_results: u32) -> String {
     let n = matches.len();
     let left_out = found.total > n || found.total_is_lower_bound;
     if n == 0 && !left_out {
+        if found.path_keeps_no_file {
+            return "no matches · --path and --exclude keep no indexed file, \
+                    so nothing was searched\n"
+                .into();
+        }
         return "no matches\n".into();
     }
     let shared = matches
@@ -1898,6 +1936,9 @@ fn human_matches(found: &GrepResults, max_results: u32) -> String {
     }
     if let Some(first) = shared {
         out.push_str(&provenance(&first.indexed_at));
+    }
+    if let Some(lowered) = found.limit_lowered_to {
+        let _ = write!(out, "{}", limit_lowered(lowered));
     }
     if left_out {
         let left = found.total.saturating_sub(n);
@@ -1919,6 +1960,9 @@ fn human_matches(found: &GrepResults, max_results: u32) -> String {
                 out,
                 "try --limit {max_results}, then rg in the checkout for every match"
             );
+        } else if found.limit_lowered_to.is_some() {
+            // The note before this one has said what one call prints.
+            out.push_str("run rg in the checkout for every match");
         } else {
             let _ = write!(
                 out,
@@ -2108,11 +2152,18 @@ const HUMAN_COMMIT_CHARS: usize = 12;
 /// so and what a larger `--limit` can do: `max_results` is the corpus's,
 /// the most one call prints. It gives no total, because a ranked list has
 /// none that means anything.
+///
+/// A `--limit` that was lowered to the corpus's cap is said before that
+/// ([`limit_lowered`]). When nothing was found because `--path` matches no
+/// indexed file, the header says nothing was searched.
 fn human(found: &SearchResults, max_results: u32) -> String {
     use std::fmt::Write as _;
 
     let results = &found.results;
     let Some(first) = results.first() else {
+        if found.path_keeps_no_file {
+            return "no results · --path matches no indexed file, so nothing was searched\n".into();
+        }
         return "no results\n".into();
     };
     let shared = results.iter().all(|r| r.indexed_at == first.indexed_at);
@@ -2123,7 +2174,13 @@ fn human(found: &SearchResults, max_results: u32) -> String {
     if shared {
         out.push_str(&provenance(&first.indexed_at));
     }
-    if found.more {
+    if let Some(lowered) = found.limit_lowered_to {
+        out.push_str(&limit_lowered(lowered));
+    }
+    if found.more && found.limit_lowered_to.is_some() {
+        // The note before this one has said what one call prints.
+        out.push_str(" · more left out");
+    } else if found.more {
         if usize::try_from(max_results).is_ok_and(|max| n < max) {
             let _ = write!(out, " · more left out; --limit prints up to {max_results}");
         } else {
@@ -2891,13 +2948,16 @@ mod tests {
         assert_eq!(only.map(Scope::from), Some(Scope::Spec));
         assert_eq!(limit, Some(3));
         assert!(json && allow_stale);
-        // From 1 to the cap the MCP tool has too.
-        for limit in ["0", "501", "4000000000"] {
+        // From 1 up, as the MCP tool takes it: the corpus's cap lowers a
+        // larger one once it is open.
+        for limit in ["0", "-1", "many", "4294967296"] {
             let args = ["codecite", "search", "identity", "jti", "--limit", limit];
             assert!(Cli::try_parse_from(args).is_err(), "{limit}");
         }
-        let most = ["codecite", "search", "identity", "jti", "--limit", "500"];
-        assert!(Cli::try_parse_from(most).is_ok());
+        for limit in ["500", "501", "4000000000"] {
+            let most = ["codecite", "search", "identity", "jti", "--limit", limit];
+            assert!(Cli::try_parse_from(most).is_ok(), "{limit}");
+        }
         let other = ["codecite", "search", "identity", "jti", "--only", "docs"];
         assert!(Cli::try_parse_from(other).is_err());
     }
@@ -3560,10 +3620,12 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
         assert_eq!(only.map(Scope::from), Some(Scope::Code));
         assert_eq!(limit, Some(50));
         assert!(json && allow_stale);
-        for limit in ["0", "501"] {
+        for limit in ["0", "-1", "many"] {
             let args = ["codecite", "grep", "identity", "jti", "--limit", limit];
             assert!(Cli::try_parse_from(args).is_err(), "{limit}");
         }
+        let over = ["codecite", "grep", "identity", "jti", "--limit", "501"];
+        assert!(Cli::try_parse_from(over).is_ok());
     }
 
     use codecite_core::GrepMatch;
@@ -3574,6 +3636,8 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
             total: matches.len(),
             matches,
             total_is_lower_bound: false,
+            limit_lowered_to: None,
+            path_keeps_no_file: false,
         }
     }
 
@@ -3641,6 +3705,7 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
                 matches: two(),
                 total,
                 total_is_lower_bound,
+                ..whole(Vec::new())
             };
             let out = human_matches(&found, max_results);
             assert_eq!(out.lines().count(), 3, "{out}");
@@ -3695,7 +3760,7 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
             &GrepResults {
                 matches: mixed,
                 total: 9,
-                total_is_lower_bound: false,
+                ..whole(Vec::new())
             },
             50,
         );
@@ -3707,9 +3772,79 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
         let one = GrepResults {
             matches: vec![matched("app@0123456:a.rs#L1", "x")],
             total: 2,
-            total_is_lower_bound: false,
+            ..whole(Vec::new())
         };
         assert!(human_matches(&one, 50).starts_with("1 match of 2 · indexed "));
+    }
+
+    #[test]
+    fn the_grep_header_says_when_the_limit_was_lowered() {
+        let two = || {
+            vec![
+                matched("app@0123456:a.rs#L1", "x"),
+                matched("app@0123456:a.rs#L2", "x"),
+            ]
+        };
+        let header = |total, total_is_lower_bound| {
+            let found = GrepResults {
+                matches: two(),
+                total,
+                total_is_lower_bound,
+                limit_lowered_to: Some(2),
+                path_keeps_no_file: false,
+            };
+            let out = human_matches(&found, 2);
+            assert_eq!(out.lines().count(), 3, "{out}");
+            out.lines().next().unwrap().to_owned()
+        };
+        // The cap held every match.
+        assert_eq!(
+            header(2, false),
+            "2 matches · indexed 2026-10-20T06:00:00Z · --limit lowered to 2, the most one call prints"
+        );
+        // It left some out: the note has said what one call prints.
+        assert_eq!(
+            header(9, false),
+            "2 matches of 9 · indexed 2026-10-20T06:00:00Z · --limit lowered to 2, \
+             the most one call prints · 7 left out; run rg in the checkout for every match"
+        );
+        assert_eq!(
+            header(2, true),
+            "2 matches of at least 2 · indexed 2026-10-20T06:00:00Z · --limit lowered to 2, \
+             the most one call prints · the count stopped early; \
+             run rg in the checkout for every match"
+        );
+        // Nothing matched: the header is the one a limit under the cap
+        // prints, and the JSON still says the limit was lowered.
+        let none = GrepResults {
+            limit_lowered_to: Some(50),
+            ..whole(Vec::new())
+        };
+        assert_eq!(human_matches(&none, 50), "no matches\n");
+        let mut out = Vec::new();
+        write_matches(&mut out, none, 50, true, None).unwrap();
+        assert_eq!(
+            out,
+            b"{\"limit_lowered_to\":50,\"matches\":[],\"total\":0,\"total_is_lower_bound\":false}\n"
+        );
+    }
+
+    #[test]
+    fn the_grep_header_says_when_the_path_keeps_no_file() {
+        let none = GrepResults {
+            path_keeps_no_file: true,
+            ..whole(Vec::new())
+        };
+        assert_eq!(
+            human_matches(&none, 50),
+            "no matches · --path and --exclude keep no indexed file, so nothing was searched\n"
+        );
+        let mut out = Vec::new();
+        write_matches(&mut out, none, 50, true, None).unwrap();
+        assert_eq!(
+            out,
+            b"{\"matches\":[],\"path_keeps_no_file\":true,\"total\":0,\"total_is_lower_bound\":false}\n"
+        );
     }
 
     #[test]
@@ -3805,17 +3940,14 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
 
     /// A search that found nothing.
     fn none() -> SearchResults {
-        SearchResults {
-            results: Vec::new(),
-            more: false,
-        }
+        SearchResults::default()
     }
 
     /// The human form of a list the limit didn't cut.
     fn human_all(results: &[SearchResult]) -> String {
         let found = SearchResults {
             results: results.to_vec(),
-            more: false,
+            ..SearchResults::default()
         };
         human(&found, 50)
     }
@@ -3827,6 +3959,7 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
             let found = SearchResults {
                 results: results.collect(),
                 more: true,
+                ..SearchResults::default()
             };
             let text = human(&found, max_results);
             assert_eq!(text.lines().count(), 1 + n, "{text}");
@@ -3854,6 +3987,7 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
         let mixed = SearchResults {
             results: vec![a.clone(), b],
             more: true,
+            ..SearchResults::default()
         };
         assert!(
             human(&mixed, 50).starts_with("2 results · more left out; --limit prints up to 50\n"),
@@ -3863,6 +3997,64 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
         assert_eq!(
             human_all(&[a]).lines().next(),
             Some("1 result · indexed 2026-10-20T06:00:00Z")
+        );
+    }
+
+    #[test]
+    fn the_header_says_when_the_limit_was_lowered() {
+        let lowered = |n: usize, more| {
+            let results = (0..n).map(|i| code(&format!("src/{i}.rs"), None, "x"));
+            let found = SearchResults {
+                results: results.collect(),
+                more,
+                limit_lowered_to: Some(3),
+                path_keeps_no_file: false,
+            };
+            let text = human(&found, 3);
+            assert_eq!(text.lines().count(), 1 + n, "{text}");
+            text.lines().next().unwrap().to_owned()
+        };
+        // The cap held every result.
+        assert_eq!(
+            lowered(2, false),
+            "2 results · indexed 2026-10-20T06:00:00Z · --limit lowered to 3, the most one call prints"
+        );
+        // It cut the list: the note has said what one call prints.
+        assert_eq!(
+            lowered(3, true),
+            "3 results · indexed 2026-10-20T06:00:00Z · --limit lowered to 3, \
+             the most one call prints · more left out"
+        );
+        // Nothing found: the header is the one a limit under the cap
+        // prints, and the JSON still says the limit was lowered.
+        let none = SearchResults {
+            limit_lowered_to: Some(50),
+            ..SearchResults::default()
+        };
+        assert_eq!(human(&none, 50), "no results\n");
+        let mut out = Vec::new();
+        write_results(&mut out, none, 50, true, None).unwrap();
+        assert_eq!(
+            out,
+            b"{\"limit_lowered_to\":50,\"more\":false,\"results\":[]}\n"
+        );
+    }
+
+    #[test]
+    fn the_header_says_when_the_path_matches_no_file() {
+        let none = SearchResults {
+            path_keeps_no_file: true,
+            ..SearchResults::default()
+        };
+        assert_eq!(
+            human(&none, 50),
+            "no results · --path matches no indexed file, so nothing was searched\n"
+        );
+        let mut out = Vec::new();
+        write_results(&mut out, none, 50, true, None).unwrap();
+        assert_eq!(
+            out,
+            b"{\"more\":false,\"path_keeps_no_file\":true,\"results\":[]}\n"
         );
     }
 

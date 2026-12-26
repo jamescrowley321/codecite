@@ -26,8 +26,8 @@ when it isn't simply "left out".
 | Tool | CLI command | Arguments beyond `corpus?` |
 | --- | --- | --- |
 | `corpora` | `corpora` | (none; takes no `corpus`) |
-| `search` | `search` | `query`, `language?`, `path?` (a glob), `only?` (`spec` or `code`), `limit?` (1 to the corpus's `max_results`; default 5, or that cap when it is less), `allow_stale?` |
-| `grep` | `grep` | `pattern`, `fixed?`, `ignore_case?`, `language?`, `path?` (a glob), `exclude?` (a list of at most 32 globs to leave out), `only?` (`spec` or `code`), `limit?` (1 to the corpus's `max_results`; default 5, or that cap when it is less), `allow_stale?` |
+| `search` | `search` | `query`, `language?`, `path?` (a glob), `only?` (`spec` or `code`), `limit?` (1 or more; over the corpus's `max_results` it is lowered to that cap; default 5, or that cap when it is less), `allow_stale?` |
+| `grep` | `grep` | `pattern`, `fixed?`, `ignore_case?`, `language?`, `path?` (a glob), `exclude?` (a list of at most 32 globs to leave out), `only?` (`spec` or `code`), `limit?` (1 or more; over the corpus's `max_results` it is lowered to that cap; default 5, or that cap when it is less), `allow_stale?` |
 | `definition` | `def` | `symbol`, `allow_stale?` |
 | `read` | `read` | `citation`, `max_lines?` (1 to 500, default 80), `allow_stale?` |
 | `context` | `context` | `path`, `content?` (the text about to be written, in place of `--stdin`), `root?`, `allow_stale?` |
@@ -43,9 +43,15 @@ when it isn't simply "left out".
 - The most results one call returns is the corpus's `max_results`, which its
   manifest sets (default 50, from 1 to 500; see
   [Set the most results per call](manifest.md#set-the-most-results-per-call)).
-  `corpora` reports each corpus's. A `limit` above it is a `limit_too_large`
-  tool error naming the corpus and its cap, and `definition`, `references`,
+  `corpora` reports each corpus's. `search` and `grep` lower a `limit`
+  above it to the cap and return that many, with `limit_lowered_to` in the
+  result naming the limit the call ran with; a `limit` of 0, or one that is
+  no number, is refused. `definition`, `references`,
   `callers`, `callees` and `context` stop at it with `total` counting all.
+- When `path` (with `grep`'s `exclude`) keeps no indexed file, `search` and
+  `grep` return an empty list with `path_keeps_no_file: true`: nothing was
+  searched, which is not the same as no match in files that exist. Both
+  fields are left out when they have nothing to say.
 - `search` returns at most `limit` results, with `more` true when at least
   one more ranks below them. It gives no total: a ranked list has none that
   means anything (see [Search output](queries.md#search-output)).
@@ -59,9 +65,9 @@ when it isn't simply "left out".
   and `grep`: the glob has none, and would match nothing. So is a glob in
   `grep`'s `exclude`, which would leave nothing out, and so are more than
   32 globs there, and any `path` or `exclude` glob longer than 1 KiB.
-- One server serves every corpus, so the `limit` schema's `maximum` is 500,
-  the most any corpus may set, and the descriptions say "the corpus's
-  `max_results`", never a number a manifest may have changed.
+- One server serves every corpus, so the `limit` schema has no `maximum`,
+  and the descriptions say "the corpus's `max_results`", never a number a
+  manifest may have changed.
 
 ### Byte caps
 

@@ -457,35 +457,94 @@ fn reported_max_results(demo: &Demo) -> serde_json::Value {
 #[test]
 fn the_manifests_max_results_caps_a_call() {
     let demo = Demo::many_matches();
-    let refused = |args: &[&str], want: &str| {
+    // What a command prints: all of it as JSON, and its header.
+    let json = |args: &[&str]| -> serde_json::Value {
+        let output = demo.run(&[args, &["--json"]].concat());
+        assert!(output.status.success(), "{args:?}: {}", stderr(&output));
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let header = |args: &[&str]| {
         let output = demo.run(args);
-        assert!(!output.status.success(), "{args:?}");
-        assert!(
-            stderr(&output).contains(want),
-            "{args:?}: {}",
-            stderr(&output)
-        );
+        assert!(output.status.success(), "{args:?}: {}", stderr(&output));
+        let text = String::from_utf8(output.stdout).unwrap();
+        text.lines().next().unwrap().to_owned()
     };
     // Left out of the manifest, the cap is 50.
     assert_eq!(reported_max_results(&demo), 50);
     assert_eq!(demo.json(&["gizmo", "--limit", "50"]).len(), 40);
-    let default = "limit 51 is over corpus `demo`'s max_results of 50; ask for at most 50, or raise max_results in its manifest";
-    refused(&["search", "demo", "gizmo", "--limit", "51"], default);
-    refused(&["grep", "demo", "gizmo", "--limit", "51"], default);
+    let at_cap = json(&["search", "demo", "gizmo", "--limit", "50"]);
+    assert!(at_cap.get("limit_lowered_to").is_none(), "{at_cap}");
+    // A limit over the cap is served at the cap, and says so: all 40
+    // lines fit under 50, so nothing else is left to say.
+    for limit in ["51", "501", "4000000000"] {
+        let over = json(&["search", "demo", "gizmo", "--limit", limit]);
+        assert_eq!(over["limit_lowered_to"], 50, "{limit}");
+        assert_eq!(over["results"], at_cap["results"], "{limit}");
+        let over = json(&["grep", "demo", "gizmo", "--limit", limit]);
+        assert_eq!(over["limit_lowered_to"], 50, "{limit}");
+        assert_eq!(over["matches"].as_array().unwrap().len(), 40, "{limit}");
+    }
+    let lowered = header(&["grep", "demo", "gizmo", "--limit", "60"]);
+    assert!(lowered.starts_with("40 matches · indexed "), "{lowered}");
+    assert!(
+        lowered.ends_with(" · --limit lowered to 50, the most one call prints"),
+        "{lowered}"
+    );
+    let lowered = header(&["search", "demo", "gizmo", "--limit", "60"]);
+    assert!(lowered.starts_with("40 results · indexed "), "{lowered}");
+    assert!(
+        lowered.ends_with(" · --limit lowered to 50, the most one call prints"),
+        "{lowered}"
+    );
 
-    // Lowered, it refuses what the default took.
+    // Lowered, it cuts what the default took: the cap's worth is printed.
     let indexed = index_with_max_results(&demo, "3");
     assert!(indexed.status.success(), "{}", stderr(&indexed));
     assert_eq!(reported_max_results(&demo), 3);
     assert_eq!(demo.json(&["gizmo", "--limit", "3"]).len(), 3);
     assert_eq!(grep(&demo, &["gizmo", "--limit", "3"]).len(), 3);
-    let lowered = "limit 4 is over corpus `demo`'s max_results of 3";
-    refused(&["search", "demo", "gizmo", "--limit", "4"], lowered);
-    refused(&["grep", "demo", "gizmo", "--limit", "4"], lowered);
+    let three = json(&["grep", "demo", "gizmo", "--limit", "3"]);
+    assert!(three.get("limit_lowered_to").is_none(), "{three}");
+    let over = json(&["grep", "demo", "gizmo", "--limit", "4"]);
+    assert_eq!(over["limit_lowered_to"], 3);
+    assert_eq!(over["matches"], three["matches"]);
+    assert_eq!(over["total"], 40);
+    let lowered = header(&["grep", "demo", "gizmo", "--limit", "4"]);
+    assert!(
+        lowered.starts_with("3 matches of 40 · indexed "),
+        "{lowered}"
+    );
+    assert!(
+        lowered.ends_with(
+            " · --limit lowered to 3, the most one call prints \
+             · 37 left out; run rg in the checkout for every match"
+        ),
+        "{lowered}"
+    );
+    let three = json(&["search", "demo", "gizmo", "--limit", "3"]);
+    let over = json(&["search", "demo", "gizmo", "--limit", "4"]);
+    assert_eq!(over["limit_lowered_to"], 3);
+    assert_eq!(over["results"], three["results"]);
+    assert_eq!(over["more"], true);
+    let lowered = header(&["search", "demo", "gizmo", "--limit", "4"]);
+    assert!(lowered.starts_with("3 results · indexed "), "{lowered}");
+    assert!(
+        lowered.ends_with(" · --limit lowered to 3, the most one call prints · more left out"),
+        "{lowered}"
+    );
     // With no `--limit`, the default of 5 comes down to the cap: only a
-    // limit the caller set is refused.
+    // limit the caller set is reported as lowered.
     assert_eq!(demo.json(&["gizmo"]).len(), 3);
     assert_eq!(grep(&demo, &["gizmo"]).len(), 3);
+    let default = json(&["grep", "demo", "gizmo"]);
+    assert!(default.get("limit_lowered_to").is_none(), "{default}");
+    // A limit of 0, or one that is no number, is still an error.
+    for limit in ["0", "-1", "many"] {
+        for command in ["search", "grep"] {
+            let output = demo.run(&[command, "demo", "gizmo", "--limit", limit]);
+            assert!(!output.status.success(), "{command} --limit {limit}");
+        }
+    }
 
     // Raised, it takes more than the default did: a new file's 70 lines
     // and the 40 there were.
@@ -499,10 +558,8 @@ fn the_manifests_max_results_caps_a_call() {
     assert_eq!(reported_max_results(&demo), 120);
     assert!(demo.json(&["gizmo", "--limit", "120"]).len() > 40);
     assert_eq!(grep(&demo, &["gizmo", "--limit", "120"]).len(), 110);
-    refused(
-        &["search", "demo", "gizmo", "--limit", "121"],
-        "limit 121 is over corpus `demo`'s max_results of 120",
-    );
+    let over = json(&["search", "demo", "gizmo", "--limit", "121"]);
+    assert_eq!(over["limit_lowered_to"], 120);
 
     // Out of range, the manifest is refused and the corpus keeps its cap.
     for value in ["0", "501"] {
@@ -512,8 +569,53 @@ fn the_manifests_max_results_caps_a_call() {
         assert!(stderr(&indexed).contains(&want), "{}", stderr(&indexed));
         assert_eq!(reported_max_results(&demo), 120);
     }
-    // No `--limit` is over the ceiling a manifest may set.
-    refused(&["search", "demo", "gizmo", "--limit", "501"], "501");
+}
+
+#[test]
+fn a_path_that_keeps_no_file_is_told_from_no_match() {
+    let demo = Demo::many_matches();
+    let printed = |args: &[&str]| {
+        let output = demo.run(args);
+        assert!(output.status.success(), "{args:?}: {}", stderr(&output));
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let json = |args: &[&str]| -> serde_json::Value {
+        serde_json::from_str(&printed(&[args, &["--json"]].concat())).unwrap()
+    };
+    // No indexed file is under the glob: nothing was searched.
+    let wrong = ["grep", "demo", "gizmo", "--path", "python/src/*"];
+    assert_eq!(
+        printed(&wrong),
+        "no matches · --path and --exclude keep no indexed file, so nothing was searched\n"
+    );
+    assert_eq!(
+        json(&wrong),
+        serde_json::json!({
+            "matches": [], "total": 0, "total_is_lower_bound": false,
+            "path_keeps_no_file": true,
+        })
+    );
+    // So does a --path whose every file an --exclude leaves out.
+    let pair = [&wrong[..3], &["--path", "src/*", "--exclude", "*.rs"]].concat();
+    assert!(printed(&pair).starts_with("no matches · --path and --exclude keep no indexed file"));
+    assert_eq!(json(&pair)["path_keeps_no_file"], true);
+    // Files are under the glob and none holds the pattern: no match.
+    let absent = ["grep", "demo", "zzzz", "--path", "src/*"];
+    assert_eq!(printed(&absent), "no matches\n");
+    assert!(json(&absent).get("path_keeps_no_file").is_none());
+
+    let wrong = ["search", "demo", "gizmo", "--path", "python/src/*"];
+    assert_eq!(
+        printed(&wrong),
+        "no results · --path matches no indexed file, so nothing was searched\n"
+    );
+    assert_eq!(
+        json(&wrong),
+        serde_json::json!({"results": [], "more": false, "path_keeps_no_file": true})
+    );
+    let absent = ["search", "demo", "zzzz", "--path", "src/*"];
+    assert_eq!(printed(&absent), "no results\n");
+    assert!(json(&absent).get("path_keeps_no_file").is_none());
 }
 
 /// Runs `codecite grep demo <args> --json` and returns the matches it
@@ -654,7 +756,8 @@ fn grep_exclude_leaves_paths_out_of_the_list_and_the_count() {
     ]);
     // src/part10, 12, 14, 16 and 18 are left out too.
     assert!(both.starts_with("1 match of 15 · indexed "), "{both}");
-    // Everything left out reads as nothing found, and exits 0.
+    // Everything left out is no match, said to be for want of a file, and
+    // exits 0.
     let none = [
         "grep",
         "demo",
@@ -664,7 +767,10 @@ fn grep_exclude_leaves_paths_out_of_the_list_and_the_count() {
         "--exclude",
         "tests/*",
     ];
-    assert_eq!(printed(&none), "no matches\n");
+    assert_eq!(
+        printed(&none),
+        "no matches · --path and --exclude keep no indexed file, so nothing was searched\n"
+    );
     assert!(grep(&demo, &none[2..]).is_empty());
 }
 
