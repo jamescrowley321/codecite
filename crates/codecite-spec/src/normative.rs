@@ -36,7 +36,8 @@ pub enum StatementKind {
     /// A sentence of running text.
     Sentence,
     /// A row of a claim or parameter list: a term and the value that says
-    /// whether it is `REQUIRED`, `OPTIONAL` or `PROHIBITED`.
+    /// whether it is `REQUIRED`, `OPTIONAL` or `PROHIBITED`, or a term and
+    /// one sentence of its definition or table row.
     Row,
 }
 
@@ -54,7 +55,10 @@ pub struct NormativeStatement {
     /// doesn't define but claim lists use for `MUST NOT be present`.
     pub prohibited: bool,
     /// The statement, with each run of whitespace one space. A row is
-    /// `term: value`, as in `exp: REQUIRED. Expiration time, …`.
+    /// `term: value`, as in `exp: REQUIRED. Expiration time, …` (a term's
+    /// own closing `:` is not doubled), or
+    /// `term: sentence` for a sentence of a longer definition or of a
+    /// table row.
     pub text: String,
 }
 
@@ -79,11 +83,18 @@ impl NormativeStatement {
 /// no sentence end before and a lowercase word after). Consecutive indented
 /// lines are one wrapped paragraph, as in the older RFC layout; an
 /// unindented line is a paragraph of its own, as in the OpenID and xml2rfc
-/// v3 layouts, which render a paragraph per line. A row is a one-word term
+/// v3 layouts, which render a paragraph per line; so is each of two list
+/// items (`- `, `3. `) at one indent. A row is a one-word term
 /// line followed by a line starting `REQUIRED.`, `OPTIONAL.`,
 /// `RECOMMENDED.`, `NOT RECOMMENDED.` or `PROHIBITED.`, indented at least
 /// as deep; the value runs on over lines indented as deep as it and deeper
-/// than the term. A sentence ends at `.`, `?` or `!` before whitespace and
+/// than the term. A definition whose value starts with none of those is
+/// a name-like term line followed by a deeper line: each normative
+/// sentence of the value, over its paragraphs up to the next term or
+/// list item, is a
+/// row `term: sentence`. So is each of a table row (`term | cell | cell`),
+/// or the whole row when a cell starts with one of those words. A
+/// sentence ends at `.`, `?` or `!` before whitespace and
 /// an uppercase letter, digit, quote or bracket, but not after an initial
 /// (`C.`) or `e.g.`, `i.e.`, `etc.`, `cf.`, `Ed.` or `vs.`.
 ///
@@ -99,6 +110,10 @@ pub fn normative_statements(text: &str) -> Vec<NormativeStatement> {
             && row_lead(lines[i + 1]).is_some()
             && indent(i + 1) >= indent(i)
     };
+    let starts_definition = |i: usize| {
+        i + 1 < lines.len() && is_name(lines[i]) && !blank(i + 1) && indent(i + 1) > indent(i)
+    };
+    let starts_entry = |i: usize| starts_row(i) || starts_definition(i);
     let mut found = Vec::new();
     let mut i = 0;
     while i < lines.len() {
@@ -107,8 +122,83 @@ pub fn normative_statements(text: &str) -> Vec<NormativeStatement> {
             continue;
         }
         let start = i;
+        if !starts_row(i) && starts_definition(i) {
+            let term = term_of(lines[i]);
+            let value_indent = indent(i + 1);
+            let mut paragraphs = vec![vec![lines[i + 1]]];
+            i += 2;
+            loop {
+                let inside = |i: usize| {
+                    i < lines.len()
+                        && !blank(i)
+                        && indent(i) >= value_indent
+                        && !starts_entry(i)
+                        && !is_item(lines[i])
+                };
+                if inside(i) {
+                    paragraphs
+                        .last_mut()
+                        .expect("the value's first paragraph")
+                        .push(lines[i]);
+                    i += 1;
+                } else if i < lines.len() && blank(i) && inside(i + 1) {
+                    if !page_break(&lines, i - 1, i + 1) {
+                        paragraphs.push(Vec::new());
+                    }
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+            for paragraph in paragraphs {
+                for sentence in sentences(&collapse(&paragraph.join(" "))) {
+                    let keywords = requirement_keywords(sentence);
+                    if normative_level(&keywords).is_some() {
+                        found.push(NormativeStatement {
+                            kind: StatementKind::Row,
+                            line: start,
+                            keywords,
+                            prohibited: false,
+                            text: format!("{term}: {sentence}"),
+                        });
+                    }
+                }
+            }
+            continue;
+        }
+        if let Some((term, cells)) = table_row(lines[i]) {
+            i += 1;
+            let lead = cells.iter().find_map(|cell| row_lead(cell));
+            let texts: Vec<String> = if lead.is_some() {
+                vec![collapse(&cells.join(" | "))]
+            } else {
+                cells
+                    .iter()
+                    .flat_map(|cell| {
+                        sentences(&collapse(cell))
+                            .into_iter()
+                            .map(str::to_owned)
+                            .collect::<Vec<_>>()
+                    })
+                    .collect()
+            };
+            for text in texts {
+                let keywords = requirement_keywords(&text);
+                let prohibited = lead == Some("PROHIBITED");
+                if prohibited || lead == Some("REQUIRED") || normative_level(&keywords).is_some() {
+                    found.push(NormativeStatement {
+                        kind: StatementKind::Row,
+                        line: start,
+                        keywords,
+                        prohibited,
+                        text: format!("{term}: {text}"),
+                    });
+                }
+            }
+            continue;
+        }
         if starts_row(i) {
-            let term = lines[i].trim();
+            let term = term_of(lines[i]);
             let value_indent = indent(i + 1);
             let lead = row_lead(lines[i + 1]);
             let mut value = vec![lines[i + 1]];
@@ -117,6 +207,7 @@ pub fn normative_statements(text: &str) -> Vec<NormativeStatement> {
                 && !blank(i)
                 && indent(i) >= value_indent
                 && indent(i) > indent(start)
+                && !starts_entry(i)
             {
                 value.push(lines[i]);
                 i += 1;
@@ -139,7 +230,13 @@ pub fn normative_statements(text: &str) -> Vec<NormativeStatement> {
         i += 1;
         if indent(start) > 0 {
             loop {
-                if i < lines.len() && !blank(i) && indent(i) > 0 && !starts_row(i) {
+                if i < lines.len()
+                    && !blank(i)
+                    && indent(i) > 0
+                    && !starts_entry(i)
+                    && table_row(lines[i]).is_none()
+                    && !next_item(lines[start], lines[i])
+                {
                     paragraph.push(lines[i]);
                     i += 1;
                 } else if i + 1 < lines.len() && blank(i) && page_break(&lines, i - 1, i + 1) {
@@ -201,6 +298,52 @@ fn row_lead(line: &str) -> Option<&'static str> {
 fn is_term(line: &str) -> bool {
     let term = line.trim();
     !term.is_empty() && term.len() <= 80 && !term.contains(char::is_whitespace)
+}
+
+/// Whether `line` is the list item after the one `first` starts: both
+/// start with a label, `- ` or `3. `, at one indent. A wrapped item's
+/// other lines are indented past its label.
+fn next_item(first: &str, line: &str) -> bool {
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    indent(first) == indent(line) && is_item(first) && is_item(line)
+}
+
+/// Whether `line` starts with a list item's label: `- ` or `3. `.
+fn is_item(line: &str) -> bool {
+    let line = line.trim_start();
+    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+    line.starts_with("- ") || (digits > 0 && line[digits..].starts_with(". "))
+}
+
+/// Whether `line` can be the term of a definition whose value doesn't
+/// start with one of [`ROW_LEADS`]: one word that starts and ends like a
+/// name (`auth_time`, `"alg"`, or `alg:` as an xml2rfc v3 page writes a
+/// term), so a brace of an example is none.
+fn is_name(line: &str) -> bool {
+    let term = term_of(line);
+    let edge = |c: char| c.is_alphanumeric() || matches!(c, '_' | '"' | '\'');
+    is_term(line) && term.starts_with(edge) && term.ends_with(edge)
+}
+
+/// A term line's term: without the `:` an xml2rfc v3 page ends it with.
+fn term_of(line: &str) -> &str {
+    let term = line.trim();
+    term.strip_suffix(':').unwrap_or(term)
+}
+
+/// The term and the other cells of a table row as a spec page's text
+/// writes it, `sub | string | Subject Identifier`: cells apart by ` | `,
+/// the first a name. A line of an older RFC's drawn table starts with `|`
+/// or `+` and is none.
+fn table_row(line: &str) -> Option<(&str, Vec<&str>)> {
+    let line = line.trim();
+    if line.starts_with(['|', '+']) {
+        return None;
+    }
+    let mut cells = line.split(" | ");
+    let term = cells.next()?;
+    let rest: Vec<&str> = cells.collect();
+    (is_name(term) && !rest.is_empty()).then_some((term, rest))
 }
 
 /// `text` with each run of whitespace one space, and none at the ends.
@@ -375,6 +518,154 @@ Logout Tokens MAY contain other Claims.";
         assert_eq!(found[2].line, 11);
         assert_eq!(found[3].line, 15);
         assert_eq!(found[4].line, 15);
+    }
+
+    fn rows(text: &str) -> Vec<(StatementKind, String)> {
+        normative_statements(text)
+            .into_iter()
+            .map(|s| (s.kind, s.text))
+            .collect()
+    }
+
+    /// OpenID Connect Core 1.0 §2 as the OpenID layout renders it,
+    /// abridged: each definition indented under its term.
+    #[test]
+    fn a_definition_that_starts_with_no_keyword_keeps_its_term() {
+        let text = "2. ID Token\n\n\
+            iat\n    REQUIRED. Time at which the JWT was issued.\n\
+            auth_time\n    Time when the End-User authentication occurred. When a max_age \
+            request is made, then this Claim is REQUIRED; otherwise, its inclusion is OPTIONAL.\n\
+            nonce\n    String value. Clients MUST verify the nonce Claim Value.\n\n    \
+            Authorization Servers SHOULD perform no other processing.\n\
+            prompt\n    OPTIONAL. How to prompt. The values are:\n\n    \
+            none\n        The Authorization Server MUST NOT display any pages.\n\
+            Authentication Context\n    Text that MUST stay a sentence.\n\n\
+            ID Tokens MUST be signed.\n\n  {\n   \"iss\": \"MUST\"\n  }\n";
+        assert_eq!(
+            rows(text),
+            [
+                (
+                    StatementKind::Row,
+                    "iat: REQUIRED. Time at which the JWT was issued.".to_owned()
+                ),
+                (
+                    StatementKind::Row,
+                    "auth_time: When a max_age request is made, then this Claim is REQUIRED; \
+                     otherwise, its inclusion is OPTIONAL."
+                        .to_owned()
+                ),
+                (
+                    StatementKind::Row,
+                    "nonce: Clients MUST verify the nonce Claim Value.".to_owned()
+                ),
+                (
+                    StatementKind::Row,
+                    "nonce: Authorization Servers SHOULD perform no other processing.".to_owned()
+                ),
+                (
+                    StatementKind::Row,
+                    "none: The Authorization Server MUST NOT display any pages.".to_owned()
+                ),
+                (
+                    StatementKind::Sentence,
+                    "Text that MUST stay a sentence.".to_owned()
+                ),
+                (
+                    StatementKind::Sentence,
+                    "ID Tokens MUST be signed.".to_owned()
+                ),
+                (StatementKind::Sentence, "{ \"iss\": \"MUST\" }".to_owned()),
+            ]
+        );
+        let found = normative_statements(text);
+        assert_eq!(found[1].line, 4);
+        assert_eq!(found[1].keywords, [Keyword::Required, Keyword::Optional]);
+    }
+
+    /// RFC 7591 §2 and RFC 6750 §3.1 as the older RFC layout hangs a
+    /// definition under its term, the first across a page break, and RFC
+    /// 9449 §4.2 as an xml2rfc v3 page ends a term with a colon.
+    #[test]
+    fn a_hanging_definition_of_an_older_rfc_keeps_its_term() {
+        let text = "   software_id\n      A unique identifier string.  The \"software_id\" SHOULD \
+            remain the same across\n\n      multiple updates.\n\n   \
+            invalid_request\n         The request is missing a required parameter.  The \
+            resource server SHOULD\n         respond with the HTTP 400 status code.\n\n   \
+            alg:\n      An identifier.  It MUST NOT be none.\n   \
+            htm:\n      REQUIRED.  The method.\n\n   \
+            {\n      This MUST stay a sentence.\n";
+        assert_eq!(
+            rows(text),
+            [
+                (
+                    StatementKind::Row,
+                    "software_id: The \"software_id\" SHOULD remain the same across multiple \
+                     updates."
+                        .to_owned()
+                ),
+                (
+                    StatementKind::Row,
+                    "invalid_request: The resource server SHOULD respond with the HTTP 400 \
+                     status code."
+                        .to_owned()
+                ),
+                (StatementKind::Row, "alg: It MUST NOT be none.".to_owned()),
+                (StatementKind::Row, "htm: REQUIRED. The method.".to_owned()),
+                (
+                    StatementKind::Sentence,
+                    "{ This MUST stay a sentence.".to_owned()
+                ),
+            ]
+        );
+    }
+
+    /// OpenID Connect Core 1.0 §5.1's table as a spec page's text writes
+    /// a row, and a table an older RFC draws.
+    #[test]
+    fn a_table_row_keeps_its_term() {
+        let text = "Member | Type | Description\n\
+            profile | string | URL of the End-User's profile page. The contents of this Web \
+            page SHOULD be about the End-User.\n\
+            client_id | REQUIRED | The client identifier.\n\
+            Two words | string | It MUST stay a sentence.\n\n   \
+            | drawn | MUST |\n";
+        assert_eq!(
+            rows(text),
+            [
+                (
+                    StatementKind::Row,
+                    "profile: The contents of this Web page SHOULD be about the End-User."
+                        .to_owned()
+                ),
+                (
+                    StatementKind::Row,
+                    "client_id: REQUIRED | The client identifier.".to_owned()
+                ),
+                (
+                    StatementKind::Sentence,
+                    "Two words | string | It MUST stay a sentence.".to_owned()
+                ),
+                (StatementKind::Sentence, "| drawn | MUST |".to_owned()),
+            ]
+        );
+    }
+
+    /// The items of a list inside a definition are indented with it, and
+    /// each is still a paragraph of its own.
+    #[test]
+    fn list_items_at_one_indent_are_not_one_paragraph() {
+        let text = "Metadata\n    The parameters MUST be:\n\n    \
+            - mode: REQUIRED. One of poll, ping, or push.\n    \
+            - endpoint: REQUIRED if the mode is ping.\n    \
+            - alg: OPTIONAL. The algorithm.\n";
+        assert_eq!(
+            texts(&normative_statements(text)),
+            [
+                "Metadata: The parameters MUST be:",
+                "- mode: REQUIRED.",
+                "- endpoint: REQUIRED if the mode is ping."
+            ]
+        );
     }
 
     #[test]

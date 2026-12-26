@@ -223,7 +223,8 @@ pub(crate) struct StepText {
 /// of lines that start with whitespace, up to a blank line, is one unit
 /// (an older RFC's wrapped plain text, or a `<pre>` block); a definition's
 /// term, a short line with no sentence punctuation followed by a line,
-/// joins that line; and any other line is a unit of its own.
+/// joins that line, or the indented lines hung under it; and any other
+/// line is a unit of its own.
 pub(crate) fn version_units(text: &str, start_line: u32, steps: &[StepText]) -> Vec<Unit> {
     let lines: Vec<&str> = text.lines().collect();
     let mut in_step: Vec<Option<usize>> = vec![None; lines.len()];
@@ -264,13 +265,15 @@ pub(crate) fn version_units(text: &str, start_line: u32, steps: &[StepText]) -> 
             let term = (block.len() > 1 && is_term(block[0])).then(|| block[0].trim());
             units.push(new_unit(block.join("\n"), None, term));
             i = j;
-        } else if is_term(line) && free(i + 1) && !indented(lines[i + 1]) {
-            units.push(new_unit(
-                format!("{line}\n{}", lines[i + 1]),
-                None,
-                Some(line.trim()),
-            ));
-            i += 2;
+        } else if is_term(line) && free(i + 1) {
+            // The definition: the next line, or the lines hung under the
+            // term, as an OpenID or xml2rfc v3 page's are.
+            let mut j = i + 2;
+            while indented(lines[i + 1]) && free(j) && indented(lines[j]) {
+                j += 1;
+            }
+            units.push(new_unit(lines[i..j].join("\n"), None, Some(line.trim())));
+            i = j;
         } else {
             units.push(new_unit(line.to_owned(), None, None));
             i += 1;
@@ -334,7 +337,8 @@ const MONTHS: [&str; 12] = [
 /// A unit's content words: runs of letters, digits and `_`, lower-cased,
 /// without what changes between versions with no change to a rule.
 ///
-/// An OpenID page renders each reference's tooltip inline, so a citation
+/// An OpenID page indexed before chunker version 11 has each reference's
+/// tooltip inline, so a citation
 /// reads `[RFC6749] (Hardt, D., Ed., “The OAuth 2.0 …,” October 2012.)`:
 /// the parenthesis with a quoted title is dropped and the label kept. A
 /// cross-reference reads `Section 7.1 (TLS Requirements)`: its number is
@@ -1013,6 +1017,32 @@ mod tests {
             "   client_id\n         REQUIRED.  The client\n         identifier."
         );
         assert_eq!(units[0].term.as_deref(), Some("client_id"));
+    }
+
+    /// An OpenID page's definition is indented under its term: the two
+    /// are one unit, and so is a term with the unindented line after it,
+    /// as an index made before chunker version 11 has it.
+    #[test]
+    fn a_term_and_the_definition_hung_under_it_are_one_unit() {
+        let units = version_units(
+            "2.4. Logout Token\n\nThe claims are:\n\niss\n    REQUIRED. Issuer.\n    More.\n\
+             exp\n    REQUIRED. Expiration time.\n\nsub\nOPTIONAL. Subject.\nA line.",
+            1,
+            &[],
+        );
+        let texts: Vec<&str> = units.iter().map(|u| u.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            [
+                "The claims are:",
+                "iss\n    REQUIRED. Issuer.\n    More.",
+                "exp\n    REQUIRED. Expiration time.",
+                "sub\nOPTIONAL. Subject.",
+                "A line.",
+            ]
+        );
+        assert_eq!(units[1].term.as_deref(), Some("iss"));
+        assert_eq!(units[2].term.as_deref(), Some("exp"));
     }
 
     #[test]
