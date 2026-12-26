@@ -478,6 +478,76 @@ fn numbered(n: u32) {
     }
 
     #[test]
+    fn stacked_test_attributes_are_found_in_one_pass() {
+        // 125,000 `#[test]` lines over one function, about 1 MB. Looking
+        // for each attribute's item from the attribute walks the siblings
+        // once per attribute, which took minutes here; one pass over them
+        // takes well under a second. The limit is generous because the
+        // machine may be busy.
+        let attributes = 125_000;
+        let text = "#[test]\n".repeat(attributes) + "fn f() {}\n";
+        let mut chunker = Chunker::new().unwrap();
+        let started = std::time::Instant::now();
+        let chunks = chunker.chunk("src/stacked.rs", &text);
+        let elapsed = started.elapsed();
+        let function = chunks
+            .iter()
+            .find(|c| c.kind == ChunkKind::Function)
+            .unwrap();
+        assert!(function.test);
+        assert_eq!(function.end_line, attributes as u32 + 1);
+        assert!(chunks.iter().all(|c| c.test), "every line is the test's");
+        assert!(elapsed < std::time::Duration::from_secs(30), "{elapsed:?}");
+    }
+
+    #[test]
+    fn a_test_module_in_another_file_marks_only_its_declaration() {
+        // The module's body is in `tests.rs`, which is split on its own
+        // and has nothing in it that says it is a test module: its role
+        // is its path's, as the docs say.
+        let declared = "pub fn lib() {}\n\n#[cfg(test)]\nmod tests;\n";
+        assert_eq!(test_chunks("src/lib.rs", declared), spans(&[(3, 4, "")]));
+        let body = "use super::*;\n\nfn helper() {}\n\nfn check() {\n    helper();\n}\n";
+        assert_eq!(test_chunks("src/tests.rs", body), spans(&[]));
+        assert_eq!(
+            codecite_core::Role::of("src/tests.rs", "git").as_str(),
+            "source"
+        );
+        assert_eq!(
+            codecite_core::Role::of("src/tests/mod.rs", "git").as_str(),
+            "test"
+        );
+    }
+
+    #[test]
+    fn test_spans_start_where_the_items_chunk_does() {
+        // A doc comment that ends a line of code belongs to that code, and
+        // a blank line parts a doc comment from the attribute below it:
+        // the one pass reads both as the chunker does from the item up.
+        let text = "fn a() {} /// trails\n#[test]\nfn t1() {}\n\n/// Apart.\n\n\
+                    #[test]\nfn t2() {}\n\n/// Joined.\n#[test]\nfn t3() {}\n";
+        assert_eq!(
+            test_chunks("src/lib.rs", text),
+            spans(&[(2, 3, "t1()."), (7, 8, "t2()."), (10, 12, "t3().")])
+        );
+        // A test nested in a function that is not one, and a statement
+        // under `cfg(test)`, which holds no chunk.
+        let nested =
+            "fn outer() {\n    #[cfg(test)]\n    let x = 1;\n\n    #[test]\n    fn inner() {}\n}\n";
+        assert_eq!(
+            test_chunks("src/lib.rs", nested),
+            spans(&[(5, 6, "outer().inner().")])
+        );
+        // Marked items inside a marked module add nothing, and an
+        // attribute with no item below it marks nothing.
+        let dangling = "#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {}\n    #[test]\n}\n";
+        assert_eq!(
+            test_chunks("src/lib.rs", dangling),
+            spans(&[(1, 2, ""), (3, 4, "t()."), (5, 5, "")])
+        );
+    }
+
+    #[test]
     fn a_window_reaching_into_a_test_module_is_not_a_test() {
         // Lines 1 to 3 are one window: line 1 is library code.
         let text = "use std::fmt;\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {}\n}\n";

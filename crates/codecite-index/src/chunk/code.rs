@@ -372,7 +372,7 @@ struct Definition {
     /// Whether the definition is itself marked as a test: a Java method
     /// with a test annotation, a C# method or class with a test attribute.
     /// Rust's tests are found from its attributes instead
-    /// ([`rust_test_span`]), which mark modules the query doesn't capture.
+    /// ([`rust_test_spans`]), which mark modules the query doesn't capture.
     test: bool,
 }
 
@@ -393,7 +393,8 @@ impl Definition {
 }
 
 /// The definitions `query` captures under `root`, parents first. The line
-/// span of every item a Rust test attribute marks is pushed to `tests`.
+/// span of every item a Rust test attribute marks is pushed to `tests`
+/// ([`rust_test_spans`]).
 fn definitions(
     language: Language,
     query: &Query,
@@ -409,6 +410,8 @@ fn definitions(
     // A Python decorator belongs to the definition it decorates: each
     // decorated definition's node id, mapped to the decorated span.
     let mut decorated: HashMap<usize, Node<'_>> = HashMap::new();
+    // Where each Rust attribute that marks test code starts.
+    let mut marks: Vec<usize> = Vec::new();
     while let Some(m) = matches.next() {
         let mut node = None;
         let mut is_scope = false;
@@ -455,7 +458,9 @@ fn definitions(
                         decorated.insert(d.id(), capture.node);
                     }
                 }
-                "attribute" => tests.extend(rust_test_span(capture.node, source, last)),
+                "attribute" if rust_marks_test(capture.node, source) => {
+                    marks.push(capture.node.start_byte());
+                }
                 _ => {}
             }
         }
@@ -500,6 +505,9 @@ fn definitions(
     }
     if language == Language::C {
         prefer_c_tag_definitions(&mut found, source);
+    }
+    if !marks.is_empty() {
+        tests.extend(rust_test_spans(root, source, last, &mut marks));
     }
     for (node, def) in &mut found {
         let span = decorated.get(&node.id()).unwrap_or(node);
@@ -677,71 +685,168 @@ const CSHARP_TEST_ATTRIBUTES: [&str; 8] = [
     "TestFixture",
 ];
 
-/// How many attributes and comments may sit between a Rust test attribute
-/// and its item. Each step to the next sibling costs a walk over the
-/// siblings, so a file of thousands of attributes stacked on one item
-/// would otherwise cost their number cubed; past this many the attribute
-/// marks nothing.
-const MAX_ATTRIBUTE_RUN: usize = 64;
-
 /// How deep [`cfg_needs_test`] follows `all(...)` and `any(...)`. A
 /// predicate nested deeper is taken not to need `test`.
 const MAX_CFG_DEPTH: usize = 8;
 
-/// The lines of the item a Rust attribute marks as test code, when it does:
-/// a test attribute ([`RUST_TEST_ATTRIBUTES`]) or a `cfg` that holds only
-/// under `test` ([`cfg_needs_test`]). The span starts where the item's
-/// chunk would, at its doc comments and attributes, or at the attribute
-/// when that is higher. An inner attribute
-/// (`#![cfg(test)]`) marks the module it is in, or the whole file.
-fn rust_test_span(attribute_item: Node<'_>, source: &[u8], last: u32) -> Option<(u32, u32)> {
-    let attribute = attribute_item.named_child(0)?;
-    let text = attribute.utf8_text(source).ok()?;
+/// Whether a Rust attribute, outer or inner, marks what it is on as test
+/// code: a test attribute ([`RUST_TEST_ATTRIBUTES`]) or a `cfg` that holds
+/// only under `test` ([`cfg_needs_test`]).
+fn rust_marks_test(attribute_item: Node<'_>, source: &[u8]) -> bool {
+    let Some(text) = attribute_item
+        .named_child(0)
+        .and_then(|attribute| attribute.utf8_text(source).ok())
+    else {
+        return false;
+    };
     let path_end = text
         .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':'))
         .unwrap_or(text.len());
     let (path, rest) = text.split_at(path_end);
-    let is_test = if path == "cfg" {
-        let predicate = rest.trim().strip_prefix('(')?.strip_suffix(')')?;
-        cfg_needs_test(predicate, MAX_CFG_DEPTH)
+    if path == "cfg" {
+        rest.trim()
+            .strip_prefix('(')
+            .and_then(|rest| rest.strip_suffix(')'))
+            .is_some_and(|predicate| cfg_needs_test(predicate, MAX_CFG_DEPTH))
     } else {
         let name = path.rsplit("::").next().unwrap_or(path);
         RUST_TEST_ATTRIBUTES.contains(&name)
-    };
-    if !is_test {
-        return None;
     }
-    let item = if attribute_item.kind() == "inner_attribute_item" {
-        let parent = attribute_item.parent()?;
-        match parent.kind() {
-            "source_file" => parent,
-            "declaration_list" => parent.parent().filter(|p| p.kind() == "mod_item")?,
-            _ => return None,
-        }
-    } else {
-        // The item is the next node that is neither another attribute nor
-        // a comment between them.
-        let mut next = attribute_item.next_sibling()?;
-        let mut skipped = 0;
-        while matches!(
-            next.kind(),
-            "attribute_item" | "line_comment" | "block_comment"
-        ) {
-            skipped += 1;
-            if skipped > MAX_ATTRIBUTE_RUN {
-                return None;
-            }
-            next = next.next_sibling()?;
-        }
-        next
+}
+
+/// One level of [`rust_test_spans`]' walk: the children of one node, read
+/// in order.
+struct Siblings {
+    /// The lines an inner test attribute among these children marks: the
+    /// whole file at the top level, the module in a module's body.
+    inner: Option<(u32, u32)>,
+    /// For a module, its lines, which its body's level takes as `inner`.
+    body: Option<(u32, u32)>,
+    /// The row the run of doc comments and attributes that ends at the
+    /// last child read starts on, and the row that child ends on: what
+    /// [`documented_start`] finds by walking back from the item below.
+    run: Option<(usize, usize)>,
+    /// The line of the first test attribute read since the last item.
+    marked: Option<u32>,
+    /// The last child read: the row it ends on, and whether it
+    /// [`attaches`].
+    previous: Option<(usize, bool)>,
+}
+
+/// The lines of every item a Rust test attribute marks, given the byte
+/// offsets where those attributes start (`marks`, not empty, in any order).
+///
+/// An outer attribute marks the item below it, from where the item's chunk
+/// would start, at its doc comments and attributes, or from the attribute
+/// when that is higher (a plain comment between the two ends the item's
+/// chunk below it). An inner attribute (`#![cfg(test)]`) marks the module
+/// whose body it is in, or the whole file.
+///
+/// One walk with a cursor finds them all: it reads the children of the
+/// root in order, carrying the attributes seen since the last item, and
+/// goes down only into a child that holds a mark and is not itself marked.
+/// So each node is read at most once, and a file of a hundred thousand
+/// attributes stacked on one function costs their number, where asking
+/// each attribute for its next sibling costs their number squared.
+fn rust_test_spans(
+    root: Node<'_>,
+    source: &[u8],
+    last: u32,
+    marks: &mut [usize],
+) -> Vec<(u32, u32)> {
+    marks.sort_unstable();
+    let holds_mark = |node: Node<'_>| {
+        let after = marks.partition_point(|&m| m < node.start_byte());
+        marks.get(after).is_some_and(|&m| m < node.end_byte())
     };
-    let (start, end) = line_range(item, last);
-    let documented = documented_start(Language::Rust, item, source) as u32 + 1;
-    // The attribute's own line too: a plain comment between it and the
-    // item ends the item's chunk below it, and leaves the attribute in a
-    // window.
-    let (attribute_line, _) = line_range(attribute_item, last);
-    Some((start.min(documented).min(attribute_line), end))
+    let level = |inner, body| Siblings {
+        inner,
+        body,
+        run: None,
+        marked: None,
+        previous: None,
+    };
+    let mut spans = Vec::new();
+    let mut cursor = root.walk();
+    let mut levels = vec![level(Some((1, last.max(1))), None)];
+    if !cursor.goto_first_child() {
+        return spans;
+    }
+    loop {
+        let node = cursor.node();
+        let state = levels.last_mut().expect("a level for the cursor's depth");
+        let row = node.start_position().row;
+        let end_row = last_row(node);
+        let attaching = attaches(Language::Rust, node, source);
+        // What to do once this child is read: go down into it, or leave
+        // its level because everything in it is marked.
+        let mut descend = None;
+        let mut leave = false;
+        match node.kind() {
+            "inner_attribute_item" => {
+                if let Some(span) = state.inner
+                    && rust_marks_test(node, source)
+                {
+                    spans.push(span);
+                    leave = true;
+                }
+            }
+            "attribute_item" | "line_comment" | "block_comment" => {
+                if node.kind() == "attribute_item" && rust_marks_test(node, source) {
+                    state.marked.get_or_insert(row as u32 + 1);
+                }
+                // As `documented_start` reads them from below: a comment
+                // or attribute that ends a line of code belongs to that
+                // code, a blank line parts two runs, and a plain comment
+                // ends one.
+                let trails = state
+                    .previous
+                    .is_some_and(|(end, attached)| end == row && !attached);
+                state.run = match state.run {
+                    _ if !attaching || trails => None,
+                    Some((start, end)) if end + 1 >= row => Some((start, end_row)),
+                    _ => Some((row, end_row)),
+                };
+            }
+            _ => {
+                let (start, end) = line_range(node, last);
+                let documented = match state.run {
+                    Some((run, run_end)) if run_end + 1 >= row => (run as u32 + 1).min(start),
+                    _ => start,
+                };
+                let span = (documented, end);
+                if let Some(marked) = state.marked.take() {
+                    spans.push((documented.min(marked), end));
+                } else if holds_mark(node) {
+                    let inner = (node.kind() == "declaration_list")
+                        .then_some(state.body)
+                        .flatten();
+                    let body = (node.kind() == "mod_item").then_some(span);
+                    descend = Some(level(inner, body));
+                }
+                state.run = None;
+            }
+        }
+        state.previous = Some((end_row, attaching));
+        if let Some(below) = descend
+            && cursor.goto_first_child()
+        {
+            levels.push(below);
+            continue;
+        }
+        // The next child of this level, or of the nearest level above
+        // that has one.
+        loop {
+            if !leave && cursor.goto_next_sibling() {
+                break;
+            }
+            leave = false;
+            levels.pop();
+            if levels.is_empty() || !cursor.goto_parent() {
+                return spans;
+            }
+        }
+    }
 }
 
 /// Whether a `cfg` predicate can hold only when `test` is set: `test`
