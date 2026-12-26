@@ -306,6 +306,25 @@ codecite read identity "RFC 9449 §4.3" --max-lines 20
 codecite read identity "identity-model@9458d60:rust/src/dpop/proof.rs#L207-L212"
 ```
 
+It prints 80 lines unless `--max-lines` asks for more, 500 at most. A read
+that stops early ends with one line saying what it left out:
+
+```text
+… (truncated: 80 of 599 lines; --max-lines prints up to 500; next: app@0123456789abcdef0123456789abcdef01234567:src/lib.rs#L81-L599)
+```
+
+| Part | When | `--json` field |
+| --- | --- | --- |
+| `80 of 599 lines` | always: the whole lines printed, of the lines cited | `lines`, `total_lines` |
+| `--max-lines prints up to 500` | a larger `--max-lines` would print more | `max_lines_ceiling` |
+| `next: <citation>` | one read can't print the rest: over 500 lines were cited, or the 64 KiB cap cut them | `next` |
+
+- `next` cites the lines after the last whole one printed. Read it, and its
+  own `next`, until a read is not truncated.
+- A spec section or step is cited whole, never by line, so it has no `next`.
+- A read that isn't cut prints no such line, and its JSON has none of these
+  fields.
+
 It accepts:
 
 | Form | Example |
@@ -400,6 +419,7 @@ codecite def identity DPoPProof --json
 app@0123456789ab:src/client.rs#L4-L6 · method callback · source · pub fn callback(&self) -> bool {
 app@0123456789ab:src/server.rs#L4 · method callback · source · pub fn callback(&self) {}
 app@0123456789ab:tests/callback.rs#L1-L3 · function callback · test · fn callback() {
+read a body: codecite read app 'app@0123456789ab:src/client.rs#L4-L6' (any citation above reads the same way)
 ```
 
 ### Definition output
@@ -407,7 +427,12 @@ app@0123456789ab:tests/callback.rs#L1-L3 · function callback · test · fn call
 - One line per definition: its citation, kind, symbol and role, then the
   first line of its text.
 - A header gives the index time once when the definitions share it.
-- `read` a definition's citation for its whole text.
+- No body is printed, which keeps one call's output small however many
+  definitions there are. The last line is the call that prints the first
+  definition's: `read the body: codecite read <corpus> '<citation>'` for one
+  definition, `read a body: … (any citation above reads the same way)` for
+  several. `--json` has no such line: each result has its `citation` and a
+  `snippet` of up to 40 lines.
 - `--json` prints `{"symbol", "ambiguous", "total", "results"}`. Each result
   also carries `id`, the symbol ID the graph tools take, and `providers` and
   `confidence`:

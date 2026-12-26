@@ -78,6 +78,11 @@ flood an agent's context:
   ending on a character boundary, and adds no marker to it.
 - The citation still names the full lines, and reading it again returns the
   same capped text.
+- A truncated `read` also says how much it holds and how to get the rest:
+  `lines` of `total_lines`, `max_lines_ceiling` (500) when a larger
+  `max_lines` would return more, and `next`, the citation that continues the
+  text, when one read can't return it all
+  ([Read](queries.md#read)).
 
 ### Errors
 

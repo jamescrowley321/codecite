@@ -167,9 +167,54 @@ fn the_human_form_and_the_line_cap() {
             "pub fn validate(token: &str) -> bool {",
             "    !token.is_empty()",
             "}",
-            "… (truncated)"
+            "… (truncated: 3 of 5 lines; --max-lines prints up to 500)"
         ]
     );
+    // JSON carries the same numbers.
+    let read = demo.json(&["read", "demo", &short, "--max-lines", "3", "--json"]);
+    assert_eq!(read["truncated"], true);
+    assert_eq!(read["lines"], 3);
+    assert_eq!(read["total_lines"], 5);
+    assert_eq!(read["max_lines_ceiling"], 500);
+    assert!(read.get("next").is_none(), "{read}");
+    // An uncut read has none of them.
+    let read = demo.json(&["read", "demo", &short, "--json"]);
+    assert_eq!(read["truncated"], false);
+    for key in ["lines", "total_lines", "max_lines_ceiling", "next"] {
+        assert!(read.get(key).is_none(), "{key}: {read}");
+    }
+}
+
+#[test]
+fn a_range_past_the_hard_cap_cites_its_next_part() {
+    let long: String = (1..=599).map(|n| format!("// line {n}\n")).collect();
+    let demo = Demo::with(&[("src/long.rs", &long)]);
+    let found = demo.json(&["grep", "demo", "line 599", "--json"]);
+    let citation = found["matches"][0]["citation"].as_str().unwrap();
+    let file = citation.split_once('#').unwrap().0;
+    let all = format!("{file}#L1-L599");
+
+    let output = demo.run(&["read", "demo", &all]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        text.lines().last().unwrap(),
+        format!(
+            "… (truncated: 80 of 599 lines; --max-lines prints up to 500; next: {file}#L81-L599)"
+        )
+    );
+    let read = demo.json(&["read", "demo", &all, "--max-lines", "500", "--json"]);
+    assert_eq!(read["lines"], 500);
+    assert_eq!(read["total_lines"], 599);
+    assert!(read.get("max_lines_ceiling").is_none(), "{read}");
+    let next = read["next"].as_str().unwrap();
+    assert_eq!(next, format!("{file}#L501-L599"));
+    // The next citation reads the rest, uncut.
+    let rest = demo.json(&["read", "demo", next, "--max-lines", "500", "--json"]);
+    assert_eq!(rest["truncated"], false);
+    let text = rest["text"].as_str().unwrap();
+    assert!(text.starts_with("// line 501\n"), "{text}");
+    assert!(text.ends_with("\n// line 599"), "{text}");
 }
 
 #[test]

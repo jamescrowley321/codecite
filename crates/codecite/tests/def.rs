@@ -202,7 +202,32 @@ fn an_ambiguous_symbol_lists_every_definition_source_first() {
         lines[3].contains(" · function callback · test · "),
         "{text}"
     );
-    assert_eq!(lines.len(), 4, "{text}");
+    // No line holds a body: the last one gives the call that reads the
+    // first definition's, and that call works as printed.
+    assert_eq!(lines.len(), 5, "{text}");
+    let hint = lines[4];
+    let first = lines[1].split_once(" · ").unwrap().0;
+    assert_eq!(
+        hint,
+        format!(
+            "read a body: codecite read demo '{first}' (any citation above reads the same way)"
+        )
+    );
+    assert_eq!(
+        demo.read(first),
+        "    pub fn callback(&self) -> bool {\n        true\n    }"
+    );
+
+    // One definition: the same call, and nothing about other citations.
+    let output = demo.run(&["def", "demo", "Client.callback"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = String::from_utf8(output.stdout).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 3, "{text}");
+    assert_eq!(
+        lines[2],
+        format!("read the body: codecite read demo '{first}'")
+    );
 }
 
 #[test]
