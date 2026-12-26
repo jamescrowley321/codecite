@@ -34,7 +34,9 @@ the index does not cover.
 Use `grep` (the tool) for the lines matching a regex, with citations. It
 returns at most `limit` of them: when `total` is larger than `matches` is
 long, or `total_is_lower_bound` is true, lines were left out. Raise `limit`,
-narrow with `path`, or run your own grep when you need every match.
+narrow with `path`, leave paths out with `exclude` (a list of globs, such as
+`["*tests/*"]` when tests fill the list), or run your own grep when you need
+every match.
 
 ## Reading results
 

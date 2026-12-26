@@ -58,6 +58,7 @@ pub use store::{
     corpus_info, defuse_instruction, is_corpus_name, rrf, symbol_name,
 };
 pub use store::{CheckOptions, CitationChecker, CitationProblem, CiteFn, Problem, TextCheck};
+pub use store::{MAX_GREP_EXCLUDES, MAX_PATH_GLOB_BYTES};
 
 mod terms;
 pub use terms::{TERMS_VERSION, identifier_terms, split_identifier, text_terms};

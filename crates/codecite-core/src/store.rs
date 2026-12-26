@@ -33,7 +33,8 @@ pub use graph::{
 };
 
 mod grep;
-pub use grep::{GREP_COUNT_BYTES, GrepMatch, GrepQuery, GrepResults};
+pub use grep::{GREP_COUNT_BYTES, GrepMatch, GrepQuery, GrepResults, MAX_GREP_EXCLUDES};
+pub use search::MAX_PATH_GLOB_BYTES;
 
 mod read;
 pub use read::{
@@ -2275,6 +2276,7 @@ mod tests {
                 ignore_case: false,
                 language: None,
                 path: None,
+                exclude: &[],
                 only: None,
                 limit: 5,
                 allow_stale: true,

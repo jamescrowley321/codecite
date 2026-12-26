@@ -965,6 +965,7 @@ mod tests {
                 ignore_case: false,
                 language: None,
                 path: None,
+                exclude: &[],
                 only: None,
                 limit: 50,
                 allow_stale: false,
