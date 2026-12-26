@@ -199,21 +199,24 @@ when every match shares it, then one line per match, in index order:
   <citation>: <matched line>
 When matches were left out, the header reads `N match(es)` then
 ` of <total>` (` of at least <total>` on a corpus too large to count
-through) and ends with how many were left out. One call prints at most
-the corpus's `max_results`; for every match past that, narrow with
---path or --language, or run `rg` in the checkout.",
+through) and ends with how many were left out. The total counts only
+the files --path and --exclude keep. One call prints at most the
+corpus's `max_results`; for every match past that, narrow with --path,
+--exclude or --language, or run `rg` in the checkout.",
         after_long_help = "Examples:
   codecite grep 'fn \\w+_handler'
   codecite grep \"TODO(\" --fixed
   codecite grep myrepo 'timeout' -i --language rust --limit 20
+  codecite grep 'jti' --exclude '*tests/*' --exclude '*_test.go'
 Output: a header `N match(es)` (or `no matches`), with ` · indexed <at>`
 when every match shares it, then one line per match, in index order:
   <citation>: <matched line>
 When matches were left out, the header reads `N match(es)` then
 ` of <total>` (` of at least <total>` on a corpus too large to count
-through) and ends with how many were left out. One call prints at most
-the corpus's `max_results`; for every match past that, narrow with
---path or --language, or run `rg` in the checkout."
+through) and ends with how many were left out. The total counts only
+the files --path and --exclude keep. One call prints at most the
+corpus's `max_results`; for every match past that, narrow with --path,
+--exclude or --language, or run `rg` in the checkout."
     )]
     #[command(override_usage = "codecite grep [OPTIONS] [CORPUS] <PATTERN>...")]
     Grep {
@@ -236,6 +239,13 @@ the corpus's `max_results`; for every match past that, narrow with
         /// There are no `{a,b}` alternatives: run one call per path.
         #[arg(long)]
         path: Option<String>,
+        /// Leave out files whose path matches this glob, written as
+        /// --path's is: `*` matches `/` too, and the whole path must
+        /// match, so `*tests/*` leaves out a `tests` directory at any
+        /// depth. Repeat it for several. With --path, a file must match
+        /// that and no --exclude.
+        #[arg(long, value_name = "GLOB")]
+        exclude: Vec<String>,
         /// Only spec sections, or only code and the documents that are not
         /// specs. Without it, both.
         #[arg(long, value_enum)]
@@ -623,6 +633,7 @@ fn main() -> anyhow::Result<()> {
             ignore_case,
             language,
             path,
+            exclude,
             only,
             limit,
             json,
@@ -635,6 +646,7 @@ fn main() -> anyhow::Result<()> {
                 ignore_case,
                 language: language.as_deref(),
                 path: path.as_deref(),
+                exclude: &exclude,
                 only: only.map(Scope::from),
                 // `grep` sets it once the corpus is open.
                 limit: DEFAULT_SEARCH_LIMIT,
@@ -3438,6 +3450,7 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
             ignore_case,
             language,
             path,
+            exclude,
             only,
             limit,
             json,
@@ -3448,6 +3461,7 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
         };
         assert_eq!(words, ["identity", r"jti=\w+"]);
         assert!(!fixed && !ignore_case && !json && !allow_stale);
+        assert!(exclude.is_empty());
         assert_eq!((language, path, only, limit), (None, None, None, None));
         for args in [["--fixed", "--ignore-case"], ["-F", "-i"]] {
             let mut all = vec!["codecite", "grep", "identity", "jti"];
@@ -3470,6 +3484,10 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
             "rust",
             "--path",
             "src/*",
+            "--exclude",
+            "src/gen/*",
+            "--exclude",
+            "*_test.rs",
             "--only",
             "code",
             "--limit",
@@ -3481,6 +3499,7 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
         let Command::Grep {
             language,
             path,
+            exclude,
             only,
             limit,
             json,
@@ -3492,6 +3511,7 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
         };
         assert_eq!(language.as_deref(), Some("rust"));
         assert_eq!(path.as_deref(), Some("src/*"));
+        assert_eq!(exclude, ["src/gen/*", "*_test.rs"]);
         assert_eq!(only.map(Scope::from), Some(Scope::Code));
         assert_eq!(limit, Some(50));
         assert!(json && allow_stale);

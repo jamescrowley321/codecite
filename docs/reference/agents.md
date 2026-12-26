@@ -27,7 +27,7 @@ when it isn't simply "left out".
 | --- | --- | --- |
 | `corpora` | `corpora` | (none; takes no `corpus`) |
 | `search` | `search` | `query`, `language?`, `path?` (a glob), `only?` (`spec` or `code`), `limit?` (1 to the corpus's `max_results`; default 5, or that cap when it is less), `allow_stale?` |
-| `grep` | `grep` | `pattern`, `fixed?`, `ignore_case?`, `language?`, `path?` (a glob), `only?` (`spec` or `code`), `limit?` (1 to the corpus's `max_results`; default 5, or that cap when it is less), `allow_stale?` |
+| `grep` | `grep` | `pattern`, `fixed?`, `ignore_case?`, `language?`, `path?` (a glob), `exclude?` (a list of globs to leave out), `only?` (`spec` or `code`), `limit?` (1 to the corpus's `max_results`; default 5, or that cap when it is less), `allow_stale?` |
 | `definition` | `def` | `symbol`, `allow_stale?` |
 | `read` | `read` | `citation`, `max_lines?` (1 to 500, default 80), `allow_stale?` |
 | `context` | `context` | `path`, `content?` (the text about to be written, in place of `--stdin`), `root?`, `allow_stale?` |
@@ -47,13 +47,14 @@ when it isn't simply "left out".
   tool error naming the corpus and its cap, and `definition`, `references`,
   `callers`, `callees` and `context` stop at it with `total` counting all.
 - `grep` returns at most `limit` matches, with `total` counting every
-  matching line. On a large corpus the count stops 32 MiB of text past the
+  matching line in the files `path` and `exclude` keep. On a large corpus the count stops 32 MiB of text past the
   last match returned, and `total_is_lower_bound` is true. When `total` is
   over the corpus's `max_results`, codecite can't list every match: the
   agent runs its own `rg` or grep (see
   [Getting every match](queries.md#getting-every-match)).
 - A `path` with `{a,b}` alternatives is a `bad_path` tool error on `search`
-  and `grep`: the glob has none, and would match nothing.
+  and `grep`: the glob has none, and would match nothing. So is a glob in
+  `grep`'s `exclude`, which would leave nothing out.
 - One server serves every corpus, so the `limit` schema's `maximum` is 500,
   the most any corpus may set, and the descriptions say "the corpus's
   `max_results`", never a number a manifest may have changed.

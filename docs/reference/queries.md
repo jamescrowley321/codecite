@@ -189,6 +189,7 @@ codecite grep identity '"jti"' --fixed
 codecite grep identity 'token_type_hint=\w+'
 codecite grep identity 'invalid_dpop_proof' -i --only spec
 codecite grep identity '^pub fn ' --language rust --path 'rust/src/*' --limit 20 --json
+codecite grep identity 'jti' --exclude '*tests/*' --exclude '*_test.go'
 ```
 
 | Option | Effect |
@@ -197,6 +198,21 @@ codecite grep identity '^pub fn ' --language rust --path 'rust/src/*' --limit 20
 | `--fixed` (`-F`) | Reads the pattern as exact text |
 | `--ignore-case` (`-i`) | Matches any case |
 | `--language`, `--path`, `--only`, `--limit` | As for `search` |
+| `--exclude <glob>` | Leaves out files whose path matches the glob. Repeat it to leave out more |
+
+`--exclude` is for a corpus where one kind of file fills the page, such as
+tests that repeat every term. Filtering the output afterwards
+(`| grep -v tests/`) can't do the same: it only sees the matches that were
+printed.
+
+- The glob is written as `--path`'s is: `*` matches any run of characters,
+  `/` included, case matters and the whole path must match. So `tests/*` is
+  the `tests` directory at the top, and `*tests/*` is one at any depth
+  (and any directory whose name ends in `tests`).
+- With `--path`, a file must match `--path` and no `--exclude`.
+- The header's total and the JSON's `total` count only the files both
+  filters keep.
+- Leaving out every file prints `no matches`; it is not an error.
 
 ### Grep output
 
@@ -243,8 +259,8 @@ codecite lists at most the corpus's `max_results` matches in one call (50
 unless the manifest raises it, to 500 at most), and has no paging.
 
 - When the total fits, pass it as `--limit`.
-- When it doesn't, narrow the grep with `--path`, `--language` or `--only`
-  until each call's header shows no total.
+- When it doesn't, narrow the grep with `--path`, `--exclude`, `--language`
+  or `--only` until each call's header shows no total.
 - Otherwise codecite can't give the full list: run `rg` (or `git grep`) in
   the checkout, which prints every matching line. A hook never blocks or
   rewrites that call.
@@ -254,7 +270,9 @@ unless the manifest raises it, to 500 at most), and has no paging.
 - A `--limit` above the corpus's `max_results` is refused, as `search`
   refuses it.
 - An invalid regex is an error that says what is wrong with it.
-- A `--path` with `{a,b}` alternatives is an error, as for `search`.
+- A `--path` with `{a,b}` alternatives is an error, as for `search`. So is
+  an `--exclude` with them, which would otherwise leave nothing out: give
+  `--exclude` once per path.
 - So is an empty pattern, or one that holds a newline (`\n`), since each
   line is matched on its own.
 - Appendices, whose sections have no canonical citation yet, are not
