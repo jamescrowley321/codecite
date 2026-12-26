@@ -290,6 +290,8 @@ unless the manifest raises it, to 500 at most), and has no paging.
   an `--exclude` with them, which would otherwise leave nothing out: give
   `--exclude` once per path. More than 32 `--exclude` options are the same
   error.
+- A `--path` or `--exclude` glob longer than 1 KiB is refused the same way,
+  on `search` too.
 - So is an empty pattern, or one that holds a newline (`\n`), since each
   line is matched on its own.
 - Appendices, whose sections have no canonical citation yet, are not

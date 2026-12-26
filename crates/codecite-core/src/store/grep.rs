@@ -10,7 +10,8 @@ use serde::Serialize;
 
 use super::read::{byte_prefix, file_lines};
 use super::search::{
-    MAX_SNIPPET_BYTES, Scope, check_path_glob, code_citation, document_citation, spec_citation,
+    MAX_PATH_GLOB_BYTES, MAX_SNIPPET_BYTES, Scope, check_path_glob, code_citation,
+    document_citation, spec_citation,
 };
 use super::{Store, stored_role};
 use crate::{Error, Result, Role, SectionNumber};
@@ -31,7 +32,8 @@ pub struct GrepQuery<'a> {
     pub language: Option<&'a str>,
     /// Only documents whose path matches this glob (SQLite `GLOB`: `*`
     /// matches any run of characters, `/` included, and case matters).
-    /// It has no `{a,b}` alternatives: one is [`Error::BadPath`].
+    /// It has no `{a,b}` alternatives: one is [`Error::BadPath`], and so is
+    /// a glob longer than [`MAX_PATH_GLOB_BYTES`].
     pub path: Option<&'a str>,
     /// Leave out the documents whose path matches any of these globs, read
     /// as `path` is. With `path`, a document must match it and none of
@@ -436,12 +438,15 @@ fn check_excludes(excludes: &[String]) -> Result<()> {
     }
     for glob in excludes {
         check_path_glob(Some(glob)).map_err(|err| match err {
-            Error::BadPath { glob, .. } => Error::BadPath {
-                glob,
-                reason: "`{a,b}` alternatives are not supported; give the exclude once per \
-                         path, or write `[{]` for a literal brace"
-                    .into(),
-            },
+            // A glob that is too long keeps the reason that says so.
+            Error::BadPath { glob: given, .. } if glob.len() <= MAX_PATH_GLOB_BYTES => {
+                Error::BadPath {
+                    glob: given,
+                    reason: "`{a,b}` alternatives are not supported; give the exclude once \
+                             per path, or write `[{]` for a literal brace"
+                        .into(),
+                }
+            }
             err => err,
         })?;
     }
@@ -1051,6 +1056,40 @@ mod tests {
             })
             .unwrap_err();
         assert_eq!(err.kind(), "bad_path");
+    }
+
+    #[test]
+    fn a_glob_longer_than_the_limit_is_an_error_naming_it() {
+        let f = fixture();
+        let long = format!("src/{}", "a".repeat(crate::MAX_PATH_GLOB_BYTES));
+        let said = "it is 1028 bytes long, and a path glob holds at most 1024";
+        let as_path = f
+            .store
+            .grep(&GrepQuery {
+                path: Some(&long),
+                ..query("jti")
+            })
+            .unwrap_err();
+        let as_exclude = f
+            .store
+            .grep(&GrepQuery {
+                exclude: &["tests/*".to_owned(), long.clone()],
+                ..query("jti")
+            })
+            .unwrap_err();
+        for err in [as_path, as_exclude] {
+            assert_eq!(err.kind(), "bad_path");
+            // The reason is the length's, not the one for alternatives.
+            assert!(err.to_string().ends_with(said), "{err}");
+            assert!(err.to_string().len() < 200, "{err}");
+        }
+        // At the limit, a glob is read as any other.
+        let most = "a".repeat(crate::MAX_PATH_GLOB_BYTES);
+        let kept = f.results(&GrepQuery {
+            exclude: &[most],
+            ..query("jti")
+        });
+        assert_eq!(kept.total, 6);
     }
 
     #[test]

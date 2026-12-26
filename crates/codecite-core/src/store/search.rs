@@ -140,7 +140,16 @@ pub struct SearchQuery<'a> {
     pub dense: Option<&'a [i8]>,
 }
 
-/// Refuses a path glob with `{a,b}` alternatives with [`Error::BadPath`].
+/// The longest path glob a query takes, in bytes. No path in a repository
+/// comes near it, and a glob is matched against every document's path, so
+/// a longer one is [`Error::BadPath`] rather than work for SQLite.
+pub const MAX_PATH_GLOB_BYTES: usize = 1024;
+
+/// The most of an over-long glob, in bytes, that its error quotes.
+const QUOTED_GLOB_BYTES: usize = 64;
+
+/// Refuses a path glob longer than [`MAX_PATH_GLOB_BYTES`], or one with
+/// `{a,b}` alternatives, with [`Error::BadPath`].
 /// SQLite's `GLOB`, which matches the paths, reads a brace as itself, so
 /// such a glob would match nothing and look like a query with no results.
 /// A brace inside a `[...]` class is a literal one and passes.
@@ -148,6 +157,16 @@ pub(super) fn check_path_glob(path: Option<&str>) -> Result<()> {
     let Some(glob) = path else {
         return Ok(());
     };
+    if glob.len() > MAX_PATH_GLOB_BYTES {
+        // Only its start: the error is printed, and the glob may be huge.
+        return Err(Error::BadPath {
+            glob: byte_prefix(glob, QUOTED_GLOB_BYTES).0.into(),
+            reason: format!(
+                "it is {} bytes long, and a path glob holds at most {MAX_PATH_GLOB_BYTES}",
+                glob.len()
+            ),
+        });
+    }
     // One entry per open `{`: whether a `,` has followed it at its level.
     let mut open: Vec<bool> = Vec::new();
     // Whether a `]` may still follow.
@@ -3295,6 +3314,24 @@ mod tests {
         }
         assert!(check_path_glob(Some("a[b{c,d}")).is_err());
         assert!(check_path_glob(None).is_ok());
+        // A glob longer than the limit is refused, and the error quotes
+        // only its start. Two-byte characters: the limit is in bytes.
+        let most = "é".repeat(MAX_PATH_GLOB_BYTES / 2);
+        assert!(check_path_glob(Some(&most)).is_ok());
+        let long = format!("src/{most}");
+        let err = check_path_glob(Some(&long)).unwrap_err();
+        assert_eq!(err.kind(), "bad_path");
+        let said = err.to_string();
+        assert!(
+            said.ends_with("it is 1028 bytes long, and a path glob holds at most 1024"),
+            "{said}"
+        );
+        assert!(said.starts_with("invalid path glob \"src/é"), "{said}");
+        assert!(said.len() < 200, "{said}");
+        // Before the braces are read, however many there are.
+        let braces = "{a,b}".repeat(1 << 20);
+        let err = check_path_glob(Some(&braces)).unwrap_err();
+        assert!(err.to_string().contains("bytes long"), "{err}");
         // A search refuses one where it used to find nothing.
         let f = fixture();
         let braces = SearchQuery {

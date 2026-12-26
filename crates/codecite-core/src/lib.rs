@@ -43,7 +43,6 @@ mod slugs;
 pub use slugs::Slugs;
 
 mod store;
-pub use store::MAX_GREP_EXCLUDES;
 pub use store::{
     Answer, ChunkRecord, ChunkTerms, CiteOptions, CiteResult, ColumnUnit, Context, ContextQuery,
     ContextTarget, Corpora, CorpusInfo, DEFAULT_MAX_AGE_DAYS, DEFAULT_MAX_LINES,
@@ -59,6 +58,7 @@ pub use store::{
     corpus_info, defuse_instruction, is_corpus_name, rrf, symbol_name,
 };
 pub use store::{CheckOptions, CitationChecker, CitationProblem, CiteFn, Problem, TextCheck};
+pub use store::{MAX_GREP_EXCLUDES, MAX_PATH_GLOB_BYTES};
 
 mod terms;
 pub use terms::{TERMS_VERSION, identifier_terms, split_identifier, text_terms};

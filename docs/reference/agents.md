@@ -58,7 +58,7 @@ when it isn't simply "left out".
 - A `path` with `{a,b}` alternatives is a `bad_path` tool error on `search`
   and `grep`: the glob has none, and would match nothing. So is a glob in
   `grep`'s `exclude`, which would leave nothing out, and so are more than
-  32 globs there.
+  32 globs there, and any `path` or `exclude` glob longer than 1 KiB.
 - One server serves every corpus, so the `limit` schema's `maximum` is 500,
   the most any corpus may set, and the descriptions say "the corpus's
   `max_results`", never a number a manifest may have changed.
