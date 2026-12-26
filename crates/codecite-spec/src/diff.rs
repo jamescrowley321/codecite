@@ -17,6 +17,7 @@ use regex::Regex;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use crate::written::section_number;
 use crate::{SpecAliases, requirement_keywords};
 
 /// What to diff.
@@ -564,7 +565,10 @@ struct Section {
     steps: Vec<StepText>,
 }
 
-/// A section number as asked for, without `§` or `section-`: `2.4`.
+/// A section number as asked for, without `§` or `section-`: `2.4`. An
+/// appendix is asked for as a written citation names one, `A.1`, `a.1` or
+/// `Appendix A`, and comes back as the index holds it: `A.1`, `A`. What
+/// names no section comes back as written, to be reported as not found.
 fn section_asked(section: &str) -> String {
     let mut s = section.trim();
     for prefix in ["§", "section-", "Section", "section"] {
@@ -572,7 +576,8 @@ fn section_asked(section: &str) -> String {
             s = rest.trim_start();
         }
     }
-    s.trim_end_matches('.').to_owned()
+    let s = s.trim_end_matches('.');
+    section_number(s).map_or_else(|| s.to_owned(), |number| number.to_string())
 }
 
 fn strength(keywords: &[Keyword]) -> Vec<String> {
@@ -1403,6 +1408,34 @@ mod tests {
         assert_eq!(d.reworded[0].change, "reworded");
         assert_eq!(d.total, 3);
         assert!(!d.truncated);
+    }
+
+    #[test]
+    fn a_section_is_asked_for_as_a_citation_writes_it() {
+        for (asked, number) in [
+            ("2.4", "2.4"),
+            ("§2.4", "2.4"),
+            ("§ 2.4", "2.4"),
+            ("section-2.4", "2.4"),
+            ("Section 2.4", "2.4"),
+            ("section 2.4.", "2.4"),
+            ("A", "A"),
+            ("§A.1", "A.1"),
+            ("a.1", "A.1"),
+            ("section-A.1", "A.1"),
+            ("Section A.1", "A.1"),
+            ("Appendix A", "A"),
+            ("appendix a.1", "A.1"),
+            ("§ Appendix A", "A"),
+            ("APPENDIX B.2.", "B.2"),
+            // What names no section is asked for as written, and not found.
+            ("Appendix 3", "Appendix 3"),
+            ("Abstract", "Abstract"),
+            ("2.4 step 1", "2.4 step 1"),
+            ("", ""),
+        ] {
+            assert_eq!(section_asked(asked), number, "{asked:?}");
+        }
     }
 
     #[test]

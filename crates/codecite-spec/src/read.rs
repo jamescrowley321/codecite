@@ -75,8 +75,8 @@ pub(crate) fn read_reference(
     options: &ReadOptions,
 ) -> Result<ReadResult> {
     let Some(doc) = r.doc() else {
-        // Only the written forms with `§` or `Section` omit the
-        // document, and they always name a section.
+        // Only the written forms with `§`, `Section` or `Appendix` omit
+        // the document, and they always name a section.
         let SpecTarget::Section(section) = r.target() else {
             return Err(Error::NotACitation { text: text.into() });
         };

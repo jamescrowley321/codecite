@@ -282,6 +282,15 @@ fn appendix_word(locator: &str) -> Option<&str> {
         .then(|| rest.trim_start())
 }
 
+/// The section a locator names when it names no step: `2.4`, `A.1`, `a.1`
+/// or `Appendix A`, as after `§` in a written citation. `None` for
+/// anything else, `Appendix 3` among them.
+pub(crate) fn section_number(locator: &str) -> Option<SectionNumber> {
+    let named = appendix_word(locator);
+    let (section, step) = parse_locator(named.unwrap_or(locator)).ok()?;
+    (step.is_none() && (named.is_none() || section.appendix().is_some())).then_some(section)
+}
+
 /// Parses `<section>`, `<section>(<step>)` or `<section> step <step>`.
 /// The section is a number, or an appendix's: a letter in either case,
 /// read as its capital, alone or with numbers after it (`A`, `a.1`).

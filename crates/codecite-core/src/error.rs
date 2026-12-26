@@ -284,7 +284,7 @@ pub enum Error {
 
     /// The section exists, but its number is neither a section's `4.3` nor
     /// an appendix's `A.1`, so no canonical citation could read it back.
-    #[error("{document} section {section} has no canonical citation form yet")]
+    #[error("{document} section {section} has no canonical citation form")]
     UncitableSection {
         /// The pinned document: `rfc9449@sha256:1a2b3c4d5e6f`.
         document: String,

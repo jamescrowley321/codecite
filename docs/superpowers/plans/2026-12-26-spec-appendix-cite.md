@@ -44,6 +44,15 @@ is not a digit or a dot.
 - **What follows from the type.** `grep` matches appendix sections, `diff`
   lists their changes, and `requirements` spans them: asked about by name,
   or as a section that names the one asked about.
+- **A reference to an appendix is read as one to a section is.**
+  `requirements` finds `Appendix A`, `Appendix A.1`, `Appendices A and B`
+  and `Section A.1` in a section's text, under the same guards that leave
+  out a reference into another document (`Appendix A of [RFC6749]`). A lone
+  capital counts only right after `Appendix`, or in a list after
+  `Appendices`; after `Section` an appendix needs a number below it, so
+  `Section 2 and A token` names §2 alone.
+- **`diff --section` takes what a citation writes:** `A.1`, `a.1`,
+  `Appendix A`, `§ Appendix A`.
 - **`requirements --topic` still picks a numbered section.** An appendix
   holds examples and history; asking for one by name is the way in.
 - **House rules keep plain numbers.** A rule heading `A note on style` is

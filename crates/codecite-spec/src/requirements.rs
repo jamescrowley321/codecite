@@ -539,15 +539,28 @@ fn statements_of(
     ranked.into_iter().map(|(_, r)| r).collect()
 }
 
-/// `Section 2.4`, `Sections 4.1 and 4.2`, `Section 4.1, 4.2 or 5`.
+/// `Section 2.4`, `Sections 4.1 and 4.2`, `Section 4.1, 4.2 or 5`, and an
+/// appendix's: `Section A.1`, `Appendix A`, `Appendix A.1`, `Appendices A
+/// and B`. The numbers are the one group that matched.
+///
+/// A lone capital is an appendix only right after `Appendix`, or in a list
+/// after `Appendices`: after `Section`, and after `Appendix B and`, a
+/// capital may start a word (`Section 2 and A token`), so there an
+/// appendix needs a number below it (`A.1`).
 static SECTION_REFERENCE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\bSections?\s+(\d+(?:\.\d+)*(?:(?:\s*,\s*|\s*,?\s+(?:and|or)\s+)\d+(?:\.\d+)*)*)")
-        .expect("a valid pattern")
+    let section = r"(?:\d+(?:\.\d+)*|[A-Z](?:\.\d+)+)";
+    let appendix = r"[A-Z](?:\.\d+)*\b";
+    let next = r"(?:\s*,\s*|\s*,?\s+(?:and|or)\s+)";
+    Regex::new(&format!(
+        r"\b(?:Sections?\s+({section}(?:{next}{section})*)|Appendix\s+({appendix})|Appendices\s+({appendix}(?:{next}{appendix})*))"
+    ))
+    .expect("a valid pattern")
 });
 
-/// A section number in a [`SECTION_REFERENCE`] match.
+/// A section or appendix number among those a [`SECTION_REFERENCE`] match
+/// lists.
 static NUMBER: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\d+(?:\.\d+)*").expect("a valid pattern"));
+    LazyLock::new(|| Regex::new(r"\b(?:\d+(?:\.\d+)*|[A-Z](?:\.\d+)*)").expect("a valid pattern"));
 
 /// A document named just before a reference: `RFC 7519`, `BCP 14`, `STD 68`.
 static DOCUMENT_BEFORE: LazyLock<Regex> =
@@ -563,7 +576,8 @@ static DOCUMENT_AFTER: LazyLock<Regex> = LazyLock::new(|| {
         .expect("a valid pattern")
 });
 
-/// The section numbers `text` names in its own document. A reference into
+/// The section numbers `text` names in its own document, an appendix's
+/// among them (`A.1` for `Appendix A.1` or `Section A.1`). A reference into
 /// another document is left out: one with a document right before it
 /// (`[RFC3986] Section 3.4`, `[RFC6749], Section 4.1`, `[RFC2617]
 /// (Section 2)`, `RFC 7519 Section 4`) or right after it (`Section 2 of
@@ -571,7 +585,13 @@ static DOCUMENT_AFTER: LazyLock<Regex> = LazyLock::new(|| {
 /// up to six words and an optional parenthesis before its `[tag]`).
 fn section_references(text: &str) -> Vec<String> {
     let mut found = Vec::new();
-    for m in SECTION_REFERENCE.find_iter(text) {
+    for captures in SECTION_REFERENCE.captures_iter(text) {
+        let (Some(m), Some(numbers)) = (
+            captures.get(0),
+            (1..=3).find_map(|group| captures.get(group)),
+        ) else {
+            continue;
+        };
         let before = text[..m.start()]
             .trim_end_matches(|c: char| c.is_whitespace() || matches!(c, ',' | '('));
         let after = text[m.end()..].trim_start();
@@ -581,7 +601,11 @@ fn section_references(text: &str) -> Vec<String> {
         {
             continue;
         }
-        found.extend(NUMBER.find_iter(m.as_str()).map(|n| n.as_str().to_owned()));
+        found.extend(
+            NUMBER
+                .find_iter(numbers.as_str())
+                .map(|n| n.as_str().to_owned()),
+        );
     }
     found
 }
@@ -764,6 +788,20 @@ mod tests {
                 90,
                 "A.1. Appendix\n\nIt MUST zigzag per Section 2.2.",
             ),
+            section(
+                "A.2",
+                "More",
+                None,
+                95,
+                "A.2. More\n\nIt MUST wobble as in Appendix A.1.",
+            ),
+            section(
+                "B",
+                "Samples",
+                None,
+                100,
+                "Appendix B. Samples\n\nA sample MUST match Section A.1.",
+            ),
         ];
         let doc = DocumentRecord {
             path: "logout-1_0",
@@ -943,6 +981,55 @@ mod tests {
             Section 15 of OpenID Connect Core 1.0 [OpenID.Core], \
             but Section 13 of this specification.";
         assert_eq!(section_references(text), ["2.4", "3", "4.1", "5", "13"]);
+    }
+
+    #[test]
+    fn a_reference_to_an_appendix_is_read_as_one_to_a_section_is() {
+        let text = "See Appendix A, Appendix B.2 and Appendices C and D.1, or Section E.1 \
+            and Sections 3, F.2 or 4. Not Appendix G of [RFC6749], [RFC7519] Appendix H, \
+            RFC 7519 Appendix I, Appendix J in RFC 7519, Section K.1 of [JWT], \
+            [RFC6749], Appendix N.1, Appendix About, a Section L, A token, Appendix a \
+            or Appendix 5, but Appendix M of this specification and Appendix P.";
+        assert_eq!(
+            section_references(text),
+            ["A", "B.2", "C", "D.1", "E.1", "3", "F.2", "4", "M", "P"]
+        );
+        // A capital that only starts a word or a sentence is no appendix.
+        let prose = "Section 2 and A token MUST match. Appendix B and C are examples. \
+            Sections 3 and A.1 apply.";
+        assert_eq!(section_references(prose), ["2", "B", "3", "A.1"]);
+    }
+
+    #[test]
+    fn an_appendix_and_the_sections_linked_to_it() {
+        let (store, _dir) = fixture();
+        let options = RequirementsOptions::default();
+        let relations = |r: &Requirements| -> Vec<(String, String)> {
+            summary(r).into_iter().map(|(c, rel, _)| (c, rel)).collect()
+        };
+        let pairs = |want: &[(&str, &str)]| -> Vec<(String, String)> {
+            want.iter()
+                .map(|(c, r)| ((*c).to_owned(), (*r).to_owned()))
+                .collect()
+        };
+        // A.1 names §2.2; A.2 names it as `Appendix A.1`, and Appendix B
+        // as `Section A.1`.
+        let r = requirements(&store, "Logout §A.1", &options).unwrap();
+        assert_eq!(
+            relations(&r),
+            pairs(&[
+                ("#section-A.1", "asked"),
+                ("#section-2.2", "referenced"),
+                ("#section-A.2", "referring"),
+                ("#section-B", "referring"),
+            ])
+        );
+        // The other way: what an appendix names in another appendix.
+        let r = requirements(&store, "Logout Appendix B", &options).unwrap();
+        assert_eq!(
+            relations(&r),
+            pairs(&[("#section-B", "asked"), ("#section-A.1", "referenced")])
+        );
     }
 
     #[test]
