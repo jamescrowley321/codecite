@@ -882,8 +882,6 @@ impl Store {
 
     /// Reads section or anchor `target`, or step `step` in it, of one
     /// document version, as `read` reads the canonical citation of it.
-    /// It does not check the index's age: the caller does, with
-    /// [`Store::check_fresh`].
     pub fn read_section(
         &self,
         version: &DocumentVersion,

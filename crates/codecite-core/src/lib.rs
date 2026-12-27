@@ -50,11 +50,12 @@ pub use store::{
     GREP_COUNT_BYTES, Graph, GraphNode, GraphQuery, GrepMatch, GrepQuery, GrepResults, IndexRun,
     Indexed, MAX_CONFIDENCE, MAX_CONTEXT_BYTES, MAX_GRAPH_DEPTH, MAX_READ_BYTES, MAX_READ_LINES,
     MAX_RESULTS_CEILING, MAX_SCIP_NAME_BYTES, MAX_SNIPPET_BYTES, MAX_SNIPPET_LINES, ManifestPin,
-    PinReader, ROLE_DEFINITION, ReadOptions, ReadResult, Reference, References, Rule, RuleScope,
-    RunCounts, SCHEMA_VERSION, SCIP_CONFIDENCE, ScipDefinition, ScipDocument, ScipOccurrence,
-    ScipSummary, Scope, SearchQuery, SearchResult, SearchResults, SkippedCorpus, SourceRecord,
-    StalePin, Store, StoredDocument, SymbolRecord, VersionChunk, byte_prefix, corpora, corpora_for,
-    corpora_for_skipping, corpus_info, defuse_instruction, is_corpus_name, rrf, symbol_name,
+    PinReader, ROLE_DEFINITION, ReadOptions, ReadResult, Reference, References, ResultLimit, Rule,
+    RuleScope, RunCounts, SCHEMA_VERSION, SCIP_CONFIDENCE, ScipDefinition, ScipDocument,
+    ScipOccurrence, ScipSummary, Scope, SearchQuery, SearchResult, SearchResults, SkippedCorpus,
+    SourceRecord, StalePin, Store, StoredDocument, SymbolRecord, VersionChunk, byte_prefix,
+    corpora, corpora_for, corpora_for_skipping, corpus_info, defuse_instruction, is_corpus_name,
+    rrf, symbol_name,
 };
 pub use store::{CheckOptions, CitationChecker, CitationProblem, CiteFn, Problem, TextCheck};
 pub use store::{MAX_PATH_GLOB_BYTES, MAX_PATH_GLOBS};

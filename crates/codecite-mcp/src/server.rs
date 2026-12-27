@@ -6,9 +6,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use codecite_core::{
-    Answer, Context, ContextTarget, Corpora, DEFAULT_MAX_LINES, Definitions, Direction, Graph,
-    GraphQuery, GrepQuery, GrepResults, MAX_CONFIDENCE, MAX_GRAPH_DEPTH, MAX_READ_LINES, PinReader,
-    ReadOptions, ReadResult, References, Scope, SearchQuery, SearchResults, Store,
+    Answer, Context, ContextTarget, Corpora, DEFAULT_MAX_LINES, DEFAULT_SEARCH_LIMIT, Definitions,
+    Direction, Graph, GraphQuery, GrepQuery, GrepResults, MAX_CONFIDENCE, MAX_GRAPH_DEPTH,
+    MAX_READ_LINES, PinReader, ReadOptions, ReadResult, References, Scope, SearchQuery,
+    SearchResults, Store,
 };
 use codecite_spec::{DiffOptions, DiffResult, Requirements, RequirementsOptions};
 use rmcp::handler::server::router::tool::ToolRouter;
@@ -619,6 +620,7 @@ impl Server {
             let store = open(&dir, params.corpus.as_deref())?;
             let model = model.as_ref().map(|m| &*m.0);
             answer_after(&store, || {
+                let limit = store.result_limit(params.limit.map(NonZeroU32::get))?;
                 let query = SearchQuery {
                     text: &params.query,
                     language: params.language.as_deref(),
@@ -626,10 +628,10 @@ impl Server {
                     exclude: &params.exclude,
                     no_tests: params.no_tests,
                     only: params.only,
-                    limit: store.limit_or_default(params.limit.map(NonZeroU32::get))?,
+                    limit: DEFAULT_SEARCH_LIMIT,
                     dense: None,
                 };
-                store.search_results(&query, model)
+                store.search_results_at(&query, limit, model)
             })
         })
         .await
@@ -647,7 +649,8 @@ impl Server {
         blocking(move || {
             let store = open(&dir, params.corpus.as_deref())?;
             answer_after(&store, || {
-                store.grep(&GrepQuery {
+                let limit = store.result_limit(params.limit.map(NonZeroU32::get))?;
+                let query = GrepQuery {
                     pattern: &params.pattern,
                     fixed: params.fixed,
                     ignore_case: params.ignore_case,
@@ -656,8 +659,9 @@ impl Server {
                     exclude: &params.exclude,
                     no_tests: params.no_tests,
                     only: params.only,
-                    limit: store.limit_or_default(params.limit.map(NonZeroU32::get))?,
-                })
+                    limit: DEFAULT_SEARCH_LIMIT,
+                };
+                store.grep_at(&query, limit)
             })
         })
         .await

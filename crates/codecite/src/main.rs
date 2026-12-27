@@ -1448,16 +1448,20 @@ fn search(
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
     let model = query_model(&dirs, ModelAccess::Fetch);
-    let query = SearchQuery {
-        limit: store.limit_or_default(limit)?,
-        ..query.clone()
-    };
-    let max_results = store.max_results()?;
+    let limit = store.result_limit(limit)?;
     let (found, stale) = stale_beside(&store, corpus, || {
-        Ok(store.search_results(&query, model.as_deref())?)
+        Ok(store.search_results_at(query, limit, model.as_deref())?)
     })?;
     let given = GivenGlobs::of(query.path, query.exclude);
-    to_stdout(|out| write_results(out, found, (max_results, given), json, stale.as_deref()))
+    to_stdout(|out| {
+        write_results(
+            out,
+            found,
+            (limit.max_results(), given),
+            json,
+            stale.as_deref(),
+        )
+    })
 }
 
 /// `codecite grep`: opens the corpus read-only and prints the matching
@@ -1466,14 +1470,18 @@ fn search(
 fn grep(corpus: &str, query: &GrepQuery<'_>, limit: Option<u32>, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let query = GrepQuery {
-        limit: store.limit_or_default(limit)?,
-        ..query.clone()
-    };
-    let max_results = store.max_results()?;
-    let (found, stale) = stale_beside(&store, corpus, || Ok(store.grep(&query)?))?;
+    let limit = store.result_limit(limit)?;
+    let (found, stale) = stale_beside(&store, corpus, || Ok(store.grep_at(query, limit)?))?;
     let given = GivenGlobs::of(query.path, query.exclude);
-    to_stdout(|out| write_matches(out, found, (max_results, given), json, stale.as_deref()))
+    to_stdout(|out| {
+        write_matches(
+            out,
+            found,
+            (limit.max_results(), given),
+            json,
+            stale.as_deref(),
+        )
+    })
 }
 
 /// `codecite def`: opens the corpus read-only and prints every definition
