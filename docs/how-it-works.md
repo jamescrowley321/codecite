@@ -1,9 +1,9 @@
 # How it works
 
 codecite reads a repository once and writes what it learns into one SQLite
-file. Every query opens that file read-only, prints ranked results that each
-name the exact commit, file and lines they came from, and exits. Nothing
-runs between commands: no server, no watcher, no background job.
+file. Every query opens that file read-only, prints results that each name
+the exact commit, file and lines they came from, and exits. Nothing runs
+between commands: no server, no watcher, no background job.
 
 ```mermaid
 flowchart LR
@@ -17,118 +17,39 @@ flowchart LR
   DB --> Q[search · grep · read · def<br/>refs · graph · cite]
 ```
 
-This page starts with the terms, then the pipeline in four steps, then
-each index in depth: what it is, when it is built, which commands read it,
-what it costs and where it stops. [Limits](#limits-and-where-they-are-tracked)
-come last. For how codecite does against `rg`, `git grep` and other
-indexers, losses included, see [How codecite compares](comparison.md).
+Below are a few terms, then one section per index: what it is, what it costs
+and where it stops. How codecite does against `rg`, `git grep` and
+other indexers, losses included, is on [How codecite compares](comparison.md).
 
-## Concepts
+## Terms
 
-Each term is defined here before the rest of the page uses it.
+- **Corpus:** the SQLite file. It holds everything indexed from a set of
+  sources.
+- **Source:** one thing a corpus is built from: a checkout on this machine,
+  a git repository at a named commit, a fetched document, or a team's
+  written rules. A [manifest](reference/manifest.md) lists them, and one
+  work tree needs [no manifest](reference/indexing.md#index-a-work-tree-without-a-manifest).
+- **Pin:** what fixes a source's meaning: a commit for code, a sha256 for a
+  document. The same pin gives the same answers.
+- **Citation:** the address of some lines at a pin, as source, commit, path
+  and lines. Every result starts with one:
 
-### Corpus and manifest
+  ```text
+  linux@7d0a66e4bb90:fs/read_write.c#L552-L581
+  ```
 
-A **corpus** is one SQLite file holding everything codecite indexed from a
-set of sources: the files' text, the pieces search returns, the names
-defined in them and, when there is one, the call graph. A corpus has a
-name, and every query asks one corpus.
+  It names the commit because line numbers only mean something at one
+  commit. [`read`](reference/queries.md#read) turns it back into the text,
+  and [`cite`](reference/citations.md) checks it.
+- **Role:** what a file is for, taken from its path: source, docs, example
+  or test. Search ranks by it
+  ([roles](reference/manifest.md#set-a-sources-roles)).
 
-A **manifest** is the TOML file that names a corpus and lists its sources.
-`codecite index` reads the manifest and writes the corpus; queries read
-only the corpus. A work tree can also be indexed
-[without a manifest](reference/indexing.md#index-a-work-tree-without-a-manifest).
-Every field is in the [manifest reference](reference/manifest.md).
+## The indexes
 
-### Sources
-
-A **source** is one thing a corpus is built from. There are four kinds:
-
-| Kind | What it is | What the corpus holds |
-| --- | --- | --- |
-| `local` | A checkout on this machine | Its `HEAD` plus your uncommitted changes |
-| `git` | A repository at a commit the manifest names | Exactly that commit |
-| `document` | A fetched page, such as an RFC | The bytes whose sha256 the manifest names |
-| `guidance` | A team's rules in Markdown | One rule per heading |
-
-### Pins and citations
-
-A **pin** fixes what a source means: a commit for code, a sha256 for a
-document. A pinned source gives the same answers until the manifest
-changes.
-
-A **citation** is the address of some lines at a pin:
-
-```text
-linux@7d0a66e4bb90:fs/read_write.c#L552-L581
-```
-
-That is source, commit, path and lines. Every result starts with one, and
-a citation can be read back or checked later, because line numbers only
-mean something at one commit.
-
-### Chunk
-
-A **chunk** is the piece of a file that search returns: a whole function,
-struct or class in a language codecite parses, a section under a heading in
-a document, or a window of lines in anything else. A hit is a whole unit
-rather than a matching line.
-
-### Roles
-
-Every file has a **role**, taken from its path: `source`, `docs`, `example`
-or `test`. A fetched document in a spec layout has its own, `spec`. Search weighs a match by it, so a function's definition ranks
-above the test that calls it. Results show the role, and a source can
-[set its own conventions](reference/manifest.md#set-a-sources-roles).
-
-### Symbol and definition
-
-A **symbol** is a named thing in code: a function, a method, a type. Its
-**definition** is the place that declares it, with its kind, name and
-lines. codecite finds definitions with tree-sitter, a parser that needs
-nothing from the repository's build.
-
-### Call graph and SCIP
-
-The **call graph** records which definition references or calls which.
-Knowing that takes a compiler's view of the code, so codecite reads it from
-a **SCIP index**: a file a precise indexer such as `rust-analyzer scip`
-writes for a repository. Without one, a corpus has definitions and no
-graph.
-
-### Freshness
-
-A corpus is a copy, so it can fall behind what it copied. A corpus is
-**stale** when a local checkout's HEAD is no longer the commit that was
-indexed. Every query checks that, says so and still answers. A corpus
-that isn't stale can still be old: `codecite corpora` shows its age.
-
-## The pipeline at a glance
-
-| Step | What happens | Commands |
-| --- | --- | --- |
-| Index | Walk the sources, split each file into chunks, and write the text index, the symbols and the call graph into the corpus | `index` |
-| Query | Ask one index and get ranked or listed results | `search` reads the text index, `grep` the stored text, `def` the symbols, `refs` and `graph` the call graph |
-| Cite | Every result starts with a citation; a citation someone wrote down can be checked against the corpus | `cite` |
-| Read | Turn a citation back into the exact lines | `read` |
-
-Indexing is the only step that writes.
-
-## The indexes in depth
-
-The examples and numbers in this part come from indexing the Linux kernel
-at commit `7d0a66e4bb90`, which is large enough to show where each index
-helps. The commands and their output are real; `scripts/docs-examples/`
-regenerates them. The manifest is short:
-
-```toml
-# corpora/linux.toml
-name = "linux"
-
-[[source]]
-kind = "local"
-path = "~/repos/linux"
-```
+The numbers and examples below come from the Linux kernel at commit
+`7d0a66e4bb90`, large enough to show where each index helps. All of them are
+built by one command, the only step that writes:
 
 <!-- example: index-linux -->
 ```console
@@ -141,110 +62,58 @@ flattened: 3 files past the chunk-byte cap
 elapsed: 242.95s
 ```
 
-On Linux that is 90,962 files in about four minutes (247 s wall), into a
-2.6 GB file. A second run rewrites only the files that changed.
+That is 90,962 files in about four minutes, into a 2.6 GB file. A second run
+rewrites only the files that changed.
 
-### Files and citations
+### Files
 
-**What it is.** The list of files in the corpus, each stored with the
-commit it came from and the hash of its contents. Every result codecite
-prints starts with a citation built from it: source, commit, path and lines.
+**What it is.** The text of every file, stored with the commit it came from.
+A checkout is read as its `HEAD` plus your uncommitted changes. A pinned
+source is read at its pin, and a document whose bytes changed stops the run
+instead of changing the answers.
 
-**When it is built.** At the start of `codecite index`. A `local` source is
-read as its `HEAD` plus your uncommitted changes, and a file that differs
-from `HEAD` is marked `dirty`. A `git` source is checked out at the commit
-the manifest pins, and a fetched document is pinned by the sha256 of its
-bytes, so a changed page stops the run instead of changing the answers.
+**What it costs.** Memory while a very large file is indexed: about three
+times the file's size.
 
-What git ignores never gets in, and neither do secrets on the deny list
-(`.env*`, keys, certificates), symlinks, binaries (a NUL byte in the first
-8,000 bytes) or files over 1 GB, the most SQLite stores in one value; a
-source or `.codecite.toml` can lower that with `max_file_size`. A large file
-costs memory while it is indexed: a 300 MB text file took 16 s and peaked
-at 0.9 GB, about three times its size, so a file near 1 GB needs about 3 GB,
-and code split into overlapping chunks can need more. Set a lower
-`max_file_size` on a git source you don't control. The `skipped:` line above
-counts each reason.
+**Where it stops.** What git ignores, secrets, symlinks and binaries never
+get in, and generated files stay out unless you ask
+([skipped files](reference/indexing.md#skipped-files)).
 
-**Which commands read it.** All of them. `read` turns a citation back into
-the exact lines, and `cite` checks one:
-
-<!-- example: read-vfs-read -->
-```console
-$ codecite read linux 'linux@7d0a66e4bb90:fs/read_write.c#L552-L581' --max-lines 6
-linux@7d0a66e4bb9081d75c82ec4957c50034cb0ea449:fs/read_write.c#L552-L581
-code · indexed 2026-12-05T06:26:53Z
-
-552: ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
-553: {
-554: 	ssize_t ret;
-555:
-556: 	if (!(file->f_mode & FMODE_READ))
-557: 		return -EBADF;
-… (truncated: 6 of 30 lines; --max-lines prints up to 500)
-```
-
-A citation names the commit because line numbers only mean something at
-one commit. The short form a search prints is enough to read it back; the
-full one comes back in the header.
-
-**Freshness.** Every query compares each local checkout's HEAD with the
-commit that was indexed. When it moved, the query prints
-`codecite: stale: <corpus> (<reason>); run codecite index` on stderr and
-still answers. It says nothing of changes you haven't committed, staged or
-not, and no query is refused because its index is old: `codecite corpora`
-shows the age, and `pins_stale` when the manifest now pins a commit or
-document the corpus doesn't hold.
-
-`codecite index --if-stale` finds every change. An index run snapshots
-each file's size and modification time before it walks, and `--if-stale`
-compares them. A timestamp can't prove a file unchanged when the file was
-modified within 2 s of the snapshot, or after it, so the snapshot records
-the hash of such a file's content and `--if-stale` hashes the file again.
-One over 8 MiB is never hashed and counts as changed.
+The index is a copy, so it can fall behind. When a checkout's `HEAD` has
+moved since the index run, every query says so and still answers. It doesn't
+notice changes you haven't committed
+([a stale local checkout](reference/indexing.md#a-stale-local-checkout)).
+`codecite index --if-stale` does, and
+[git hooks](reference/indexing.md#keep-it-current-from-git-hooks) can run it
+for you.
 
 ### Chunks
 
-**What it is.** Each file split into the pieces search returns. tree-sitter
-splits Rust, Python, TypeScript, JavaScript, Go, C, C# and Java at their
-definitions: a function, a struct, a class, each with the doc comment above
-it. Markdown and HTML split at their headings. Anything else is cut into
-60-line windows.
+**What it is.** Each file split into the pieces search returns, so a hit is
+a whole unit and not a matching line. Code splits at its definitions, each
+with the doc comment above it, and Markdown and HTML at their headings.
 
-**When it is built.** During `codecite index`, right after the walk.
+**What it costs on Linux.** 1,693,402 chunks.
 
-**Which commands read it.** `search` returns chunks, and `read` of a
-search hit prints one.
-
-**What it costs on Linux.** 1,693,402 chunks from 90,962 files.
-
-**Where it stops.** A chunk is a definition or a section, so a hit is
-always a whole unit. A language codecite doesn't parse falls back to
-windows, which cut a definition wherever line 60 falls.
+**Where it stops.** A language codecite
+[doesn't parse](usage.md#supported-languages) is cut into 60-line windows,
+which split a definition wherever line 60 falls.
 
 ### The text index
 
-**What it is.** A SQLite FTS5 index over every chunk, ranked by BM25.
-Identifiers are split before they are indexed, so `validateToken` is stored
-as `validate`, `token` and `validatetoken`, and the query `validate token`
-finds it as well as `validate_token` and `validate-token`.
+**What it is.** A full-text index over every chunk, which `search` ranks
+with BM25. Three things put the right chunk first:
 
-Each chunk is indexed in three columns, weighted: the symbol's name 10, the
-path 5 and the text 1. The score is then weighted by what the file is for:
-source and specs 1, docs 0.8, examples 0.6, tests 0.4. Tests written inside
-a source file are ranked as tests too, and shown with the role `test`: a
-Rust `#[cfg(test)]` module with its body in the file or `#[test]` function,
-a Java `@Test` method, a C# `[Fact]` or `[Test]` method. A Rust test module
-kept in a file of its own (`#[cfg(test)] mod tests;`, with `tests.rs`
-beside it) is ranked by that file's path, as any file is. A chunk whose symbol
-is named by a word of the query scores 3 times higher, if at most three
-definitions share that name, so a common name such as `get` lifts nothing.
-Code, docs and specs come back in one ranking.
+- **Names are split.** `validate token` finds `validateToken`,
+  `validate_token` and `validate-token`.
+- **Names count most.** A match in a symbol's name weighs more than one in
+  the path, and that more than one in the text. A rare name that the query
+  spells out gets a further boost.
+- **Roles count.** The same match ranks higher in source than in docs,
+  examples or tests.
 
-**When it is built.** During `codecite index`, in the same transaction as
-the chunks.
-
-**Which commands read it.** `search`.
+The weights are under
+[Matching and ranking](reference/queries.md#matching-and-ranking).
 
 <!-- example: search-vfs-read -->
 ```console
@@ -255,11 +124,8 @@ linux@7d0a66e4bb90:drivers/net/netdevsim/dev.c#L227-L238 · function nsim_bus_de
 linux@7d0a66e4bb90:fs/smb/server/vfs.c#L355-L406 · function ksmbd_vfs_read · /**
 ```
 
-`vfs_read` is mentioned all over the kernel, but its definition comes
-first. Its name is in the symbol column, weighted 10 against the text's 1,
-and since only one definition is called `vfs_read`, the name boost
-triples it. Functions whose names hold `vfs_read` as a part, such as
-`ksmbd_vfs_read`, come next, because identifier splitting stored that part.
+`vfs_read` is mentioned all over the kernel, but its definition comes first.
+Functions with `vfs_read` as part of their name come next.
 
 **What it costs on Linux.** Over 14 questions, a search takes 50 ms at the
 median with the file in the page cache and 283 ms with the cache evicted,
@@ -272,60 +138,26 @@ with the answer ranks it low.
 
 ### Grep
 
-**What it is.** No separate index: `grep` scans the stored text of each
-file line by line, with a Rust regex, and cites each matching line. Matches
-come in index order, unranked.
+**What it is.** Not an index: `grep` runs a regex over the stored text, line
+by line, and cites each matching line. Use it when you want citations to
+`read` back or hand to an agent, or when the corpus holds sources you don't
+have checked out.
 
-**When it is built.** Never; it reads the text `codecite index` stored.
-
-**Which commands read it.** `grep`.
-
-<!-- example: grep-preadv2 -->
-```console
-$ codecite grep linux 'SYSCALL_DEFINE\d\(preadv2'
-2 matches · indexed 2026-12-05T06:26:53Z
-linux@7d0a66e4bb90:fs/read_write.c#L1182: SYSCALL_DEFINE6(preadv2, unsigned long, fd, const struct iovec __user *, vec,
-linux@7d0a66e4bb90:fs/read_write.c#L1249: COMPAT_SYSCALL_DEFINE6(preadv2, compat_ulong_t, fd,
-```
-
-**Where it stops.** One call prints 5 matches, or `--limit` up to the
-corpus's `max_results`. When more lines matched, the header gives the total
-(`5 matches of 147`), or a lower bound on a corpus too large to count
-through (`of at least`). It is not the tool for every match of a common
-pattern: that is `rg`.
-
-For a literal in a checkout, `rg` is just as good. `codecite grep` is for
-when you want the citations, to `read` back or hand to an agent, or when
-the corpus holds sources you don't have checked out. A trigram index for
-grep (#256) is on the [roadmap](roadmap.md#search-speed), only if the
-benchmark shows `codecite grep` losing to `rg` at scale.
+**Where it stops.** Matches are unranked, and one call prints a limited
+number of them, saying how many it left out
+([Getting every match](reference/queries.md#getting-every-match)). For every
+match of a common pattern, or a literal in a checkout, use `rg`.
 
 ### Symbols
 
-**What it is.** Every definition tree-sitter finds, with its kind, name and
-lines. A SCIP index, when there is one, adds definitions tree-sitter
-doesn't chunk.
-
-**When it is built.** During `codecite index`, with the chunks.
-
-**Which commands read it.** `def`, and search's name boost.
+**What it is.** Every definition, with its kind, name and lines, found by
+tree-sitter, a parser that needs nothing from the repository's build. `def`
+reads it, and so does search's boost for names.
 
 **What it costs on Linux.** 1,238,527 definitions.
 
-`def` matches the name exactly, as the code writes it. Next to `rg`, which
-prints every line that mentions `vfs_read` (179 of them on this checkout,
-from the documentation onwards), `def` prints the one definition:
-
-<!-- example: rg-vfs-read-head -->
-```console
-$ rg -n --sort path vfs_read
-Documentation/admin-guide/kernel-parameters.txt:2881:			For example, to add a kprobe event on vfs_read with
-Documentation/admin-guide/kernel-parameters.txt:2884:			      kprobe_event=p,vfs_read,$arg1,$arg2
-Documentation/filesystems/nfs/exporting.rst:150:    supplied, a default implementation is provided which uses vfs_readdir
-Documentation/filesystems/porting.rst:534:vfs_readdir() is gone; switch to iterate_dir() instead
-Documentation/trace/boottime-trace.rst:218:        kprobes.vfs_read {
-…
-```
+`rg` prints 179 lines that mention `vfs_read` on this checkout. `def` prints
+the one that defines it:
 
 <!-- example: def-vfs-read -->
 ```console
@@ -335,37 +167,18 @@ linux@7d0a66e4bb90:fs/read_write.c#L552-L581 · function vfs_read · source · s
 read the body: codecite read linux 'linux@7d0a66e4bb90:fs/read_write.c#L552-L581'
 ```
 
-When several things share a name, `def` lists them all and marks the answer
-ambiguous; it never picks one. Linux has 49 definitions of `probe`:
-
-<!-- example: def-probe -->
-```console
-$ codecite def linux probe
-49 definitions of probe · ambiguous · indexed 2026-12-05T06:26:53Z
-linux@7d0a66e4bb90:drivers/base/map.c#L20-L28 · struct probe · source · struct probe {
-linux@7d0a66e4bb90:drivers/block/aoe/aoecmd.c#L584-L629 · function probe · source · static void
-linux@7d0a66e4bb90:drivers/cpufreq/rcpufreq_dt.rs#L207-L213 · method probe · source · fn probe(
-linux@7d0a66e4bb90:drivers/gpu/drm/nova/driver.rs#L48-L55 · method probe · source · fn probe(adev: &auxiliary::Device<Core>, _info: &Self::IdInfo) -> Result<Pin<KBox<Self>>> {
-linux@7d0a66e4bb90:drivers/gpu/drm/tyr/driver.rs#L103-L152 · method probe · source · fn probe(
-…
-```
-
-A dotted name, such as `Client.callback`, finds a method inside a type, and
-a name nothing defines suggests near misses.
+**Where it stops.** `def` matches the name exactly, and knows only the
+languages codecite parses. When several things share a name it lists them
+all and says the answer is ambiguous; it never picks one.
 
 ### The call graph
 
-**What it is.** Who references and calls what, read from a SCIP index: the
-file a precise indexer such as `rust-analyzer scip` or `scip-python` writes
-for a repository. codecite reads the file and never runs the indexer. Every
-edge records the provider that produced it and how sure it is; SCIP's
-edges are exact.
-
-**When it is built.** During `codecite index`, for a source whose manifest
-names a SCIP index with `scip`.
-
-**Which commands read it.** `refs`, `graph callers` and `graph callees`.
-These examples use ripgrep, indexed with its `rust-analyzer scip` index:
+**What it is.** Which definition references or calls which. Knowing that
+takes a compiler's view of the code, so codecite reads it from a SCIP index:
+a file that a precise indexer, such as `rust-analyzer scip`, writes for a
+repository. codecite reads the file and never runs the indexer
+([set one up](reference/queries.md#find-references-and-callers)). `refs` and
+`graph` answer from it, here on ripgrep:
 
 <!-- example: graph-callers-ripgrep -->
 ```console
@@ -377,35 +190,21 @@ $ codecite graph callers ripgrep walk_builder
 1 · ripgrep@669cb4c755db:crates/core/main.rs#L275-L338 · function files_parallel · calls walk_builder at ripgrep@669cb4c755db:crates/core/main.rs#L307
 ```
 
-<!-- example: refs-ripgrep -->
-```console
-$ codecite refs ripgrep walk_builder
-4 references to rust-analyzer cargo ripgrep 16.0.0 flags/hiargs/impl#[HiArgs]walk_builder(). · indexed 2026-12-05T06:26:45Z
-ripgrep@669cb4c755db:crates/core/main.rs#L111 · in search · .walk_builder()?
-ripgrep@669cb4c755db:crates/core/main.rs#L179 · in search_parallel · args.walk_builder()?.build_parallel().run(|| {
-ripgrep@669cb4c755db:crates/core/main.rs#L250 · in files · .walk_builder()?
-ripgrep@669cb4c755db:crates/core/main.rs#L307 · in files_parallel · args.walk_builder()?.build_parallel().run(|| {
-```
-
 **Where it stops.** Without a SCIP index there is no graph, and `refs` and
-`graph` say so (`no_graph`) rather than return an empty list that would
-read as "nothing calls this". Linux has none: `scip-clang` needs a
-configured kernel build. Edges from tree-sitter, which need nothing from
-the repository, are on the [roadmap](roadmap.md#m6-scip-provider-and-graph-tools).
+`graph` say so rather than return an empty list that would read as "nothing
+calls this". Linux has none, because `scip-clang` needs a configured kernel
+build.
 
-### Spec sections and guidance rules
+### Specs and house rules
 
-Specs and house rules are documents split by their own structure, then
-indexed as sections, so `search`, `grep`, `read` and `cite` work on them
-unchanged.
+These are documents split by their own structure and indexed as sections, so
+`search`, `grep`, `read` and `cite` work on them unchanged.
 
-- **Specs (experimental).** An RFC or OpenID page is split at its numbered sections and
-  steps, and cited by section (`RFC 9449 §4.3`). `requirements` and `diff`
-  list its MUST and SHOULD rules. Specs in other layouts or formats aren't
-  read this way yet. See [Specs](specs.md).
-- **Guidance.** A team's rules in Markdown, one rule per heading, each with
-  the paths, languages or imports it applies to. `context` prints the rules
-  for a file. See [Write guidance](reference/house-rules.md#write-guidance).
+- **[Specs](specs.md) (experimental).** An RFC or OpenID page splits at its
+  numbered sections and is cited by them (`RFC 9449 §4.3`). Specs in other
+  layouts split at their headings only.
+- **[House rules](reference/house-rules.md).** A team's rules in Markdown,
+  one per heading. `context` prints the ones that apply to a file.
 
 ## Limits, and where they are tracked
 
@@ -418,13 +217,9 @@ unchanged.
   [#236](https://github.com/jamescrowley321/codecite/issues/236)).
 - Search on a corpus of Linux's size takes about 0.3 s with a cold page cache
   ([Search speed](https://github.com/jamescrowley321/codecite/milestone/15)).
-- Embeddings are opt-in and experimental: a binary built with the
-  `embeddings` feature and a manifest with `retrieval = "hybrid"` fuse a
-  dense ranking with BM25 (`"dense"` ranks by it alone). On the describe benchmark they lift Recall@10 from 0.77
-  to 0.80, but each fresh search process spends about 0.25 s loading the
-  model, so whether they become the default is an open decision
-  ([#95](https://github.com/jamescrowley321/codecite/issues/95),
-  `evals/describe/README.md`).
+- [Embeddings](reference/indexing.md#embed-the-chunks) rank by meaning. They
+  are opt-in and experimental; whether they become the default is an open
+  decision ([#95](https://github.com/jamescrowley321/codecite/issues/95)).
 - There is no live language-server provider; it is parked
   ([LSP live provider](https://github.com/jamescrowley321/codecite/milestone/7)).
 

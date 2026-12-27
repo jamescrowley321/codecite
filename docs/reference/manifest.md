@@ -175,6 +175,9 @@ Every file has a role: `source`, `test`, `example` or `docs`. Results,
 | `example` | 0.6 | Files under an `example`, `examples`, `sample`, `samples`, `demo` or `demos` directory |
 | `test` | 0.4 | Files under a `test`, `tests`, `__tests__`, `testdata` or `conformance` directory, and names such as `test_x.py`, `x_test.go`, `x.spec.ts` and `XTests.cs` |
 
+A page split as a spec has the role `spec`, which weighs 1; any other fetched
+document is `docs`.
+
 The weight is the share of the same match in source: a match in a test
 ranks at 0.4 of it.
 

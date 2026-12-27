@@ -78,11 +78,18 @@ Skipped files are never indexed.
 | --- | --- |
 | Ignored | Always: what git ignores |
 | Deny-listed | Always: secrets (`.env*`, keys and certificates) |
-| Symlinks, binaries | Always |
+| Symlinks | Always |
+| Binaries | Always: a file with a NUL byte in its first 8,000 bytes |
+| Not UTF-8 | Always: a file whose path or content isn't |
 | Oversized | Always: files over 1 GB, or the source's `max_file_size` |
 | Lockfiles | By default: `Cargo.lock`, `package-lock.json`, `go.sum` and others, by exact name |
 | Generated, vendored | By default: files `.gitattributes` marks `linguist-generated` or `linguist-vendored` |
 | Minified | By default: a line over 4 KiB, or a mean line over 300 bytes in a file over 1 KiB, unless that text reads as prose (one byte in ten a space). Markdown, reStructuredText, AsciiDoc, LaTeX, Org, MDX and `.txt` never count |
+
+A large file costs memory while it is indexed. A 300 MB text file took 16 s
+and peaked at 0.9 GB, about three times its size, so a file near 1 GB needs
+about 3 GB, and code split into overlapping chunks can need more. Set a lower
+`max_file_size` on a git source you don't control.
 
 To keep what is skipped by default:
 
@@ -324,6 +331,10 @@ ln -s post-commit .git/hooks/post-merge
     that run ends.
   - It reads the manifest (or `.codecite.toml`) again before each recheck,
     so an edit to it made during a run is in the corpus too.
+- **Files too new to trust.** A size and time can't prove a file unchanged
+  when it was modified within 2 s of the index run's start, or after it. The
+  run records a hash of such a file, and `--if-stale` hashes it again. One
+  over 8 MiB is never hashed and counts as changed until the next run.
 - **No SCIP.** A hook-driven run never starts a SCIP indexer; only a
   repository trusted in per-user config may (#236).
 
