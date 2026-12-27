@@ -10,8 +10,8 @@ use serde::Serialize;
 
 use super::read::{byte_prefix, file_lines};
 use super::search::{
-    MAX_SNIPPET_BYTES, Scope, check_excludes, check_paths, code_citation, document_citation,
-    glob_clauses, glob_values, single_path, spec_citation,
+    MAX_SNIPPET_BYTES, ResultLimit, Scope, check_excludes, check_paths, code_citation,
+    document_citation, glob_clauses, glob_values, single_path, spec_citation,
 };
 use super::{Store, stored_role};
 use crate::{Error, Result, Role, SectionNumber};
@@ -245,22 +245,32 @@ impl Store {
     /// When nothing matched, [`GrepResults::path_keeps_no_file`] says
     /// whether `query.path` and `query.exclude` kept any file to scan.
     pub fn grep(&self, query: &GrepQuery<'_>) -> Result<GrepResults> {
-        self.grep_within(query, GREP_COUNT_BYTES)
+        self.grep_at(query, self.result_limit(Some(query.limit))?)
     }
 
-    /// [`Store::grep`], counting through at most `budget` bytes of text
+    /// [`Store::grep`] at a `limit` already resolved
+    /// ([`Store::result_limit`]), which replaces `query.limit`: for a
+    /// caller whose own caller may have left the limit out.
+    pub fn grep_at(&self, query: &GrepQuery<'_>, limit: ResultLimit) -> Result<GrepResults> {
+        self.grep_within(query, limit, GREP_COUNT_BYTES)
+    }
+
+    /// [`Store::grep_at`], counting through at most `budget` bytes of text
     /// past the last match it returns.
-    fn grep_within(&self, query: &GrepQuery<'_>, budget: usize) -> Result<GrepResults> {
+    fn grep_within(
+        &self,
+        query: &GrepQuery<'_>,
+        limit: ResultLimit,
+        budget: usize,
+    ) -> Result<GrepResults> {
         let re = pattern(query)?;
         check_paths(query.path)?;
         check_excludes(query.exclude)?;
         self.check_fresh(query.allow_stale)?;
-        let lowered = self.lowered_limit(query.limit)?;
-        let limit = lowered.unwrap_or(query.limit);
         let only_spec = query.only.map(|scope| scope == Scope::Spec);
         let mut scan = Scan {
             re: &re,
-            limit: usize::try_from(limit).unwrap_or(usize::MAX),
+            limit: usize::try_from(limit.limit).unwrap_or(usize::MAX),
             budget,
             matches: Vec::new(),
             total: 0,
@@ -314,7 +324,7 @@ impl Store {
             matches: scan.matches,
             total: scan.total,
             total_is_lower_bound: scan.stopped,
-            limit_lowered_to: lowered,
+            limit_lowered_to: limit.lowered_to,
             path_keeps_no_file,
         })
     }
@@ -936,19 +946,19 @@ mod tests {
             ..query("jti")
         };
         // No budget: the scan stops at the line after the last match kept.
-        let bounded = f.store.grep_within(&one, 0).unwrap();
+        let bounded = within(&f.store, &one, 0);
         assert_eq!(bounded.matches, f.grep(&one));
         assert_eq!(bounded.total, 1);
         assert!(bounded.total_is_lower_bound);
         // A budget that ends inside the next files: some of the count.
-        let bounded = f.store.grep_within(&one, LIB.len()).unwrap();
+        let bounded = within(&f.store, &one, LIB.len());
         assert!((2..6).contains(&bounded.total), "{}", bounded.total);
         assert!(bounded.total_is_lower_bound);
         // A budget the corpus fits in: the exact total.
-        let exact = f.store.grep_within(&one, 1 << 20).unwrap();
+        let exact = within(&f.store, &one, 1 << 20);
         assert_eq!((exact.total, exact.total_is_lower_bound), (6, false));
         // The budget is spent only on counting, never on the matches kept.
-        let kept = f.store.grep_within(&query("jti"), 0).unwrap();
+        let kept = within(&f.store, &query("jti"), 0);
         assert_eq!(kept.matches.len(), 6);
         assert_eq!((kept.total, kept.total_is_lower_bound), (6, false));
     }
@@ -1326,6 +1336,24 @@ mod tests {
         );
     }
 
+    /// [`Store::grep`] with the count's budget given.
+    fn within(store: &Store, query: &GrepQuery<'_>, budget: usize) -> GrepResults {
+        let limit = store.result_limit(Some(query.limit)).unwrap();
+        store.grep_within(query, limit, budget).unwrap()
+    }
+
+    /// Sets the corpus's `max_results` record through a raw connection, as
+    /// an index run would.
+    fn set_cap(path: &Path, cap: u32) {
+        rusqlite::Connection::open(path)
+            .unwrap()
+            .execute(
+                "INSERT OR REPLACE INTO meta (key, value) VALUES ('max_results', ?1)",
+                [cap.to_string()],
+            )
+            .unwrap();
+    }
+
     #[test]
     fn a_limit_over_the_corpus_cap_is_lowered_to_it() {
         let f = fixture();
@@ -1339,15 +1367,7 @@ mod tests {
         let over = f.results(&capped(51));
         assert_eq!(over.limit_lowered_to, Some(50));
         assert_eq!(over.matches, at_cap.matches);
-        let set_cap = |cap: u32| {
-            rusqlite::Connection::open(&path)
-                .unwrap()
-                .execute(
-                    "INSERT OR REPLACE INTO meta (key, value) VALUES ('max_results', ?1)",
-                    [cap.to_string()],
-                )
-                .unwrap();
-        };
+        let set_cap = |cap| set_cap(&path, cap);
         // Lowered, the cap serves its own worth of a larger limit: the
         // matches and the total a limit of exactly the cap returns.
         set_cap(2);
@@ -1363,6 +1383,17 @@ mod tests {
         set_cap(120);
         assert_eq!(f.results(&capped(120)).limit_lowered_to, None);
         assert_eq!(f.results(&capped(121)).limit_lowered_to, Some(120));
+    }
+
+    #[test]
+    fn a_cap_lowered_after_the_limit_is_resolved_changes_nothing() {
+        let f = fixture();
+        let left_out = f.store.result_limit(None).unwrap();
+        // An index run lowers the cap before the grep runs.
+        set_cap(&f.dir.path().join("demo.db"), 1);
+        let found = f.store.grep_at(&query("jti"), left_out).unwrap();
+        assert_eq!(found.limit_lowered_to, None);
+        assert!(found.matches.len() > 1, "{found:?}");
     }
 
     #[test]
@@ -1548,15 +1579,15 @@ mod tests {
         // Past line 1, lines 2 to 4 are 28 bytes with their endings, and
         // the test module follows. A budget that ends inside the module
         // stops the count there: line 11 is never reached.
-        let bounded = store.grep_within(&one, 40).unwrap();
+        let bounded = within(&store, &one, 40);
         assert_eq!((bounded.matches.len(), bounded.total), (1, 3));
         assert!(bounded.total_is_lower_bound);
         // With room for the whole file the count is exact.
-        let exact = store.grep_within(&one, 1 << 20).unwrap();
+        let exact = within(&store, &one, 1 << 20);
         assert_eq!((exact.total, exact.total_is_lower_bound), (4, false));
         // Before the limit is reached nothing is charged, as for any line.
         let all = GrepQuery { limit: 50, ..one };
-        let kept = store.grep_within(&all, 0).unwrap();
+        let kept = within(&store, &all, 0);
         assert_eq!((kept.total, kept.total_is_lower_bound), (4, false));
     }
 

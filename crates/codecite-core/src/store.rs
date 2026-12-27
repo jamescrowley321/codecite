@@ -54,8 +54,8 @@ pub use scip::{
 mod search;
 pub use search::{
     DEFAULT_MAX_AGE_DAYS, DEFAULT_MAX_RESULTS, DEFAULT_SEARCH_LIMIT, Freshness,
-    MAX_RESULTS_CEILING, MAX_SNIPPET_BYTES, MAX_SNIPPET_LINES, Scope, SearchQuery, SearchResult,
-    SearchResults, rrf,
+    MAX_RESULTS_CEILING, MAX_SNIPPET_BYTES, MAX_SNIPPET_LINES, ResultLimit, Scope, SearchQuery,
+    SearchResult, SearchResults, rrf,
 };
 
 mod staleness;

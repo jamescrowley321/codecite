@@ -112,6 +112,19 @@ impl Store {
     /// that differ from it only in case, `_` or `-`. An index older than
     /// its maximum age is [`Error::StaleIndex`] unless `allow_stale` is set.
     pub fn definition(&self, symbol: &str, allow_stale: bool) -> Result<Definitions> {
+        self.definition_as(symbol, allow_stale, true)
+    }
+
+    /// [`Store::definition`] for a lookup codecite makes on its own, as
+    /// [`Store::search_internal`] is to [`Store::search`]: the corpus's
+    /// [`Store::max_results`] does not apply, so every definition comes
+    /// back.
+    pub fn definition_internal(&self, symbol: &str, allow_stale: bool) -> Result<Definitions> {
+        self.definition_as(symbol, allow_stale, false)
+    }
+
+    /// [`Store::definition`], cut at the corpus's cap only when `capped`.
+    fn definition_as(&self, symbol: &str, allow_stale: bool, capped: bool) -> Result<Definitions> {
         let name = symbol.trim();
         if name.is_empty() {
             return Err(Error::EmptyQuery);
@@ -154,7 +167,11 @@ impl Store {
             ))
         });
         let total = found.len();
-        let limit = self.max_results_len()?;
+        let limit = if capped {
+            self.max_results_len()?
+        } else {
+            total
+        };
         let results: Vec<Definition> = found
             .into_iter()
             .take(limit)

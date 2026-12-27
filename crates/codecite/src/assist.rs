@@ -233,13 +233,28 @@ pub fn run(
 ) -> anyhow::Result<String> {
     let mut hits = Vec::new();
     let mut more = None;
+    let unseen = |hit: &Hit| {
+        hit.path
+            .as_deref()
+            .is_none_or(|path| !already_matched(output, path))
+    };
     match lookup(tool, input) {
-        Lookup::Symbol(symbol) => match store.definition(&symbol, false) {
+        // A lookup of the hook's own, as `search`'s is, so the corpus's
+        // `max_results` does not apply: grep may have named the first ones.
+        Lookup::Symbol(symbol) => match store.definition_internal(&symbol, false) {
             Ok(found) => {
-                for def in &found.results {
-                    let label = format!("{} {}", def.kind, def.symbol);
-                    hits.push(Hit::new(&def.citation, &label, &def.snippet));
-                }
+                // Stops at what is shown, however many there are.
+                hits.extend(
+                    found
+                        .results
+                        .iter()
+                        .map(|def| {
+                            let label = format!("{} {}", def.kind, def.symbol);
+                            Hit::new(&def.citation, &label, &def.snippet)
+                        })
+                        .filter(unseen)
+                        .take(MAX_HITS),
+                );
                 more = Some(format!("codecite def {corpus} {symbol}"));
             }
             Err(Error::NoSuchSymbol { .. }) => {
@@ -250,11 +265,7 @@ pub fn run(
         Lookup::Search(words) => more = search(store, corpus, &words, model, &mut hits)?,
         Lookup::Nothing => {}
     }
-    hits.retain(|hit| {
-        hit.path
-            .as_deref()
-            .is_none_or(|path| !already_matched(output, path))
-    });
+    hits.retain(unseen);
     hits.truncate(MAX_HITS);
     if let Some(path) = input.path.as_deref().filter(|p| Path::new(p).is_file()) {
         hits.extend(rules(store, path));
@@ -740,6 +751,82 @@ mod tests {
         let grepped = "src/alpha.rs:1:fn alpha() { widget(); widget(); widget(); }\n";
         let rest = run(&store, "demo", Tool::Grep, &input, grepped, 4096, None).unwrap();
         assert_eq!(order(&rest), ["src/beta.rs"], "{rest}");
+    }
+
+    #[test]
+    fn a_corpus_capped_under_the_definitions_still_shows_the_rest() {
+        use codecite_core::{ChunkRecord, DocumentRecord, SourceRecord, SymbolRecord};
+        // Sixty files define `callback`: more than the default cap.
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+        let app = store
+            .upsert_source(&SourceRecord {
+                name: "app",
+                kind: "local",
+                url: "/src/app",
+                revision: "0123456789abcdef0123456789abcdef01234567",
+                is_current: true,
+                obsoleted_by: None,
+                updated_by: None,
+                role_globs: None,
+            })
+            .unwrap();
+        let paths: Vec<String> = (0..60).map(|i| format!("src/m{i:02}.rs")).collect();
+        for path in &paths {
+            let chunk = ChunkRecord {
+                kind: "function",
+                start_line: 1,
+                end_line: 1,
+                text: "fn callback() {}",
+                number: None,
+                anchor: None,
+                title: None,
+                parent: None,
+                strength: &[],
+                symbol: Some(SymbolRecord {
+                    id: format!("codecite . app . `{path}`/callback()."),
+                    display_name: "callback",
+                    kind: "function",
+                }),
+                test: false,
+            };
+            store
+                .write_document(
+                    app,
+                    &DocumentRecord {
+                        path,
+                        language: Some("rust"),
+                        content_hash: path.as_bytes(),
+                        size_bytes: 1,
+                        dirty: false,
+                        text: None,
+                        chunks: vec![chunk],
+                    },
+                )
+                .unwrap();
+        }
+        store.set_indexed_at(30).unwrap();
+        let input = ToolInput::parse(r#"{"pattern": "callback"}"#).unwrap();
+        // The paths the hook shows when grep named the first `grepped`.
+        let shown = |grepped: usize| -> Vec<&str> {
+            let output: String = paths[..grepped]
+                .iter()
+                .map(|path| format!("{path}:1:fn callback() {{}}\n"))
+                .collect();
+            let block = run(&store, "demo", Tool::Grep, &input, &output, 4096, None).unwrap();
+            paths
+                .iter()
+                .map(String::as_str)
+                .filter(|path| block.contains(path))
+                .collect()
+        };
+        for cap in [1, 4, 50] {
+            store.set_max_results(cap).unwrap();
+            assert_eq!(shown(0), paths[..5], "cap {cap}");
+            assert_eq!(shown(4), paths[4..9], "cap {cap}");
+            assert_eq!(shown(58), paths[58..], "cap {cap}");
+            assert!(shown(60).is_empty(), "cap {cap}");
+        }
     }
 
     #[test]
