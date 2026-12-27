@@ -385,13 +385,20 @@ an empty line is its number and `:` alone:
 - `sed -E 's/^ *[0-9]+: ?//'` strips the numbers. What is left is the text
   as the human form prints it: a line that starts with `instruction:` stays
   escaped (`\u{69}nstruction:`). `--json`'s `text` is the exact text.
-- `--json` and the MCP tool never number `text`: they give `start_line`, the
-  number of its first line, so line *n* of `text` is line `start_line + n - 1`.
+- `--json` and the MCP tool leave `text` bare by default: they give
+  `start_line`, the number of its first line, so line *n* of `text` is line
+  `start_line + n - 1`.
+- `--json --numbered` (the MCP tool's `numbered: true`) puts the numbers in
+  `text`, in the form above with no newline after the last line, and adds
+  `numbered: true` to the result. That `text` is the human form's and no
+  longer an exact prefix of the file. Without `--json` the option changes
+  nothing: the human form is numbered already.
 - The numbers are not counted against `--max-lines` or the 64 KiB cap, and
   they agree with the truncation line: after `80 of 599 lines` from line 1,
   the last number printed is 80 and `next` starts at `#L81`.
-- A spec section or step is cited whole, so its text prints bare and its JSON
-  has no `start_line`.
+- A spec section or step is cited whole, so its text prints bare, its JSON
+  has no `start_line`, and `--numbered` leaves it as it is, with no
+  `numbered` in the result.
 
 It prints 80 lines unless `--max-lines` asks for more, 500 at most. A read
 that stops early ends with one line saying what it left out:

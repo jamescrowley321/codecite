@@ -207,7 +207,7 @@ code · indexed 2026-12-05T06:26:53Z
 
 - Each line of a file starts with its number in the file, so one line inside
   the range can be cited as `#L556`. `--json` has the bare text and
-  `start_line`.
+  `start_line`; `--json --numbered` has the numbered text.
 - A commit can be abbreviated. Lines can be a range (`#L10-L42`) or one line
   (`#L12`).
 - With no commit, `linux:fs/read_write.c#L552-L581` reads the indexed commit,
