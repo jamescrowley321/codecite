@@ -37,9 +37,6 @@ pub const DEFAULT_MAX_RESULTS: u32 = 50;
 /// snippets.
 pub const MAX_RESULTS_CEILING: u32 = 500;
 
-/// How many days an index stays fresh when its manifest doesn't say.
-pub const DEFAULT_MAX_AGE_DAYS: u32 = 30;
-
 /// The `bm25()` weight of each full-text column, in the table's order:
 /// a match in a symbol's name counts most, then one in the path, then one
 /// in the text.
@@ -137,8 +134,6 @@ pub struct SearchQuery<'a> {
     pub only: Option<Scope>,
     /// The most results to return.
     pub limit: u32,
-    /// Search an index older than its maximum age instead of refusing it.
-    pub allow_stale: bool,
     /// The query's vector, which fuses a dense ranking with BM25's
     /// ([`rrf`]) against the vectors of the model the corpus records
     /// ([`Store::embeddings_model`]). Without it, or when the corpus
@@ -499,59 +494,40 @@ struct DenseHit {
     id: std::cmp::Reverse<i64>,
 }
 
-/// When a corpus was indexed, and whether that is too long ago.
+/// When a corpus was last indexed.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Freshness {
+pub struct Indexed {
     /// When the last index run finished.
     pub indexed_at: String,
-    /// The manifest's `max_age_days` at that run.
-    pub max_age_days: u32,
     /// Days since the run, fractional.
     pub age_days: f64,
 }
 
-impl Freshness {
-    /// Whether the index is older than its maximum age.
-    pub fn is_stale(&self) -> bool {
-        self.age_days > f64::from(self.max_age_days)
-    }
-}
-
 impl Store {
-    /// When the corpus was last indexed, and its maximum age.
+    /// When the corpus was last indexed.
     ///
-    /// A corpus whose first index run never finished has no `indexed_at`
-    /// and is an [`Error::InvalidCorpus`]. One indexed before the maximum
-    /// age was stored gets [`DEFAULT_MAX_AGE_DAYS`].
-    pub fn freshness(&self) -> Result<Freshness> {
-        let row: Option<(String, Option<String>, f64)> = self
-            .conn
+    /// # Errors
+    ///
+    /// [`Error::InvalidCorpus`] when its first index run never finished,
+    /// and SQLite errors.
+    pub fn indexed(&self) -> Result<Indexed> {
+        self.conn
             .query_row(
-                "SELECT i.value, (SELECT value FROM meta WHERE key = 'max_age_days'),
-                   julianday('now') - julianday(i.value)
-                 FROM meta i WHERE i.key = 'indexed_at'",
+                "SELECT value, julianday('now') - julianday(value)
+                 FROM meta WHERE key = 'indexed_at'",
                 [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                |row| {
+                    Ok(Indexed {
+                        indexed_at: row.get(0)?,
+                        age_days: row.get(1)?,
+                    })
+                },
             )
-            .optional()?;
-        let Some((indexed_at, max_age_days, age_days)) = row else {
-            return Err(Error::InvalidCorpus {
+            .optional()?
+            .ok_or_else(|| Error::InvalidCorpus {
                 path: self.path.clone(),
                 reason: "it was never fully indexed; run codecite index".into(),
-            });
-        };
-        let max_age_days = match max_age_days {
-            None => DEFAULT_MAX_AGE_DAYS,
-            Some(days) => days.parse().map_err(|_| Error::InvalidCorpus {
-                path: self.path.clone(),
-                reason: format!("unreadable max_age_days {days:?}"),
-            })?,
-        };
-        Ok(Freshness {
-            indexed_at,
-            max_age_days,
-            age_days,
-        })
+            })
     }
 
     /// Searches the corpus and returns at most `query.limit` results, best
@@ -578,9 +554,8 @@ impl Store {
     /// ranking is fused with a dense one over that model's vectors
     /// ([`Store::search_with_model`] sets it).
     ///
-    /// A query with no letter or digit is [`Error::EmptyQuery`]. An index
-    /// older than its maximum age is [`Error::StaleIndex`] unless
-    /// `query.allow_stale` is set. A `query.limit` above the corpus's
+    /// A query with no letter or digit is [`Error::EmptyQuery`].
+    /// A `query.limit` above the corpus's
     /// [`Store::max_results`] is lowered to it.
     pub fn search(&self, query: &SearchQuery<'_>) -> Result<Vec<SearchResult>> {
         let limit = self.result_limit(Some(query.limit))?;
@@ -630,7 +605,7 @@ impl Store {
         let fts = fts_query(query.text).ok_or(Error::EmptyQuery)?;
         check_paths(query.path)?;
         check_excludes(query.exclude)?;
-        self.check_fresh(query.allow_stale)?;
+        self.indexed()?;
         let names = self.boosted_names(query.text)?;
         let model = match query.dense {
             Some(_) => self.dense_model()?,
@@ -732,7 +707,7 @@ impl Store {
         fts_query(query.text).ok_or(Error::EmptyQuery)?;
         check_paths(query.path)?;
         check_excludes(query.exclude)?;
-        self.check_fresh(query.allow_stale)?;
+        self.indexed()?;
         let Ok(vector) = model.embed_query(query.text) else {
             return self.search_at(query);
         };
@@ -1370,35 +1345,6 @@ impl Store {
         }
         Ok(names)
     }
-
-    /// Refuses an index older than its maximum age with
-    /// [`Error::StaleIndex`], unless `allow_stale` is set, when the age
-    /// decides its freshness: it holds a git or document source, or none.
-    /// A corpus of local checkouts is never refused on age; whether one
-    /// changed is [`Store::query_staleness`], which queries report and
-    /// never refuse on. Only an old index pays for the source lookup.
-    ///
-    /// Every query calls this first with its own `allow_stale`, so it is
-    /// where a changed checkout would refuse rather than warn: return an
-    /// error here when `self.query_staleness(allow_stale)?` is stale.
-    pub fn check_fresh(&self, allow_stale: bool) -> Result<()> {
-        let freshness = self.freshness()?;
-        if freshness.is_stale() && !allow_stale && self.judged_by_age()? {
-            return Err(Error::StaleIndex {
-                corpus: self.corpus_name(),
-                indexed_at: freshness.indexed_at,
-                max_age_days: freshness.max_age_days,
-            });
-        }
-        Ok(())
-    }
-
-    /// The corpus's name: its file's name without `.db`.
-    fn corpus_name(&self) -> String {
-        self.path
-            .file_stem()
-            .map_or_else(String::new, |s| s.to_string_lossy().into_owned())
-    }
 }
 
 /// Registers codecite's SQL functions, once per connection:
@@ -1861,7 +1807,6 @@ mod tests {
             no_tests: false,
             only: None,
             limit: 10,
-            allow_stale: false,
             dense: None,
         }
     }
@@ -2020,22 +1965,10 @@ mod tests {
         store
             .write_document(older, &spec("The jti MUST be unique, said the old one."))
             .unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         drop(store);
         let store = Store::open_read_only(&dir.path().join("demo.db")).unwrap();
         Fixture { store, dir }
-    }
-
-    /// Moves the corpus's `indexed_at` back by `days`.
-    fn backdate(path: &Path, days: u32) {
-        rusqlite::Connection::open(path)
-            .unwrap()
-            .execute(
-                "UPDATE meta SET value = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?1)
-                 WHERE key = 'indexed_at'",
-                [format!("-{days} days")],
-            )
-            .unwrap();
     }
 
     #[test]
@@ -2106,7 +2039,7 @@ mod tests {
             );
             store.write_document(app, &doc).unwrap();
         }
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let results = store.search(&query("add middleware")).unwrap();
         let roles: Vec<&str> = results.iter().map(|r| r.role).collect();
         assert_eq!(roles, ["source", "example", "test"], "{results:?}");
@@ -2160,7 +2093,7 @@ mod tests {
         for doc in &docs {
             store.write_document(app, doc).unwrap();
         }
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let results = store.search(&query("validate nonce audience")).unwrap();
         let got: Vec<(&str, &str)> = results
             .iter()
@@ -2628,7 +2561,7 @@ mod tests {
         for doc in &docs {
             store.write_document(app, doc).unwrap();
         }
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         (dir, store)
     }
 
@@ -2861,7 +2794,7 @@ mod tests {
         store.write_document(app, &doc).unwrap();
         let spec_id = store.upsert_source(&spec_source(SHA256, true)).unwrap();
         store.write_document(spec_id, &spec(defines)).unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         (dir, store)
     }
 
@@ -3469,7 +3402,7 @@ mod tests {
         store
             .write_document(app, &file("src/frob.rs", "rust", false, vec![definition]))
             .unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         // The definition's BM25 score alone is the lowest of the matches.
         let fts = fts_query("frobnicate").unwrap();
         let mut stmt = store.conn.prepare(PRECUT).unwrap();
@@ -3501,7 +3434,7 @@ mod tests {
         store
             .write_document(app, &file("src/frob.rs", "rust", false, vec![definition]))
             .unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let q = query("nothingmatches");
         let how = assert_precut_ranks_as_full(&store, &q, 20);
         assert_eq!(how, Phase1::Empty);
@@ -3522,7 +3455,7 @@ mod tests {
                 .write_document(app, &file(&path, "rust", false, vec![definition]))
                 .unwrap();
         }
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let text = names.join(" ");
         let q = SearchQuery {
             limit: 1,
@@ -3559,7 +3492,7 @@ mod tests {
                 .write_document(app, &file(path, "rust", false, vec![same]))
                 .unwrap();
         }
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         for limit in 1..=4 {
             let q = SearchQuery {
                 limit,
@@ -3588,7 +3521,7 @@ mod tests {
         store
             .write_document(current, &spec("The jti MUST be unique among all proofs."))
             .unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let q = SearchQuery {
             limit: 1,
             ..query("jti")
@@ -3657,7 +3590,7 @@ mod tests {
                 .write_document(sources[*source], &file(path, "rust", false, vec![c]))
                 .unwrap();
         }
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let mut proved = 0;
         let mut fell_back = 0;
         for _ in 0..100 {
@@ -3703,7 +3636,7 @@ mod tests {
                 .write_document(app, &file(&path, "rust", false, vec![definition]))
                 .unwrap();
         }
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let q = query("foo bar");
         let actual = store.search(&q).unwrap();
         let fts = fts_query(q.text).unwrap();
@@ -3778,7 +3711,7 @@ mod tests {
         store
             .write_document(app, &file("src/main.py", "python", false, vec![create]))
             .unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         // `search` registers the name function `boosted_names` needs.
         store.search(&query("app")).unwrap();
         assert_eq!(store.boosted_names("app create").unwrap(), ["create"]);
@@ -3908,7 +3841,7 @@ mod tests {
         store
             .write_document(rfc, &spec("The widget MUST be unique."))
             .unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         drop(store);
         let store = Store::open_read_only(&dir.path().join("demo.db")).unwrap();
         (dir, store)
@@ -3966,7 +3899,7 @@ mod tests {
         store
             .write_document(rfc, &spec("The widget MUST be unique."))
             .unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let stored: i64 = store
             .conn
             .query_row(
@@ -4107,7 +4040,7 @@ mod tests {
             ..spec("unused")
         };
         store.write_document(id, &doc).unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         (dir, store)
     }
 
@@ -4351,60 +4284,6 @@ mod tests {
     }
 
     #[test]
-    fn a_stale_index_is_refused_unless_allowed() {
-        let f = fixture();
-        backdate(&f.path(), 31);
-        let err = f.store.search(&query("validate")).unwrap_err();
-        assert!(
-            matches!(
-                &err,
-                Error::StaleIndex { corpus, max_age_days: 30, .. } if corpus == "demo"
-            ),
-            "{err:?}"
-        );
-        let stale = SearchQuery {
-            allow_stale: true,
-            ..query("validate")
-        };
-        let results = f.store.search(&stale).unwrap();
-        assert!(!results.is_empty());
-        // Staleness is reported whatever the limit.
-        let over = SearchQuery {
-            limit: 51,
-            ..query("validate")
-        };
-        assert_eq!(f.store.search(&over).unwrap_err().kind(), "stale_index");
-        let err = f.store.search_with_model(&over, None).unwrap_err();
-        assert_eq!(err.kind(), "stale_index");
-        let err = f.store.search_internal(&over).unwrap_err();
-        assert_eq!(err.kind(), "stale_index");
-        let over_stale = SearchQuery {
-            allow_stale: true,
-            ..over
-        };
-        assert!(f.store.search(&over_stale).is_ok());
-
-        backdate(&f.path(), 29);
-        assert!(f.store.search(&query("validate")).is_ok());
-    }
-
-    #[test]
-    fn the_stored_max_age_wins_and_defaults_to_30() {
-        let f = fixture();
-        backdate(&f.path(), 8);
-        f.raw()
-            .execute("UPDATE meta SET value = '7' WHERE key = 'max_age_days'", [])
-            .unwrap();
-        assert!(f.store.freshness().unwrap().is_stale());
-        f.raw()
-            .execute("DELETE FROM meta WHERE key = 'max_age_days'", [])
-            .unwrap();
-        let freshness = f.store.freshness().unwrap();
-        assert_eq!(freshness.max_age_days, DEFAULT_MAX_AGE_DAYS);
-        assert!(!freshness.is_stale());
-    }
-
-    #[test]
     fn a_corpus_never_indexed_is_invalid() {
         let f = fixture();
         f.raw()
@@ -4498,7 +4377,7 @@ mod tests {
         let older = store.upsert_source(&spec_source(&old, false)).unwrap();
         let old_step = "The jti MUST be unique, said the old one.";
         store.write_document(older, &spec(old_step)).unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
 
         let vector_for = |input: &str| -> Option<Vec<i8>> {
             let near = |x: i8, y: i8| Some(vec![x, y, 0, 0]);
@@ -5156,7 +5035,7 @@ mod tests {
                 .write_document(app, &file(&path, "rust", false, vec![one]))
                 .unwrap();
         }
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let chunks = store.chunks_to_embed().unwrap();
         let hashes: Vec<(i64, [u8; 32])> = chunks.iter().map(|(id, h, _)| (*id, *h)).collect();
         store.set_embed_hashes(&hashes).unwrap();

@@ -7,10 +7,10 @@ use std::collections::HashMap;
 
 use rusqlite::{Connection, OptionalExtension, params};
 
+use super::Store;
 use super::lines::LineStarts;
 use super::search::name_key;
-use super::{Store, staleness};
-use crate::freshness::Taken;
+use crate::freshness::Snapshot;
 use crate::{
     Keyword, Result, Role, RoleGlobs, RoleRules, TERMS_VERSION, identifier_terms, text_terms,
 };
@@ -453,99 +453,65 @@ impl Store {
         };
         sources.retain(|(id, _)| !keep.contains(id));
         let mut delete = tx.prepare("DELETE FROM source WHERE id = ?1")?;
-        let mut forget = tx.prepare("DELETE FROM meta WHERE key = ?1")?;
         for (id, _) in &sources {
             // `ON DELETE CASCADE` takes the documents, and they take
-            // their chunks, symbols and edges. Its quick freshness record
-            // is in `meta`, which no cascade reaches.
+            // their chunks, symbols and edges.
             delete.execute([id])?;
-            forget.execute([staleness::quick_key(*id)])?;
         }
         drop(delete);
-        drop(forget);
         tx.commit()?;
         Ok(sources.into_iter().map(|(_, label)| label).collect())
     }
 
-    /// Replaces the source's freshness records with `taken`, or deletes
-    /// them when `taken` is `None`, as for a source that isn't a local
-    /// checkout (a git source with a local source's old name, say).
-    ///
-    /// The snapshot goes to `source_freshness`, which only
-    /// `codecite index --if-stale` reads. The quick record goes to `meta`,
-    /// one small row a query reads without touching the snapshot's blobs.
-    pub fn set_freshness(&mut self, source_id: i64, taken: Option<&Taken>) -> Result<()> {
-        let key = staleness::quick_key(source_id);
-        match taken {
-            Some(Taken { quick, snapshot }) => {
-                self.conn.execute(
-                    "INSERT OR REPLACE INTO source_freshness
-                         (source_id, head, files, dirs, untracked, git_state)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                    params![
-                        source_id,
-                        snapshot.head,
-                        snapshot.files_blob(),
-                        snapshot.dirs_blob(),
-                        snapshot.untracked_blob(),
-                        snapshot.git_state,
-                    ],
-                )?;
-                self.conn.execute(
-                    "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
-                    [key, quick.encode()],
-                )?;
-            }
-            None => {
-                self.conn.execute(
-                    "DELETE FROM source_freshness WHERE source_id = ?1",
-                    [source_id],
-                )?;
-                self.conn
-                    .execute("DELETE FROM meta WHERE key = ?1", [key])?;
-            }
-        }
+    /// Replaces the source's snapshot, which only
+    /// `codecite index --if-stale` reads, or deletes it when `snapshot` is
+    /// `None`, as for a source that isn't a local checkout (a git source
+    /// with a local source's old name, say).
+    pub fn set_freshness(&mut self, source_id: i64, snapshot: Option<&Snapshot>) -> Result<()> {
+        match snapshot {
+            Some(snapshot) => self.conn.execute(
+                "INSERT OR REPLACE INTO source_freshness
+                     (source_id, head, files, dirs, untracked, git_state)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    source_id,
+                    snapshot.head,
+                    snapshot.files_blob(),
+                    snapshot.dirs_blob(),
+                    snapshot.untracked_blob(),
+                    snapshot.git_state,
+                ],
+            )?,
+            None => self.conn.execute(
+                "DELETE FROM source_freshness WHERE source_id = ?1",
+                [source_id],
+            )?,
+        };
         Ok(())
     }
 
-    /// Records when the corpus was last indexed, in `meta.indexed_at`, and
-    /// the manifest's `max_age_days`, so queries can refuse a stale index
-    /// without reading the manifest.
-    pub fn set_indexed_at(&mut self, max_age_days: u32) -> Result<()> {
+    /// Records when the corpus was last indexed, in `meta.indexed_at`.
+    pub fn set_indexed_at(&mut self) -> Result<()> {
         self.conn.execute(
             "INSERT INTO meta (key, value)
-             VALUES ('indexed_at', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-                    ('max_age_days', ?1)
+             VALUES ('indexed_at', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
              ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-            [max_age_days.to_string()],
+            [],
         )?;
         Ok(())
     }
 
     /// What an index run records as it ends, in one statement so that a
     /// corpus is never marked fresh with the last run's settings: when it
-    /// was indexed and the manifest's `max_age_days`, as
-    /// [`Store::set_indexed_at`] does, the manifest's `max_results`
-    /// ([`Store::max_results`]) and its `freshness_check`
-    /// ([`Store::freshness_check`]).
-    pub fn set_indexed_at_and_settings(
-        &mut self,
-        max_age_days: u32,
-        max_results: u32,
-        freshness_check: bool,
-    ) -> Result<()> {
+    /// was indexed, as [`Store::set_indexed_at`] does, and the manifest's
+    /// `max_results` ([`Store::max_results`]).
+    pub fn set_indexed_at_and_max_results(&mut self, max_results: u32) -> Result<()> {
         self.conn.execute(
             "INSERT INTO meta (key, value)
              VALUES ('indexed_at', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-                    ('max_age_days', ?1),
-                    ('max_results', ?2),
-                    ('freshness_check', ?3)
+                    ('max_results', ?1)
              ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-            [
-                max_age_days.to_string(),
-                max_results.to_string(),
-                freshness_check.to_string(),
-            ],
+            [max_results.to_string()],
         )?;
         Ok(())
     }
@@ -1458,9 +1424,9 @@ mod tests {
 
     #[test]
     fn set_freshness_replaces_deletes_and_goes_with_its_source() {
-        use crate::freshness::{FileStat, Snapshot, Stat};
+        use crate::freshness::{FileStat, Stat};
         let (mut store, dir) = store("freshness");
-        let files = |head: &str| Snapshot {
+        let snapshot = |head: &str| Snapshot {
             head: head.to_owned(),
             files: vec![FileStat {
                 path: "src/lib.rs".into(),
@@ -1474,37 +1440,13 @@ mod tests {
             untracked: vec!["new.rs".into()],
             git_state: String::new(),
         };
-        let snapshot = |head: &str| Taken {
-            quick: crate::freshness::Quick {
-                head: head.repeat(40),
-                index_stat: "1 2 3".into(),
-                index_digest: String::new(),
-            },
-            snapshot: files(head),
-        };
         let rows = |store: &Store| count(store, "SELECT count(*) FROM source_freshness");
-        let quick_rows = |store: &Store| {
-            count(
-                store,
-                "SELECT count(*) FROM meta WHERE key LIKE 'local_freshness:%'",
-            )
-        };
         let app = store.upsert_source(&source("app")).unwrap();
         let old = store.upsert_source(&source("old")).unwrap();
         store.set_freshness(app, Some(&snapshot("a"))).unwrap();
         store.set_freshness(app, Some(&snapshot("b"))).unwrap();
         store.set_freshness(old, Some(&snapshot("c"))).unwrap();
         assert_eq!(rows(&store), 2);
-        assert_eq!(quick_rows(&store), 2);
-        let quick: String = store
-            .conn
-            .query_row(
-                "SELECT value FROM meta WHERE key = ?1",
-                [staleness::quick_key(app)],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(quick, snapshot("b").quick.encode());
         let (head, files): (String, Vec<u8>) = store
             .conn
             .query_row(
@@ -1514,15 +1456,13 @@ mod tests {
             )
             .unwrap();
         assert_eq!(head, "b");
-        assert_eq!(files, snapshot("b").snapshot.files_blob());
+        assert_eq!(files, snapshot("b").files_blob());
 
         store.set_freshness(app, None).unwrap();
         assert_eq!(rows(&store), 1);
-        assert_eq!(quick_rows(&store), 1);
-        // A deleted source takes both of its records with it.
+        // A deleted source takes its snapshot with it.
         store.delete_sources_except(&[app]).unwrap();
         assert_eq!(rows(&store), 0);
-        assert_eq!(quick_rows(&store), 0);
         drop(store);
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -1560,7 +1500,7 @@ mod tests {
             .unwrap();
         store.set_dirty(id, "src/lib.rs", true).unwrap();
         assert_eq!(count(&store, "SELECT dirty FROM document"), 1);
-        store.set_indexed_at(7).unwrap();
+        store.set_indexed_at().unwrap();
         let meta = |key: &str| -> String {
             store
                 .conn
@@ -1571,7 +1511,6 @@ mod tests {
         };
         let at = meta("indexed_at");
         assert_eq!(at.len(), "2026-10-20T06:00:00Z".len(), "{at}");
-        assert_eq!(meta("max_age_days"), "7");
         drop(store);
         fs::remove_dir_all(&dir).unwrap();
     }

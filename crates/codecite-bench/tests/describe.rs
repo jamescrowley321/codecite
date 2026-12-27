@@ -50,8 +50,8 @@ index)
   fi
   ;;
 search)
-  corpus="$7"
-  text="$8"
+  corpus="$6"
+  text="$7"
   arm="$(cut -c1-6 "$data/$corpus.db" | tr -d ' ')"
   case "$arm" in hybrid | dense) ;; *) arm=bm25 ;; esac
   if [ "$arm" != bm25 ] && [ -n "${FAKE_FALLBACK:-}" ]; then

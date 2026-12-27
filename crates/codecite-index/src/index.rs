@@ -8,7 +8,7 @@ use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use codecite_core::freshness::Taken;
+use codecite_core::freshness::Snapshot;
 use codecite_core::{
     ChunkRecord, ChunkTerms, DocumentRecord, Embed, IndexRun, ManifestPin, Retrieval, RoleGlobs,
     RuleScope, RunCounts, ScipDocument, ScipSummary, SourceRecord, Store, SymbolRecord,
@@ -380,10 +380,10 @@ fn index_sources(
                 // Taken before the walk, so a file edited during the run
                 // makes the source stale rather than fresh. A checkout git
                 // can't read fails the walk with the clearer error, so the
-                // records' own error is raised only after it.
+                // snapshot's own error is raised only after it.
                 let snapshot = std::fs::canonicalize(&local.path)
                     .map_err(Error::from)
-                    .and_then(|root| Taken::take(&root).map_err(Error::from));
+                    .and_then(|root| Snapshot::take(&root).map_err(Error::from));
                 let tree = walk_local(local, options)?;
                 Walked {
                     snapshot: Some(snapshot?),
@@ -487,11 +487,7 @@ fn index_sources(
     }
     summary.removed_sources = store.delete_sources_except(&keep)?;
     store.set_aliases(aliases.iter())?;
-    store.set_indexed_at_and_settings(
-        manifest.max_age_days,
-        manifest.max_results,
-        manifest.freshness_check,
-    )?;
+    store.set_indexed_at_and_max_results(manifest.max_results)?;
     summary.elapsed = started.elapsed();
     Ok(summary)
 }
@@ -578,7 +574,7 @@ pub fn pins(manifest: &Manifest, skip: &SkipSet) -> Vec<ManifestPin> {
 pub const MAX_MANIFEST_SIZE: u64 = 1024 * 1024;
 
 /// [`pins`] of the manifest at `path`, or `None` when it can't be read or
-/// parsed: the [`PinReader`](codecite_core::PinReader) the freshness check
+/// parsed: the [`PinReader`](codecite_core::PinReader) `codecite corpora`
 /// uses.
 ///
 /// The path comes from the corpus file, which may not be the user's own,
@@ -696,11 +692,10 @@ struct Walked<'a> {
     url: String,
     /// The source's role globs, which replace the path conventions.
     roles: &'a RoleGlobs,
-    /// A local source's freshness records, taken before the walk: the
-    /// quick one queries check the checkout against, and the snapshot
-    /// `--if-stale` does. `None` for a git source, whose pinned commit
+    /// The snapshot `--if-stale` checks a local source against, taken before
+    /// the walk. `None` for a git source, whose pinned commit
     /// can't change under it.
-    snapshot: Option<Taken>,
+    snapshot: Option<Snapshot>,
     /// The walk. Its HEAD is the commit results cite: a local checkout's
     /// HEAD, or a git source's pinned commit.
     tree: LocalTree,
@@ -1533,7 +1528,7 @@ mod tests {
     use crate::test_repo::{Remote, Repo};
     use crate::test_server::Server;
     use codecite_core::TERMS_VERSION;
-    use codecite_core::freshness::{Quick, Snapshot};
+    use codecite_core::freshness::Snapshot;
     use rusqlite::Connection;
     use std::path::PathBuf;
 
@@ -1629,9 +1624,8 @@ mod tests {
     fn manifest(sources: Vec<Source>) -> Manifest {
         Manifest {
             name: "test".into(),
-            max_age_days: 30,
             max_results: codecite_core::DEFAULT_MAX_RESULTS,
-            freshness_check: true,
+            ignored: Vec::new(),
             retrieval: Retrieval::Bm25,
             sources,
             sha256: String::new(),
@@ -1782,7 +1776,6 @@ mod tests {
                 no_tests: false,
                 only: None,
                 limit: 20,
-                allow_stale: true,
                 dense: None,
             };
             store
@@ -1960,26 +1953,6 @@ mod tests {
     }
 
     #[test]
-    fn a_run_records_the_manifests_freshness_check() {
-        let repo = fixture();
-        let corpus = Corpus::new();
-        let mut run = manifest(vec![local(&repo, Some("app"))]);
-        corpus.index(&run);
-        let checks = || {
-            Store::open_read_only(&corpus.path())
-                .unwrap()
-                .freshness_check()
-                .unwrap()
-        };
-        assert!(checks());
-        for check in [false, true] {
-            run.freshness_check = check;
-            corpus.index(&run);
-            assert_eq!(checks(), check);
-        }
-    }
-
-    #[test]
     fn a_failed_run_records_the_whole_error_chain() {
         let err = Error::Core(codecite_core::Error::Sqlite(
             rusqlite::Error::SqliteFailure(
@@ -2145,12 +2118,7 @@ mod tests {
             Some("import httpx\n"),
             None,
         );
-        let context = store
-            .context(&codecite_core::ContextQuery {
-                target: &target,
-                allow_stale: false,
-            })
-            .unwrap();
+        let context = store.context(&target).unwrap();
         let cited: Vec<&str> = context
             .rules
             .iter()
@@ -2477,7 +2445,6 @@ mod tests {
             no_tests: false,
             only: None,
             limit: 20,
-            allow_stale: true,
             dense: None,
         };
         let results = store.search(&query).unwrap();
@@ -2755,7 +2722,6 @@ mod tests {
                 no_tests: false,
                 only: None,
                 limit: 20,
-                allow_stale: true,
                 dense: None,
             };
             let mut roles: Vec<_> = store
@@ -3268,7 +3234,7 @@ mod tests {
         );
 
         let store = Store::open_read_only(&corpus.path()).unwrap();
-        let login = store.definition("login", true).unwrap();
+        let login = store.definition("login").unwrap();
         assert_eq!(login.results[0].providers, ["scip", "treesitter"]);
         assert_eq!(login.results[0].confidence, 3);
         let callers = store
@@ -3277,7 +3243,6 @@ mod tests {
                 direction: codecite_core::Direction::Callers,
                 depth: 3,
                 min_confidence: 0,
-                allow_stale: true,
             })
             .unwrap();
         let names: Vec<(&str, u32)> = callers
@@ -3286,7 +3251,7 @@ mod tests {
             .map(|n| (n.name.as_str(), n.distance))
             .collect();
         assert_eq!(names, [("validate", 1), ("login", 2), ("relogin", 3)]);
-        let refs = store.references("Client.validate", 0, true).unwrap();
+        let refs = store.references("Client.validate", 0).unwrap();
         assert_eq!(refs.total, 1);
         assert!(
             refs.results[0].citation.ends_with(":src/lib.rs#L10"),
@@ -4132,7 +4097,6 @@ mod tests {
             "openid-connect-backchannel-1_0",
             &codecite_spec::DiffOptions {
                 section: Some(section),
-                allow_stale: true,
                 ..Default::default()
             },
         )
@@ -4228,18 +4192,6 @@ mod tests {
         .unwrap()
     }
 
-    /// Each stored quick freshness record, as a query reads it back.
-    fn quick_records(corpus: &Corpus) -> Vec<Quick> {
-        let conn = corpus.sql();
-        let mut stmt = conn
-            .prepare("SELECT value FROM meta WHERE key LIKE 'local_freshness:%' ORDER BY key")
-            .unwrap();
-        stmt.query_map([], |row| row.get::<_, String>(0))
-            .unwrap()
-            .map(|record| Quick::decode(&record.unwrap()).unwrap())
-            .collect()
-    }
-
     #[test]
     fn an_index_run_records_a_snapshot_of_each_local_source_only() {
         let (repo, _server, _rules, mut manifest) = every_kind();
@@ -4263,14 +4215,9 @@ mod tests {
         assert_eq!(paths, ["README.md", "notes.txt", "src/lib.rs"]);
         // Nothing changed since the run.
         assert_eq!(snapshot.check(&root).unwrap(), None);
-        // The record a query checks is there too, for the same source only.
-        let quick = quick_records(&corpus);
-        assert_eq!(quick.len(), 1, "{quick:?}");
-        assert_eq!(quick[0].head, snapshot.head);
-        assert_eq!(quick[0].index_digest.len(), 64);
-        assert_eq!(quick[0].check(&root).unwrap(), None);
         let store = Store::open_read_only(&corpus.path()).unwrap();
-        assert!(!store.full_staleness().unwrap().stale);
+        assert_eq!(store.stale_reason().unwrap(), None);
+        assert!(!store.needs_index().unwrap());
     }
 
     #[test]
@@ -4288,16 +4235,12 @@ mod tests {
         assert_ne!(after[0].1.head, before[0].1.head);
         let root = repo.path().canonicalize().unwrap();
         assert_eq!(after[0].1.check(&root).unwrap(), None);
-        let quick = quick_records(&corpus);
-        assert_eq!(quick.len(), 1);
-        assert_eq!(quick[0].head, after[0].1.head);
 
         corpus.index_skipping(
             &manifest(vec![local(&repo, Some("app"))]),
             &[("local", "app")],
         );
         assert!(freshness(&corpus).is_empty());
-        assert!(quick_records(&corpus).is_empty());
     }
 
     #[test]
@@ -4315,7 +4258,6 @@ mod tests {
         }
         corpus.index(&manifest(vec![git]));
         assert!(freshness(&corpus).is_empty());
-        assert!(quick_records(&corpus).is_empty());
     }
 
     /// An embedder that needs no model: a text's vector is its length and

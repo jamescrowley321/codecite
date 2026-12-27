@@ -34,7 +34,7 @@ export DO_NOT_TRACK=1 CODEGRAPH_NO_UPDATE_CHECK=1 CODEGRAPH_TELEMETRY=0
 manifest() { # name checkout [scip sha]
   local out=$run/manifests/$1.toml
   {
-    printf 'name = "%s"\nmax_age_days = 365\n\n[[source]]\nkind = "local"\nname = "%s"\n' "$1" "${1%-scip}"
+    printf 'name = "%s"\n\n[[source]]\nkind = "local"\nname = "%s"\n' "$1" "${1%-scip}"
     printf 'path = "%s"\nexclude = [".codegraph/**"]\n' "$2"
     if [ $# -ge 4 ]; then printf 'scip = "%s"\nscip_sha256 = "%s"\n' "$3" "$4"; fi
   } > "$out"

@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
-use codecite_core::{ChunkRecord, CiteOptions, DocumentRecord, Keyword, SourceRecord, Store};
+use codecite_core::{ChunkRecord, DocumentRecord, Keyword, SourceRecord, Store};
 use codecite_spec::SpecAliases;
 use serde_json::{Value, json};
 
@@ -150,7 +150,7 @@ fn data_home() -> tempfile::TempDir {
         .into_iter()
         .collect();
     store.set_aliases(aliases.iter()).unwrap();
-    store.set_indexed_at(30).unwrap();
+    store.set_indexed_at().unwrap();
     home
 }
 
@@ -170,7 +170,7 @@ fn cite(home: &Path, citation: &str) -> Value {
     assert!(output.status.success(), "{citation}: {}", stderr(&output));
     let stdout = String::from_utf8(output.stdout).unwrap();
     let store = Store::open_corpus(&home.join("codecite"), "demo").unwrap();
-    let direct = codecite_spec::cite(&store, citation, &CiteOptions::default()).unwrap();
+    let direct = codecite_spec::cite(&store, citation).unwrap();
     let direct = serde_json::to_value(store.answer(direct).unwrap()).unwrap();
     // Compact, with sorted keys, as `read --json` prints.
     assert_eq!(stdout, format!("{direct}\n"), "{citation}");
@@ -364,30 +364,6 @@ fn errors_exit_non_zero() {
             stderr(&output)
         );
     }
-}
-
-#[test]
-fn a_stale_index_is_refused_unless_allowed() {
-    let home = data_home();
-    rusqlite::Connection::open(home.path().join("codecite/demo.db"))
-        .unwrap()
-        .execute(
-            "UPDATE meta SET value = '2000-01-01T00:00:00Z' WHERE key = 'indexed_at'",
-            [],
-        )
-        .unwrap();
-    let output = run(home.path(), &["cite", "demo", "RFC 9449 §4.3"]);
-    assert!(!output.status.success());
-    assert!(
-        stderr(&output).contains("re-run codecite index"),
-        "{}",
-        stderr(&output)
-    );
-    let output = run(
-        home.path(),
-        &["cite", "demo", "RFC 9449 §4.3", "--allow-stale", "--json"],
-    );
-    assert!(output.status.success(), "{}", stderr(&output));
 }
 
 /// Runs `codecite cite check demo <args>` in `dir`.
@@ -632,7 +608,7 @@ fn check_fails_on_each_citation_that_does_not_hold_up() {
 }
 
 #[test]
-fn check_refuses_a_stale_index_or_a_missing_path() {
+fn check_refuses_a_missing_path() {
     let home = data_home();
     let tree = tempfile::tempdir().unwrap();
     write(tree.path(), "a.md", b"app@0123456:README.md#L2\n");
@@ -655,24 +631,6 @@ fn check_refuses_a_stale_index_or_a_missing_path() {
         "{}",
         stderr(&output)
     );
-    std::fs::remove_file(&fifo).unwrap();
-
-    rusqlite::Connection::open(home.path().join("codecite/demo.db"))
-        .unwrap()
-        .execute(
-            "UPDATE meta SET value = '2000-01-01T00:00:00Z' WHERE key = 'indexed_at'",
-            [],
-        )
-        .unwrap();
-    let output = check(home.path(), tree.path(), &[]);
-    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
-    assert!(
-        stderr(&output).contains("allow a stale index"),
-        "{}",
-        stderr(&output)
-    );
-    let output = check(home.path(), tree.path(), &["--allow-stale"]);
-    assert!(output.status.success(), "{}", stderr(&output));
 }
 
 #[test]

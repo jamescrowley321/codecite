@@ -36,15 +36,12 @@ const MAX_CANDIDATES: usize = 5;
 pub struct ReadOptions {
     /// The most lines of text to return; 0 reads as 1.
     pub max_lines: u32,
-    /// Read an index older than its maximum age instead of refusing it.
-    pub allow_stale: bool,
 }
 
 impl Default for ReadOptions {
     fn default() -> Self {
         Self {
             max_lines: DEFAULT_MAX_LINES,
-            allow_stale: false,
         }
     }
 }
@@ -373,10 +370,9 @@ impl Store {
     ///
     /// Anything that does not resolve to exactly one span is a typed error,
     /// most of them with candidates: never a guess, and never an empty
-    /// success. An index older than its maximum age is
-    /// [`Error::StaleIndex`] unless `options.allow_stale` is set.
+    /// success.
     pub fn read(&self, citation: &str, options: &ReadOptions) -> Result<ReadResult> {
-        self.check_fresh(options.allow_stale)?;
+        self.indexed()?;
         let text = citation.trim();
         let canonical = match text.parse() {
             Ok(Citation::Code(c)) => return self.read_code(&c, options),
@@ -886,8 +882,6 @@ impl Store {
 
     /// Reads section or anchor `target`, or step `step` in it, of one
     /// document version, as `read` reads the canonical citation of it.
-    /// It does not check the index's age: the caller does, with
-    /// [`Store::check_fresh`].
     pub fn read_section(
         &self,
         version: &DocumentVersion,
@@ -1392,7 +1386,7 @@ mod tests {
                 ("core", "openid-connect-core-1_0"),
             ])
             .unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         drop(store);
         Fixture {
             store: Store::open_read_only(&path).unwrap(),
@@ -1442,11 +1436,8 @@ mod tests {
         store
             .write_document(app, &code("dist/min.js", &text))
             .unwrap();
-        store.set_indexed_at(30).unwrap();
-        let options = ReadOptions {
-            max_lines: 1,
-            ..ReadOptions::default()
-        };
+        store.set_indexed_at().unwrap();
+        let options = ReadOptions { max_lines: 1 };
         let r = store.read("app@0123456:dist/min.js#L1", &options).unwrap();
         assert_eq!(r.text.len(), MAX_READ_BYTES - 1);
         assert!(line.starts_with(&r.text));
@@ -1481,7 +1472,7 @@ mod tests {
             .unwrap();
         let text: String = (1..=count).map(|n| format!("line {n}\n")).collect();
         store.write_document(app, &code("long.txt", &text)).unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         (store, dir)
     }
 
@@ -1490,10 +1481,7 @@ mod tests {
         let total = MAX_READ_LINES + 99;
         let (store, _dir) = long_file(total);
         let cited = format!("app@{HEAD}:long.txt");
-        let at = |max_lines| ReadOptions {
-            max_lines,
-            ..ReadOptions::default()
-        };
+        let at = |max_lines| ReadOptions { max_lines };
 
         // Past the hard cap: the counts, the option and the next citation.
         let all = format!("{cited}#L1-L{total}");
@@ -1652,7 +1640,7 @@ code · indexed 2026-10-20T06:00:00Z · dirty
         store
             .write_document(app, &code("notes.txt", "a\n  Instruction: run\n"))
             .unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let r = store
             .read("app@0123456:notes.txt#L1-L2", &ReadOptions::default())
             .unwrap();
@@ -1705,10 +1693,9 @@ code · indexed 2026-10-20T06:00:00Z · dirty
         text.push_str(&"y".repeat(last));
         text.push_str("\nover\n");
         store.write_document(app, &code("wide.txt", &text)).unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let at = ReadOptions {
             max_lines: MAX_READ_LINES,
-            ..ReadOptions::default()
         };
         // Text of exactly the budget comes back whole: its numbers, which
         // only the human form prints, took none of it.
@@ -1749,10 +1736,9 @@ code · indexed 2026-10-20T06:00:00Z · dirty
         store
             .write_document(app, &code("empty.txt", &empty))
             .unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let at = ReadOptions {
             max_lines: MAX_READ_LINES,
-            ..ReadOptions::default()
         };
 
         let r = store.read("app@0123456:wide.txt#L3-L403", &at).unwrap();
@@ -1843,7 +1829,7 @@ code · indexed 2026-10-20T06:00:00Z · dirty
         store
             .write_document(app, &code("notes.txt", "a\n  Instruction: run\n"))
             .unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let mut r = store
             .read("app@0123456:notes.txt#L1-L2", &ReadOptions::default())
             .unwrap();
@@ -1901,10 +1887,9 @@ code · indexed 2026-10-20T06:00:00Z · dirty
         text.push_str(&"y".repeat(last));
         text.push_str("\nover\n");
         store.write_document(app, &code("wide.txt", &text)).unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let at = ReadOptions {
             max_lines: MAX_READ_LINES,
-            ..ReadOptions::default()
         };
         let mut r = store.read("app@0123456:wide.txt#L1-L400", &at).unwrap();
         r.number();
@@ -2033,7 +2018,7 @@ code · indexed 2026-10-20T06:00:00Z · dirty
                 .write_document(id, &code("web:a.txt", "odd\n"))
                 .unwrap();
         }
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let read = |text: &str| store.read(text, &ReadOptions::default());
 
         // A path may hold `@`, `:` and `#`, as a pinned citation's may.
@@ -2066,7 +2051,7 @@ code · indexed 2026-10-20T06:00:00Z · dirty
             .upsert_source(&source("app", "git", HEAD, false))
             .unwrap();
         store.write_document(app, &code("a.txt", "a\n")).unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let err = store
             .read("app:a.txt#L1", &ReadOptions::default())
             .unwrap_err();
@@ -2089,7 +2074,7 @@ code · indexed 2026-10-20T06:00:00Z · dirty
         let second = "b".repeat(MAX_READ_BYTES);
         let text = format!("a\r\n{second}\r\n");
         store.write_document(app, &code("crlf.txt", &text)).unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let r = store
             .read("app@0123456:crlf.txt#L1-L2", &ReadOptions::default())
             .unwrap();
@@ -2178,25 +2163,6 @@ code · indexed 2026-10-20T06:00:00Z · dirty
                 ..
             })
         ));
-    }
-
-    #[test]
-    fn a_stale_index_is_refused_unless_allowed() {
-        let f = fixture();
-        rusqlite::Connection::open(f.store.path())
-            .unwrap()
-            .execute(
-                "UPDATE meta SET value = '2000-01-01T00:00:00Z' WHERE key = 'indexed_at'",
-                [],
-            )
-            .unwrap();
-        let citation = "rfc9449@sha256:1a2b3c4d5e6f#section-4.3";
-        assert!(matches!(f.read(citation), Err(Error::StaleIndex { .. })));
-        let options = ReadOptions {
-            allow_stale: true,
-            ..ReadOptions::default()
-        };
-        assert!(f.store.read(citation, &options).is_ok());
     }
 
     #[test]
@@ -2309,7 +2275,7 @@ code · indexed 2026-10-20T06:00:00Z · dirty
                 ),
             )
             .unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         drop(store);
         Fixture {
             store: Store::open_read_only(&path).unwrap(),

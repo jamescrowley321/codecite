@@ -153,7 +153,7 @@ def bm25(bin_dir, xdg, corpus, text, cache):
     """`codecite search --json` as codecite-bench runs it, BM25_DEPTH deep; [] for a query with no words."""
     if text in cache:
         return [tuple(k) for k in cache[text]]
-    p = subprocess.run([str(bin_dir / 'codecite'), 'search', '--json', '--allow-stale', '--limit',
+    p = subprocess.run([str(bin_dir / 'codecite'), 'search', '--json', '--limit',
                         str(BM25_DEPTH), '--', corpus, text], capture_output=True, text=True,
                        env={**os.environ, 'XDG_DATA_HOME': str(xdg)})
     if p.returncode:

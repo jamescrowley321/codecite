@@ -109,27 +109,26 @@ impl Store {
     ///
     /// A symbol that is empty or only whitespace is [`Error::EmptyQuery`],
     /// and one with no match is [`Error::NoSuchSymbol`], with the names
-    /// that differ from it only in case, `_` or `-`. An index older than
-    /// its maximum age is [`Error::StaleIndex`] unless `allow_stale` is set.
-    pub fn definition(&self, symbol: &str, allow_stale: bool) -> Result<Definitions> {
-        self.definition_as(symbol, allow_stale, true)
+    /// that differ from it only in case, `_` or `-`.
+    pub fn definition(&self, symbol: &str) -> Result<Definitions> {
+        self.definition_as(symbol, true)
     }
 
     /// [`Store::definition`] for a lookup codecite makes on its own, as
     /// [`Store::search_internal`] is to [`Store::search`]: the corpus's
     /// [`Store::max_results`] does not apply, so every definition comes
     /// back.
-    pub fn definition_internal(&self, symbol: &str, allow_stale: bool) -> Result<Definitions> {
-        self.definition_as(symbol, allow_stale, false)
+    pub fn definition_internal(&self, symbol: &str) -> Result<Definitions> {
+        self.definition_as(symbol, false)
     }
 
     /// [`Store::definition`], cut at the corpus's cap only when `capped`.
-    fn definition_as(&self, symbol: &str, allow_stale: bool, capped: bool) -> Result<Definitions> {
+    fn definition_as(&self, symbol: &str, capped: bool) -> Result<Definitions> {
         let name = symbol.trim();
         if name.is_empty() {
             return Err(Error::EmptyQuery);
         }
-        self.check_fresh(allow_stale)?;
+        self.indexed()?;
         let mut found = self.named(name)?;
         let parts = qualified(name);
         // The name the qualified lookup and the candidates go by.
@@ -550,7 +549,7 @@ mod tests {
         for doc in &docs {
             store.write_document(app, doc).unwrap();
         }
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         (dir, store)
     }
 
@@ -561,7 +560,7 @@ mod tests {
     #[test]
     fn a_unique_symbol_has_one_cited_definition() {
         let (_dir, store) = fixture();
-        let found = store.definition("Client", false).unwrap();
+        let found = store.definition("Client").unwrap();
         assert_eq!(found.symbol, "Client");
         assert!(!found.ambiguous);
         assert_eq!(found.total, 1);
@@ -598,7 +597,7 @@ mod tests {
     #[test]
     fn an_ambiguous_symbol_returns_every_definition_in_a_fixed_order() {
         let (_dir, store) = fixture();
-        let found = store.definition("callback", false).unwrap();
+        let found = store.definition("callback").unwrap();
         assert!(found.ambiguous);
         assert_eq!(found.total, 4);
         assert_eq!(
@@ -614,13 +613,13 @@ mod tests {
         assert_eq!(roles, ["source", "source", "example", "test"]);
         assert!(found.results[3].dirty);
         // The same corpus always gives the same order.
-        assert_eq!(store.definition("callback", false).unwrap(), found);
+        assert_eq!(store.definition("callback").unwrap(), found);
     }
 
     #[test]
     fn each_citation_reads_back_the_definition() {
         let (_dir, store) = fixture();
-        for def in store.definition("callback", false).unwrap().results {
+        for def in store.definition("callback").unwrap().results {
             let read = store.read(&def.citation, &ReadOptions::default()).unwrap();
             assert_eq!(read.text, def.snippet, "{}", def.citation);
         }
@@ -629,7 +628,7 @@ mod tests {
     #[test]
     fn a_dotted_name_matches_the_descriptors_it_ends_with() {
         let (_dir, store) = fixture();
-        let found = store.definition("Client.callback", false).unwrap();
+        let found = store.definition("Client.callback").unwrap();
         assert_eq!(found.symbol, "Client.callback");
         assert!(!found.ambiguous);
         assert_eq!(
@@ -637,46 +636,30 @@ mod tests {
             [format!("app@{HEAD}:src/client.rs#L4-L6")]
         );
         assert_eq!(found.results[0].symbol, "callback");
-        let err = store.definition("Other.callback", false).unwrap_err();
+        let err = store.definition("Other.callback").unwrap_err();
         assert!(
             matches!(&err, Error::NoSuchSymbol { candidates, .. } if candidates == &["callback"]),
             "{err:?}"
         );
         // A path segment is not a name in the file.
-        assert!(store.definition("client.callback", false).is_err());
+        assert!(store.definition("client.callback").is_err());
     }
 
     #[test]
     fn a_missing_symbol_is_an_error_naming_close_names() {
         let (_dir, store) = fixture();
-        let err = store.definition("call_back", false).unwrap_err();
+        let err = store.definition("call_back").unwrap_err();
         assert_eq!(err.kind(), "no_such_symbol");
         assert_eq!(err.candidates(), ["callback"]);
         // The exact match is case-sensitive.
-        let err = store.definition("client", false).unwrap_err();
+        let err = store.definition("client").unwrap_err();
         assert_eq!(err.candidates(), ["Client"]);
-        let err = store.definition("nothing", false).unwrap_err();
+        let err = store.definition("nothing").unwrap_err();
         assert!(err.candidates().is_empty(), "{err:?}");
         for empty in ["", "   "] {
-            let err = store.definition(empty, false).unwrap_err();
+            let err = store.definition(empty).unwrap_err();
             assert!(matches!(err, Error::EmptyQuery), "{empty:?}: {err:?}");
         }
-    }
-
-    #[test]
-    fn a_stale_index_is_refused_unless_allowed() {
-        let (dir, store) = fixture();
-        rusqlite::Connection::open(dir.path().join("demo.db"))
-            .unwrap()
-            // Age decides only for a git (or document) source.
-            .execute_batch(
-                "UPDATE meta SET value = '2026-01-01T00:00:00Z' WHERE key = 'indexed_at';
-                 UPDATE source SET kind = 'git';",
-            )
-            .unwrap();
-        let err = store.definition("Client", false).unwrap_err();
-        assert!(matches!(err, Error::StaleIndex { .. }), "{err:?}");
-        assert_eq!(store.definition("Client", true).unwrap().total, 1);
     }
 
     #[test]
@@ -704,8 +687,8 @@ mod tests {
             );
             store.write_document(app, &doc).unwrap();
         }
-        store.set_indexed_at(30).unwrap();
-        let found = store.definition("callback", false).unwrap();
+        store.set_indexed_at().unwrap();
+        let found = store.definition("callback").unwrap();
         assert_eq!(found.total, 60);
         assert_eq!(found.results.len(), 50);
         assert!(found.results[0].citation.contains(":src/m00.rs#"));
@@ -713,10 +696,10 @@ mod tests {
 
         // The manifest's `max_results` lowers the cap, or raises it.
         store.set_max_results(7).unwrap();
-        let found = store.definition("callback", false).unwrap();
+        let found = store.definition("callback").unwrap();
         assert_eq!((found.total, found.results.len()), (60, 7));
         store.set_max_results(55).unwrap();
-        let found = store.definition("callback", false).unwrap();
+        let found = store.definition("callback").unwrap();
         assert_eq!((found.total, found.results.len()), (60, 55));
         assert!(found.results[54].citation.contains(":src/m54.rs#"));
     }
@@ -740,7 +723,7 @@ mod tests {
         for doc in docs {
             store.write_document(app, doc).unwrap();
         }
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         (dir, store)
     }
 
@@ -763,7 +746,7 @@ mod tests {
             ],
         );
         let (_dir, store) = store_with(&[doc]);
-        let found = store.definition("TokenEndpoint", false).unwrap();
+        let found = store.definition("TokenEndpoint").unwrap();
         assert_eq!(
             citations(&found),
             [
@@ -785,7 +768,7 @@ mod tests {
             ],
         );
         let (_dir, store) = store_with(&[doc]);
-        let found = store.definition("run", false).unwrap();
+        let found = store.definition("run").unwrap();
         assert_eq!(
             citations(&found),
             [
@@ -806,7 +789,7 @@ mod tests {
             ],
         );
         let (_dir, store) = store_with(&[doc]);
-        let found = store.definition("callback", false).unwrap();
+        let found = store.definition("callback").unwrap();
         let ids: Vec<&str> = found.results.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(
             ids,
@@ -815,7 +798,7 @@ mod tests {
                 "codecite . app . src/`lib.rs`/b().",
             ]
         );
-        assert_eq!(store.definition("callback", false).unwrap(), found);
+        assert_eq!(store.definition("callback").unwrap(), found);
     }
 
     #[test]
@@ -942,14 +925,14 @@ mod tests {
         ] {
             store.write_document(app, &doc).unwrap();
         }
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         (dir, store)
     }
 
     #[test]
     fn every_reader_reports_the_role_a_sources_globs_gave() {
         let (_dir, store) = globbed();
-        let found = store.definition("callback", false).unwrap();
+        let found = store.definition("callback").unwrap();
         let roles: Vec<(&str, &str)> = found
             .results
             .iter()
@@ -972,7 +955,6 @@ mod tests {
                 no_tests: false,
                 only: None,
                 limit: 10,
-                allow_stale: false,
                 dense: None,
             })
             .unwrap();
@@ -989,7 +971,6 @@ mod tests {
                 no_tests: false,
                 only: None,
                 limit: 50,
-                allow_stale: false,
             })
             .unwrap()
             .matches;

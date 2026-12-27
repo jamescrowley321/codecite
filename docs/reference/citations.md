@@ -59,7 +59,7 @@ candidates:
 
 Anything else wrong is an error that exits non-zero, as `read`'s are: text
 that is no citation, a malformed one, an unknown document, version, file or
-anchor, lines past the end, and a stale index.
+anchor, and lines past the end.
 
 ### JSON
 
@@ -147,12 +147,12 @@ docs/notes.md:12:5: rfc9449@sha256:2d8657f07291#section-4.9 · no_such_section: 
 | --- | --- |
 | 0 | Every citation holds up |
 | 1 | A citation failed |
-| 2 | The check can't be made at all: a stale index, an unknown corpus, a path that is missing, unreadable or not text |
+| 2 | The check can't be made at all: an unknown corpus, a path that is missing, unreadable or not text |
 
 So CI can tell broken citations from a checker that never ran.
 
-- A stale index stops the check unless `--allow-stale`; in CI, index the
-  corpus in the same job first.
+- In CI, index the corpus in the same job first: an old index is not an
+  error.
 - A path that starts with whitespace or `:` is printed `./<path>`, and
   control characters in paths are escaped on stdout and stderr alike, so a
   file name can't start a line CI reads as a workflow command.

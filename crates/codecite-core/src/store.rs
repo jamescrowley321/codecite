@@ -11,12 +11,11 @@ use crate::{Error, Result, Role};
 
 mod cite;
 pub use cite::{
-    CheckOptions, CitationChecker, CitationProblem, CiteFn, CiteOptions, CiteResult, Finding,
-    Problem, TextCheck,
+    CheckOptions, CitationChecker, CitationProblem, CiteFn, CiteResult, Finding, Problem, TextCheck,
 };
 
 mod context;
-pub use context::{Context, ContextQuery, ContextTarget, MAX_CONTEXT_BYTES, Rule, RuleScope};
+pub use context::{Context, ContextTarget, MAX_CONTEXT_BYTES, Rule, RuleScope};
 
 mod corpora;
 pub use corpora::{
@@ -53,13 +52,12 @@ pub use scip::{
 
 mod search;
 pub use search::{
-    DEFAULT_MAX_AGE_DAYS, DEFAULT_MAX_RESULTS, DEFAULT_SEARCH_LIMIT, Freshness,
-    MAX_RESULTS_CEILING, MAX_SNIPPET_BYTES, MAX_SNIPPET_LINES, ResultLimit, Scope, SearchQuery,
-    SearchResult, SearchResults, rrf,
+    DEFAULT_MAX_RESULTS, DEFAULT_SEARCH_LIMIT, Indexed, MAX_RESULTS_CEILING, MAX_SNIPPET_BYTES,
+    MAX_SNIPPET_LINES, ResultLimit, Scope, SearchQuery, SearchResult, SearchResults, rrf,
 };
 
 mod staleness;
-pub use staleness::{Answer, Staleness};
+pub use staleness::Answer;
 
 mod run;
 pub use run::{FTS_TOKENIZER, IndexRun, RunCounts};
@@ -188,9 +186,8 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0017_optional_license_class.sql"),
         read_compatible: true,
     },
-    // Adds each local source's freshness record. A query that finds no
-    // table treats every local source as having no record, which it
-    // reports as stale, never as an error.
+    // Adds each local source's snapshot, which only `index --if-stale`
+    // reads.
     Migration {
         sql: include_str!("../migrations/0018_source_freshness.sql"),
         read_compatible: true,
@@ -2299,7 +2296,6 @@ mod tests {
                 no_tests: false,
                 only: None,
                 limit: 5,
-                allow_stale: true,
             })
             .unwrap();
         assert_eq!(found.total, 1, "{found:?}");

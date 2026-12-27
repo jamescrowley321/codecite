@@ -297,15 +297,6 @@ fn repository_root(path: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-/// A `context` call: the file, and whether a stale index may answer.
-#[derive(Debug, Clone, Copy)]
-pub struct ContextQuery<'a> {
-    /// The file the rules are for.
-    pub target: &'a ContextTarget,
-    /// Answer from an index older than its maximum age.
-    pub allow_stale: bool,
-}
-
 /// The rules that govern one file: what `codecite context --json` prints
 /// and the MCP `context` tool returns, as the same JSON.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
@@ -362,7 +353,7 @@ struct RuleRow {
 
 impl Store {
     /// The rules of the corpus's current guidance documents that govern
-    /// `query.target`: each section with at least one requirement keyword
+    /// `target`: each section with at least one requirement keyword
     /// whose scope matches the file. They come MUST before SHOULD before
     /// MAY (by the strongest keyword each holds: `MUST`, `MUST NOT`,
     /// `REQUIRED`, `SHALL` and `SHALL NOT`, then `SHOULD`, `SHOULD NOT`,
@@ -372,10 +363,9 @@ impl Store {
     /// are returned: they stop at the first rule that doesn't fit, and it
     /// and every rule after it are cited in `omitted`.
     ///
-    /// A corpus with no guidance answers with no rules. An index older than
-    /// its maximum age is [`StaleIndex`](crate::Error::StaleIndex) unless `allow_stale` is set.
-    pub fn context(&self, query: &ContextQuery<'_>) -> Result<Context> {
-        self.check_fresh(query.allow_stale)?;
+    /// A corpus with no guidance answers with no rules.
+    pub fn context(&self, target: &ContextTarget) -> Result<Context> {
+        self.indexed()?;
         let mut scopes = self.rule_scopes()?;
         let mut rows = self.guidance_rules()?;
         for row in &mut rows {
@@ -383,7 +373,7 @@ impl Store {
                 row.rule.scope = scope;
             }
         }
-        rows.retain(|row| row.rule.scope.matches(query.target));
+        rows.retain(|row| row.rule.scope.matches(target));
         // A stable sort keeps document order within each strength.
         rows.sort_by_key(|row| level(&row.strength));
         let total = rows.len();
@@ -402,9 +392,9 @@ impl Store {
             }
         }
         Ok(Context {
-            path: query.target.path.clone(),
-            language: query.target.language.clone(),
-            imports: query.target.imports.clone(),
+            path: target.path.clone(),
+            language: target.language.clone(),
+            imports: target.imports.clone(),
             total,
             rules,
             omitted,
@@ -527,7 +517,7 @@ fn level(strength: &[Keyword]) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ChunkRecord, DocumentRecord, Error, SourceRecord};
+    use crate::{ChunkRecord, DocumentRecord, SourceRecord};
 
     const RULES: &str = "1a2b3c4d5e6f00000000000000000000000000000000000000000000000000ff";
 
@@ -610,7 +600,7 @@ mod tests {
                 store.set_guidance(id, &refs).unwrap();
             }
         }
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         drop(store);
         let store = Store::open_read_only(&path).unwrap();
         (dir, store)
@@ -659,12 +649,7 @@ mod tests {
     }
 
     fn ask(store: &Store, target: ContextTarget) -> Context {
-        store
-            .context(&ContextQuery {
-                target: &target,
-                allow_stale: false,
-            })
-            .unwrap()
+        store.context(&target).unwrap()
     }
 
     #[test]
@@ -775,7 +760,7 @@ mod tests {
             )
             .unwrap();
         store.set_guidance(id, &[]).unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let context = ask(&store, ContextTarget::describe("a.rs".into(), None, None));
         assert_eq!(context.total, 21);
         assert_eq!(context.rules.len(), 16);
@@ -832,7 +817,7 @@ mod tests {
             )
             .unwrap();
         store.set_guidance(id, &[]).unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let target = || ContextTarget::describe("a.rs".into(), None, None);
         let context = ask(&store, target());
         assert_eq!((context.total, context.rules.len()), (70, 50));
@@ -879,7 +864,7 @@ mod tests {
             ..RuleScope::default()
         };
         store.set_guidance(id, &[("1", &scope)]).unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let target = ContextTarget::describe("a.py".into(), None, None);
         assert_eq!(ask(&store, target.clone()).total, 1);
 
@@ -901,30 +886,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("empty.db");
         let mut store = Store::open_read_write(&path).unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let context = ask(&store, ContextTarget::describe("a.py".into(), None, None));
         assert_eq!(context.total, 0);
         assert!(context.rules.is_empty());
-    }
-
-    #[test]
-    fn a_stale_index_is_refused_unless_allowed() {
-        let (dir, store) = store(&scopes());
-        rusqlite::Connection::open(dir.path().join("demo.db"))
-            .unwrap()
-            .execute(
-                "UPDATE meta SET value = '2026-01-01T00:00:00Z' WHERE key = 'indexed_at'",
-                [],
-            )
-            .unwrap();
-        let target = ContextTarget::describe("a.py".into(), None, None);
-        let query = |allow_stale| ContextQuery {
-            target: &target,
-            allow_stale,
-        };
-        let err = store.context(&query(false)).unwrap_err();
-        assert!(matches!(err, Error::StaleIndex { .. }), "{err:?}");
-        assert_eq!(store.context(&query(true)).unwrap().total, 2);
     }
 
     #[test]

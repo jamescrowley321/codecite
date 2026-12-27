@@ -97,8 +97,6 @@ pub struct GraphQuery<'a> {
     pub depth: u32,
     /// The lowest confidence an edge may have to be followed.
     pub min_confidence: u8,
-    /// Answer from an index older than its maximum age.
-    pub allow_stale: bool,
 }
 
 /// The symbols a walk reached: what `codecite graph callers|callees
@@ -183,13 +181,8 @@ impl Store {
     /// definition no SCIP index covers [`Error::NoGraph`]. Definitions
     /// aren't references; at most [`Store::max_results`] are returned, by role
     /// and then citation.
-    pub fn references(
-        &self,
-        symbol: &str,
-        min_confidence: u8,
-        allow_stale: bool,
-    ) -> Result<References> {
-        let id = self.graph_symbol(symbol, Walk::References, allow_stale)?;
+    pub fn references(&self, symbol: &str, min_confidence: u8) -> Result<References> {
+        let id = self.graph_symbol(symbol, Walk::References)?;
         let mut stmt = self.conn.prepare_cached(
             "SELECT o.start_line, o.roles, o.enclosing, o.provider, o.confidence, d.id, d.path,
                     d.dirty, s.name, s.revision, s.indexed_at, d.role
@@ -301,7 +294,7 @@ impl Store {
             Direction::Callers => Walk::Callers,
             Direction::Callees => Walk::Callees,
         };
-        let id = self.graph_symbol(query.symbol, walk, query.allow_stale)?;
+        let id = self.graph_symbol(query.symbol, walk)?;
         let depth = query.depth.clamp(1, MAX_GRAPH_DEPTH);
         // `near` is the column the walk comes from, `far` the one it goes to.
         let (near, far) = match query.direction {
@@ -525,12 +518,12 @@ impl Store {
     /// name or dotted name as [`Store::definition`] resolves it, over every
     /// symbol in a current source. A tree-sitter symbol counts only where
     /// `walk` can start from it (see [`Store::walkable`]).
-    fn graph_symbol(&self, symbol: &str, walk: Walk, allow_stale: bool) -> Result<String> {
+    fn graph_symbol(&self, symbol: &str, walk: Walk) -> Result<String> {
         let name = symbol.trim();
         if name.is_empty() {
             return Err(Error::EmptyQuery);
         }
-        self.check_fresh(allow_stale)?;
+        self.indexed()?;
         let exact: Option<String> = self
             .conn
             .prepare_cached(
@@ -698,7 +691,6 @@ mod tests {
                 direction,
                 depth,
                 min_confidence: 0,
-                allow_stale: false,
             })
             .unwrap()
     }
@@ -710,7 +702,6 @@ mod tests {
                 direction,
                 depth: 1,
                 min_confidence: 0,
-                allow_stale: false,
             })
             .unwrap_err()
     }
@@ -732,7 +723,7 @@ mod tests {
     fn references_cite_each_line_with_its_enclosing_definition() {
         let (_dir, mut store, id) = app();
         store.write_scip(id, &index()).unwrap();
-        let found = store.references("login", 0, false).unwrap();
+        let found = store.references("login", 0).unwrap();
         assert_eq!(found.id, scip("login()."));
         assert_eq!(found.total, 1, "two calls on one line are one reference");
         let r = &found.results[0];
@@ -744,7 +735,7 @@ mod tests {
             ("source", &["scip".to_owned()][..], 3)
         );
 
-        let found = store.references("Client.issuer", 0, false).unwrap();
+        let found = store.references("Client.issuer", 0).unwrap();
         let sites: Vec<(&str, &[&str])> = found
             .results
             .iter()
@@ -767,12 +758,12 @@ mod tests {
                 [],
             )
             .unwrap();
-        let found = store.references("login", 0, false).unwrap();
+        let found = store.references("login", 0).unwrap();
         assert_eq!(found.results[0].role, "test");
         // Above the confidence any provider gives, nothing is left.
-        assert_eq!(store.references("login", 4, false).unwrap().total, 0);
+        assert_eq!(store.references("login", 4).unwrap().total, 0);
         // An ID outside the corpus works as written.
-        let found = store.references(IS_EMPTY, 0, false).unwrap();
+        let found = store.references(IS_EMPTY, 0).unwrap();
         assert_eq!(found.results[0].citation, line("src/client.rs", 21));
     }
 
@@ -781,7 +772,7 @@ mod tests {
         let (_dir, mut store, id) = app();
         store.write_scip(id, &index()).unwrap();
         store.set_max_results(1).unwrap();
-        let found = store.references("Client.issuer", 0, false).unwrap();
+        let found = store.references("Client.issuer", 0).unwrap();
         assert_eq!((found.total, found.results.len()), (2, 1));
         assert_eq!(found.results[0].citation, line("src/client.rs", 10));
         let graph = walk(&store, "relogin", Direction::Callees, MAX_GRAPH_DEPTH);
@@ -789,7 +780,7 @@ mod tests {
         assert_eq!(graph.results[0].name, "login");
         // Raised again, both list everything.
         store.set_max_results(200).unwrap();
-        let found = store.references("Client.issuer", 0, false).unwrap();
+        let found = store.references("Client.issuer", 0).unwrap();
         assert_eq!((found.total, found.results.len()), (2, 2));
         let graph = walk(&store, "relogin", Direction::Callees, MAX_GRAPH_DEPTH);
         assert_eq!((graph.total, graph.results.len()), (6, 6));
@@ -801,7 +792,7 @@ mod tests {
         store.write_scip(id, &index()).unwrap();
         // 60 more lines that reference `issuer`, in the file that holds its
         // two, and 60 symbols outside the corpus that `check` calls.
-        let issuer = store.references("Client.issuer", 0, false).unwrap().id;
+        let issuer = store.references("Client.issuer", 0).unwrap().id;
         let document: i64 = store
             .conn
             .query_row(
@@ -831,7 +822,7 @@ mod tests {
                 )
                 .unwrap();
         }
-        let found = store.references("Client.issuer", 0, false).unwrap();
+        let found = store.references("Client.issuer", 0).unwrap();
         assert_eq!((found.total, found.results.len()), (62, 50));
         let graph = walk(&store, &check, Direction::Callees, 1);
         let total = graph.total;
@@ -839,7 +830,7 @@ mod tests {
         assert_eq!(graph.results.len(), 50);
 
         store.set_max_results(100).unwrap();
-        let found = store.references("Client.issuer", 0, false).unwrap();
+        let found = store.references("Client.issuer", 0).unwrap();
         assert_eq!((found.total, found.results.len()), (62, 62));
         let graph = walk(&store, &check, Direction::Callees, 1);
         assert_eq!((graph.total, graph.results.len()), (total, total));
@@ -905,7 +896,6 @@ mod tests {
                 direction: Direction::Callees,
                 depth: 1,
                 min_confidence: 4,
-                allow_stale: false,
             })
             .unwrap();
         assert_eq!(none.total, 0);
@@ -1012,7 +1002,7 @@ mod tests {
         for symbol in [helper, "helper"] {
             let err = refused(&store, symbol, Direction::Callers);
             assert!(matches!(err, Error::NoGraph { .. }), "{err:?}");
-            let err = store.references(symbol, 0, false).unwrap_err();
+            let err = store.references(symbol, 0).unwrap_err();
             assert!(matches!(err, Error::NoGraph { .. }), "{err:?}");
         }
     }
@@ -1116,15 +1106,15 @@ mod tests {
     fn a_symbol_must_name_one_symbol_with_a_graph() {
         let (_dir, mut store, id) = app();
         // Before SCIP, nothing has a graph.
-        let err = store.references("login", 0, false).unwrap_err();
+        let err = store.references("login", 0).unwrap_err();
         assert!(matches!(err, Error::NoGraph { .. }), "{err:?}");
         store.write_scip(id, &index()).unwrap();
-        let err = store.references("helper", 0, false).unwrap_err();
+        let err = store.references("helper", 0).unwrap_err();
         assert!(matches!(err, Error::NoGraph { .. }), "{err:?}");
         // lib.rs's tree-sitter `check` has no graph, so `check` is
         // client.rs's SCIP one.
         assert_eq!(
-            store.references("check", 0, false).unwrap().id,
+            store.references("check", 0).unwrap().id,
             scip("client/check().")
         );
         // Once lib.rs's `check` holds a reference SCIP found, both can be
@@ -1140,7 +1130,7 @@ mod tests {
         });
         store.write_scip(id, &docs).unwrap();
         assert_eq!(
-            store.references("check", 0, false).unwrap().id,
+            store.references("check", 0).unwrap().id,
             scip("client/check().")
         );
         assert_eq!(
@@ -1173,56 +1163,27 @@ mod tests {
             ]
         );
         store.set_max_results(50).unwrap();
-        let err = store.references("Login", 0, false).unwrap_err();
+        let err = store.references("Login", 0).unwrap_err();
         let Error::NoSuchSymbol { candidates, .. } = &err else {
             panic!("{err:?}")
         };
         assert_eq!(candidates, &["login".to_owned()]);
         // A SCIP-only name is suggested, since the graph tools find it.
-        let err = store.references("Issuer", 0, false).unwrap_err();
+        let err = store.references("Issuer", 0).unwrap_err();
         let Error::NoSuchSymbol { candidates, .. } = &err else {
             panic!("{err:?}")
         };
         assert_eq!(candidates, &["issuer".to_owned()]);
-        let err = store.references("  ", 0, false).unwrap_err();
+        let err = store.references("  ", 0).unwrap_err();
         assert!(matches!(err, Error::EmptyQuery), "{err:?}");
         // Dotted names and IDs both find a symbol.
-        assert_eq!(
-            store.references("Client.validate", 0, false).unwrap().total,
-            1
-        );
+        assert_eq!(store.references("Client.validate", 0).unwrap().total, 1);
         assert_eq!(
             store
-                .references(&scip("client/impl#[Client]validate()."), 0, false)
+                .references(&scip("client/impl#[Client]validate()."), 0)
                 .unwrap()
                 .total,
             1
         );
-    }
-
-    #[test]
-    fn graph_tools_refuse_a_stale_index() {
-        let (_dir, mut store, id) = app();
-        store.write_scip(id, &[ScipDocument::default()]).unwrap();
-        store
-            .conn
-            // Age decides only for a git (or document) source.
-            .execute_batch(
-                "UPDATE meta SET value = '2000-01-01T00:00:00Z' WHERE key = 'indexed_at';
-                 UPDATE source SET kind = 'git';",
-            )
-            .unwrap();
-        let err = store.references("login", 0, false).unwrap_err();
-        assert!(matches!(err, Error::StaleIndex { .. }), "{err:?}");
-        let err = store
-            .graph(&GraphQuery {
-                symbol: "login",
-                direction: Direction::Callers,
-                depth: 1,
-                min_confidence: 0,
-                allow_stale: false,
-            })
-            .unwrap_err();
-        assert!(matches!(err, Error::StaleIndex { .. }), "{err:?}");
     }
 }

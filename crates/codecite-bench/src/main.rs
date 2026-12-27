@@ -521,18 +521,9 @@ fn search(
 /// follows `--` and is never read as a flag.
 fn search_args(corpus: &str, text: &str, limit: u32) -> Vec<String> {
     let limit = limit.to_string();
-    [
-        "search",
-        "--json",
-        "--allow-stale",
-        "--limit",
-        &limit,
-        "--",
-        corpus,
-        text,
-    ]
-    .map(str::to_owned)
-    .to_vec()
+    ["search", "--json", "--limit", &limit, "--", corpus, text]
+        .map(str::to_owned)
+        .to_vec()
 }
 
 /// Whether `codecite search` failed because the query has no words. The
