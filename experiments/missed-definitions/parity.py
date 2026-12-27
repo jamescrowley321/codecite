@@ -17,7 +17,7 @@ for name, b in bins.items():
     env = R.environment(run)
     for repo in repos:
         m = run / 'manifests' / f'{repo}.toml'
-        m.write_text(f'name = "{repo}"\nmax_age_days = 365\n\n[[source]]\nkind = "local"\nname = "{repo}"\n'
+        m.write_text(f'name = "{repo}"\n\n[[source]]\nkind = "local"\nname = "{repo}"\n'
                      f'path = "{src / repo}"\nexclude = [".codegraph/**"]\n')
         p = subprocess.run([b, 'index', repo, '--manifest', str(m)], env=env, capture_output=True, text=True)
         print(name, repo, p.returncode, [l for l in p.stdout.splitlines() if l.startswith('chunks')], file=sys.stderr)

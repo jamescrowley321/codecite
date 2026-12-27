@@ -62,10 +62,6 @@ pub(crate) struct RefsArgs {
     /// Print the result as JSON, as the MCP `references` tool returns it.
     #[arg(long)]
     json: bool,
-    /// Look in an index older than its manifest's `max_age_days`, and
-    /// don't check a local checkout for changes.
-    #[arg(long)]
-    allow_stale: bool,
 }
 
 /// `codecite graph`'s walks.
@@ -116,10 +112,6 @@ pub(crate) struct WalkArgs {
     /// return it.
     #[arg(long)]
     json: bool,
-    /// Look in an index older than its manifest's `max_age_days`, and
-    /// don't check a local checkout for changes.
-    #[arg(long)]
-    allow_stale: bool,
 }
 
 /// `codecite refs`: opens the corpus read-only and prints every line that
@@ -128,8 +120,8 @@ pub(crate) fn refs(args: &RefsArgs) -> anyhow::Result<()> {
     let (corpus, symbol) = corpus_arg::one("refs", args.words.clone())?;
     let dirs = project_dirs()?;
     let store = Store::open_corpus(dirs.data_dir(), &corpus)?;
-    let (found, stale) = stale_beside(&store, &corpus, args.allow_stale, || {
-        Ok(store.references(&symbol, args.min_confidence, args.allow_stale)?)
+    let (found, stale) = stale_beside(&store, &corpus, || {
+        Ok(store.references(&symbol, args.min_confidence)?)
     })?;
     to_stdout(|out| {
         if args.json {
@@ -155,13 +147,12 @@ pub(crate) fn walk(command: &GraphCommand) -> anyhow::Result<()> {
     let (corpus, symbol) = corpus_arg::one(command, args.words.clone())?;
     let dirs = project_dirs()?;
     let store = Store::open_corpus(dirs.data_dir(), &corpus)?;
-    let (graph, stale) = stale_beside(&store, &corpus, args.allow_stale, || {
+    let (graph, stale) = stale_beside(&store, &corpus, || {
         Ok(store.graph(&GraphQuery {
             symbol: &symbol,
             direction,
             depth: args.depth,
             min_confidence: args.min_confidence,
-            allow_stale: args.allow_stale,
         })?)
     })?;
     to_stdout(|out| {

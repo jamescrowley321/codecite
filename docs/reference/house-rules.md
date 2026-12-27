@@ -210,7 +210,7 @@ jq -n --arg rules "$rules" \
 ```
 
 The hook prints no `permissionDecision`, so the edit goes through the usual
-permission flow. A failed `codecite` call (an unknown corpus, a stale index)
+permission flow. A failed `codecite` call (an unknown corpus)
 adds nothing and blocks nothing.
 
 ### pi

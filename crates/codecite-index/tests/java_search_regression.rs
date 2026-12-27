@@ -71,8 +71,8 @@ fn exact_class_search_returns_declaration_among_short_same_file_matches() {
     store
         .write_split_document(source_id, &document, CHUNKER_VERSION)
         .unwrap();
-    store.set_indexed_at(30).unwrap();
-    let definitions = store.definition("TokenEndpoint", false).unwrap();
+    store.set_indexed_at().unwrap();
+    let definitions = store.definition("TokenEndpoint").unwrap();
     assert!(definitions.ambiguous);
     assert_eq!(definitions.total, 4);
     assert_eq!(
@@ -100,7 +100,6 @@ fn exact_class_search_returns_declaration_among_short_same_file_matches() {
             no_tests: false,
             only: None,
             limit: 10,
-            allow_stale: false,
             dense: None,
         })
         .unwrap();

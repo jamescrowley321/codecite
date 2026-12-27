@@ -1,9 +1,9 @@
-//! A local source is judged by its changes, not its age (#338): a query
-//! on a corpus whose checkout moved since `codecite index` answers, says
-//! `stale` on stderr and carries `stale_reason` in its JSON; indexing again
-//! clears both. A query's check is the quick one (#491): HEAD and what is
-//! staged, never the files, so it misses a change that isn't staged.
-//! `codecite index --if-stale` (#339) finds every change itself.
+//! The one freshness rule of a query (#544): when a local checkout's HEAD
+//! is no longer the indexed commit, the query answers, says `stale` once on
+//! stderr and carries `stale_reason` in its JSON; indexing again clears
+//! both. No query is refused for an index's age, and nothing staged or
+//! edited is reported. `codecite index --if-stale` (#339) finds every
+//! change itself.
 //! Linux only, since other platforms ignore `XDG_DATA_HOME`.
 #![cfg(target_os = "linux")]
 
@@ -134,23 +134,28 @@ impl App {
         git(&self.repo(), &["add", "src/lib.rs"]);
     }
 
-    /// Deletes the record a query checks, leaving the corpus as one
-    /// indexed before queries had it.
-    fn forget_quick_record(&self) {
-        let deleted = self
-            .db()
-            .execute("DELETE FROM meta WHERE key LIKE 'local_freshness:%'", [])
+    /// Commits with nothing changed, so only HEAD moves.
+    fn move_head(&self) {
+        git(
+            &self.repo(),
+            &["commit", "-q", "--allow-empty", "-m", "more"],
+        );
+    }
+
+    /// Makes the index years old.
+    fn age(&self) {
+        self.db()
+            .execute(
+                "UPDATE meta SET value = '2020-01-01T00:00:00Z' WHERE key = 'indexed_at'",
+                [],
+            )
             .unwrap();
-        assert_eq!(deleted, 1);
     }
 
     fn db(&self) -> rusqlite::Connection {
         rusqlite::Connection::open(self.home().join("data/codecite/app.db")).unwrap()
     }
 }
-
-/// What a query says of a staged change.
-const STAGED: &str = "staged changes differ";
 
 /// Checks that `change` makes the corpus stale with a reason holding
 /// `expected`, and that indexing again clears it.
@@ -184,44 +189,6 @@ fn a_checkout_after_indexing_is_stale_until_reindexed() {
         |app| git(&app.repo(), &["checkout", "-q", "HEAD~1"]),
         "HEAD moved",
     );
-}
-
-#[test]
-fn a_staged_edit_after_indexing_is_stale_until_reindexed() {
-    stale_until_reindexed(|app| app.stage_edit("// edited\n"), STAGED);
-}
-
-#[test]
-fn a_staged_new_file_is_stale_until_reindexed() {
-    stale_until_reindexed(
-        |app| {
-            fs::write(app.repo().join("src/new.rs"), "fn new() {}\n").unwrap();
-            git(&app.repo(), &["add", "src/new.rs"]);
-        },
-        STAGED,
-    );
-}
-
-#[test]
-fn a_staged_removal_is_stale_until_reindexed() {
-    stale_until_reindexed(|app| git(&app.repo(), &["rm", "-q", "README.md"]), STAGED);
-}
-
-#[test]
-fn a_stash_of_staged_edits_is_stale_until_reindexed() {
-    // Indexed with a staged edit: stashing it puts git's index back to
-    // HEAD's content, which is another staged content than the run read.
-    let app = App::indexed();
-    app.stage_edit("// dirty\n");
-    app.index();
-    assert_eq!(app.stale_reason(), None);
-    git(&app.repo(), &["stash", "-q"]);
-    assert_eq!(
-        app.stale_reason().as_deref(),
-        Some("app: staged changes differ")
-    );
-    app.index();
-    assert_eq!(app.stale_reason(), None);
 }
 
 /// Checks that a query misses unstaged edits being taken away again by
@@ -266,75 +233,15 @@ fn a_query_misses_a_restore_of_unstaged_edits_and_if_stale_finds_it() {
 }
 
 #[test]
-fn a_hard_reset_of_staged_edits_is_stale_until_reindexed() {
+fn staging_what_is_indexed_gives_if_stale_nothing_to_do() {
     let app = App::indexed();
-    app.stage_edit("// dirty\n");
+    fs::write(app.repo().join("src/lib.rs"), format!("{LIB}{ADDED}")).unwrap();
     app.index();
-    assert_eq!(app.stale_reason(), None);
-    git(&app.repo(), &["reset", "-q", "--hard"]);
-    assert_eq!(
-        app.stale_reason().as_deref(),
-        Some("app: staged changes differ")
-    );
-    // Unstaging alone, with the edit left in the work tree, shows too.
-    let app = App::indexed();
-    app.stage_edit("// dirty\n");
-    app.index();
-    git(&app.repo(), &["reset", "-q"]);
-    assert_eq!(
-        app.stale_reason().as_deref(),
-        Some("app: staged changes differ")
-    );
-}
-
-/// Checks that when a query warns after `stage`, on a checkout indexed
-/// after `before`, `codecite index --if-stale` indexes and the warning is
-/// gone: the two checks agree, so the warning can be cleared the way it
-/// says.
-fn if_stale_clears_what_a_query_warns_of(before: impl FnOnce(&App), stage: &[&str]) {
-    let app = App::indexed();
-    before(&app);
-    app.index();
-    assert_eq!(app.stale_reason(), None);
-    // Nothing in the work tree moves: only git's index does.
-    git(&app.repo(), stage);
-    assert_eq!(
-        app.stale_reason().as_deref(),
-        Some("app: staged changes differ"),
-        "{stage:?}"
-    );
     let before = runs(&app);
-    let (stdout, _) = ok(&codecite(&app.repo(), app.home(), &["index", "--if-stale"]));
-    assert!(
-        stdout.contains("indexed corpus `app`"),
-        "{stage:?}: {stdout}"
-    );
-    assert_eq!(runs(&app), before + 1);
-    assert_eq!(app.stale_reason(), None, "{stage:?}");
-    // And it is settled: the next run has nothing to do.
+    git(&app.repo(), &["add", "src/lib.rs"]);
+    assert_eq!(app.stale_reason(), None);
     ok(&codecite(&app.repo(), app.home(), &["index", "--if-stale"]));
-    assert_eq!(runs(&app), before + 1);
-}
-
-#[test]
-fn if_stale_clears_the_warning_for_an_edit_staged_after_it_was_indexed() {
-    if_stale_clears_what_a_query_warns_of(
-        |app| fs::write(app.repo().join("src/lib.rs"), format!("{LIB}{ADDED}")).unwrap(),
-        &["add", "src/lib.rs"],
-    );
-}
-
-#[test]
-fn if_stale_clears_the_warning_for_an_untracked_file_staged_after_it_was_indexed() {
-    if_stale_clears_what_a_query_warns_of(
-        |app| fs::write(app.repo().join("src/new.rs"), "fn new() {}\n").unwrap(),
-        &["add", "src/new.rs"],
-    );
-}
-
-#[test]
-fn if_stale_clears_the_warning_for_a_staged_mode_change() {
-    if_stale_clears_what_a_query_warns_of(|_| (), &["update-index", "--chmod=+x", "src/lib.rs"]);
+    assert_eq!(runs(&app), before);
 }
 
 #[cfg(unix)]
@@ -346,39 +253,7 @@ fn a_checkout_whose_git_directory_is_a_symlink_is_checked_like_any_other() {
     std::os::unix::fs::symlink(&real, app.repo().join(".git")).unwrap();
     app.index();
     assert_eq!(app.stale_reason(), None);
-    app.stage_edit("// edited\n");
-    assert_eq!(
-        app.stale_reason().as_deref(),
-        Some("app: staged changes differ")
-    );
-    app.index();
-    assert_eq!(app.stale_reason(), None);
-}
-
-#[cfg(unix)]
-#[test]
-fn an_index_file_that_cannot_be_read_is_said_by_the_run_and_never_stale() {
-    // git follows a symlink in place of its index file; a query reads
-    // only a regular file. The index run says queries check HEAD only,
-    // and no query warns, before or after another run.
-    let app = App::indexed();
-    let gitdir = app.repo().join(".git");
-    fs::rename(gitdir.join("index"), gitdir.join("index.real")).unwrap();
-    std::os::unix::fs::symlink("index.real", gitdir.join("index")).unwrap();
-    for _ in 0..2 {
-        let (_, stderr) = ok(&codecite(&app.repo(), app.home(), &["index"]));
-        assert!(gitdir.join("index").is_symlink(), "git replaced the link");
-        assert!(
-            stderr.contains("app: git's index file can't be read, so queries check HEAD only"),
-            "{stderr}"
-        );
-        assert_eq!(app.stale_reason(), None);
-        let (succeeded, stderr) = run(&app, &["def", "validate_token"]);
-        assert!(succeeded && stderr.is_empty(), "{stderr}");
-    }
-    // HEAD is still checked.
-    fs::write(app.repo().join("README.md"), "# App, again\n").unwrap();
-    git(&app.repo(), &["commit", "-q", "-am", "readme again"]);
+    app.move_head();
     assert!(app.stale_reason().unwrap().starts_with("app: HEAD moved"));
 }
 
@@ -430,167 +305,185 @@ fn a_query_misses_an_unstaged_deletion_and_if_stale_finds_it() {
 }
 
 #[test]
-fn a_refresh_of_gits_index_is_not_stale() {
-    let app = App::indexed();
-    let index = app.repo().join(".git/index");
-    let before = fs::read(&index).unwrap();
-    // A touched file makes `git status` write its index again, with the
-    // file's new stat and the same staged content.
-    app.touch("src/lib.rs");
-    git(&app.repo(), &["status", "--porcelain"]);
-    git(&app.repo(), &["update-index", "--refresh"]);
-    assert_ne!(
-        fs::read(&index).unwrap(),
-        before,
-        "git left its index alone"
+fn a_query_misses_staged_changes_and_if_stale_finds_them() {
+    missed_by_a_query_found_by_if_stale(|app| app.stage_edit(ADDED), Some("added_later"));
+    missed_by_a_query_found_by_if_stale(
+        |app| {
+            fs::write(app.repo().join("src/new.rs"), ADDED).unwrap();
+            git(&app.repo(), &["add", "src/new.rs"]);
+        },
+        Some("added_later"),
     );
-    assert_eq!(app.stale_reason(), None);
-    app.stage_edit("// edited\n");
-    assert_eq!(
-        app.stale_reason().as_deref(),
-        Some("app: staged changes differ")
-    );
+    missed_by_a_query_found_by_if_stale(|app| git(&app.repo(), &["rm", "-q", "README.md"]), None);
 }
 
 #[test]
-fn allow_stale_turns_the_check_off_for_one_query() {
+fn the_removed_options_are_refused() {
     let app = App::indexed();
-    app.stage_edit("// edited\n");
-    assert!(app.stale_reason().is_some());
     for args in [
-        &["search", "validate_token", "--allow-stale", "--json"][..],
-        &["grep", "validate_token", "--allow-stale", "--json"],
-        &["def", "validate_token", "--allow-stale", "--json"],
+        &["search", "validate_token"][..],
+        &["grep", "validate_token"],
+        &["def", "validate_token"],
+        &["refs", "validate_token"],
+        &["graph", "callers", "validate_token"],
+        &["read", "app:src/lib.rs#L1"],
+        &["cite", "app", "app:src/lib.rs#L1"],
+        &["cite", "check", "app"],
+        &["context", "src/lib.rs"],
+        &["requirements", "app", "RFC 9449 §4.3"],
+        &["diff", "app", "rfc9449"],
     ] {
-        let (stdout, stderr) = ok(&codecite(&app.repo(), app.home(), args));
-        assert!(!stderr.contains("stale"), "{args:?}: {stderr}");
-        let json: Value = serde_json::from_str(&stdout).unwrap();
-        assert!(json.get("stale_reason").is_none(), "{args:?}: {json}");
+        let (succeeded, stderr) = run(&app, &[args, &["--allow-stale"]].concat());
+        assert!(!succeeded, "{args:?}");
+        assert!(
+            stderr.contains("unexpected argument '--allow-stale'"),
+            "{args:?}: {stderr}"
+        );
     }
 }
 
-#[test]
-fn the_manifest_turns_the_check_off() {
-    let app = App::indexed();
-    fs::write(
-        app.repo().join(".codecite.toml"),
-        "freshness_check = false\n",
-    )
-    .unwrap();
-    app.index();
-    git(
-        &app.repo(),
-        &["commit", "-q", "--allow-empty", "-m", "more"],
-    );
-    app.stage_edit("// edited\n");
-    assert_eq!(app.stale_reason(), None);
-    let (stdout, _) = ok(&codecite(&app.repo(), app.home(), &["corpora"]));
-    let corpora: Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(corpora["corpora"][0]["stale"], false, "{corpora}");
-    assert_eq!(corpora["corpora"][0]["freshness_check"], false, "{corpora}");
-    // `--if-stale` still finds the change and indexes.
-    let before = runs(&app);
-    let (stdout, _) = ok(&codecite(&app.repo(), app.home(), &["index", "--if-stale"]));
-    assert!(stdout.contains("indexed corpus `app`"), "{stdout}");
-    assert_eq!(runs(&app), before + 1);
-
-    // Turned back on, the next run's corpus checks again.
-    fs::write(
-        app.repo().join(".codecite.toml"),
-        "freshness_check = true\n",
-    )
-    .unwrap();
-    app.index();
-    let (stdout, _) = ok(&codecite(&app.repo(), app.home(), &["corpora"]));
-    let corpora: Value = serde_json::from_str(&stdout).unwrap();
-    assert!(corpora["corpora"][0].get("freshness_check").is_none());
-    git(
-        &app.repo(),
-        &["commit", "-q", "--allow-empty", "-m", "again"],
-    );
-    assert!(app.stale_reason().unwrap().contains("HEAD moved"));
+/// How often `text` holds `part`.
+fn count(text: &str, part: &str) -> usize {
+    text.matches(part).count()
 }
 
 #[test]
-fn a_local_source_without_a_record_is_stale() {
+fn a_removed_field_in_the_config_is_named_once_and_does_nothing() {
     let app = App::indexed();
-    app.forget_quick_record();
+    let config = app.repo().join(".codecite.toml");
+    fs::write(&config, "freshness_check = false\n").unwrap();
+    let (_, stderr) = ok(&codecite(&app.repo(), app.home(), &["index"]));
     assert_eq!(
-        app.stale_reason().as_deref(),
-        Some("app: no freshness record")
+        count(&stderr, "`freshness_check` does nothing"),
+        1,
+        "{stderr}"
     );
+    app.move_head();
+    assert!(app.stale_reason().unwrap().starts_with("app: HEAD moved"));
+}
+
+#[test]
+fn removed_fields_in_a_manifest_are_named_once_and_do_nothing() {
+    let app = App::indexed();
+    let manifest = app.home().join("app.toml");
+    fs::write(
+        &manifest,
+        format!(
+            "name = \"app\"\nmax_age_days = 1\nfreshness_check = false\n\n\
+             [[source]]\nkind = \"local\"\npath = {:?}\n",
+            app.repo()
+        ),
+    )
+    .unwrap();
+    let index = ["index", "app", "--manifest", manifest.to_str().unwrap()];
+    let (_, stderr) = ok(&codecite(&app.repo(), app.home(), &index));
+    for field in ["max_age_days", "freshness_check"] {
+        let line = format!("`{field}` does nothing");
+        assert_eq!(count(&stderr, &line), 1, "{stderr}");
+    }
+    app.age();
+    assert_eq!(app.stale_reason(), None);
+    app.move_head();
+    assert!(app.stale_reason().unwrap().starts_with("app: HEAD moved"));
+}
+
+#[test]
+fn a_corpus_indexed_before_the_rule_is_judged_by_head_alone() {
+    let app = App::indexed();
+    // The settings and the record of git's index such a corpus holds.
+    app.db()
+        .execute_batch(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES
+                 ('max_age_days', '1'), ('freshness_check', 'false'),
+                 ('local_freshness:1', 'not a record');",
+        )
+        .unwrap();
+    app.age();
+    assert_eq!(app.stale_reason(), None);
+    app.move_head();
+    assert!(app.stale_reason().unwrap().starts_with("app: HEAD moved"));
 }
 
 #[test]
 fn a_query_never_reads_the_snapshot() {
     let app = App::indexed();
-    // No snapshot at all: a query has what it needs in its own record.
     app.db()
         .execute("DELETE FROM source_freshness", [])
         .unwrap();
     assert_eq!(app.stale_reason(), None);
-    app.stage_edit("// edited\n");
-    assert_eq!(
-        app.stale_reason().as_deref(),
-        Some("app: staged changes differ")
-    );
+    app.move_head();
+    assert!(app.stale_reason().unwrap().starts_with("app: HEAD moved"));
 }
 
 #[test]
-fn an_old_local_only_corpus_answers_without_allow_stale() {
+fn no_kind_of_source_is_refused_for_its_age() {
     let app = App::indexed();
-    app.db()
-        .execute(
-            "UPDATE meta SET value = '2020-01-01T00:00:00Z' WHERE key = 'indexed_at'",
-            [],
-        )
-        .unwrap();
-    assert_eq!(app.stale_reason(), None);
-    // `corpora` agrees: not stale, with no reason.
-    let (stdout, _) = ok(&codecite(&app.repo(), app.home(), &["corpora"]));
-    let corpora: Value = serde_json::from_str(&stdout).unwrap();
-    let app_corpus = &corpora["corpora"][0];
-    assert_eq!(app_corpus["stale"], false, "{corpora}");
-    assert!(app_corpus.get("stale_reason").is_none(), "{corpora}");
+    app.age();
+    for kind in ["local", "git", "document", "guidance"] {
+        app.db()
+            .execute("UPDATE source SET kind = ?1", [kind])
+            .unwrap();
+        let args = ["search", "app", "validate_token", "--json"];
+        let (stdout, stderr) = ok(&codecite(&app.repo(), app.home(), &args));
+        assert_eq!(stderr, "", "{kind}");
+        let json: Value = serde_json::from_str(&stdout).unwrap();
+        assert!(!json["results"].as_array().unwrap().is_empty(), "{json}");
+        assert!(json.get("stale_reason").is_none(), "{kind}: {json}");
+        for args in [
+            &["grep", "app", "validate_token"][..],
+            &["def", "app", "validate_token"],
+            &["read", "app", "app:src/lib.rs#L1"],
+            &["cite", "app", "app:src/lib.rs#L1"],
+            &["context", "app", "src/lib.rs"],
+        ] {
+            let (succeeded, stderr) = run(&app, args);
+            assert!(succeeded, "{kind} {args:?}: {stderr}");
+        }
+        // `corpora` agrees, and its age still shows.
+        let (stdout, _) = ok(&codecite(&app.repo(), app.home(), &["corpora"]));
+        let corpora: Value = serde_json::from_str(&stdout).unwrap();
+        let listed = &corpora["corpora"][0];
+        assert_eq!(listed["stale"], false, "{kind}: {corpora}");
+        assert!(listed["age_days"].as_f64().unwrap() > 365.0, "{corpora}");
+        for gone in ["stale_reason", "max_age_days", "freshness_check"] {
+            assert!(listed.get(gone).is_none(), "{gone}: {corpora}");
+        }
+    }
 }
 
 #[test]
-fn an_old_git_source_in_the_corpus_still_refuses() {
+fn if_stale_indexes_an_old_corpus_only_when_it_holds_a_fetched_source() {
     let app = App::indexed();
-    let db = app.db();
-    db.execute("UPDATE source SET kind = 'git'", []).unwrap();
-    db.execute(
-        "UPDATE meta SET value = '2020-01-01T00:00:00Z' WHERE key = 'indexed_at'",
-        [],
+    let before = runs(&app);
+    app.age();
+    ok(&codecite(&app.repo(), app.home(), &["index", "--if-stale"]));
+    assert_eq!(runs(&app), before);
+
+    fs::write(app.home().join("rules.md"), "# Rules\n\nCode MUST work.\n").unwrap();
+    let manifest = app.home().join("app.toml");
+    fs::write(
+        &manifest,
+        format!(
+            "name = \"app\"\n\n[[source]]\nkind = \"local\"\npath = {:?}\n\n\
+             [[source]]\nkind = \"guidance\"\nname = \"rules\"\npath = \"rules.md\"\n",
+            app.repo()
+        ),
     )
     .unwrap();
-    let refused = codecite(
-        &app.repo(),
-        app.home(),
-        &["search", "app", "validate_token"],
-    );
-    assert!(!refused.status.success());
-    let stderr = String::from_utf8_lossy(&refused.stderr);
-    assert!(stderr.contains("more than"), "{stderr}");
-    // Allowed, it answers and says why it is stale.
-    let (stdout, stderr) = ok(&codecite(
-        &app.repo(),
-        app.home(),
-        &["search", "app", "validate_token", "--allow-stale", "--json"],
-    ));
-    let json: Value = serde_json::from_str(&stdout).unwrap();
-    let reason = json["stale_reason"].as_str().unwrap();
-    assert!(reason.contains("more than 30 days ago"), "{reason}");
-    assert!(
-        stderr.contains("codecite: stale: app (indexed at "),
-        "{stderr}"
-    );
+    let manifest = manifest.to_str().unwrap();
+    let index = ["index", "app", "--manifest", manifest, "--if-stale"];
+    ok(&codecite(app.home(), app.home(), &index));
+    ok(&codecite(app.home(), app.home(), &index));
+    assert_eq!(runs(&app), before + 1);
+    app.age();
+    ok(&codecite(app.home(), app.home(), &index));
+    assert_eq!(runs(&app), before + 2);
 }
 
 #[test]
 fn the_human_form_says_stale_on_stderr_only() {
     let app = App::indexed();
-    app.stage_edit("// edited\n");
+    app.move_head();
     for args in [
         &["search", "validate_token"][..],
         &["grep", "validate_token"],
@@ -598,12 +491,15 @@ fn the_human_form_says_stale_on_stderr_only() {
     ] {
         let (stdout, stderr) = ok(&codecite(&app.repo(), app.home(), args));
         assert!(!stdout.contains("stale"), "{args:?}: {stdout}");
-        assert_eq!(
-            stderr.trim_end(),
-            "codecite: stale: app (app: staged changes differ); run codecite index",
-            "{args:?}"
-        );
+        assert_eq!(stderr.lines().count(), 1, "{args:?}: {stderr}");
+        assert!(is_stale_line(&stderr), "{args:?}: {stderr}");
     }
+}
+
+/// Whether `line` is the warning a query prints when HEAD moved.
+fn is_stale_line(line: &str) -> bool {
+    line.starts_with("codecite: stale: app (app: HEAD moved from ")
+        && line.trim_end().ends_with("); run codecite index")
 }
 
 /// A symbol added since the index run, which `def` can't find there.
@@ -623,6 +519,7 @@ fn run(app: &App, args: &[&str]) -> (bool, String) {
 fn def_of_a_symbol_added_since_indexing_says_the_index_is_stale() {
     let app = App::indexed();
     app.stage_edit(ADDED);
+    git(&app.repo(), &["commit", "-q", "-m", "added"]);
     // `def` misses the new symbol but says why it may have: the same line
     // `search` prints, before the error, with or without `--json`.
     for args in [
@@ -632,9 +529,8 @@ fn def_of_a_symbol_added_since_indexing_says_the_index_is_stale() {
         let (succeeded, stderr) = run(&app, args);
         assert!(!succeeded, "{args:?}: {stderr}");
         let mut lines = stderr.lines();
-        assert_eq!(
-            lines.next(),
-            Some("codecite: stale: app (app: staged changes differ); run codecite index"),
+        assert!(
+            lines.next().is_some_and(is_stale_line),
             "{args:?}: {stderr}"
         );
         assert!(
@@ -668,9 +564,7 @@ fn a_miss_on_a_fresh_index_does_not_say_stale() {
 #[test]
 fn read_and_cite_failing_on_a_stale_index_say_it_is_stale() {
     let app = App::indexed();
-    fs::write(app.repo().join("src/new.rs"), ADDED).unwrap();
-    git(&app.repo(), &["add", "src/new.rs"]);
-    // A file added since the index run, at the commit it ran on.
+    // A file added since the index run, cited at the commit it ran on.
     let head = Command::new("git")
         .arg("-C")
         .arg(app.repo())
@@ -678,6 +572,9 @@ fn read_and_cite_failing_on_a_stale_index_say_it_is_stale() {
         .output()
         .unwrap();
     let head = String::from_utf8(head.stdout).unwrap();
+    fs::write(app.repo().join("src/new.rs"), ADDED).unwrap();
+    git(&app.repo(), &["add", "src/new.rs"]);
+    git(&app.repo(), &["commit", "-q", "-m", "new"]);
     let citation = format!("app@{}:src/new.rs#L1", head.trim());
     for args in [
         &["read", citation.as_str()][..],
@@ -685,61 +582,45 @@ fn read_and_cite_failing_on_a_stale_index_say_it_is_stale() {
     ] {
         let (succeeded, stderr) = run(&app, args);
         assert!(!succeeded, "{args:?}: {stderr}");
+        let (first, rest) = stderr.split_once('\n').unwrap();
+        assert!(is_stale_line(first), "{args:?}: {stderr}");
         assert!(
-            stderr.starts_with(
-                "codecite: stale: app (app: staged changes differ); run codecite index\nError: "
-            ) && stderr.contains("has no indexed file"),
+            rest.starts_with("Error: ") && rest.contains("has no indexed file"),
             "{args:?}: {stderr}"
         );
     }
 }
 
 #[test]
-fn a_refused_old_index_is_not_reported_twice() {
+fn the_stale_line_escapes_control_characters_in_a_source_name() {
     let app = App::indexed();
-    let db = app.db();
-    db.execute("UPDATE source SET kind = 'git'", []).unwrap();
-    db.execute(
-        "UPDATE meta SET value = '2020-01-01T00:00:00Z' WHERE key = 'indexed_at'",
-        [],
-    )
-    .unwrap();
-    // The refusal already says the index is stale.
-    let (succeeded, stderr) = run(&app, &["def", "validate_token"]);
-    assert!(!succeeded, "{stderr}");
-    assert!(stderr.starts_with("Error: "), "{stderr}");
-    assert!(!stderr.contains("codecite: stale:"), "{stderr}");
+    app.db()
+        .execute(
+            "UPDATE source SET name = 'ev\u{1b}]52;c;aGk=\u{7}\ncodecite: forged'",
+            [],
+        )
+        .unwrap();
+    app.move_head();
+    let args = ["search", "app", "validate_token"];
+    let (_, stderr) = ok(&codecite(&app.repo(), app.home(), &args));
+    assert_eq!(stderr.lines().count(), 1, "{stderr:?}");
+    assert!(
+        stderr.starts_with(
+            "codecite: stale: app (ev\\u{1b}]52;c;aGk=\\u{7}\\u{a}codecite: forged: HEAD moved"
+        ),
+        "{stderr:?}"
+    );
 }
 
 #[test]
-fn the_stale_line_escapes_control_characters_in_a_path() {
-    // A checkout's root can hold an escape sequence, a bell and a newline,
-    // and the stale line quotes it when the checkout can't be checked.
-    let tmp = tempfile::tempdir().unwrap();
-    let repo = tmp.path().join("ev\u{1b}]52;c;aGk=\u{7}\ncodecite: forged");
-    fs::create_dir_all(repo.join("src")).unwrap();
-    git(&repo, &["init", "-q"]);
-    fs::write(repo.join(".codecite.toml"), "name = \"app\"\n").unwrap();
-    fs::write(repo.join("src/lib.rs"), LIB).unwrap();
-    git(&repo, &["add", "."]);
-    git(&repo, &["commit", "-q", "-m", "lib"]);
-    ok(&codecite(&repo, tmp.path(), &["index"]));
-    fs::rename(repo.join(".git"), repo.join("not-git")).unwrap();
-    let (_, stderr) = ok(&codecite(
-        tmp.path(),
-        tmp.path(),
-        &["search", "app", "validate_token"],
-    ));
-    assert!(!stderr.contains(['\u{1b}', '\u{7}']), "{stderr:?}");
-    assert_eq!(stderr.lines().count(), 1, "{stderr:?}");
-    assert!(
-        stderr.contains("ev\\u{1b}]52;c;aGk=\\u{7}\\u{a}codecite: forged"),
-        "{stderr:?}"
-    );
-    assert!(
-        stderr.starts_with("codecite: stale: app (app: can't check "),
-        "{stderr:?}"
-    );
+fn a_checkout_that_is_gone_says_nothing() {
+    // Nothing shows its HEAD moved, and indexing again couldn't clear it.
+    let app = App::indexed();
+    fs::remove_dir_all(app.repo()).unwrap();
+    let args = ["search", "app", "validate_token"];
+    let (stdout, stderr) = ok(&codecite(app.home(), app.home(), &args));
+    assert!(stdout.contains("validate_token"), "{stdout}");
+    assert_eq!(stderr, "");
 }
 
 /// How many index runs the corpus records.
@@ -763,10 +644,7 @@ fn if_stale_leaves_a_fresh_corpus_alone() {
 fn if_stale_indexes_a_changed_checkout() {
     let app = App::indexed();
     let before = runs(&app);
-    git(
-        &app.repo(),
-        &["commit", "-q", "--allow-empty", "-m", "more"],
-    );
+    app.move_head();
     let (stdout, _) = ok(&codecite(&app.repo(), app.home(), &["index", "--if-stale"]));
     assert!(stdout.contains("indexed corpus `app`"), "{stdout}");
     assert_eq!(runs(&app), before + 1);
@@ -800,28 +678,6 @@ fn if_stale_indexes_a_source_with_no_freshness_record() {
 }
 
 #[test]
-fn a_corpus_indexed_before_the_quick_check_says_so_until_indexed_again() {
-    let app = App::indexed();
-    let before = runs(&app);
-    // Such a corpus holds the snapshot and no record for a query.
-    app.forget_quick_record();
-    // A query answers and says the index must be run again: it never
-    // calls the checkout fresh on no evidence.
-    assert_eq!(
-        app.stale_reason().as_deref(),
-        Some("app: no freshness record")
-    );
-    let (stdout, _) = ok(&codecite(&app.repo(), app.home(), &["corpora"]));
-    let corpora: Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(corpora["corpora"][0]["stale"], true, "{corpora}");
-    // `--if-stale` indexes it, though no file changed, and that clears it.
-    let (stdout, _) = ok(&codecite(&app.repo(), app.home(), &["index", "--if-stale"]));
-    assert!(stdout.contains("indexed corpus `app`"), "{stdout}");
-    assert_eq!(runs(&app), before + 1);
-    assert_eq!(app.stale_reason(), None);
-}
-
-#[test]
 fn if_stale_indexes_after_the_config_changes() {
     let app = App::indexed();
     let before = runs(&app);
@@ -842,10 +698,7 @@ fn if_stale_leaves_a_rerun_marker_when_another_run_holds_the_lock() {
     let marker = app.home().join("data/codecite/app.db.rerun");
     let lock = fs::OpenOptions::new().write(true).open(&lock_path).unwrap();
     lock.lock().unwrap();
-    git(
-        &app.repo(),
-        &["commit", "-q", "--allow-empty", "-m", "more"],
-    );
+    app.move_head();
     let before = runs(&app);
 
     let (stdout, stderr) = ok(&codecite(&app.repo(), app.home(), &["index", "--if-stale"]));

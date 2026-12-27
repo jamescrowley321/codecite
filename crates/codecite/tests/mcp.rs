@@ -145,7 +145,7 @@ fn data_home() -> tempfile::TempDir {
         ..spec
     };
     store.write_document(older, &old_spec).unwrap();
-    store.set_indexed_at(30).unwrap();
+    store.set_indexed_at().unwrap();
     home
 }
 
@@ -572,7 +572,7 @@ fn mcp_cuts_a_mebibyte_line_as_the_cli_does() {
         chunks: vec![chunk],
     };
     store.write_document(app, &bundle).unwrap();
-    store.set_indexed_at(30).unwrap();
+    store.set_indexed_at().unwrap();
     drop(store);
 
     let mut session = Session::start(home.path());

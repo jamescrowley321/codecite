@@ -21,8 +21,7 @@ use crate::written::{SpecAliases, SpecReference};
 ///
 /// Anything that does not resolve to exactly one span is a typed error,
 /// most of them with candidates: never a guess, and never an empty
-/// success. An index older than its maximum age is [`Error::StaleIndex`]
-/// unless `options.allow_stale` is set.
+/// success.
 pub fn read(store: &Store, citation: &str, options: &ReadOptions) -> Result<ReadResult> {
     let text = citation.trim();
     // A canonical citation is read by core first: a code path may hold `§`
@@ -30,7 +29,7 @@ pub fn read(store: &Store, citation: &str, options: &ReadOptions) -> Result<Read
     if text.parse::<Citation>().is_ok() || text.parse::<AnchorCitation>().is_ok() {
         return store.read(text, options);
     }
-    // Core checks the index's age, then refuses the text; that refusal is
+    // Core refuses the text; that refusal is
     // the answer when no written form claims it either.
     let refused = match store.read(text, options) {
         Err(err @ (Error::NotACitation { .. } | Error::BadCitation { .. })) => err,
@@ -339,7 +338,7 @@ mod tests {
                 ("core", "openid-connect-core-1_0"),
             ])
             .unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         drop(store);
         Fixture {
             store: Store::open_read_only(&path).unwrap(),
@@ -495,27 +494,6 @@ mod tests {
     }
 
     #[test]
-    fn a_stale_index_is_refused_unless_allowed() {
-        let f = fixture();
-        rusqlite::Connection::open(f.store.path())
-            .unwrap()
-            .execute(
-                "UPDATE meta SET value = '2000-01-01T00:00:00Z' WHERE key = 'indexed_at'",
-                [],
-            )
-            .unwrap();
-        assert!(matches!(
-            f.read("RFC 9449 §4.3"),
-            Err(Error::StaleIndex { .. })
-        ));
-        let options = ReadOptions {
-            allow_stale: true,
-            ..ReadOptions::default()
-        };
-        assert!(read(&f.store, "RFC 9449 §4.3", &options).is_ok());
-    }
-
-    #[test]
     fn json_and_human_forms() {
         let f = fixture();
         let spec = serde_json::to_value(f.ok("Core 3.1.3.7(13)")).unwrap();
@@ -549,10 +527,7 @@ step · ID Token Validation · MUST · indexed 2026-10-20T06:00:00Z
         let mut r = read(
             &f.store,
             "app@0123456:src/lib.rs#L1-L2",
-            &ReadOptions {
-                max_lines: 1,
-                allow_stale: false,
-            },
+            &ReadOptions { max_lines: 1 },
         )
         .unwrap();
         r.indexed_at = "2026-10-20T06:00:00Z".into();
@@ -572,23 +547,12 @@ code · indexed 2026-10-20T06:00:00Z · dirty
     #[test]
     fn max_lines_caps_the_text() {
         let f = fixture();
-        let options = ReadOptions {
-            max_lines: 2,
-            ..ReadOptions::default()
-        };
+        let options = ReadOptions { max_lines: 2 };
         let r = read(&f.store, "app@0123456:src/lib.rs#L1-L5", &options).unwrap();
         assert_eq!(r.text, "pub fn validate() {\n    check();");
         assert!(r.truncated);
         assert_eq!(r.citation, format!("app@{HEAD}:src/lib.rs#L1-L5"));
-        let r = read(
-            &f.store,
-            "RFC 9449 §4.3",
-            &ReadOptions {
-                max_lines: 1,
-                ..options
-            },
-        )
-        .unwrap();
+        let r = read(&f.store, "RFC 9449 §4.3", &ReadOptions { max_lines: 1 }).unwrap();
         assert_eq!(r.text, "4.3.  Checking DPoP Proofs");
         assert!(r.truncated);
         // A cut section says how much it printed; it has no line citation
@@ -695,7 +659,7 @@ code · indexed 2026-10-20T06:00:00Z · dirty
                 .set_aliases([("oidc core", NAME), ("core", NAME)])
                 .unwrap();
         }
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         drop(store);
         Fixture {
             store: Store::open_read_only(&path).unwrap(),
@@ -775,7 +739,7 @@ code · indexed 2026-10-20T06:00:00Z · dirty
         store
             .set_aliases([("lower", "notes"), ("other", "notes")])
             .unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let read = |written: &str| read(&store, written, &ReadOptions::default());
         assert_eq!(read("Notes §1").unwrap().text, "1.  Upper");
         assert_eq!(read("notes §1").unwrap().text, "1.  Lower");

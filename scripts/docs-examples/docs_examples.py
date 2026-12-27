@@ -355,7 +355,7 @@ def manifest(corpus: str, path: Path, scip=None) -> str:
         if any(ord(c) < 0x20 or ord(c) == 0x7f for c in value):
             raise click.ClickException(f'{value!r} holds a control character')
         return json.dumps(value, ensure_ascii=False)
-    lines = [f'name = {q(corpus)}', 'max_age_days = 365', '', '[[source]]', 'kind = "local"',
+    lines = [f'name = {q(corpus)}', '', '[[source]]', 'kind = "local"',
              f'name = {q(corpus)}', f'path = {q(str(path))}']
     if scip:
         lines += [f'scip = {q(str(scip[0]))}', f'scip_sha256 = {q(scip[1])}']

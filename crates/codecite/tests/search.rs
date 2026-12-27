@@ -96,7 +96,7 @@ impl Demo {
         fs::write(
             work.join("corpora/demo.toml"),
             format!(
-                "name = \"demo\"\nmax_age_days = 7\n\n[[source]]\nkind = \"local\"\npath = {:?}\n",
+                "name = \"demo\"\n\n[[source]]\nkind = \"local\"\npath = {:?}\n",
                 repo.to_str().unwrap()
             ),
         )
@@ -375,27 +375,6 @@ fn search_says_when_the_limit_cut_the_list() {
         header.ends_with(" · more left out; --limit prints up to 3"),
         "{text}"
     );
-}
-
-#[test]
-fn a_stale_index_is_refused_unless_allowed() {
-    let demo = Demo::new();
-    // Age refuses only a corpus with a git (or document) source.
-    rusqlite::Connection::open(demo.db())
-        .unwrap()
-        .execute_batch(
-            "UPDATE meta SET value = '2026-01-01T00:00:00Z' WHERE key = 'indexed_at';
-             UPDATE source SET kind = 'git';",
-        )
-        .unwrap();
-    let output = demo.run(&["search", "demo", "validate"]);
-    assert!(!output.status.success());
-    let err = stderr(&output);
-    assert!(
-        err.contains("corpus `demo` was indexed at 2026-01-01T00:00:00Z, more than 7 days ago"),
-        "{err}"
-    );
-    assert_eq!(demo.json(&["validate", "--allow-stale"]).len(), 2);
 }
 
 #[test]

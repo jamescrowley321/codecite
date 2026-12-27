@@ -14,14 +14,6 @@ use super::read::write_text;
 use super::search::MAX_SNIPPET_LINES;
 use crate::{Error, ReadOptions, ReadResult, Result, find_citations};
 
-/// How to check a citation.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct CiteOptions {
-    /// Check against an index older than its maximum age instead of
-    /// refusing it.
-    pub allow_stale: bool,
-}
-
 /// What `cite` found, in the shape the CLI prints as JSON. Fields with no
 /// value are left out; `findings` is always there.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, JsonSchema)]
@@ -267,10 +259,9 @@ impl Store {
     /// stays an error, a missing anchor in a file or fetched document among
     /// them. The spec forms people write, Markdown links to spec sections
     /// and `superseded_by` are `codecite-spec`'s `cite`.
-    pub fn cite(&self, citation: &str, options: &CiteOptions) -> Result<CiteResult> {
+    pub fn cite(&self, citation: &str) -> Result<CiteResult> {
         let read_options = ReadOptions {
             max_lines: snippet_lines(),
-            allow_stale: options.allow_stale,
         };
         match self.read(citation, &read_options) {
             Ok(read) => Ok(CiteResult::from_read(read)),
@@ -282,9 +273,6 @@ impl Store {
 /// How to check the citations written in a text.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CheckOptions {
-    /// Check against an index older than its maximum age instead of
-    /// refusing it.
-    pub allow_stale: bool,
     /// Count a citation of a superseded version as holding up.
     pub allow_superseded: bool,
 }
@@ -376,7 +364,7 @@ pub struct TextCheck {
 
 /// How a [`CitationChecker`] checks one citation: [`Store::cite`], or
 /// `codecite-spec`'s `cite`, which also takes the spec forms people write.
-pub type CiteFn = fn(&Store, &str, &CiteOptions) -> Result<CiteResult>;
+pub type CiteFn = fn(&Store, &str) -> Result<CiteResult>;
 
 /// Checks the citations written in texts against one corpus, each through
 /// its [`CiteFn`]. A citation written more than once is checked once.
@@ -391,14 +379,13 @@ pub struct CitationChecker<'s> {
 
 impl Store {
     /// A checker for the citations written in texts, checking each with
-    /// `cite`. A stale index is refused here, once, unless
-    /// `options.allow_stale` is set.
+    /// `cite`.
     pub fn citation_checker(
         &self,
         options: &CheckOptions,
         cite: CiteFn,
     ) -> Result<CitationChecker<'_>> {
-        self.check_fresh(options.allow_stale)?;
+        self.indexed()?;
         Ok(CitationChecker {
             store: self,
             cite,
@@ -443,9 +430,7 @@ impl CitationChecker<'_> {
 
     /// `None` when `citation` is no citation; else its problem, if any.
     fn problem(&self, citation: &str) -> Result<Option<Option<Problem>>> {
-        // The checker refused a stale index when it was made.
-        let options = CiteOptions { allow_stale: true };
-        let result = match (self.cite)(self.store, citation, &options) {
+        let result = match (self.cite)(self.store, citation) {
             Ok(result) => result,
             Err(Error::NotACitation { .. }) => return Ok(None),
             Err(
@@ -549,7 +534,7 @@ mod tests {
             chunks: vec![section],
         };
         store.write_document(rfc, &doc).unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         drop(store);
         (Store::open_read_only(&path).unwrap(), dir)
     }
@@ -557,15 +542,10 @@ mod tests {
     #[test]
     fn core_cites_canonical_citations_and_leaves_the_written_forms() {
         let (store, _dir) = fixture();
-        let options = CiteOptions::default();
-        let r = store
-            .cite(&format!("{PINNED}#section-4.3"), &options)
-            .unwrap();
+        let r = store.cite(&format!("{PINNED}#section-4.3")).unwrap();
         assert!(r.resolved, "{r:?}");
         assert_eq!(r.superseded_by, None);
-        let r = store
-            .cite(&format!("{PINNED}#section-4.3/step-2"), &options)
-            .unwrap();
+        let r = store.cite(&format!("{PINNED}#section-4.3/step-2")).unwrap();
         assert!(!r.resolved, "{r:?}");
         // The spec forms people write are codecite-spec's.
         for written in [
@@ -573,10 +553,7 @@ mod tests {
             "[§4.3](https://www.rfc-editor.org/rfc/rfc9449.html#section-4.3)",
         ] {
             assert!(
-                matches!(
-                    store.cite(written, &options),
-                    Err(Error::NotACitation { .. })
-                ),
+                matches!(store.cite(written), Err(Error::NotACitation { .. })),
                 "{written}"
             );
         }

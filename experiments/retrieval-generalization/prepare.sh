@@ -33,7 +33,6 @@ print(r["commit"])' "$here/corpora.toml" "$repo")
   manifest=$run/manifests/$repo.toml
   cat > "$manifest" <<EOF
 name = "$repo"
-max_age_days = 365
 
 [[source]]
 kind = "local"

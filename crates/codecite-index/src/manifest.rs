@@ -18,8 +18,6 @@ use sha2::{Digest, Sha256};
 pub struct Manifest {
     /// The corpus name.
     pub name: String,
-    /// How many days an index stays fresh before queries refuse it.
-    pub max_age_days: u32,
     /// How search ranks the corpus (`retrieval`): `bm25`, the default,
     /// or `hybrid` or `dense`, which make `codecite index` embed every
     /// chunk too. The index run records it in the corpus.
@@ -28,10 +26,9 @@ pub struct Manifest {
     /// from 1 to [`MAX_RESULTS_CEILING`]; [`DEFAULT_MAX_RESULTS`] when the
     /// manifest leaves it out. The index run records it in the corpus.
     pub max_results: u32,
-    /// Whether a query checks the corpus's local checkouts for a change
-    /// since the index run and says so (`freshness_check`); `true` when
-    /// the manifest leaves it out. The index run records it in the corpus.
-    pub freshness_check: bool,
+    /// The fields the manifest sets that no longer do anything
+    /// (`max_age_days`, `freshness_check`), so an index run can say so.
+    pub ignored: Vec<&'static str>,
     /// The sources, in manifest order.
     pub sources: Vec<Source>,
     /// The sha256 of the manifest's text, in hex, which each index run
@@ -355,13 +352,13 @@ pub enum ManifestError {
 #[serde(deny_unknown_fields)]
 struct RawManifest {
     name: String,
-    #[serde(default = "default_max_age_days")]
-    max_age_days: u32,
     #[serde(default)]
     retrieval: Retrieval,
     max_results: Option<i64>,
-    #[serde(default = "default_freshness_check")]
-    freshness_check: bool,
+    /// Taken from older manifests and ignored.
+    max_age_days: Option<serde::de::IgnoredAny>,
+    /// As `max_age_days`.
+    freshness_check: Option<serde::de::IgnoredAny>,
     /// The field `retrieval` replaced, taken only to name its successor.
     embeddings: Option<toml::Value>,
     #[serde(default)]
@@ -369,15 +366,6 @@ struct RawManifest {
     /// `codecite-policy`'s table, taken and ignored.
     #[serde(default, rename = "policy")]
     _policy: Option<serde::de::IgnoredAny>,
-}
-
-fn default_max_age_days() -> u32 {
-    codecite_core::DEFAULT_MAX_AGE_DAYS
-}
-
-/// `freshness_check` when a manifest or `.codecite.toml` leaves it out.
-pub(crate) fn default_freshness_check() -> bool {
-    true
 }
 
 /// A `.codecite.toml`'s `max_results`, checked as a manifest's is.
@@ -418,10 +406,15 @@ impl Manifest {
         check_versions(&sources)?;
         Ok(Manifest {
             name: raw.name,
-            max_age_days: raw.max_age_days,
             retrieval: raw.retrieval,
             max_results,
-            freshness_check: raw.freshness_check,
+            ignored: [
+                raw.max_age_days.map(|_| "max_age_days"),
+                raw.freshness_check.map(|_| "freshness_check"),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
             sources,
             sha256: crate::fetch::hex(&Sha256::digest(text)),
         })
@@ -710,7 +703,6 @@ mod tests {
     fn parses_all_three_kinds() {
         let text = format!(
             r#"name = "identity"
-max_age_days = 7
 
 [[source]]
 url = "https://github.com/panva/openid-client"
@@ -735,7 +727,6 @@ updated_by = "openid-connect-core-1_0-errata2"
         );
         let m = Manifest::parse(&text).unwrap();
         assert_eq!(m.name, "identity");
-        assert_eq!(m.max_age_days, 7);
         assert_eq!(m.sources.len(), 3);
 
         let Source::Git(git) = &m.sources[0] else {
@@ -818,15 +809,17 @@ updated_by = "openid-connect-core-1_0-errata2"
     }
 
     #[test]
-    fn freshness_check_is_on_unless_turned_off() {
+    fn removed_fields_are_taken_and_named() {
         let m = Manifest::parse("name = \"m\"\n").unwrap();
-        assert!(m.freshness_check);
-        let m = Manifest::parse("name = \"m\"\nfreshness_check = true\n").unwrap();
-        assert!(m.freshness_check);
-        let m = Manifest::parse("name = \"m\"\nfreshness_check = false\n").unwrap();
-        assert!(!m.freshness_check);
-        let err = Manifest::parse("name = \"m\"\nfreshness_check = \"off\"\n").unwrap_err();
-        assert!(err.to_string().contains("freshness_check"), "{err}");
+        assert!(m.ignored.is_empty());
+        // Whatever they hold, valid once or not.
+        for text in [
+            "max_age_days = 7\nfreshness_check = false\n",
+            "max_age_days = -1\nfreshness_check = \"off\"\n",
+        ] {
+            let m = Manifest::parse(&format!("name = \"m\"\n{text}")).unwrap();
+            assert_eq!(m.ignored, ["max_age_days", "freshness_check"]);
+        }
     }
 
     #[test]
@@ -864,7 +857,6 @@ updated_by = "openid-connect-core-1_0-errata2"
     #[test]
     fn defaults() {
         let m = Manifest::parse("name = \"empty\"").unwrap();
-        assert_eq!(m.max_age_days, 30);
         assert_eq!(m.retrieval, Retrieval::Bm25);
         assert_eq!(m.max_results, 50);
         assert!(m.sources.is_empty());

@@ -26,16 +26,16 @@ when it isn't simply "left out".
 | Tool | CLI command | Arguments beyond `corpus?` |
 | --- | --- | --- |
 | `corpora` | `corpora` | (none; takes no `corpus`) |
-| `search` | `search` | `query`, `language?`, `path?` (a glob), `only?` (`spec` or `code`), `limit?` (1 or more; over the corpus's `max_results` it is lowered to that cap; default 5, or that cap when it is less), `allow_stale?` |
-| `grep` | `grep` | `pattern`, `fixed?`, `ignore_case?`, `language?`, `path?` (a glob), `exclude?` (a list of at most 32 globs to leave out), `only?` (`spec` or `code`), `limit?` (1 or more; over the corpus's `max_results` it is lowered to that cap; default 5, or that cap when it is less), `allow_stale?` |
-| `definition` | `def` | `symbol`, `allow_stale?` |
-| `read` | `read` | `citation`, `max_lines?` (1 to 500, default 80), `numbered?`, `allow_stale?` |
-| `context` | `context` | `path`, `content?` (the text about to be written, in place of `--stdin`), `root?`, `allow_stale?` |
-| `requirements` | `requirements` | `citation?`, or `topic?` and `document?`; any other mix is an `invalid_arguments` tool error; `related?` (the related sections' statements too, not only their counts); `allow_stale?` |
-| `diff` | `diff` | `document`, `section?`, `from?`, `to?`, `allow_stale?` |
-| `references` | `refs` | `symbol`, `min_confidence?` (0 to 3, default 0), `allow_stale?` |
-| `callers` | `graph callers` | `symbol`, `depth?` (1 to 10, default 1), `min_confidence?` (0 to 3, default 0), `allow_stale?` |
-| `callees` | `graph callees` | `symbol`, `depth?` (1 to 10, default 1), `min_confidence?` (0 to 3, default 0), `allow_stale?` |
+| `search` | `search` | `query`, `language?`, `path?` (a glob), `only?` (`spec` or `code`), `limit?` (1 or more; over the corpus's `max_results` it is lowered to that cap; default 5, or that cap when it is less) |
+| `grep` | `grep` | `pattern`, `fixed?`, `ignore_case?`, `language?`, `path?` (a glob), `exclude?` (a list of at most 32 globs to leave out), `only?` (`spec` or `code`), `limit?` (1 or more; over the corpus's `max_results` it is lowered to that cap; default 5, or that cap when it is less) |
+| `definition` | `def` | `symbol` |
+| `read` | `read` | `citation`, `max_lines?` (1 to 500, default 80), `numbered?` |
+| `context` | `context` | `path`, `content?` (the text about to be written, in place of `--stdin`), `root?` |
+| `requirements` | `requirements` | `citation?`, or `topic?` and `document?`; any other mix is an `invalid_arguments` tool error; `related?` (the related sections' statements too, not only their counts) |
+| `diff` | `diff` | `document`, `section?`, `from?`, `to?` |
+| `references` | `refs` | `symbol`, `min_confidence?` (0 to 3, default 0) |
+| `callers` | `graph callers` | `symbol`, `depth?` (1 to 10, default 1), `min_confidence?` (0 to 3, default 0) |
+| `callees` | `graph callees` | `symbol`, `depth?` (1 to 10, default 1), `min_confidence?` (0 to 3, default 0) |
 
 - Every tool but `corpora` takes an optional `corpus`. Left out or empty, it
   is the only corpus in the data directory.
@@ -114,20 +114,17 @@ flood an agent's context:
 
 ### Errors
 
-An unknown corpus, a stale index, a citation that isn't in the corpus or a
+An unknown corpus, a citation that isn't in the corpus or a
 symbol nothing defines is a tool error whose structured content is
 `{"error": {"kind", "message", "candidates", "stale_reason"}}`.
 
 - `stale_reason` is there only when the corpus is stale, as on a result: a
   `no_such_symbol` beside it may just mean the symbol is newer than the
   index.
-- A local checkout is stale to a tool when its HEAD or staged changes moved
-  since the index run. An edit that isn't staged is not seen, nor is a
-  stash or restore of one, so a miss
-  with no `stale_reason` can still be a symbol written since
+- A corpus is stale when a local checkout's HEAD moved since the index run.
+  Uncommitted changes don't count, so a miss with no `stale_reason` can
+  still be a symbol written since
   ([A stale local checkout](indexing.md#a-stale-local-checkout)).
-- `allow_stale` lets a tool read an index past its `max_age_days`, and
-  turns off the check of local checkouts for that call.
 - Each tool's output schema admits both its result and this error.
 
 ### Specs and descriptions
@@ -203,7 +200,7 @@ How a bash command is read:
   with the command that finds them: `codecite def` for an identifier,
   `codecite search` for anything else.
 - `assist` never fails, because a hook runs it on every call: an unknown
-  corpus, a stale index, input it can't read or nothing left to say all print
+  corpus, input it can't read or nothing left to say all print
   nothing and exit 0. `CODECITE_ASSIST_DEBUG=1` prints the reason on stderr.
 
 ### Hook recipes
@@ -369,7 +366,7 @@ Each hook picks the corpus in this order, on every call:
 | Situation | Session note | Tool hooks |
 | --- | --- | --- |
 | Several corpora index the directory | Says so and asks you to set `CODECITE_CORPUS` | Stay quiet |
-| The chosen corpus is stale (an index past its age, or a local checkout whose HEAD or staged changes moved; the hooks make the same quick check a query does) | Says why; that an index of git or document sources past its `max_age_days` fails queries unless they pass `allow_stale`; and gives the `codecite index` command to re-index | Print nothing |
+| The chosen corpus is stale (a local checkout's HEAD moved) | Says why, and gives the `codecite index` command to re-index | Answer as usual |
 | No corpus to name | Nothing | Print nothing |
 
 The hooks never fail the session; set `CODECITE_HOOK_DEBUG` to see their

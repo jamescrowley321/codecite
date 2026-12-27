@@ -75,7 +75,7 @@ fn data_home() -> tempfile::TempDir {
     );
     let aliases: SpecAliases = [("Back-Channel Logout", DOC)].into_iter().collect();
     store.set_aliases(aliases.iter()).unwrap();
-    store.set_indexed_at(30).unwrap();
+    store.set_indexed_at().unwrap();
     home
 }
 
