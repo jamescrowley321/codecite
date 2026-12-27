@@ -1,6 +1,6 @@
 {
   "all": {
-    "mrr": 0.41130125661375655,
+    "mrr": 0.4154183201058201,
     "queries": 48,
     "recall_at_1": 0.2708333333333333,
     "recall_at_10": 0.7708333333333334
@@ -13,7 +13,7 @@
       "recall_at_10": 0.7272727272727273
     },
     "history-title": {
-      "mrr": 0.4389103389103389,
+      "mrr": 0.44425139425139415,
       "queries": 37,
       "recall_at_1": 0.2972972972972973,
       "recall_at_10": 0.7837837837837838
@@ -22,7 +22,7 @@
   "engine": "codecite",
   "groups": {
     "history": {
-      "mrr": 0.41130125661375655,
+      "mrr": 0.4154183201058201,
       "queries": 48,
       "recall_at_1": 0.2708333333333333,
       "recall_at_10": 0.7708333333333334
@@ -67,9 +67,9 @@
     {
       "class": "history-title",
       "id": "identity-model-pr842-title",
-      "rank": 7,
+      "rank": 5,
       "text": "fix(discovery): reject a document whose issuer is not the requested issuer",
-      "top": "identity-model@f1456691dd86029efaa4424d6080508b93d940df:rust/src/jwt/claims_validation.rs#L469-L474"
+      "top": "identity-model@f1456691dd86029efaa4424d6080508b93d940df:spec/vectors/discovery.json#L2-L61"
     },
     {
       "class": "history-title",
@@ -102,16 +102,16 @@
     {
       "class": "history-title",
       "id": "identity-model-pr892-title",
-      "rank": 7,
+      "rank": 6,
       "text": "refactor(py)!: make Config a plain typed value with defaults",
       "top": "identity-model@f1456691dd86029efaa4424d6080508b93d940df:spec/vectors/config.json#L62-L120"
     },
     {
       "class": "history-title",
       "id": "identity-model-pr891-title",
-      "rank": 3,
+      "rank": 2,
       "text": "fix(discovery)!: require every Discovery §3 metadata field (jwks_uri unconditionally)",
-      "top": "identity-model@f1456691dd86029efaa4424d6080508b93d940df:rust/src/discovery/cache.rs#L138-L143"
+      "top": "identity-model@f1456691dd86029efaa4424d6080508b93d940df:py/src/py_identity_model/oidc_constants.py#L471-L573"
     },
     {
       "class": "history-title",
@@ -123,7 +123,7 @@
     {
       "class": "history-title",
       "id": "identity-model-pr884-title",
-      "rank": 4,
+      "rank": 3,
       "text": "fix(py): reject a UserInfo response with no sub claim",
       "top": "identity-model@f1456691dd86029efaa4424d6080508b93d940df:py/src/py_identity_model/core/userinfo_logic.py#L82-L126"
     },
@@ -137,7 +137,7 @@
     {
       "class": "history-title",
       "id": "identity-model-pr878-title",
-      "rank": 3,
+      "rank": 5,
       "text": "fix(rust): drop azp enforcement from base JWT validation",
       "top": "identity-model@f1456691dd86029efaa4424d6080508b93d940df:rust/src/jwks/cache.rs#L318-L320"
     },
@@ -146,7 +146,7 @@
       "id": "identity-model-pr877-title",
       "rank": 7,
       "text": "fix(fapi): treat missing REQUIRED discovery metadata as a violation",
-      "top": "identity-model@f1456691dd86029efaa4424d6080508b93d940df:rust/src/discovery/cache.rs#L138-L143"
+      "top": "identity-model@f1456691dd86029efaa4424d6080508b93d940df:rust/src/discovery/metadata.rs#L78-L105"
     },
     {
       "class": "history-title",
@@ -300,7 +300,7 @@
       "id": "identity-model-pr830-title",
       "rank": null,
       "text": "fix: require patched PyJWT and AnyIO versions",
-      "top": "identity-model@f1456691dd86029efaa4424d6080508b93d940df:rust/src/jwt/claims_validation.rs#L687-L701"
+      "top": "identity-model@f1456691dd86029efaa4424d6080508b93d940df:py/src/py_identity_model/core/jar.py#L2-L18"
     },
     {
       "class": "history-title",

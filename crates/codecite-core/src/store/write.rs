@@ -108,6 +108,11 @@ pub struct ChunkRecord<'a> {
     pub strength: &'a [Keyword],
     /// The definition the chunk holds.
     pub symbol: Option<SymbolRecord<'a>>,
+    /// Whether the chunk is test code inside a file that is not a test
+    /// file by its path, such as a Rust `#[test]` function. Search then
+    /// gives it [`Role::Test`](crate::Role::Test), whatever its document's
+    /// role.
+    pub test: bool,
 }
 
 /// A definition, stored in `symbol`.
@@ -719,8 +724,8 @@ fn insert_chunks(
     )?;
     let mut chunk = tx.prepare_cached(
         "INSERT INTO chunk (document_id, start_line, end_line, kind, symbol_id, number, anchor,
-           title, parent_id, strength, text)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+           title, parent_id, strength, text, role, role_weight)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
     )?;
     // A chunk whose text is its lines of the stored document text stores
     // none of its own; readers cut it from the document's.
@@ -745,6 +750,9 @@ fn insert_chunks(
             let words: Vec<&str> = c.strength.iter().map(|k| k.as_str()).collect();
             words.join(",")
         });
+        // A chunk's own role is stored only when it has one: NULL is its
+        // document's.
+        let role = c.test.then_some(Role::Test);
         let chunk_id = chunk.insert(params![
             document_id,
             c.start_line,
@@ -757,6 +765,8 @@ fn insert_chunks(
             parent_id,
             strength,
             own_text(lines.as_ref(), c),
+            role.map(Role::as_str),
+            role.map(Role::weight),
         ])?;
         ids.push(chunk_id);
     }
@@ -901,6 +911,7 @@ mod tests {
                     display_name: "validateToken",
                     kind: "function",
                 }),
+                test: false,
             }],
         }
     }
@@ -1698,6 +1709,7 @@ mod tests {
             parent,
             strength,
             symbol: None,
+            test: false,
         };
         let doc = DocumentRecord {
             path: "rfc9449",

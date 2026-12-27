@@ -537,6 +537,7 @@ mod tests {
             parent: None,
             strength: &[],
             symbol: None,
+            test: false,
         };
         let doc = DocumentRecord {
             path: "rfc9449",

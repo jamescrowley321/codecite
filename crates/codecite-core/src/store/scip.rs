@@ -754,6 +754,7 @@ pub fn validate(&self, token: &str) -> bool {\n        check(token) && !self.iss
                         display_name: name,
                         kind,
                     }),
+                    test: false,
                 })
                 .collect(),
         }

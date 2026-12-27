@@ -43,6 +43,7 @@ fn section<'a>(number: &'a str, anchor: &'a str, text: &'a str) -> ChunkRecord<'
         parent: None,
         strength: &[],
         symbol: None,
+        test: false,
     }
 }
 

@@ -40,6 +40,7 @@ fn version(store: &mut Store, revision: &str, current: bool, text: &str) {
         parent: None,
         strength: &[],
         symbol: None,
+        test: false,
     };
     let doc = DocumentRecord {
         path: DOC,

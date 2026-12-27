@@ -20,8 +20,10 @@ pub(crate) use text::{Heading, Lines, markdown_headings, sections, sections_at};
 /// splits the appendices an xml2rfc v3 page anchors as `section-appendix.a`;
 /// 11 changes a spec page's text: a definition is indented under its term,
 /// a table row's cells are apart by ` | `, and an OpenID page's link to a
-/// bibliography entry no longer carries the entry.
-pub const CHUNKER_VERSION: u32 = 11;
+/// bibliography entry no longer carries the entry; 12 marks the chunks that
+/// are test code inside a source file ([`Chunk::test`]), which splits no
+/// file differently but stores a role with those chunks.
+pub const CHUNKER_VERSION: u32 = 12;
 
 /// The longest window, in lines.
 pub const WINDOW_LINES: u32 = 60;
@@ -144,6 +146,13 @@ pub struct Chunk<'a> {
     pub title: Option<String>,
     /// The heading's GitHub-style anchor, for a section chunk.
     pub anchor: Option<String>,
+    /// Whether the chunk is test code inside its file, whatever the file's
+    /// path says: every line of it is inside a Rust item under
+    /// `#[cfg(test)]` or a test attribute (`#[test]`, `#[tokio::test]`,
+    /// `#[rstest]`, …), a Java method with a test annotation (`@Test`, …)
+    /// or a C# method or class with a test attribute (`[Fact]`, `[Test]`,
+    /// `[TestClass]`, …). Search ranks it as it ranks a test file's chunk.
+    pub test: bool,
 }
 
 /// Splits files into chunks. Holds a parser and the compiled queries, so
@@ -182,16 +191,22 @@ impl Chunker {
     /// [`CHUNK_BYTES_FACTOR`] times the file's size.
     pub fn chunk_file<'a>(&mut self, path: &str, text: &'a str) -> Chunks<'a> {
         let lines = text::Lines::new(text);
-        let (chunks, flattened) = match Language::detect(path, text) {
-            Some(Language::Markdown) => (text::sections(&lines), false),
-            Some(Language::Html) => (text::html_sections(&lines), false),
-            Some(language) => self.code.chunk(language, &lines),
-            None => (Vec::new(), false),
+        let (chunks, flattened, tests) = match Language::detect(path, text) {
+            Some(Language::Markdown) => (text::sections(&lines), false, None),
+            Some(Language::Html) => (text::html_sections(&lines), false, None),
+            Some(language) => {
+                let (chunks, flattened, tests) = self.code.chunk(language, &lines);
+                (chunks, flattened, Some(tests))
+            }
+            None => (Vec::new(), false, None),
         };
-        Chunks {
-            chunks: with_windows(&lines, chunks),
-            flattened,
+        let mut chunks = with_windows(&lines, chunks);
+        // After the windows, so the lines between a test module's tests
+        // are marked with them.
+        if let Some(tests) = tests {
+            tests.mark(&mut chunks);
         }
+        Chunks { chunks, flattened }
     }
 }
 
@@ -342,6 +357,417 @@ mod tests {
                 ("function", 36, 38, "helper().inner()."),
             ])
         );
+    }
+
+    /// The chunks marked as test code, as (start, end, descriptor).
+    fn test_chunks(path: &str, text: &str) -> Vec<(u32, u32, String)> {
+        let mut chunker = Chunker::new().unwrap();
+        chunker
+            .chunk(path, text)
+            .into_iter()
+            .filter(|c| c.test)
+            .map(|c| {
+                let label = c.symbol.map(|s| s.descriptor).unwrap_or_default();
+                (c.start_line, c.end_line, label)
+            })
+            .collect()
+    }
+
+    fn spans(rows: &[(u32, u32, &str)]) -> Vec<(u32, u32, String)> {
+        rows.iter()
+            .map(|&(s, e, l)| (s, e, l.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn rust_tests_inside_a_source_file_are_marked() {
+        let text = r#"use std::fmt;
+
+/// Checks the nonce.
+pub fn validate(nonce: &str) -> bool {
+    !nonce.is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NONCE: &str = "n";
+
+    fn helper() -> &'static str {
+        NONCE
+    }
+
+    /// The nonce is checked.
+    #[test]
+    fn validate_checks_the_nonce() {
+        assert!(validate(helper()));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn validate_is_async_safe() {
+        assert!(validate("n"));
+    }
+}
+
+#[rstest]
+// between the attribute and the item
+#[case("a")]
+fn validate_cases(#[case] nonce: &str) {
+    assert!(validate(nonce));
+}
+
+#[cfg(all(test, feature = "slow"))]
+fn only_in_tests() {}
+
+#[cfg(any(test, feature = "testing"))]
+pub fn test_support() {}
+
+#[cfg(not(test))]
+fn never_in_tests() {}
+
+#[cfg_attr(test, derive(Debug))]
+pub struct Token;
+
+#[test_case::test_case(1 ; "one")]
+fn numbered(n: u32) {
+    assert_eq!(n, 1);
+}
+"#;
+        assert_eq!(
+            test_chunks("src/validate.rs", text),
+            spans(&[
+                // `#[cfg(test)] mod tests {` and `use super::*;`.
+                (8, 10, ""),
+                (12, 12, "NONCE."),
+                (14, 16, "helper()."),
+                (18, 22, "validate_checks_the_nonce()."),
+                (24, 28, "validate_is_async_safe()."),
+                // `#[rstest]` and the comment that parts it from the item.
+                (31, 32, ""),
+                (33, 36, "validate_cases()."),
+                (38, 39, "only_in_tests()."),
+                (50, 53, "numbered()."),
+            ])
+        );
+        // Marking changes no chunk's lines: the file splits as it did.
+        let lines: Vec<(u32, u32)> = outline("src/validate.rs", text)
+            .iter()
+            .map(|c| (c.1, c.2))
+            .collect();
+        assert!(
+            lines.contains(&(3, 6)) && lines.contains(&(41, 42)),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn a_rust_inner_cfg_test_marks_its_module_or_file() {
+        let module = "fn lib() {}\n\nmod tests {\n    #![cfg(test)]\n\n    fn check() {}\n}\n";
+        assert_eq!(
+            test_chunks("src/lib.rs", module),
+            spans(&[(3, 4, ""), (6, 6, "check().")])
+        );
+        let file = "#![cfg(test)]\n\nfn check() {}\n\nfn other() {}\n";
+        assert_eq!(
+            test_chunks("src/checks.rs", file),
+            spans(&[(1, 1, ""), (3, 3, "check()."), (5, 5, "other().")])
+        );
+        // `#![cfg(test)]` in a function's body marks nothing.
+        let body = "fn lib() {\n    #![cfg(test)]\n}\n";
+        assert_eq!(test_chunks("src/lib.rs", body), spans(&[]));
+    }
+
+    #[test]
+    fn stacked_test_attributes_are_found_in_one_pass() {
+        // 125,000 `#[test]` lines over one function, about 1 MB. Looking
+        // for each attribute's item from the attribute walks the siblings
+        // once per attribute, which took minutes here; one pass over them
+        // takes well under a second. The limit is generous because the
+        // machine may be busy.
+        let attributes = 125_000;
+        let text = "#[test]\n".repeat(attributes) + "fn f() {}\n";
+        let mut chunker = Chunker::new().unwrap();
+        let started = std::time::Instant::now();
+        let chunks = chunker.chunk("src/stacked.rs", &text);
+        let elapsed = started.elapsed();
+        let function = chunks
+            .iter()
+            .find(|c| c.kind == ChunkKind::Function)
+            .unwrap();
+        assert!(function.test);
+        assert_eq!(function.end_line, attributes as u32 + 1);
+        assert!(chunks.iter().all(|c| c.test), "every line is the test's");
+        assert!(elapsed < std::time::Duration::from_secs(30), "{elapsed:?}");
+    }
+
+    #[test]
+    fn a_test_module_in_another_file_marks_only_its_declaration() {
+        // The module's body is in `tests.rs`, which is split on its own
+        // and has nothing in it that says it is a test module: its role
+        // is its path's, as the docs say.
+        let declared = "pub fn lib() {}\n\n#[cfg(test)]\nmod tests;\n";
+        assert_eq!(test_chunks("src/lib.rs", declared), spans(&[(3, 4, "")]));
+        let body = "use super::*;\n\nfn helper() {}\n\nfn check() {\n    helper();\n}\n";
+        assert_eq!(test_chunks("src/tests.rs", body), spans(&[]));
+        assert_eq!(
+            codecite_core::Role::of("src/tests.rs", "git").as_str(),
+            "source"
+        );
+        assert_eq!(
+            codecite_core::Role::of("src/tests/mod.rs", "git").as_str(),
+            "test"
+        );
+    }
+
+    #[test]
+    fn test_spans_start_where_the_items_chunk_does() {
+        // A doc comment that ends a line of code belongs to that code, and
+        // a blank line parts a doc comment from the attribute below it:
+        // the one pass reads both as the chunker does from the item up.
+        let text = "fn a() {} /// trails\n#[test]\nfn t1() {}\n\n/// Apart.\n\n\
+                    #[test]\nfn t2() {}\n\n/// Joined.\n#[test]\nfn t3() {}\n";
+        assert_eq!(
+            test_chunks("src/lib.rs", text),
+            spans(&[(2, 3, "t1()."), (7, 8, "t2()."), (10, 12, "t3().")])
+        );
+        // Two test items one after the other are one run of test code:
+        // the window that crosses from the first into the second's
+        // opening lines is all test code, and is marked.
+        let touching = "#[cfg(test)]\nuse std::fmt;\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {}\n}\n";
+        assert_eq!(
+            test_chunks("src/lib.rs", touching),
+            spans(&[(1, 4, ""), (5, 6, "t().")])
+        );
+        // A test nested in a function that is not one, and a statement
+        // under `cfg(test)`, which holds no chunk.
+        let nested =
+            "fn outer() {\n    #[cfg(test)]\n    let x = 1;\n\n    #[test]\n    fn inner() {}\n}\n";
+        assert_eq!(
+            test_chunks("src/lib.rs", nested),
+            spans(&[(5, 6, "outer().inner().")])
+        );
+        // Marked items inside a marked module add nothing, and an
+        // attribute with no item below it marks nothing.
+        let dangling = "#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {}\n    #[test]\n}\n";
+        assert_eq!(
+            test_chunks("src/lib.rs", dangling),
+            spans(&[(1, 2, ""), (3, 4, "t()."), (5, 5, "")])
+        );
+    }
+
+    #[test]
+    fn a_window_reaching_into_a_test_module_is_not_a_test() {
+        // Lines 1 to 3 are one window: line 1 is library code.
+        let text = "use std::fmt;\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {}\n}\n";
+        assert_eq!(test_chunks("src/lib.rs", text), spans(&[(4, 5, "t().")]));
+    }
+
+    #[test]
+    fn cfg_predicates_that_need_test() {
+        use super::code::cfg_needs_test;
+        for yes in [
+            "test",
+            " test ",
+            "all(test, unix)",
+            "all(unix, all(feature = \"a,b)\", test))",
+            "any(test)",
+            "any(test, all(test, unix))",
+        ] {
+            assert!(cfg_needs_test(yes, 8), "{yes}");
+        }
+        for no in [
+            "",
+            "unix",
+            "not(test)",
+            "all(not(test), unix)",
+            "any(test, feature = \"testing\")",
+            "any()",
+            "all()",
+            "feature = \"test\"",
+            "all(test",
+            "tests",
+        ] {
+            assert!(!cfg_needs_test(no, 8), "{no}");
+        }
+        // Nesting past the depth limit is taken not to need it.
+        let deep = format!("{}test{}", "all(".repeat(9), ")".repeat(9));
+        assert!(!cfg_needs_test(&deep, 8));
+        let deep = format!("{}test{}", "all(".repeat(8), ")".repeat(8));
+        assert!(cfg_needs_test(&deep, 8));
+    }
+
+    #[test]
+    fn java_and_csharp_test_methods_are_marked() {
+        let java = "class Client {
+    void validate() {}
+
+    @Test
+    void validates() {}
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @ValueSource(ints = {1})
+    void validatesEach(int n) {}
+
+    @Override
+    public String toString() { return \"\"; }
+}
+";
+        assert_eq!(
+            test_chunks("src/main/java/Client.java", java),
+            spans(&[
+                (4, 5, "Client#validates()."),
+                (7, 9, "Client#validatesEach()."),
+            ])
+        );
+        let csharp = "public class Client
+{
+    public void Validate() {}
+
+    [Fact]
+    public void Validates() {}
+
+    [Xunit.Theory, InlineData(1)]
+    public void ValidatesEach(int n) {}
+
+    [Obsolete]
+    public void Old() {}
+}
+
+[TestFixtureAttribute]
+public class Checks
+{
+    public void Helper() {}
+}
+";
+        assert_eq!(
+            test_chunks("src/Client.cs", csharp),
+            spans(&[
+                (5, 6, "Client#Validates()."),
+                (8, 9, "Client#ValidatesEach()."),
+                (15, 19, "Checks#"),
+                (18, 18, "Checks#Helper()."),
+            ])
+        );
+    }
+
+    #[test]
+    fn every_listed_test_marker_marks_its_definition() {
+        // One case per name the chunker lists, and the forms each can be
+        // written in, so taking a name off a list fails here.
+        for attribute in [
+            "test",
+            "tokio::test",
+            "tokio::test(flavor = \"multi_thread\")",
+            "sqlx::test(migrations = \"./migrations\")",
+            "rstest",
+            "test_case(1 ; \"one\")",
+            "test_case::test_case(1)",
+            "quickcheck",
+            "quickcheck_macros::quickcheck",
+            "proptest",
+            "test_strategy::proptest",
+            "wasm_bindgen_test",
+            "wasm_bindgen_test::wasm_bindgen_test",
+            "cfg(test)",
+        ] {
+            let text = format!("fn lib() {{}}\n\n#[{attribute}]\nfn check() {{}}\n");
+            assert_eq!(
+                test_chunks("src/lib.rs", &text),
+                spans(&[(3, 4, "check().")]),
+                "{attribute}"
+            );
+        }
+        for attribute in [
+            "bench",
+            "tests",
+            "testing",
+            "ignore",
+            "cfg(feature = \"test\")",
+        ] {
+            let text = format!("fn lib() {{}}\n\n#[{attribute}]\nfn check() {{}}\n");
+            assert_eq!(test_chunks("src/lib.rs", &text), spans(&[]), "{attribute}");
+        }
+
+        for annotation in [
+            "@Test",
+            "@org.junit.jupiter.api.Test",
+            "@Test(expected = Exception.class)",
+            "@ParameterizedTest",
+            "@RepeatedTest(3)",
+            "@TestFactory",
+            "@TestTemplate",
+        ] {
+            let text = format!(
+                "class Client {{\n    void lib() {{}}\n\n    {annotation}\n    void check() {{}}\n}}\n"
+            );
+            assert_eq!(
+                test_chunks("src/main/java/Client.java", &text),
+                spans(&[(4, 5, "Client#check().")]),
+                "{annotation}"
+            );
+        }
+        for annotation in ["@Override", "@Tests", "@BeforeEach", "@Deprecated"] {
+            let text = format!(
+                "class Client {{\n    void lib() {{}}\n\n    {annotation}\n    void check() {{}}\n}}\n"
+            );
+            assert_eq!(
+                test_chunks("src/main/java/Client.java", &text),
+                spans(&[]),
+                "{annotation}"
+            );
+        }
+
+        for attribute in [
+            "Fact",
+            "FactAttribute",
+            "Xunit.Fact",
+            "Theory",
+            "Test",
+            "TestCase(1)",
+            "TestMethod",
+            "DataTestMethod",
+        ] {
+            let text = format!(
+                "public class Client\n{{\n    public void Lib() {{}}\n\n    [{attribute}]\n    public void Check() {{}}\n}}\n"
+            );
+            assert_eq!(
+                test_chunks("src/Client.cs", &text),
+                spans(&[(5, 6, "Client#Check().")]),
+                "{attribute}"
+            );
+        }
+        for attribute in ["TestClass", "TestFixture", "TestFixtureAttribute"] {
+            let text = format!(
+                "[{attribute}]\npublic class Checks\n{{\n    public void Helper() {{}}\n}}\n"
+            );
+            assert_eq!(
+                test_chunks("src/Checks.cs", &text),
+                spans(&[(1, 5, "Checks#"), (4, 4, "Checks#Helper().")]),
+                "{attribute}"
+            );
+        }
+        for attribute in ["Obsolete", "Tests", "SetUp", "Serializable"] {
+            let text = format!(
+                "[{attribute}]\npublic class Client\n{{\n    [{attribute}]\n    public void Check() {{}}\n}}\n"
+            );
+            assert_eq!(
+                test_chunks("src/Client.cs", &text),
+                spans(&[]),
+                "{attribute}"
+            );
+        }
+    }
+
+    #[test]
+    fn other_languages_mark_no_test() {
+        // A Python `test_` function in a file that is no test file by its
+        // path could be library code, so nothing says it is a test.
+        let python = "def test_connection(host):\n    return ping(host)\n";
+        assert_eq!(test_chunks("src/net.py", python), spans(&[]));
+        let go = "package p\n\nfunc TestThing(t *testing.T) {}\n";
+        assert_eq!(test_chunks("p/thing.go", go), spans(&[]));
     }
 
     #[test]

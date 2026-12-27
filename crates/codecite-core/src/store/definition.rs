@@ -450,6 +450,7 @@ mod tests {
                     display_name: name,
                     kind,
                 }),
+                test: false,
             })
             .collect();
         DocumentRecord {

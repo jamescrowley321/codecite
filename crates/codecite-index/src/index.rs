@@ -889,6 +889,8 @@ struct SplitChunk {
     symbol: Option<(String, String, crate::SymbolKind)>,
     title: Option<String>,
     anchor: Option<String>,
+    /// Whether it is test code inside its file ([`Chunk::test`](crate::Chunk::test)).
+    test: bool,
 }
 
 impl SplitFile {
@@ -919,6 +921,7 @@ impl SplitFile {
                         display_name: name,
                         kind: kind.as_str(),
                     }),
+                    test: c.test,
                 })
                 .collect(),
         }
@@ -969,6 +972,7 @@ fn prepare_file(
             }),
             title: c.title,
             anchor: c.anchor,
+            test: c.test,
         })
         .collect();
     let mut split = SplitFile {
@@ -1149,6 +1153,7 @@ fn index_document(
                             parent: None,
                             strength: &[],
                             symbol: None,
+                            test: false,
                         })
                         .collect(),
                 },
@@ -1350,6 +1355,7 @@ fn spec_chunks<'a>(
             parent: section.parent.and_then(|p| section_chunks.get(p).copied()),
             strength: &section.strength,
             symbol: None,
+            test: false,
         });
         for (step, number) in section.steps.iter().zip(numbers) {
             chunks.push(ChunkRecord {
@@ -1363,6 +1369,7 @@ fn spec_chunks<'a>(
                 parent: Some(index),
                 strength: &step.strength,
                 symbol: None,
+                test: false,
             });
         }
     }
@@ -1737,7 +1744,7 @@ mod tests {
                 ),
                 chunks: rows(
                     "SELECT d.path, c.start_line, c.end_line, c.kind, c.symbol_id, c.number,
-                            c.anchor, c.title, c.strength, c.text
+                            c.anchor, c.title, c.strength, c.text, c.role, c.role_weight
                      FROM chunk c JOIN document d ON d.id = c.document_id
                      ORDER BY d.path, c.start_line, c.end_line, c.kind",
                 ),
@@ -2419,6 +2426,66 @@ mod tests {
             )
             .unwrap();
         assert_eq!(symbol, "codecite . app . src/`lib.rs`/Client#");
+    }
+
+    #[test]
+    fn a_test_inside_a_source_file_is_indexed_as_a_test() {
+        let repo = Repo::new();
+        repo.write(
+            "src/lib.rs",
+            "pub fn validate_nonce(nonce: &str) -> bool {\n    !nonce.is_empty()\n}\n\n\
+             #[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    \
+             fn validate_nonce_rejects_empty() {\n        \
+             assert!(!validate_nonce(\"\"));\n        assert!(validate_nonce(\"nonce\"));\n    }\n}\n",
+        );
+        repo.commit_all(&["src/lib.rs"]);
+        let corpus = Corpus::new();
+        corpus.index(&manifest(vec![local(&repo, Some("app"))]));
+
+        let roles: Vec<(u32, Option<String>, Option<f64>)> = corpus
+            .sql()
+            .prepare("SELECT start_line, role, role_weight FROM chunk ORDER BY start_line")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let test = || {
+            (
+                Some("test".to_owned()),
+                Some(codecite_core::Role::Test.weight()),
+            )
+        };
+        assert_eq!(
+            roles,
+            [
+                (1, None, None),
+                (5, test().0, test().1),
+                (9, test().0, test().1)
+            ]
+        );
+        // The test says `validate_nonce` twice and the function once, and
+        // the function still comes first.
+        let store = Store::open_read_only(&corpus.path()).unwrap();
+        let query = codecite_core::SearchQuery {
+            text: "validate nonce",
+            language: None,
+            path: None,
+            only: None,
+            limit: 20,
+            allow_stale: true,
+            dense: None,
+        };
+        let results = store.search(&query).unwrap();
+        let got: Vec<(Option<&str>, &str)> = results
+            .iter()
+            .map(|r| (r.symbol.as_deref(), r.role))
+            .collect();
+        assert_eq!(got[0], (Some("validate_nonce"), "source"), "{results:?}");
+        assert!(
+            got.contains(&(Some("validate_nonce_rejects_empty"), "test")),
+            "{results:?}"
+        );
     }
 
     #[test]

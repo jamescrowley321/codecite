@@ -1106,6 +1106,7 @@ mod tests {
             parent: None,
             strength: &[],
             symbol: None,
+            test: false,
         }
     }
 
@@ -1614,6 +1615,7 @@ line 3
             parent: None,
             strength: &[],
             symbol: None,
+            test: false,
         }
     }
 

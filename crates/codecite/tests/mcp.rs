@@ -40,6 +40,7 @@ fn data_home() -> tempfile::TempDir {
             display_name: "validate",
             kind: "function",
         }),
+        test: false,
     };
     let source = SourceRecord {
         name: "app",
@@ -528,6 +529,7 @@ fn mcp_cuts_a_mebibyte_line_as_the_cli_does() {
         parent: None,
         strength: &[],
         symbol: None,
+        test: false,
     };
     let bundle = DocumentRecord {
         path: "dist/bundle.txt",

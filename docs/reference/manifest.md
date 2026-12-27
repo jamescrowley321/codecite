@@ -211,6 +211,19 @@ Every file has a role: `source`, `test`, `example` or `docs`. Results,
 The weight is the share of the same match in source: a match in a test
 ranks at 0.4 of it.
 
+Search also gives the role `test` to tests written inside a file of another
+role, whatever the path and the globs below say: a Rust `#[cfg(test)]`
+module or `#[test]` function (and `#[tokio::test]`, `#[rstest]` and the
+like), a Java method annotated `@Test` or `@ParameterizedTest`, a C# method
+or class with a test attribute such as `[Fact]`, `[Test]` or `[TestClass]`.
+`grep`, `def` and `refs` show the file's role.
+
+Only what is written in the file counts. A Rust module declared with
+`#[cfg(test)] mod tests;` has its body in another file, `tests.rs` or
+`tests/mod.rs`, and that file's role comes from its path like any other's:
+`tests/mod.rs` is a test, and `tests.rs` is source unless a `test` glob below
+names it, such as `"**/tests.rs"`.
+
 A repository with other conventions says so under `[source.roles]`:
 
 ```toml

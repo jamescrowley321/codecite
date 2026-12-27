@@ -96,6 +96,7 @@ pub(crate) fn windows<'a>(lines: &Lines<'a>, covered: &[bool]) -> Vec<Chunk<'a>>
             symbol: None,
             title: None,
             anchor: None,
+            test: false,
         });
         n = next;
     }
@@ -119,6 +120,7 @@ pub(crate) fn sections<'a>(lines: &Lines<'a>) -> Vec<Chunk<'a>> {
             symbol: None,
             title: Some(heading.title.clone()),
             anchor: Some(slugs.slug(&heading.title)),
+            test: false,
         });
     }
     out
@@ -159,6 +161,7 @@ pub(crate) fn sections_at<'a>(
             symbol: None,
             title: Some(heading.title.clone()),
             anchor: Some(anchor),
+            test: false,
         });
     }
     out

@@ -161,28 +161,40 @@ impl CodeChunker {
     /// nested in it, so its lines stay in its parent's chunk; the `bool` is
     /// true when that happened. Top-level definitions are always kept: they
     /// don't overlap, so they sum to about the file's size.
+    ///
+    /// The [`TestSpans`] are the file's test code, for
+    /// [`TestSpans::mark`] to set each chunk's `test` from once the
+    /// windows are in.
     pub(super) fn chunk<'a>(
         &mut self,
         language: Language,
         lines: &Lines<'a>,
-    ) -> (Vec<Chunk<'a>>, bool) {
+    ) -> (Vec<Chunk<'a>>, bool, TestSpans) {
+        let nothing = || (Vec::new(), false, TestSpans::default());
         let Some((grammar, query)) = self.grammars.get(&language) else {
-            return (Vec::new(), false);
+            return nothing();
         };
         if self.parser.set_language(grammar).is_err() {
-            return (Vec::new(), false);
+            return nothing();
         }
         let source = lines.text().as_bytes();
         let Some(tree) = self.parser.parse(source, None) else {
-            return (Vec::new(), false);
+            return nothing();
         };
 
+        let mut tests = Vec::new();
         let defs = definitions(
             language,
             query,
             tree.root_node(),
             source,
             lines.len() as u32,
+            &mut tests,
+        );
+        tests.extend(
+            defs.iter()
+                .filter(|def| def.test)
+                .map(|def| (def.start_line, def.end_line)),
         );
         // Each definition's full descriptor, built from its innermost
         // parent's, which comes earlier in `defs`; `None` when it doesn't
@@ -233,6 +245,7 @@ impl CodeChunker {
                     symbol: None,
                     title: None,
                     anchor: None,
+                    test: false,
                 });
                 continue;
             };
@@ -285,10 +298,54 @@ impl CodeChunker {
                 }),
                 title: None,
                 anchor: None,
+                test: false,
             });
         }
         let flattened = dropped.contains(&true);
-        (out, flattened)
+        (out, flattened, TestSpans::new(tests))
+    }
+}
+
+/// The line spans of a file's test code, from 1 and inclusive, sorted and
+/// apart from one another, with at least one line that is not test code
+/// between two: a span inside, overlapping or directly after another is
+/// merged into it.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(super) struct TestSpans(Vec<(u32, u32)>);
+
+impl TestSpans {
+    fn new(mut spans: Vec<(u32, u32)>) -> Self {
+        spans.sort_unstable();
+        let mut merged: Vec<(u32, u32)> = Vec::with_capacity(spans.len());
+        for (start, end) in spans {
+            match merged.last_mut() {
+                // Overlapping, or touching: a span that starts on the line
+                // after the last one ends continues the same test code.
+                Some(last) if start <= last.1.saturating_add(1) => last.1 = last.1.max(end),
+                _ => merged.push((start, end)),
+            }
+        }
+        Self(merged)
+    }
+
+    /// Whether lines `start` to `end` are all test code: they lie inside
+    /// one span. A chunk that only reaches into a span, like a window that
+    /// begins above a `#[cfg(test)]`, is not.
+    fn holds(&self, start: u32, end: u32) -> bool {
+        // The last span starting at or before `start` is the only one that
+        // can hold it: the spans are apart.
+        let after = self.0.partition_point(|&(s, _)| s <= start);
+        after > 0 && end <= self.0[after - 1].1
+    }
+
+    /// Sets `test` on every chunk whose lines are all test code.
+    pub(super) fn mark(&self, chunks: &mut [Chunk<'_>]) {
+        if self.0.is_empty() {
+            return;
+        }
+        for chunk in chunks {
+            chunk.test = self.holds(chunk.start_line, chunk.end_line);
+        }
     }
 }
 
@@ -315,6 +372,11 @@ struct Definition {
     end_line: u32,
     /// The index of the innermost enclosing definition or scope.
     parent: Option<usize>,
+    /// Whether the definition is itself marked as a test: a Java method
+    /// with a test annotation, a C# method or class with a test attribute.
+    /// Rust's tests are found from its attributes instead
+    /// ([`rust_test_spans`]), which mark modules the query doesn't capture.
+    test: bool,
 }
 
 impl Definition {
@@ -333,12 +395,16 @@ impl Definition {
     }
 }
 
+/// The definitions `query` captures under `root`, parents first. The line
+/// span of every item a Rust test attribute marks is pushed to `tests`
+/// ([`rust_test_spans`]).
 fn definitions(
     language: Language,
     query: &Query,
     root: Node<'_>,
     source: &[u8],
     last: u32,
+    tests: &mut Vec<(u32, u32)>,
 ) -> Vec<Definition> {
     let names = query.capture_names();
     let mut cursor = QueryCursor::new();
@@ -347,6 +413,8 @@ fn definitions(
     // A Python decorator belongs to the definition it decorates: each
     // decorated definition's node id, mapped to the decorated span.
     let mut decorated: HashMap<usize, Node<'_>> = HashMap::new();
+    // Where each Rust attribute that marks test code starts.
+    let mut marks: Vec<usize> = Vec::new();
     while let Some(m) = matches.next() {
         let mut node = None;
         let mut is_scope = false;
@@ -393,6 +461,9 @@ fn definitions(
                         decorated.insert(d.id(), capture.node);
                     }
                 }
+                "attribute" if rust_marks_test(capture.node, source) => {
+                    marks.push(capture.node.start_byte());
+                }
                 _ => {}
             }
         }
@@ -427,11 +498,19 @@ fn definitions(
                 start_line: 0,
                 end_line: 0,
                 parent: None,
+                test: match language {
+                    Language::Java => java_test(node, source),
+                    Language::CSharp => csharp_test(node, source),
+                    _ => false,
+                },
             },
         ));
     }
     if language == Language::C {
         prefer_c_tag_definitions(&mut found, source);
+    }
+    if !marks.is_empty() {
+        tests.extend(rust_test_spans(root, source, last, &mut marks));
     }
     for (node, def) in &mut found {
         let span = decorated.get(&node.id()).unwrap_or(node);
@@ -570,6 +649,316 @@ fn c_tag_scope(node: Node<'_>, captured: &HashSet<usize>) -> Option<(usize, Opti
         }
     }
     None
+}
+
+/// The last path segment of the Rust attributes that make a function a
+/// test: `#[test]` and the runtimes' own (`#[tokio::test]`,
+/// `#[async_std::test]`, `#[sqlx::test]`), and the common test macros'
+/// (`rstest`, `test_case`, `quickcheck`, `proptest`, `wasm_bindgen_test`).
+const RUST_TEST_ATTRIBUTES: [&str; 6] = [
+    "test",
+    "rstest",
+    "test_case",
+    "quickcheck",
+    "proptest",
+    "wasm_bindgen_test",
+];
+
+/// The names of the Java annotations that make a method a test: JUnit 4
+/// and 5's and TestNG's.
+const JAVA_TEST_ANNOTATIONS: [&str; 5] = [
+    "Test",
+    "ParameterizedTest",
+    "RepeatedTest",
+    "TestFactory",
+    "TestTemplate",
+];
+
+/// The names of the C# attributes that make a method a test, or a class a
+/// class of tests: xUnit's, NUnit's and MSTest's. Each can also be written
+/// with the `Attribute` suffix.
+const CSHARP_TEST_ATTRIBUTES: [&str; 8] = [
+    "Fact",
+    "Theory",
+    "Test",
+    "TestCase",
+    "TestMethod",
+    "DataTestMethod",
+    "TestClass",
+    "TestFixture",
+];
+
+/// How deep [`cfg_needs_test`] follows `all(...)` and `any(...)`. A
+/// predicate nested deeper is taken not to need `test`.
+const MAX_CFG_DEPTH: usize = 8;
+
+/// Whether a Rust attribute, outer or inner, marks what it is on as test
+/// code: a test attribute ([`RUST_TEST_ATTRIBUTES`]) or a `cfg` that holds
+/// only under `test` ([`cfg_needs_test`]).
+fn rust_marks_test(attribute_item: Node<'_>, source: &[u8]) -> bool {
+    let Some(text) = attribute_item
+        .named_child(0)
+        .and_then(|attribute| attribute.utf8_text(source).ok())
+    else {
+        return false;
+    };
+    let path_end = text
+        .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':'))
+        .unwrap_or(text.len());
+    let (path, rest) = text.split_at(path_end);
+    if path == "cfg" {
+        rest.trim()
+            .strip_prefix('(')
+            .and_then(|rest| rest.strip_suffix(')'))
+            .is_some_and(|predicate| cfg_needs_test(predicate, MAX_CFG_DEPTH))
+    } else {
+        let name = path.rsplit("::").next().unwrap_or(path);
+        RUST_TEST_ATTRIBUTES.contains(&name)
+    }
+}
+
+/// One level of [`rust_test_spans`]' walk: the children of one node, read
+/// in order.
+struct Siblings {
+    /// The lines an inner test attribute among these children marks: the
+    /// whole file at the top level, the module in a module's body.
+    inner: Option<(u32, u32)>,
+    /// For a module, its lines, which its body's level takes as `inner`.
+    body: Option<(u32, u32)>,
+    /// The row the run of doc comments and attributes that ends at the
+    /// last child read starts on, and the row that child ends on: what
+    /// [`documented_start`] finds by walking back from the item below.
+    run: Option<(usize, usize)>,
+    /// The line of the first test attribute read since the last item.
+    marked: Option<u32>,
+    /// The last child read: the row it ends on, and whether it
+    /// [`attaches`].
+    previous: Option<(usize, bool)>,
+}
+
+/// The lines of every item a Rust test attribute marks, given the byte
+/// offsets where those attributes start (`marks`, not empty, in any order).
+///
+/// An outer attribute marks the item below it, from where the item's chunk
+/// would start, at its doc comments and attributes, or from the attribute
+/// when that is higher (a plain comment between the two ends the item's
+/// chunk below it). An inner attribute (`#![cfg(test)]`) marks the module
+/// whose body it is in, or the whole file.
+///
+/// One walk with a cursor finds them all: it reads the children of the
+/// root in order, carrying the attributes seen since the last item, and
+/// goes down only into a child that holds a mark and is not itself marked.
+/// So each node is read at most once, and a file of a hundred thousand
+/// attributes stacked on one function costs their number, where asking
+/// each attribute for its next sibling costs their number squared.
+fn rust_test_spans(
+    root: Node<'_>,
+    source: &[u8],
+    last: u32,
+    marks: &mut [usize],
+) -> Vec<(u32, u32)> {
+    marks.sort_unstable();
+    let holds_mark = |node: Node<'_>| {
+        let after = marks.partition_point(|&m| m < node.start_byte());
+        marks.get(after).is_some_and(|&m| m < node.end_byte())
+    };
+    let level = |inner, body| Siblings {
+        inner,
+        body,
+        run: None,
+        marked: None,
+        previous: None,
+    };
+    let mut spans = Vec::new();
+    let mut cursor = root.walk();
+    let mut levels = vec![level(Some((1, last.max(1))), None)];
+    if !cursor.goto_first_child() {
+        return spans;
+    }
+    loop {
+        let node = cursor.node();
+        let state = levels.last_mut().expect("a level for the cursor's depth");
+        let row = node.start_position().row;
+        let end_row = last_row(node);
+        // Only an attribute or a comment can attach, and asking reads the
+        // node's text, which for a module is everything in it.
+        let attaching = matches!(
+            node.kind(),
+            "attribute_item" | "line_comment" | "block_comment"
+        ) && attaches(Language::Rust, node, source);
+        // What to do once this child is read: go down into it, or leave
+        // its level because everything in it is marked.
+        let mut descend = None;
+        let mut leave = false;
+        match node.kind() {
+            "inner_attribute_item" => {
+                if let Some(span) = state.inner
+                    && rust_marks_test(node, source)
+                {
+                    spans.push(span);
+                    leave = true;
+                }
+            }
+            "attribute_item" | "line_comment" | "block_comment" => {
+                if node.kind() == "attribute_item" && rust_marks_test(node, source) {
+                    state.marked.get_or_insert(row as u32 + 1);
+                }
+                // As `documented_start` reads them from below: a comment
+                // or attribute that ends a line of code belongs to that
+                // code, a blank line parts two runs, and a plain comment
+                // ends one.
+                let trails = state
+                    .previous
+                    .is_some_and(|(end, attached)| end == row && !attached);
+                state.run = match state.run {
+                    _ if !attaching || trails => None,
+                    Some((start, end)) if end + 1 >= row => Some((start, end_row)),
+                    _ => Some((row, end_row)),
+                };
+            }
+            _ => {
+                let (start, end) = line_range(node, last);
+                let documented = match state.run {
+                    Some((run, run_end)) if run_end + 1 >= row => (run as u32 + 1).min(start),
+                    _ => start,
+                };
+                let span = (documented, end);
+                if let Some(marked) = state.marked.take() {
+                    spans.push((documented.min(marked), end));
+                } else if holds_mark(node) {
+                    let inner = (node.kind() == "declaration_list")
+                        .then_some(state.body)
+                        .flatten();
+                    let body = (node.kind() == "mod_item").then_some(span);
+                    descend = Some(level(inner, body));
+                }
+                state.run = None;
+            }
+        }
+        state.previous = Some((end_row, attaching));
+        if let Some(below) = descend
+            && cursor.goto_first_child()
+        {
+            levels.push(below);
+            continue;
+        }
+        // The next child of this level, or of the nearest level above
+        // that has one.
+        loop {
+            if !leave && cursor.goto_next_sibling() {
+                break;
+            }
+            leave = false;
+            levels.pop();
+            if levels.is_empty() || !cursor.goto_parent() {
+                return spans;
+            }
+        }
+    }
+}
+
+/// Whether a `cfg` predicate can hold only when `test` is set: `test`
+/// itself, an `all(...)` with such a part, or an `any(...)` whose every
+/// part is one. `not(...)` and every other predicate are not, so
+/// `any(test, feature = "testing")` is library code.
+pub(super) fn cfg_needs_test(predicate: &str, depth: usize) -> bool {
+    let predicate = predicate.trim();
+    if predicate == "test" {
+        return true;
+    }
+    let Some((name, rest)) = predicate.split_once('(') else {
+        return false;
+    };
+    let Some(parts) = rest.strip_suffix(')') else {
+        return false;
+    };
+    if depth == 0 {
+        return false;
+    }
+    let mut parts = cfg_parts(parts).filter(|part| !part.trim().is_empty());
+    match name.trim() {
+        "all" => parts.any(|part| cfg_needs_test(part, depth - 1)),
+        "any" => {
+            let mut some = false;
+            parts.all(|part| {
+                some = true;
+                cfg_needs_test(part, depth - 1)
+            }) && some
+        }
+        _ => false,
+    }
+}
+
+/// The comma-separated parts of a `cfg` list, at its top level: a comma
+/// inside parentheses or a string literal splits nothing.
+fn cfg_parts(list: &str) -> impl Iterator<Item = &str> {
+    let mut depth = 0_usize;
+    let mut quoted = false;
+    let mut escaped = false;
+    list.split(move |c: char| {
+        if quoted {
+            match c {
+                _ if escaped => escaped = false,
+                '\\' => escaped = true,
+                '"' => quoted = false,
+                _ => {}
+            }
+            return false;
+        }
+        match c {
+            '"' => quoted = true,
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            ',' => return depth == 0,
+            _ => {}
+        }
+        false
+    })
+}
+
+/// Whether a Java method carries a test annotation
+/// ([`JAVA_TEST_ANNOTATIONS`]), written bare or with its package.
+fn java_test(node: Node<'_>, source: &[u8]) -> bool {
+    if node.kind() != "method_declaration" {
+        return false;
+    }
+    let mut cursor = node.walk();
+    let Some(modifiers) = node.children(&mut cursor).find(|c| c.kind() == "modifiers") else {
+        return false;
+    };
+    let mut cursor = modifiers.walk();
+    modifiers.children(&mut cursor).any(|c| {
+        matches!(c.kind(), "marker_annotation" | "annotation")
+            && c.child_by_field_name("name")
+                .and_then(|name| name.utf8_text(source).ok())
+                .and_then(|name| name.rsplit('.').next())
+                .is_some_and(|name| JAVA_TEST_ANNOTATIONS.contains(&name.trim()))
+    })
+}
+
+/// Whether a C# method or class carries a test attribute
+/// ([`CSHARP_TEST_ATTRIBUTES`]), written bare, with its namespace or with
+/// the `Attribute` suffix.
+fn csharp_test(node: Node<'_>, source: &[u8]) -> bool {
+    if !matches!(node.kind(), "method_declaration" | "class_declaration") {
+        return false;
+    }
+    let mut cursor = node.walk();
+    node.children(&mut cursor)
+        .filter(|c| c.kind() == "attribute_list")
+        .any(|list| {
+            let mut cursor = list.walk();
+            list.named_children(&mut cursor).any(|attribute| {
+                attribute.kind() == "attribute"
+                    && attribute
+                        .child_by_field_name("name")
+                        .and_then(|name| name.utf8_text(source).ok())
+                        .and_then(|name| name.rsplit('.').next())
+                        .map(|name| name.trim())
+                        .map(|name| name.strip_suffix("Attribute").unwrap_or(name))
+                        .is_some_and(|name| CSHARP_TEST_ATTRIBUTES.contains(&name))
+            })
+        })
 }
 
 /// The nodes that wrap a definition without naming it: `export`, and the

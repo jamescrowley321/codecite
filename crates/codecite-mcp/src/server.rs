@@ -947,6 +947,7 @@ mod tests {
             parent: None,
             strength: &[Keyword::Must],
             symbol: None,
+            test: false,
         }
     }
 
@@ -989,6 +990,7 @@ mod tests {
                     display_name: "validate",
                     kind: "function",
                 }),
+                test: false,
             }],
         };
         store.write_document(app, &code).unwrap();

@@ -1,0 +1,3 @@
+-- A chunk's own role, when it is not its document's: test code inside a source file, such as a Rust `#[test]` function, is `test` with a test's weight (#528). NULL, as every chunk stored before this file is, means the document's role. Search reads both columns with the chunk row it already reads, so no query gains a statement. Only the chunker knows which chunks are tests, so nothing is filled here: the index run that follows splits every file again, because the chunker's version changed with this.
+ALTER TABLE chunk ADD COLUMN role TEXT;          -- NULL | test
+ALTER TABLE chunk ADD COLUMN role_weight REAL;   -- the role's factor on a BM25 score, NULL with role

@@ -263,7 +263,12 @@ finds it as well as `validate_token` and `validate-token`.
 
 Each chunk is indexed in three columns, weighted: the symbol's name 10, the
 path 5 and the text 1. The score is then weighted by what the file is for:
-source and specs 1, docs 0.8, examples 0.6, tests 0.4. A chunk whose symbol
+source and specs 1, docs 0.8, examples 0.6, tests 0.4. Tests written inside
+a source file are ranked as tests too, and shown with the role `test`: a
+Rust `#[cfg(test)]` module with its body in the file or `#[test]` function,
+a Java `@Test` method, a C# `[Fact]` or `[Test]` method. A Rust test module
+kept in a file of its own (`#[cfg(test)] mod tests;`, with `tests.rs`
+beside it) is ranked by that file's path, as any file is. A chunk whose symbol
 is named by a word of the query scores 3 times higher, if at most three
 definitions share that name, so a common name such as `get` lifts nothing.
 Code, docs and specs come back in one ranking.
