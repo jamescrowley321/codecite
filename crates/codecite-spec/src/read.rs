@@ -44,21 +44,16 @@ pub fn read(store: &Store, citation: &str, options: &ReadOptions) -> Result<Read
 
 /// The names a written spec citation may give a document of the corpus:
 /// the stored aliases and each document's own name, as canonical
-/// citations print it (`openid-connect-core-1_0`). Like an alias, a name
-/// ignores ASCII case. An alias spelled as another document's name keeps
-/// its meaning.
+/// citations print it (`openid-connect-core-1_0`).
 pub(crate) fn spec_aliases(store: &Store) -> Result<SpecAliases> {
-    let names = store.document_names()?;
     let pairs = store.aliases()?;
-    Ok(names
+    let mut aliases: SpecAliases = pairs
         .iter()
-        .map(|name| (name.as_str(), name.as_str()))
-        .chain(
-            pairs
-                .iter()
-                .map(|(alias, name)| (alias.as_str(), name.as_str())),
-        )
-        .collect())
+        .map(|(alias, name)| (alias.as_str(), name.as_str()))
+        .collect();
+    let names = store.document_names()?;
+    aliases.insert_documents(names.iter().map(String::as_str));
+    Ok(aliases)
 }
 
 /// `text` as a written spec citation, `None` when it is none. A document
@@ -759,6 +754,37 @@ pub fn validate() {{
         // An alias still names its document.
         let f = corpus_of_core_at_two_versions(true);
         assert_eq!(f.ok("OIDC Core §2").citation, format!("{pinned}#section-2"));
+    }
+
+    #[test]
+    fn documents_named_alike_but_for_case_are_told_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+        for (name, revision, text) in [
+            ("Notes", RFC9449, "1.  Upper"),
+            ("notes", CORE, "1.  Lower"),
+        ] {
+            let id = store
+                .upsert_source(&source(name, "document", revision, true))
+                .unwrap();
+            let chunks = vec![section("1", "section-1", "One", text)];
+            store.write_document(id, &spec(name, chunks)).unwrap();
+        }
+        // An alias spelled as one document's name still names the other.
+        store
+            .set_aliases([("lower", "notes"), ("notes two", "Notes")])
+            .unwrap();
+        store.set_indexed_at(30).unwrap();
+        let read = |written: &str| read(&store, written, &ReadOptions::default());
+        assert_eq!(read("Notes §1").unwrap().text, "1.  Upper");
+        assert_eq!(read("notes §1").unwrap().text, "1.  Lower");
+        assert_eq!(read("Lower §1").unwrap().text, "1.  Lower");
+        let err = read("NOTES §1").unwrap_err();
+        assert!(
+            matches!(&err, Error::UnknownSource { name, known }
+                if name == "NOTES" && known == &["Notes", "notes"]),
+            "{err:?}"
+        );
     }
 
     #[test]

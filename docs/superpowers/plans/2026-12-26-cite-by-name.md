@@ -24,12 +24,15 @@ not touch them.
 
 ## Fix
 
-`spec_aliases` adds each name from `Store::document_names` to the table,
-naming itself, before the manifest's aliases, so an alias keeps its meaning.
+`spec_aliases` hands the table each name from `Store::document_names`
+(`SpecAliases::insert_documents`). A lookup tries an alias first, so an
+alias keeps its meaning, then a document's name as written, then the name
+in another ASCII case when exactly one document's name matches so: of
+`Notes` and `notes`, `NOTES` names neither and is the present error.
 `read`, `requirements` and `cite` (one citation, a link, `--check`) all parse
-with that table, on the CLI and over MCP, so each takes the name. A name is
-matched as an alias is: exactly, ignoring ASCII case. `diff` takes its
-document apart from `--section` and already looks the name up first.
+with that table, on the CLI and over MCP. `diff` and `requirements --topic
+--document` take their document through the same table, so a name ignores
+case there too. The `RFC` prefix ignores ASCII case as well (`Rfc 9449`).
 
 ## Steps
 
@@ -42,3 +45,5 @@ document apart from `--section` and already looks the name up first.
    and `requirements` by name over MCP against the CLI.
 4. Docs: the written forms in `docs/reference/queries.md` and
    `docs/specs.md`.
+5. Unit tests in `written.rs`: names that differ only in case, an alias
+   spelled as another document's name, the `RFC` prefix in any case.
