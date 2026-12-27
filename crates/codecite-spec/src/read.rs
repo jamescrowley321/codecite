@@ -763,6 +763,7 @@ pub fn validate() {{
         for (name, revision, text) in [
             ("Notes", RFC9449, "1.  Upper"),
             ("notes", CORE, "1.  Lower"),
+            ("other", HEAD, "1.  Other"),
         ] {
             let id = store
                 .upsert_source(&source(name, "document", revision, true))
@@ -770,19 +771,21 @@ pub fn validate() {{
             let chunks = vec![section("1", "section-1", "One", text)];
             store.write_document(id, &spec(name, chunks)).unwrap();
         }
-        // An alias spelled as one document's name still names the other.
+        // `other` is both a document's name and an alias of `notes`.
         store
-            .set_aliases([("lower", "notes"), ("notes two", "Notes")])
+            .set_aliases([("lower", "notes"), ("other", "notes")])
             .unwrap();
         store.set_indexed_at(30).unwrap();
         let read = |written: &str| read(&store, written, &ReadOptions::default());
         assert_eq!(read("Notes §1").unwrap().text, "1.  Upper");
         assert_eq!(read("notes §1").unwrap().text, "1.  Lower");
         assert_eq!(read("Lower §1").unwrap().text, "1.  Lower");
+        // The alias wins over the name it is spelled as.
+        assert_eq!(read("other §1").unwrap().text, "1.  Lower");
         let err = read("NOTES §1").unwrap_err();
         assert!(
             matches!(&err, Error::UnknownSource { name, known }
-                if name == "NOTES" && known == &["Notes", "notes"]),
+                if name == "NOTES" && known == &["Notes", "notes", "other"]),
             "{err:?}"
         );
     }
