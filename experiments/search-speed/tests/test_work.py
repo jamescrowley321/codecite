@@ -550,6 +550,18 @@ def test_a_question_file_without_its_fields_is_refused_before_it_is_scored(tmp_p
         work.score(tmp_path, PROGRAMS, tmp_path / 'out', questions)
 
 
+@pytest.mark.parametrize('text, why', [
+    ('[]', 'not a JSON object'), ('null', 'not a JSON object'),
+    ('{"repo": "r", "commit": "c", "questions": {"id": "q1"}}', 'questions is not a list'),
+    ('{"repo": "r", "commit": "c", "questions": "q1"}', 'questions is not a list'),
+])
+def test_a_question_file_of_the_wrong_shape_is_refused_by_name(tmp_path, text, why):
+    path = tmp_path / 'questions.json'
+    path.write_text(text)
+    with pytest.raises(bench.BenchError, match=f'questions.json: {why}'):
+        work.read(path)
+
+
 def test_two_scoring_runs_write_the_same_bytes_and_no_time(monkeypatch, tmp_path, capsys):
     run_dir = tmp_path / 'run'
     tree = run_dir / 'trees' / 'kc'

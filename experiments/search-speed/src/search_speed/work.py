@@ -132,9 +132,13 @@ def touched_at_pin(clone, pin, commit):
 def read(path):
     """The question file at `path`, refused when a field every reader needs is missing."""
     data = json.loads(Path(path).read_text())
+    if not isinstance(data, dict):
+        raise bench.BenchError(f'{path}: not a JSON object')
     missing = [key for key in ('repo', 'commit', 'questions') if data.get(key) in (None, '')]
     if missing:
         raise bench.BenchError(f"{path}: no {', '.join(missing)}")
+    if not isinstance(data['questions'], list):
+        raise bench.BenchError(f'{path}: questions is not a list')
     return data
 
 

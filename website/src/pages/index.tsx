@@ -26,7 +26,7 @@ const minutes = Math.round(N.linux_index_seconds / 60);
 const LINUX_WARM_MS = Math.round(speed.linux.warm['codecite-search'].median_ms);
 const COLD_MS = speed.linux.cold['codecite-search'].median_ms;
 const LINUX_COLD =
-  COLD_MS < 1000 ? `${Math.round(COLD_MS)} ms` : `${(COLD_MS / 1000).toFixed(1)} s`;
+  Math.round(COLD_MS) < 1000 ? `${Math.round(COLD_MS)} ms` : `${(COLD_MS / 1000).toFixed(1)} s`;
 
 // A result line: a citation, then ` · ` and what it is. A graph result
 // starts with its distance (`1 · `).
