@@ -193,17 +193,22 @@ $ codecite read linux 'linux@7d0a66e4bb90:fs/read_write.c#L552-L581' --max-lines
 linux@7d0a66e4bb9081d75c82ec4957c50034cb0ea449:fs/read_write.c#L552-L581
 code · indexed 2026-12-05T06:26:53Z
 
-ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
-{
-	ssize_t ret;
-
-	if (!(file->f_mode & FMODE_READ))
-		return -EBADF;
+552: ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
+553: {
+554: 	ssize_t ret;
+555:
+556: 	if (!(file->f_mode & FMODE_READ))
+557: 		return -EBADF;
 … (truncated: 6 of 30 lines; --max-lines prints up to 500)
 ```
 
+- Each line of a file starts with its number in the file, so one line inside
+  the range can be cited as `#L556`. `--json` has the bare text and
+  `start_line`.
 - A commit can be abbreviated. Lines can be a range (`#L10-L42`) or one line
   (`#L12`).
+- With no commit, `linux:fs/read_write.c#L552-L581` reads the indexed commit,
+  and the first line printed is the citation pinned to it.
 - `read` prints 80 lines unless `--max-lines` asks for more, 500 at most. A
   cut read's last line says how many lines it printed of how many. When one
   read can't print the rest (the range is over 500 lines, or the 64 KiB cap

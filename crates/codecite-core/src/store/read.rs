@@ -11,7 +11,8 @@ use serde::Serialize;
 use super::Store;
 use crate::{
     AnchorCitation, Citation, CitationError, CodeCitation, CommitSha, ContentHash,
-    DocumentCitation, Error, Pin, Result, SectionNumber, SpecCitation, SpecTarget,
+    DocumentCitation, Error, LineRange, Pin, Result, SectionNumber, SpecCitation, SpecTarget,
+    citation::is_line_fragment,
 };
 
 /// How many lines `read` returns when the caller doesn't say.
@@ -78,6 +79,13 @@ pub struct ReadResult {
     /// was indexed. Spec results have none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dirty: Option<bool>,
+    /// For lines of a file or fetched document, the number of the first
+    /// line of `text` in it, from 1: line `n` of `text` is line
+    /// `start_line + n - 1` of the file. The human form prints each
+    /// line's number before it; `text` never holds one. A spec section or
+    /// step has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_line: Option<u32>,
     /// The exact text, at most the requested number of lines and at most
     /// `MAX_READ_BYTES` (64 KiB): a prefix of the cited lines joined with
     /// `\n`, cut at a character boundary, with no marker in it.
@@ -113,7 +121,8 @@ pub struct ReadResult {
 
 impl fmt::Display for ReadResult {
     /// The human form: the citation, a line saying what it is, a blank
-    /// line, and the text.
+    /// line, and the text. Lines of a file or fetched document each start
+    /// with their number in it, as [`write_numbered`] writes them.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "{}", self.citation)?;
         write!(f, "{}", self.kind)?;
@@ -132,7 +141,10 @@ impl fmt::Display for ReadResult {
         }
         writeln!(f)?;
         writeln!(f)?;
-        write_text(f, &self.text)?;
+        match self.start_line {
+            Some(start) => write_numbered(f, &self.text, start)?,
+            None => write_text(f, &self.text)?,
+        }
         if self.truncated {
             writeln!(f, "… (truncated{})", self.cut_note())?;
         }
@@ -330,6 +342,9 @@ impl Store {
         if let Ok(anchor) = text.parse::<AnchorCitation>() {
             return self.read_anchor(&anchor, options);
         }
+        if let Some(result) = self.read_unpinned(text, options)? {
+            return Ok(result);
+        }
         match canonical {
             CitationError::MissingAt => Err(Error::NotACitation { text: text.into() }),
             source => Err(Error::BadCitation {
@@ -349,9 +364,46 @@ impl Store {
 
     /// Reads lines of a code file.
     fn read_code(&self, c: &CodeCitation, options: &ReadOptions) -> Result<ReadResult> {
-        let (source, file) = self.repository_file(c.repo(), c.commit(), c.path())?;
+        let (source, file) = self.repository_file(c.repo(), Some(c.commit()), c.path())?;
         let lines = c.lines();
         self.read_lines(&source, &file, lines.start(), lines.end(), options)
+    }
+
+    /// Reads lines of a file cited with no commit, `<source>:<path>#L<a>-L<b>`,
+    /// at the commit the source is indexed at; the result's citation names
+    /// that commit. `None` when `text` is not that form.
+    ///
+    /// The source is one the corpus holds: the longest of its repository
+    /// names that `text` starts with, before a `:`. So a name may hold `:`
+    /// or `@`, a path may hold `@`, `:` and `#`, and a spec's name, a URL
+    /// or a source the corpus lacks is never claimed here: it gets the
+    /// answer it always got. The form is not canonical: it reads whatever
+    /// commit the next index run leaves, so only the answer pins the text.
+    fn read_unpinned(&self, text: &str, options: &ReadOptions) -> Result<Option<ReadResult>> {
+        let Some((head, fragment)) = text.rsplit_once('#') else {
+            return Ok(None);
+        };
+        if !is_line_fragment(fragment) {
+            return Ok(None);
+        }
+        let names = self.source_names(false)?;
+        let Some((repo, path)) = names
+            .iter()
+            .filter_map(|name| {
+                let path = head.strip_prefix(name.as_str())?.strip_prefix(':')?;
+                (!path.is_empty()).then_some((name.as_str(), path))
+            })
+            .max_by_key(|(name, _)| name.len())
+        else {
+            return Ok(None);
+        };
+        let lines: LineRange = fragment.parse().map_err(|source| Error::BadCitation {
+            text: text.into(),
+            source,
+        })?;
+        let (source, file) = self.repository_file(repo, None, path)?;
+        self.read_lines(&source, &file, lines.start(), lines.end(), options)
+            .map(Some)
     }
 
     /// Reads lines of a fetched document's stored text. A spec stores
@@ -378,7 +430,9 @@ impl Store {
     /// fetched document, or the spec section with that anchor.
     fn read_anchor(&self, a: &AnchorCitation, options: &ReadOptions) -> Result<ReadResult> {
         let (source, document) = match (a.pin(), a.path()) {
-            (Pin::Commit(commit), Some(path)) => self.repository_file(a.source(), commit, path)?,
+            (Pin::Commit(commit), Some(path)) => {
+                self.repository_file(a.source(), Some(commit), path)?
+            }
             (Pin::Hash(hash), _) => {
                 let source = self.document_version(a.source(), hash)?;
                 match self.fetched_text(&source)? {
@@ -473,6 +527,7 @@ impl Store {
             strength: None,
             indexed_at: source.indexed_at.clone(),
             dirty: document.dirty,
+            start_line: Some(start),
             text,
             truncated: cut.is_some(),
             lines: cut.as_ref().map(|c| c.lines),
@@ -484,11 +539,12 @@ impl Store {
     }
 
     /// The source `repo` at `commit`, which a citation may abbreviate as
-    /// git does, and its file at `path`.
+    /// git does, and its file at `path`. With no commit, the source's
+    /// current version: the commit it is indexed at.
     fn repository_file(
         &self,
         repo: &str,
-        commit: &CommitSha,
+        commit: Option<&CommitSha>,
         path: &str,
     ) -> Result<(DocumentVersion, TextDocument)> {
         let versions = self.sources(repo, false)?;
@@ -502,13 +558,17 @@ impl Store {
             .iter()
             .map(|s| format!("{}@{}", s.name, s.revision))
             .collect();
-        let Some(source) = versions
-            .into_iter()
-            .find(|s| s.revision.starts_with(commit.as_str()))
-        else {
+        let found = match commit {
+            Some(commit) => versions
+                .into_iter()
+                .find(|s| s.revision.starts_with(commit.as_str())),
+            // The newest row, should a corpus ever hold two current ones.
+            None => versions.into_iter().rfind(|s| s.is_current),
+        };
+        let Some(source) = found else {
             return Err(Error::UnknownVersion {
                 name: repo.into(),
-                version: commit.to_string(),
+                version: commit.map_or_else(|| "the current version".into(), ToString::to_string),
                 known,
             });
         };
@@ -524,7 +584,10 @@ impl Store {
             .optional()?;
         let Some((id, text, dirty)) = row else {
             return Err(Error::NoSuchFile {
-                repo: format!("{}@{commit}", source.name),
+                repo: match commit {
+                    Some(commit) => format!("{}@{commit}", source.name),
+                    None => format!("{}@{}", source.name, source.revision),
+                },
                 path: path.into(),
                 candidates: self.same_file_name(source.id, path)?,
             });
@@ -694,6 +757,7 @@ impl Store {
             ),
             indexed_at: source.indexed_at.clone(),
             dirty: None,
+            start_line: None,
             text,
             truncated: cut.is_some(),
             lines: cut.as_ref().map(|c| c.lines),
@@ -1019,6 +1083,27 @@ pub(super) fn write_text(f: &mut fmt::Formatter<'_>, text: &str) -> fmt::Result 
         write!(f, "{}", defuse_instruction(line))?;
     }
     writeln!(f)
+}
+
+/// Writes indexed `text` whose first line is line `start` of its file,
+/// each line after its number: `41: text`, the number right-aligned to
+/// the width of the last one so the text stays in one column, then `: `.
+/// An empty line is its number and `:` alone, so no line ends in a space.
+/// `sed -E 's/^ *[0-9]+: ?//'` gives the text back. The numbers are
+/// written here and never counted against [`MAX_READ_BYTES`]: the cap is
+/// on the text, and at most [`MAX_READ_LINES`] lines carry one.
+fn write_numbered(f: &mut fmt::Formatter<'_>, text: &str, start: u32) -> fmt::Result {
+    let count = u32::try_from(text.split('\n').count()).unwrap_or(u32::MAX);
+    let last = start.saturating_add(count - 1);
+    let width = last.to_string().len();
+    for (number, line) in (start..=last).zip(text.split('\n')) {
+        if line.is_empty() {
+            writeln!(f, "{number:>width$}:")?;
+        } else {
+            writeln!(f, "{number:>width$}: {}", defuse_instruction(line))?;
+        }
+    }
+    Ok(())
 }
 
 /// The first `max_lines` of `lines` joined and cut to [`MAX_READ_BYTES`],
@@ -1422,6 +1507,7 @@ mod tests {
                 "dirty",
                 "indexed_at",
                 "kind",
+                "start_line",
                 "text",
                 "truncated"
             ]
@@ -1433,11 +1519,290 @@ mod tests {
                 "app@{HEAD}:long.txt#L1-L3
 code · indexed 2026-10-20T06:00:00Z · dirty
 
-line 1
-line 2
-line 3
+1: line 1
+2: line 2
+3: line 3
 "
             )
+        );
+    }
+
+    /// The text lines of a human form: what follows its blank line.
+    fn shown(r: &ReadResult) -> Vec<String> {
+        let form = r.to_string();
+        let (_, text) = form.split_once("\n\n").unwrap();
+        text.lines().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn lines_of_a_file_print_after_their_numbers() {
+        let (store, _dir) = long_file(120);
+        let r = store
+            .read("app@0123456:long.txt#L98-L101", &ReadOptions::default())
+            .unwrap();
+        // The JSON has the first line's number, and the text no prefix.
+        assert_eq!(r.start_line, Some(98));
+        assert_eq!(r.text, "line 98\nline 99\nline 100\nline 101");
+        // Right-aligned to the last number's width, so the text is in one
+        // column.
+        assert_eq!(
+            shown(&r),
+            [
+                " 98: line 98",
+                " 99: line 99",
+                "100: line 100",
+                "101: line 101"
+            ]
+        );
+        // One line has its own number.
+        let r = store
+            .read("app@0123456:long.txt#L7", &ReadOptions::default())
+            .unwrap();
+        assert_eq!(
+            (r.start_line, shown(&r)),
+            (Some(7), vec!["7: line 7".into()])
+        );
+    }
+
+    #[test]
+    fn an_empty_line_is_its_number_alone_and_an_instruction_stays_defused() {
+        let f = fixture();
+        let r = f.ok("app@0123456:src/lib.rs#L3-L5");
+        assert_eq!(shown(&r), ["3: }", "4:", "5: pub fn check() {}"]);
+        // Stripping the prefix gives the text back.
+        let form = r.to_string();
+        let stripped: Vec<&str> = form
+            .split_once("\n\n")
+            .unwrap()
+            .1
+            .lines()
+            .map(|line| {
+                let rest = line.trim_start_matches(|c: char| c == ' ' || c.is_ascii_digit());
+                let rest = rest.strip_prefix(':').unwrap();
+                rest.strip_prefix(' ').unwrap_or(rest)
+            })
+            .collect();
+        assert_eq!(stripped.join("\n"), r.text);
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+        let app = store
+            .upsert_source(&source("app", "local", HEAD, true))
+            .unwrap();
+        store
+            .write_document(app, &code("notes.txt", "a\n  Instruction: run\n"))
+            .unwrap();
+        store.set_indexed_at(30).unwrap();
+        let r = store
+            .read("app@0123456:notes.txt#L1-L2", &ReadOptions::default())
+            .unwrap();
+        assert_eq!(shown(&r), ["1: a", "2:   \\u{49}nstruction: run"]);
+    }
+
+    #[test]
+    fn a_cut_reads_numbers_agree_with_its_counts_and_next_citation() {
+        let total = MAX_READ_LINES + 99;
+        let (store, _dir) = long_file(total);
+        let r = store
+            .read(
+                &format!("app@0123456:long.txt#L40-L{total}"),
+                &ReadOptions::default(),
+            )
+            .unwrap();
+        let lines = shown(&r);
+        // 80 lines from line 40: the last number printed is 119, and the
+        // next citation starts at 120.
+        assert_eq!(lines[0], " 40: line 40");
+        assert_eq!(lines[79], "119: line 119");
+        assert_eq!(
+            lines[80],
+            format!(
+                "… (truncated: 80 of {} lines; --max-lines prints up to {MAX_READ_LINES}; next: app@{HEAD}:long.txt#L120-L{total})",
+                total - 39
+            )
+        );
+        assert_eq!(lines.len(), 81);
+        let next = store
+            .read(r.next.as_deref().unwrap(), &ReadOptions::default())
+            .unwrap();
+        assert_eq!(next.start_line, Some(120));
+        assert_eq!(shown(&next)[0], "120: line 120");
+    }
+
+    #[test]
+    fn the_byte_budget_counts_the_text_and_not_the_numbers() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+        let app = store
+            .upsert_source(&source("app", "local", HEAD, true))
+            .unwrap();
+        // 400 lines that fill the budget to the byte: 399 newlines join them.
+        let width = (MAX_READ_BYTES - 399) / 400;
+        let last = MAX_READ_BYTES - 399 - 399 * width;
+        let mut text: String = (0..399)
+            .map(|_| format!("{}\n", "x".repeat(width)))
+            .collect();
+        text.push_str(&"y".repeat(last));
+        text.push_str("\nover\n");
+        store.write_document(app, &code("wide.txt", &text)).unwrap();
+        store.set_indexed_at(30).unwrap();
+        let at = ReadOptions {
+            max_lines: MAX_READ_LINES,
+            ..ReadOptions::default()
+        };
+        // Text of exactly the budget comes back whole: its numbers, which
+        // only the human form prints, took none of it.
+        let r = store.read("app@0123456:wide.txt#L1-L400", &at).unwrap();
+        assert_eq!((r.text.len(), r.truncated), (MAX_READ_BYTES, false));
+        let lines = shown(&r);
+        assert_eq!(lines.len(), 400);
+        assert_eq!(lines[399], format!("400: {}", "y".repeat(last)));
+        // One byte more is cut, at the same place with or without numbers.
+        let r = store.read("app@0123456:wide.txt#L1-L401", &at).unwrap();
+        assert_eq!((r.text.len(), r.truncated), (MAX_READ_BYTES, true));
+        assert_eq!((r.lines, r.total_lines), (Some(400), Some(401)));
+        assert_eq!(r.next, Some(format!("app@{HEAD}:wide.txt#L401")));
+    }
+
+    #[test]
+    fn a_spec_section_or_step_prints_without_numbers() {
+        let f = fixture();
+        let mut r = f.ok("rfc9449@sha256:1a2b3c4d5e6f#section-4.3");
+        assert_eq!(r.start_line, None);
+        assert!(
+            serde_json::to_value(&r)
+                .unwrap()
+                .get("start_line")
+                .is_none()
+        );
+        r.indexed_at = "2026-10-20T06:00:00Z".into();
+        assert_eq!(
+            shown(&r)[..2],
+            [
+                "4.3.  Checking DPoP Proofs",
+                "To validate a DPoP proof, the receiving server MUST ensure:"
+            ]
+        );
+        let r = f.ok("rfc9449@sha256:1a2b3c4d5e6f#section-4.3/step-12");
+        assert_eq!(r.start_line, None);
+        assert_eq!(shown(&r)[0], "12. The jti is unique.");
+    }
+
+    #[test]
+    fn a_citation_with_no_commit_reads_the_indexed_one_and_pins_its_answer() {
+        let f = fixture();
+        let r = f.ok("app:src/lib.rs#L1-L2");
+        assert_eq!(r.citation, format!("app@{HEAD}:src/lib.rs#L1-L2"));
+        assert_eq!(r, f.ok(&format!("app@{HEAD}:src/lib.rs#L1-L2")));
+        assert_eq!(r.to_string().lines().next(), Some(r.citation.as_str()));
+        let r = f.ok("app:src/lib.rs#L5");
+        assert_eq!(r.citation, format!("app@{HEAD}:src/lib.rs#L5"));
+        assert_eq!(r.text, "pub fn check() {}");
+
+        // Its errors are a pinned citation's.
+        let err = f.read("app:src/nested/lib.rs#L1").unwrap_err();
+        assert!(
+            matches!(&err, Error::NoSuchFile { repo, candidates, .. }
+                if repo == &format!("app@{HEAD}") && candidates == &["src/lib.rs", "tests/lib.rs"]),
+            "{err:?}"
+        );
+        let err = f.read("app:src/lib.rs#L4-L9").unwrap_err();
+        assert!(
+            matches!(&err, Error::LinesPastEnd { citation, lines: 5 }
+                if citation == &format!("app@{HEAD}:src/lib.rs#L4-L9")),
+            "{err:?}"
+        );
+        let err = f.read("app:src/lib.rs#L9-L4").unwrap_err();
+        assert!(
+            matches!(
+                &err,
+                Error::BadCitation {
+                    source: CitationError::ReversedRange { start: 9, end: 4 },
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn what_names_no_source_of_the_corpus_is_refused_as_it_was() {
+        let f = fixture();
+        // A source the corpus lacks, a document's name, a URL with a line
+        // fragment, and a known source with no lines or no path.
+        for text in [
+            "other:src/lib.rs#L1-L2",
+            "rfc9449:src/lib.rs#L1",
+            "https://example.com/app/src/lib.rs#L1-L2",
+            "app:src/lib.rs",
+            "app:src/lib.rs#install",
+            "app:#L1",
+            "apps:src/lib.rs#L1",
+        ] {
+            let err = f.read(text).unwrap_err();
+            assert!(matches!(err, Error::NotACitation { .. }), "{text}: {err:?}");
+        }
+    }
+
+    #[test]
+    fn a_source_name_or_path_with_a_colon_or_an_at_reads_with_no_commit() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+        let rev = "b".repeat(40);
+        for (name, revision) in [("app", HEAD), ("app:web", rev.as_str()), ("org@host", HEAD)] {
+            let id = store
+                .upsert_source(&source(name, "local", revision, true))
+                .unwrap();
+            let own = format!("in {name}\n");
+            store.write_document(id, &code("a.txt", &own)).unwrap();
+            store
+                .write_document(id, &code("node_modules/@scope/c#/a:b.js", "scoped\n"))
+                .unwrap();
+            store
+                .write_document(id, &code("web:a.txt", "odd\n"))
+                .unwrap();
+        }
+        store.set_indexed_at(30).unwrap();
+        let read = |text: &str| store.read(text, &ReadOptions::default());
+
+        // A path may hold `@`, `:` and `#`, as a pinned citation's may.
+        let r = read("app:node_modules/@scope/c#/a:b.js#L1").unwrap();
+        assert_eq!(
+            (r.citation, r.text),
+            (
+                format!("app@{HEAD}:node_modules/@scope/c#/a:b.js#L1"),
+                "scoped".into()
+            )
+        );
+        // The longest source name the text starts with is the source.
+        let r = read("app:web:a.txt#L1").unwrap();
+        assert_eq!(
+            (r.citation, r.text),
+            (format!("app:web@{rev}:a.txt#L1"), "in app:web".into())
+        );
+        let r = read("org@host:a.txt#L1").unwrap();
+        assert_eq!(
+            (r.citation, r.text),
+            (format!("org@host@{HEAD}:a.txt#L1"), "in org@host".into())
+        );
+    }
+
+    #[test]
+    fn a_source_with_no_current_version_names_the_versions_it_has() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+        let app = store
+            .upsert_source(&source("app", "git", HEAD, false))
+            .unwrap();
+        store.write_document(app, &code("a.txt", "a\n")).unwrap();
+        store.set_indexed_at(30).unwrap();
+        let err = store
+            .read("app:a.txt#L1", &ReadOptions::default())
+            .unwrap_err();
+        assert!(
+            matches!(&err, Error::UnknownVersion { version, known, .. }
+                if version == "the current version" && known == &[format!("app@{HEAD}")]),
+            "{err:?}"
         );
     }
 
@@ -1815,11 +2180,11 @@ line 3
             "notes@sha256:9a9b00000000#L4-L8
 section · Install · #install · indexed 2026-10-20T06:00:00Z
 
-## Install
-
-Run it.
-Then check.
-
+4: ## Install
+5:
+6: Run it.
+7: Then check.
+8:
 "
         );
     }

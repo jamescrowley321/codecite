@@ -557,7 +557,7 @@ step · ID Token Validation · MUST · indexed 2026-10-20T06:00:00Z
                 "app@{HEAD}:src/lib.rs#L1-L2
 code · indexed 2026-10-20T06:00:00Z · dirty
 
-pub fn validate() {{
+1: pub fn validate() {{
 … (truncated: 1 of 2 lines; --max-lines prints up to {MAX_READ_LINES})
 "
             )

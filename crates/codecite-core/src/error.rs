@@ -177,7 +177,7 @@ pub enum Error {
 
     /// The text matches none of the citation forms `read` accepts.
     #[error(
-        "{text:?} is not a citation; write repo@sha:path#L10-L42, doc@sha256:<hash>#L3-L9, either of those pinned with #<anchor> for a heading, doc@sha256:<hash>#section-4.3, a spec URL, or a form like RFC 9449 §4.3"
+        "{text:?} is not a citation; write repo@sha:path#L10-L42 (or repo:path#L10-L42 for the indexed commit), doc@sha256:<hash>#L3-L9, either of those pinned with #<anchor> for a heading, doc@sha256:<hash>#section-4.3, a spec URL, or a form like RFC 9449 §4.3"
     )]
     NotACitation {
         /// The text as given.
@@ -633,6 +633,7 @@ mod tests {
         .to_string();
         for form in [
             "repo@sha:path#L10-L42",
+            "repo:path#L10-L42",
             "doc@sha256:<hash>#L3-L9",
             "#<anchor>",
             "doc@sha256:<hash>#section-4.3",

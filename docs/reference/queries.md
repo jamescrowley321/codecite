@@ -331,7 +331,27 @@ version it came from.
 codecite read identity "OIDC Core §3.1.3.7 step 11"
 codecite read identity "RFC 9449 §4.3" --max-lines 20
 codecite read identity "identity-model@9458d60:rust/src/dpop/proof.rs#L207-L212"
+codecite read identity "identity-model:rust/src/dpop/proof.rs#L207-L212"
 ```
+
+Lines of a file or a fetched document each start with their number in it,
+right-aligned to the last number's width, then `: ` and the line as it is;
+an empty line is its number and `:` alone:
+
+```text
+ 98: fn check() {
+ 99:
+100: }
+```
+
+- `sed -E 's/^ *[0-9]+: ?//'` gives the bare text back.
+- `--json` and the MCP tool never number `text`: they give `start_line`, the
+  number of its first line, so line *n* of `text` is line `start_line + n - 1`.
+- The numbers are not counted against `--max-lines` or the 64 KiB cap, and
+  they agree with the truncation line: after `80 of 599 lines` from line 1,
+  the last number printed is 80 and `next` starts at `#L81`.
+- A spec section or step is cited whole, so its text prints bare and its JSON
+  has no `start_line`.
 
 It prints 80 lines unless `--max-lines` asks for more, 500 at most. A read
 that stops early ends with one line saying what it left out:
@@ -359,6 +379,7 @@ It accepts:
 | Form | Example |
 | --- | --- |
 | Code citation (a commit may be abbreviated) | `identity-model@9458d60:rust/src/dpop/proof.rs#L207-L212` |
+| A file's lines with no commit: the commit the source is indexed at | `identity-model:rust/src/dpop/proof.rs#L207-L212` |
 | Spec citation | `rfc9449@sha256:2d8657f07291#section-4.3` |
 | Spec step | `openid-connect-core-1_0@sha256:4d016752a645#section-3.1.3.7/step-11` |
 | Spec appendix, by its letter | `rfc8693@sha256:cad0eccfa08d#section-A.1`, `RFC 8693 §A.1`, `RFC 8693 Appendix A` |
@@ -379,13 +400,28 @@ $ codecite read mywork "notes@sha256:71aef1acbd81#usage"
 notes@sha256:71aef1acbd81#L5-L7
 section · Usage · #usage · indexed 2026-10-30T06:00:23Z
 
-## Usage
-
-Run it.
+5: ## Usage
+6:
+7: Run it.
 ```
 
 An anchor the file or document doesn't have is an error naming the closest
 ones it does.
+
+### No commit
+
+`<source>:<path>#L<a>-L<b>` reads the file at the commit the source is
+indexed at. The citation `read` prints names that commit in full, so quote
+that one: the short form reads whatever the next index run leaves.
+
+- The source is one of the corpus's repositories: the longest of their names
+  the text starts with. A name the corpus doesn't have is not this form, and
+  gets the same `is not a citation` error as before.
+- A path may hold `@`, `:` and `#`, as a pinned citation's may.
+- It takes lines only (`#L12`, `#L10-L42`). A heading's anchor, a spec and a
+  fetched document are cited with their version.
+- A file or lines the source doesn't have are the pinned citation's errors,
+  with its candidates.
 
 ### Older versions
 
@@ -413,7 +449,9 @@ flowchart TD
   canon -- "doc@sha256:…#L… or #section-…" --> ver["that pinned document version"]
   canon -- no --> anchor{"heading anchor?<br/>…:README.md#install"}
   anchor -- yes --> heading["the heading's lines"]
-  anchor -- no --> written{"written spec form?<br/>RFC 9449 §4.3, manifest aliases"}
+  anchor -- no --> nocommit{"a source's name, then<br/>:path#L…?"}
+  nocommit -- yes --> code
+  nocommit -- no --> written{"written spec form?<br/>RFC 9449 §4.3, manifest aliases"}
   written -- yes --> cur["the document's current version, or<br/>the one current document with that §"]
   written -- no --> nac["error: not a citation"]
   code & ver & heading & cur --> one{"exactly one span?"}
