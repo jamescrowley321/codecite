@@ -95,6 +95,9 @@ pub fn detect(html: &Html) -> Option<SpecFormat> {
 pub fn render(html: &Html, layout: Layout) -> Rendered {
     let spec = matches!(layout, Layout::Spec(_));
     let references = reference_anchors(html, layout);
+    // The latest tooltip link looked at, and whether it is one to the
+    // bibliography: read once for all its spans.
+    let mut tooltip_link: Option<(NodeId, bool)> = None;
     let mut out = Writer::default();
     let mut headings: Vec<Heading> = Vec::new();
     let mut lists: Vec<List> = Vec::new();
@@ -116,7 +119,9 @@ pub fn render(html: &Html, layout: Layout) -> Rendered {
                     Node::Text(text) => out.text(text),
                     Node::Element(_) => {
                         let el = ElementRef::wrap(node).expect("an element node");
-                        if is_skipped(layout, el) || is_reference_tooltip(el, references.as_ref()) {
+                        if is_skipped(layout, el)
+                            || is_reference_tooltip(el, references.as_ref(), &mut tooltip_link)
+                        {
                             skipping = Some(node.id());
                             continue;
                         }
@@ -227,11 +232,33 @@ fn reference_anchors(html: &Html, layout: Layout) -> Option<HashSet<String>> {
 /// label in brackets, for a page cut off before its references. A link to
 /// a section has the same markup around the section's title, which stays:
 /// it is how the text names the section.
-fn is_reference_tooltip(el: ElementRef, references: Option<&HashSet<String>>) -> bool {
+///
+/// `seen` holds the verdict on the latest link, so a link with many spans
+/// is read once.
+fn is_reference_tooltip(
+    el: ElementRef,
+    references: Option<&HashSet<String>>,
+    seen: &mut Option<(NodeId, bool)>,
+) -> bool {
     let Some(references) = references else {
         return false;
     };
     if el.value().name() != "span" {
+        return false;
+    }
+    // The entry, and the parentheses the page puts around it. Any other
+    // span in the link is the page's own text.
+    let entry = el
+        .value()
+        .has_class("info", CaseSensitivity::AsciiCaseInsensitive);
+    let parenthesis = || {
+        let mut texts = el.text();
+        matches!(
+            (texts.next().map(str::trim), texts.next()),
+            (Some("(" | ")"), None)
+        )
+    };
+    if !entry && !parenthesis() {
         return false;
     }
     let Some(link) = el.parent().and_then(ElementRef::wrap).filter(|a| {
@@ -241,23 +268,24 @@ fn is_reference_tooltip(el: ElementRef, references: Option<&HashSet<String>>) ->
     }) else {
         return false;
     };
+    if let Some((id, verdict)) = *seen
+        && id == link.id()
+    {
+        return verdict;
+    }
     let named = link
         .value()
         .attr("href")
         .and_then(|href| href.strip_prefix('#'))
         .is_some_and(|anchor| references.contains(anchor));
-    let label = link
-        .children()
-        .find_map(|child| child.value().as_text().map(|text| text.trim().to_owned()))
-        .is_some_and(|text| text.starts_with('[') && text.ends_with(']'));
-    // The entry, and the parentheses the page puts around it. Any other
-    // span in the link is the page's own text.
-    let entry = el
-        .value()
-        .has_class("info", CaseSensitivity::AsciiCaseInsensitive);
-    let text: String = el.text().collect();
-    let parenthesis = matches!(text.trim(), "(" | ")");
-    (named || label) && (entry || parenthesis)
+    let label = || {
+        link.children()
+            .find_map(|child| child.value().as_text().map(|text| text.trim().to_owned()))
+            .is_some_and(|text| text.starts_with('[') && text.ends_with(']'))
+    };
+    let verdict = named || label();
+    *seen = Some((link.id(), verdict));
+    verdict
 }
 
 /// How far a spec page's `<dd>` is indented past its `<dt>`, as an older
@@ -1059,6 +1087,36 @@ mod tests {
         let html = Html::parse_document("<dl><dd>a<dl><dd>b</dd></dl></dd></dl><p>c</p>");
         let rendered = render(&html, Layout::Spec(SpecFormat::OpenId));
         assert_eq!(rendered.lines.last().map(String::as_str), Some("c"));
+    }
+
+    /// One link with very many spans is read once, not once per span.
+    #[test]
+    fn a_link_with_many_spans_renders_in_linear_time() {
+        let spans = 60_000;
+        let page = format!(
+            "<h3>1. T</h3><p><a class='info' href='#R'>{}[R]</a></p>\
+             <table><tr><td class=\"author-text\"><a name=\"R\">[R]</a></td></tr></table>",
+            "<span>x</span>".repeat(spans)
+        );
+        let html = Html::parse_document(&page);
+        let started = std::time::Instant::now();
+        let rendered = render(&html, Layout::Spec(SpecFormat::OpenId));
+        let took = started.elapsed();
+        assert_eq!(rendered.lines[2].len(), spans + "[R]".len());
+        assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+
+        // Spans that could each be an entry, in a link with no text and
+        // no entry in the bibliography: its verdict is still read once.
+        let page = format!(
+            "<h3>1. T</h3><p><a class='info' href='#none'>{}</a> end</p>",
+            "<span class='info'>x</span>".repeat(spans)
+        );
+        let html = Html::parse_document(&page);
+        let started = std::time::Instant::now();
+        let rendered = render(&html, Layout::Spec(SpecFormat::OpenId));
+        let took = started.elapsed();
+        assert_eq!(rendered.lines[2].len(), spans + " end".len());
+        assert!(took < std::time::Duration::from_secs(5), "{took:?}");
     }
 
     /// A page that is no spec keeps its text as it was: nothing indented,

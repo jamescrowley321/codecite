@@ -90,7 +90,7 @@ impl NormativeStatement {
 /// as deep; the value runs on over lines indented as deep as it and deeper
 /// than the term. A definition whose value starts with none of those is
 /// a name-like term line followed by a deeper line that starts no
-/// definition of its own: each normative
+/// definition of its own and no list: each normative
 /// sentence of the value, over its paragraphs up to the next term or
 /// list (an item at the value's indent after a blank line or a sentence's
 /// end), is a
@@ -117,8 +117,14 @@ pub fn normative_statements(text: &str) -> Vec<NormativeStatement> {
     };
     // A term whose value opens with a term of its own is a heading over
     // nested definitions: each of those carries its own term.
-    let starts_definition =
-        |i: usize| hangs_a_value(i) && !starts_row(i + 1) && !hangs_a_value(i + 1);
+    // So is one whose value opens with a list: the term names the list,
+    // and no item of it.
+    let starts_definition = |i: usize| {
+        hangs_a_value(i)
+            && !starts_row(i + 1)
+            && !hangs_a_value(i + 1)
+            && !starts_a_list(lines[i + 1])
+    };
     let starts_entry = |i: usize| starts_row(i) || starts_definition(i);
     let mut found = Vec::new();
     let mut i = 0;
@@ -665,6 +671,35 @@ Logout Tokens MAY contain other Claims.";
                 ),
             ]
         );
+    }
+
+    /// A definition whose value is a list, as `<dt>checks</dt><dd><ul>`
+    /// renders: the term names the list, so no item carries it, the
+    /// first no more than the others.
+    #[test]
+    fn a_term_over_a_list_is_no_items_term() {
+        for label in [
+            ["- ", "- ", "- "],
+            ["1. ", "2. ", "3. "],
+            ["a. ", "b. ", "c. "],
+        ] {
+            let text = format!(
+                "checks\n    {}The RP MUST verify the issuer.\n    \
+                 {}The RP MUST verify the audience.\n    {}The RP SHOULD log.\n",
+                label[0], label[1], label[2]
+            );
+            let found = rows(&text);
+            let kinds: Vec<StatementKind> = found.iter().map(|(kind, _)| *kind).collect();
+            assert_eq!(kinds, [StatementKind::Sentence; 3], "{found:?}");
+            assert!(
+                found.iter().all(|(_, t)| !t.contains("checks")),
+                "{found:?}"
+            );
+            assert!(
+                found[1].1.ends_with("The RP MUST verify the audience."),
+                "{found:?}"
+            );
+        }
     }
 
     /// RFC 7591 §2 and RFC 6750 §3.1 as the older RFC layout hangs a

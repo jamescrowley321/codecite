@@ -1915,6 +1915,57 @@ mod tests {
         session.stop().await;
     }
 
+    /// A section linked by a reference comes without its statements
+    /// unless `related` asks for them.
+    #[tokio::test]
+    async fn requirements_keep_a_related_section_short_unless_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let mut store = Store::open_read_write(&dir.path().join("refs.db")).unwrap();
+            let revision = format!("{:0<64}", "5e6f");
+            let id = store
+                .upsert_source(&source("rfc9999", &revision, "document"))
+                .unwrap();
+            let chunks = vec![
+                section(
+                    "1",
+                    "Checks",
+                    "1.  Checks\n\nThe server MUST check, per Section 2.",
+                ),
+                ChunkRecord {
+                    start_line: 3,
+                    end_line: 3,
+                    ..section("2", "Keys", "2.  Keys\n\nThe key MUST be fresh.")
+                },
+            ];
+            store.write_document(id, &spec("rfc9999", chunks)).unwrap();
+            store.set_indexed_at(30).unwrap();
+        }
+        let session = Session::start(dir.path()).await;
+        let short = session
+            .ok("requirements", json!({"citation": "RFC 9999 §1"}))
+            .await;
+        let keys = &short["sections"][1];
+        assert_eq!(keys["relation"], "referenced", "{short}");
+        assert_eq!(keys["statement_count"], 1);
+        assert_eq!(keys["statements"], json!([]));
+        assert_eq!(
+            short["sections"][0]["statements"].as_array().unwrap().len(),
+            1
+        );
+
+        let full = session
+            .ok(
+                "requirements",
+                json!({"citation": "RFC 9999 §1", "related": true}),
+            )
+            .await;
+        let keys = &full["sections"][1];
+        assert_eq!(keys["statement_count"], 1);
+        assert_eq!(keys["statements"][0]["text"], "The key MUST be fresh.");
+        session.stop().await;
+    }
+
     #[tokio::test]
     async fn requirements_returns_what_the_store_does() {
         let dir = fixture();
