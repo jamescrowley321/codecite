@@ -131,6 +131,7 @@ fn data_home() -> tempfile::TempDir {
         section("3.1.3.7", "IDTokenValidation", "ID Token Validation"),
         step("13", 1, "13. If the auth_time Claim was requested, ..."),
         section("4.3", "section-4.3", "Unrelated"),
+        section("A", "appendix-A", "Authorization Examples"),
     ];
     store
         .write_document(core, &spec("openid-connect-core-1_0", chunks))
@@ -248,6 +249,38 @@ fn findings_are_a_successful_check() {
     let r = cite(home.path(), &format!("[§3.1.3.7 step 13]({url})"));
     assert_eq!(r["resolved"], true);
     assert_eq!(r["findings"], json!([]));
+}
+
+#[test]
+fn a_document_resolves_by_its_own_name() {
+    let home = data_home();
+    for (written, target) in [
+        ("openid-connect-core-1_0 §3.1.3.7 step 13", "/step-13"),
+        ("openid-connect-core-1_0 Section 3.1.3.7", ""),
+        ("OpenID-Connect-Core-1_0 3.1.3.7(13)", "/step-13"),
+    ] {
+        let r = cite(home.path(), written);
+        assert_eq!(r["resolved"], true, "{written}");
+        assert_eq!(
+            r["citation"],
+            format!("{CORE_PINNED}#section-3.1.3.7{target}"),
+            "{written}"
+        );
+        assert_eq!(r["findings"], json!([]), "{written}");
+    }
+    for written in [
+        "openid-connect-core-1_0 Appendix A",
+        "openid-connect-core-1_0 §A",
+    ] {
+        let r = cite(home.path(), written);
+        assert_eq!(r["resolved"], true, "{written}");
+        assert_eq!(
+            r["citation"],
+            format!("{CORE_PINNED}#section-A"),
+            "{written}"
+        );
+        assert_eq!(r["findings"], json!([]), "{written}");
+    }
 }
 
 #[test]

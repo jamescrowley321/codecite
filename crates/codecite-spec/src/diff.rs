@@ -17,8 +17,9 @@ use regex::Regex;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use crate::read::spec_aliases;
+use crate::requirement_keywords;
 use crate::written::section_number;
-use crate::{SpecAliases, requirement_keywords};
 
 /// What to diff.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -696,11 +697,7 @@ fn keep_within(list: &mut Vec<VersionChange>, max: usize, budget: &mut usize) ->
 pub fn diff(store: &Store, document: &str, options: &DiffOptions<'_>) -> Result<DiffResult> {
     store.check_fresh(options.allow_stale)?;
     let mut name = document.trim().to_owned();
-    let pairs = store.aliases()?;
-    let aliases: SpecAliases = pairs
-        .iter()
-        .map(|(alias, name)| (alias.as_str(), name.as_str()))
-        .collect();
+    let aliases = spec_aliases(store)?;
     let mut versions = store.document_versions(&name)?;
     if versions.is_empty()
         && let Some(doc) = aliases.get(&name)
@@ -977,6 +974,8 @@ mod tests {
     use super::*;
 
     use codecite_core::{ChunkRecord, DocumentRecord, SourceRecord};
+
+    use crate::SpecAliases;
 
     fn unit(text: &str) -> Unit {
         let units = version_units(&format!("1. Heading\n\n{text}"), 1, &[]);
@@ -1689,6 +1688,20 @@ mod tests {
                 .unwrap()
                 .starts_with("exp\n")
         );
+    }
+
+    #[test]
+    fn the_document_is_named_as_a_written_citation_names_it() {
+        let f = fixture();
+        let by_name = diff(&f, Some("2.4"));
+        for document in ["Back-Channel Logout", "OpenID-Connect-Backchannel-1_0"] {
+            let options = DiffOptions {
+                section: Some("2.4"),
+                ..DiffOptions::default()
+            };
+            let d = super::diff(&f.store, document, &options).unwrap();
+            assert_eq!(d, by_name, "{document}");
+        }
     }
 
     #[test]

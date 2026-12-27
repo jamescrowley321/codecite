@@ -14,7 +14,8 @@ codecite then:
 - splits an RFC or OpenID page into its numbered sections and steps, and
   cites them by section: `rfc9449@sha256:2d8657f07291#section-4.3`;
 - reads the citations people write: `RFC 9449 §4.3`,
-  `OIDC Core §3.1.3.7 step 13`, or a spec URL with its anchor (the
+  `OIDC Core §3.1.3.7 step 13`, `openid-connect-core-1_0 §3.1.3.7` (the
+  document by its alias or its own name), or a spec URL with its anchor (the
   [read reference](reference/queries.md#read) lists every form);
 - cites an appendix by its letter, as `rfc8693@sha256:cad0eccfa08d#section-A.1`,
   and reads it as `RFC 8693 §A.1`, `RFC 8693 Appendix A` or

@@ -16,9 +16,8 @@ use codecite_core::{
 };
 
 use crate::normative::collapse;
-use crate::{
-    Level, SpecAliases, StatementKind, normative_level, normative_statements, requirement_keywords,
-};
+use crate::read::spec_aliases;
+use crate::{Level, StatementKind, normative_level, normative_statements, requirement_keywords};
 
 /// How many search hits a topic looks through for one with a citation
 /// form; appendices have none.
@@ -256,11 +255,7 @@ pub fn requirements_on(
     options: &RequirementsOptions,
 ) -> Result<Requirements> {
     store.check_fresh(options.allow_stale)?;
-    let pairs = store.aliases()?;
-    let aliases: SpecAliases = pairs
-        .iter()
-        .map(|(alias, name)| (alias.as_str(), name.as_str()))
-        .collect();
+    let aliases = spec_aliases(store)?;
     let resolved = aliases.document(document);
     let name = resolved.as_deref().unwrap_or(document.trim());
     let Some(source) = store.current_document(name)? else {
@@ -686,6 +681,8 @@ mod tests {
     use super::*;
     use codecite_core::{ChunkRecord, DocumentRecord, Keyword, SourceRecord};
 
+    use crate::SpecAliases;
+
     const LOGOUT: &str = "1060000000000000000000000000000000000000000000000000000000000106";
     const PINNED: &str = "logout-1_0@sha256:106000000000";
     const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -1100,6 +1097,11 @@ mod tests {
         let options = RequirementsOptions::default();
         let r = requirements_on(&store, "decrypt signature", "Logout", &options).unwrap();
         assert_eq!(r.citation, format!("{PINNED}#section-2.2"));
+        // By the document's own name, in any ASCII case.
+        for document in ["logout-1_0", "Logout-1_0"] {
+            let r = requirements_on(&store, "decrypt signature", document, &options).unwrap();
+            assert_eq!(r.citation, format!("{PINNED}#section-2.2"), "{document}");
+        }
         let err = requirements_on(&store, "zebra", "logout-1_0", &options).unwrap_err();
         assert_eq!(err.kind(), "no_section_on_topic");
         assert!(err.to_string().contains(PINNED), "{err}");
