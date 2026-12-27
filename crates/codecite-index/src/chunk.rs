@@ -643,6 +643,114 @@ public class Checks
     }
 
     #[test]
+    fn every_listed_test_marker_marks_its_definition() {
+        // One case per name the chunker lists, and the forms each can be
+        // written in, so taking a name off a list fails here.
+        for attribute in [
+            "test",
+            "tokio::test",
+            "tokio::test(flavor = \"multi_thread\")",
+            "sqlx::test(migrations = \"./migrations\")",
+            "rstest",
+            "test_case(1 ; \"one\")",
+            "test_case::test_case(1)",
+            "quickcheck",
+            "quickcheck_macros::quickcheck",
+            "proptest",
+            "test_strategy::proptest",
+            "wasm_bindgen_test",
+            "wasm_bindgen_test::wasm_bindgen_test",
+            "cfg(test)",
+        ] {
+            let text = format!("fn lib() {{}}\n\n#[{attribute}]\nfn check() {{}}\n");
+            assert_eq!(
+                test_chunks("src/lib.rs", &text),
+                spans(&[(3, 4, "check().")]),
+                "{attribute}"
+            );
+        }
+        for attribute in [
+            "bench",
+            "tests",
+            "testing",
+            "ignore",
+            "cfg(feature = \"test\")",
+        ] {
+            let text = format!("fn lib() {{}}\n\n#[{attribute}]\nfn check() {{}}\n");
+            assert_eq!(test_chunks("src/lib.rs", &text), spans(&[]), "{attribute}");
+        }
+
+        for annotation in [
+            "@Test",
+            "@org.junit.jupiter.api.Test",
+            "@Test(expected = Exception.class)",
+            "@ParameterizedTest",
+            "@RepeatedTest(3)",
+            "@TestFactory",
+            "@TestTemplate",
+        ] {
+            let text = format!(
+                "class Client {{\n    void lib() {{}}\n\n    {annotation}\n    void check() {{}}\n}}\n"
+            );
+            assert_eq!(
+                test_chunks("src/main/java/Client.java", &text),
+                spans(&[(4, 5, "Client#check().")]),
+                "{annotation}"
+            );
+        }
+        for annotation in ["@Override", "@Tests", "@BeforeEach", "@Deprecated"] {
+            let text = format!(
+                "class Client {{\n    void lib() {{}}\n\n    {annotation}\n    void check() {{}}\n}}\n"
+            );
+            assert_eq!(
+                test_chunks("src/main/java/Client.java", &text),
+                spans(&[]),
+                "{annotation}"
+            );
+        }
+
+        for attribute in [
+            "Fact",
+            "FactAttribute",
+            "Xunit.Fact",
+            "Theory",
+            "Test",
+            "TestCase(1)",
+            "TestMethod",
+            "DataTestMethod",
+        ] {
+            let text = format!(
+                "public class Client\n{{\n    public void Lib() {{}}\n\n    [{attribute}]\n    public void Check() {{}}\n}}\n"
+            );
+            assert_eq!(
+                test_chunks("src/Client.cs", &text),
+                spans(&[(5, 6, "Client#Check().")]),
+                "{attribute}"
+            );
+        }
+        for attribute in ["TestClass", "TestFixture", "TestFixtureAttribute"] {
+            let text = format!(
+                "[{attribute}]\npublic class Checks\n{{\n    public void Helper() {{}}\n}}\n"
+            );
+            assert_eq!(
+                test_chunks("src/Checks.cs", &text),
+                spans(&[(1, 5, "Checks#"), (4, 4, "Checks#Helper().")]),
+                "{attribute}"
+            );
+        }
+        for attribute in ["Obsolete", "Tests", "SetUp", "Serializable"] {
+            let text = format!(
+                "[{attribute}]\npublic class Client\n{{\n    [{attribute}]\n    public void Check() {{}}\n}}\n"
+            );
+            assert_eq!(
+                test_chunks("src/Client.cs", &text),
+                spans(&[]),
+                "{attribute}"
+            );
+        }
+    }
+
+    #[test]
     fn other_languages_mark_no_test() {
         // A Python `test_` function in a file that is no test file by its
         // path could be library code, so nothing says it is a test.

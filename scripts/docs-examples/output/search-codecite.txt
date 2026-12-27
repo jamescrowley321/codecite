@@ -1,5 +1,5 @@
 $ codecite search codecite "detect license file" --limit 3
-3 results · indexed 2026-12-05T06:26:43Z · more left out; --limit prints up to 50
+3 results · indexed 2026-12-27T00:14:48Z · more left out; --limit prints up to 50
 codecite@18975fee4cce:crates/codecite-index/src/license.rs#L126-L159 · function detect_license · /// Matches the license files at `dir`'s top level. Only regular files
 codecite@18975fee4cce:crates/codecite-index/src/manifest.rs#L219-L227 · function license · /// The license as the manifest writes it, when it gives one.
 codecite@18975fee4cce:website/src/pages/index.tsx#L16-L32 · variable HITS · const HITS: [cite: string, kind: string, first: string][] = [

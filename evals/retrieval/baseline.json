@@ -1,31 +1,31 @@
 {
   "all": {
-    "mrr": 0.24927140255009103,
+    "mrr": 0.2583723653395784,
     "queries": 122,
     "recall_at_1": 0.1557377049180328,
-    "recall_at_10": 0.48360655737704916
+    "recall_at_10": 0.5081967213114754
   },
   "classes": {
     "code-behaviour": {
-      "mrr": 0.18507936507936507,
+      "mrr": 0.21693121693121695,
       "queries": 15,
       "recall_at_1": 0.0,
-      "recall_at_10": 0.6
+      "recall_at_10": 0.7333333333333333
     },
     "code-symbol": {
-      "mrr": 0.8150793650793651,
+      "mrr": 0.8188888888888889,
       "queries": 15,
       "recall_at_1": 0.7333333333333333,
       "recall_at_10": 1.0
     },
     "code-usage": {
-      "mrr": 0.4561904761904762,
+      "mrr": 0.4802645502645503,
       "queries": 15,
       "recall_at_1": 0.26666666666666666,
-      "recall_at_10": 0.8666666666666667
+      "recall_at_10": 0.9333333333333333
     },
     "spec-keyword": {
-      "mrr": 0.24794973544973542,
+      "mrr": 0.2598544973544974,
       "queries": 18,
       "recall_at_1": 0.1111111111111111,
       "recall_at_10": 0.6666666666666666
@@ -46,13 +46,13 @@
   "engine": "codecite",
   "groups": {
     "code": {
-      "mrr": 0.48544973544973535,
+      "mrr": 0.5053615520282185,
       "queries": 45,
       "recall_at_1": 0.3333333333333333,
-      "recall_at_10": 0.8222222222222222
+      "recall_at_10": 0.8888888888888888
     },
     "spec": {
-      "mrr": 0.11124510410224697,
+      "mrr": 0.1140280354566069,
       "queries": 77,
       "recall_at_1": 0.05194805194805195,
       "recall_at_10": 0.2857142857142857
@@ -76,7 +76,7 @@
     {
       "class": "spec-keyword",
       "id": "spec-cnf-jkt",
-      "rank": 7,
+      "rank": 6,
       "text": "cnf jkt",
       "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:rust/src/dpop/verify.rs#L141-L149"
     },
@@ -106,14 +106,14 @@
       "id": "spec-jwks-uri",
       "rank": null,
       "text": "jwks_uri",
-      "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:rust/src/jwks/client.rs#L381-L383"
+      "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:py/src/py_identity_model/core/token_validation_logic.py#L43-L59"
     },
     {
       "class": "spec-keyword",
       "id": "spec-token-type-hint",
       "rank": null,
       "text": "token_type_hint",
-      "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:rust/src/revocation/mod.rs#L527-L546"
+      "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:go/pkg/introspection/options.go#L62-L68"
     },
     {
       "class": "spec-keyword",
@@ -132,9 +132,9 @@
     {
       "class": "spec-keyword",
       "id": "spec-nbf",
-      "rank": 7,
+      "rank": 3,
       "text": "nbf",
-      "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:rust/src/jwt/claims.rs#L709-L715"
+      "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:rust/src/jwt/options.rs#L216-L222"
     },
     {
       "class": "spec-keyword",
@@ -190,7 +190,7 @@
       "id": "spec-plain-tv-sign-in",
       "rank": null,
       "text": "how can a living-room television or set-top box with no keyboard let someone sign in",
-      "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:rust/src/dpop/verify.rs#L696-L703"
+      "top": "rfc8628@sha256:4230ffd7f528#section-6.1"
     },
     {
       "class": "spec-plain",
@@ -225,7 +225,7 @@
       "id": "spec-plain-kill-credentials-on-sign-out",
       "rank": null,
       "text": "how do I tell the provider to kill a user's credentials when they sign out of my app",
-      "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:rust/src/dpop/verify.rs#L696-L703"
+      "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:go/pkg/dpop/transport.go#L100-L133"
     },
     {
       "class": "spec-plain",
@@ -323,7 +323,7 @@
       "id": "spec-plain-duplicate-labelled-keys",
       "rank": null,
       "text": "what should happen when the provider's published key list has two entries labelled the same",
-      "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:rust/src/dpop/key.rs#L795-L813"
+      "top": "rfc7636@sha256:1dd39bd17081#section-6.2"
     },
     {
       "class": "spec-plain",
@@ -526,7 +526,7 @@
       "id": "spec-req-discovery-issuer-match",
       "rank": null,
       "text": "what must a client verify about the issuer value in fetched discovery metadata",
-      "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:rust/src/discovery/cache.rs#L138-L143"
+      "top": "rfc8414@sha256:05083c732395#section-2.1"
     },
     {
       "class": "spec-requirement",
@@ -554,7 +554,7 @@
       "id": "spec-req-revocation-client-auth",
       "rank": null,
       "text": "is client authentication required for token revocation requests",
-      "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:rust/src/revocation/mod.rs#L799-L825"
+      "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:py/src/py_identity_model/core/models.py#L1109-L1126"
     },
     {
       "class": "spec-requirement",
@@ -643,7 +643,7 @@
     {
       "class": "code-symbol",
       "id": "code-rust-pkce-generator",
-      "rank": 7,
+      "rank": 5,
       "text": "PKCE code verifier generator rust",
       "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:rust/src/token/pkce.rs#L18-L19"
     },
@@ -722,7 +722,7 @@
       "id": "code-rust-jwks-cache",
       "rank": null,
       "text": "where is the JWKS cached in the rust client",
-      "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:rust/src/jwks/client.rs#L425-L426"
+      "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:rust/src/jwks/client.rs#L13-L14"
     },
     {
       "class": "code-behaviour",
@@ -734,7 +734,7 @@
     {
       "class": "code-behaviour",
       "id": "code-py-at-hash-check",
-      "rank": null,
+      "rank": 10,
       "text": "where is at_hash checked against the access token in python",
       "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:go/pkg/idtoken/options.go#L104-L111"
     },
@@ -764,26 +764,26 @@
       "id": "code-go-revocation-200",
       "rank": null,
       "text": "what does go revocation return when the server answers 200 for an unknown token",
-      "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:rust/src/revocation/mod.rs#L793-L798"
+      "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:go/pkg/revocation/errors.go#L8-L24"
     },
     {
       "class": "code-behaviour",
       "id": "code-rust-basic-auth-header",
-      "rank": null,
+      "rank": 7,
       "text": "how is the client_secret_basic header encoded in rust",
       "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:go/pkg/introspection/options.go#L14-L16"
     },
     {
       "class": "code-behaviour",
       "id": "code-go-azp-multi-aud",
-      "rank": 3,
+      "rank": 2,
       "text": "where is azp checked when the id token has multiple audiences in go",
       "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:go/pkg/jwt/claims.go#L182-L187"
     },
     {
       "class": "code-behaviour",
       "id": "code-par-form-params",
-      "rank": 10,
+      "rank": 9,
       "text": "where are the PAR form parameters assembled",
       "top": "openid-connect-core-1_0@sha256:4d016752a645#section-6.3.3"
     },
@@ -797,7 +797,7 @@
     {
       "class": "code-behaviour",
       "id": "code-rust-actor-token-type",
-      "rank": 7,
+      "rank": 5,
       "text": "where does rust token exchange reject actor_token without actor_token_type",
       "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:rust/src/token/exchange.rs#L127-L139"
     },
@@ -846,9 +846,9 @@
     {
       "class": "code-usage",
       "id": "code-go-discovery-example",
-      "rank": 4,
+      "rank": 3,
       "text": "example of fetching discovery metadata in Go",
-      "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:rust/src/discovery/cache.rs#L138-L143"
+      "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:py/src/py_identity_model/core/models.py#L430-L442"
     },
     {
       "class": "code-usage",
@@ -881,14 +881,14 @@
     {
       "class": "code-usage",
       "id": "code-py-pkce-pair",
-      "rank": 3,
+      "rank": 2,
       "text": "generate pkce verifier and challenge python",
       "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:rust/src/token/pkce.rs#L45-L67"
     },
     {
       "class": "code-usage",
       "id": "code-rust-token-exchange-usage",
-      "rank": null,
+      "rank": 9,
       "text": "how to do a token exchange with the rust TokenClient",
       "top": "identity-model@9458d60f4f2f20227bddf2594fd7d10cba66ea0a:rust/src/token/mod.rs#L139-L152"
     },

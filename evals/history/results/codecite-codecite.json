@@ -1,38 +1,38 @@
 {
   "all": {
-    "mrr": 0.33282828282828286,
+    "mrr": 0.33768939393939396,
     "queries": 44,
     "recall_at_1": 0.25,
-    "recall_at_10": 0.5681818181818182
+    "recall_at_10": 0.5909090909090909
   },
   "classes": {
     "history-issue": {
-      "mrr": 0.3145833333333333,
+      "mrr": 0.3135416666666667,
       "queries": 16,
       "recall_at_1": 0.25,
       "recall_at_10": 0.5
     },
     "history-title": {
-      "mrr": 0.3432539682539683,
+      "mrr": 0.35148809523809527,
       "queries": 28,
       "recall_at_1": 0.25,
-      "recall_at_10": 0.6071428571428571
+      "recall_at_10": 0.6428571428571429
     }
   },
   "engine": "codecite",
   "groups": {
     "history": {
-      "mrr": 0.33282828282828286,
+      "mrr": 0.33768939393939396,
       "queries": 44,
       "recall_at_1": 0.25,
-      "recall_at_10": 0.5681818181818182
+      "recall_at_10": 0.5909090909090909
     }
   },
   "outcomes": [
     {
       "class": "history-title",
       "id": "codecite-pr188-title",
-      "rank": 9,
+      "rank": 8,
       "text": "docs: drop the cloud-session queue now that issues are worked locally",
       "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/test_server.rs#L67-L74"
     },
@@ -53,7 +53,7 @@
     {
       "class": "history-title",
       "id": "codecite-pr165-title",
-      "rank": 3,
+      "rank": 2,
       "text": "feat: index house rules as a guidance source and push the ones that govern a file",
       "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/test_repo.rs#L68-L86"
     },
@@ -67,7 +67,7 @@
     {
       "class": "history-issue",
       "id": "codecite-pr168-issue",
-      "rank": null,
+      "rank": 10,
       "text": "feat(mcp): diff a spec's pinned versions to show what changed in its rules\n\nIn the quick calibration of backchannel-logout, gpt-6.1-sol failed all 5 runs on one rule: Back-Channel Logout 1.0 errata set 1 made `exp` REQUIRED (§2.4), and the version before it didn't. Models learn from both versions. identity-model's own `validate_logout_token` follows the older one too. The corpus already pins both",
       "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:evals/lib/judge.mjs#L131-L150"
     },
@@ -109,14 +109,14 @@
     {
       "class": "history-title",
       "id": "codecite-pr164-title",
-      "rank": 3,
+      "rank": 5,
       "text": "feat(index): stem spec text and drop query stopwords",
       "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-index/src/test_server.rs#L67-L74"
     },
     {
       "class": "history-issue",
       "id": "codecite-pr164-issue",
-      "rank": 5,
+      "rank": null,
       "text": "feat(index): stem spec text and drop query stopwords\n\nPart of #95. This is follow-up 1 of `docs/superpowers/specs/2026-10-23-hybrid-retrieval-design.md`.",
       "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:docs/superpowers/specs/2026-10-20-ab-eval-harness-design.md#L40-L49"
     },
@@ -165,14 +165,14 @@
     {
       "class": "history-title",
       "id": "codecite-pr141-title",
-      "rank": 4,
+      "rank": 3,
       "text": "feat(core): resolve spec citations with codecite cite",
-      "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-core/src/store/search.rs#L532-L535"
+      "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-bench/src/main.rs#L238-L251"
     },
     {
       "class": "history-issue",
       "id": "codecite-pr141-issue",
-      "rank": 6,
+      "rank": 4,
       "text": "feat(core): resolve spec citations with codecite cite\n\n`codecite cite <citation>` in `codecite-core` and the CLI: resolve a spec citation and report what it found.",
       "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:crates/codecite-bench/src/main.rs#L20-L36"
     },
@@ -298,7 +298,7 @@
     {
       "class": "history-title",
       "id": "codecite-pr126-title",
-      "rank": null,
+      "rank": 10,
       "text": "docs: describe running issues in Claude Code cloud sessions",
       "top": "codecite@f7209b41a00bdb8e93ff280c10609278631c8624:docs/design.md#L5-L9"
     },
