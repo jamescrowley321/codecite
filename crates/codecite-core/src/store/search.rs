@@ -330,6 +330,35 @@ pub(super) fn glob_values<'a>(
         .map(|glob| glob as &dyn rusqlite::ToSql)
 }
 
+/// The limit one `search` or `grep` runs with, resolved against the
+/// corpus's [`Store::max_results`] in one read of it
+/// ([`Store::result_limit`]). The call and what is said of it both go by
+/// this, so an index run that changes the cap meanwhile changes neither.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResultLimit {
+    /// The most results to return, at most `max_results`.
+    pub(super) limit: u32,
+    /// `limit`, when the caller asked for more.
+    pub(super) lowered_to: Option<u32>,
+    max_results: u32,
+}
+
+impl ResultLimit {
+    /// The corpus's [`Store::max_results`] as it was when the limit was
+    /// resolved.
+    pub fn max_results(self) -> u32 {
+        self.max_results
+    }
+}
+
+/// `query` at `limit`, when there is one.
+fn at_limit<'a>(query: &SearchQuery<'a>, limit: Option<ResultLimit>) -> SearchQuery<'a> {
+    SearchQuery {
+        limit: limit.map_or(query.limit, |limit| limit.limit),
+        ..query.clone()
+    }
+}
+
 /// The results of a search, best first: what `codecite search --json`
 /// prints and the MCP `search` tool returns, as the same JSON. An MCP
 /// tool's structured result must be an object, so the list is a field.
@@ -554,7 +583,8 @@ impl Store {
     /// `query.allow_stale` is set. A `query.limit` above the corpus's
     /// [`Store::max_results`] is lowered to it.
     pub fn search(&self, query: &SearchQuery<'_>) -> Result<Vec<SearchResult>> {
-        Ok(self.search_as(query, true)?.results)
+        let limit = self.result_limit(Some(query.limit))?;
+        Ok(self.search_as(query, Some(limit))?.results)
     }
 
     /// [`Store::search`] for a lookup codecite makes on its own to answer
@@ -563,35 +593,19 @@ impl Store {
     /// limit a caller set and for a list a caller receives, and what such
     /// a lookup finally returns has its own bounds.
     pub fn search_internal(&self, query: &SearchQuery<'_>) -> Result<Vec<SearchResult>> {
-        Ok(self.search_as(query, false)?.results)
+        Ok(self.search_as(query, None)?.results)
     }
 
-    /// [`Store::search`], holding `query.limit` to the corpus's cap only
-    /// when `capped`.
-    fn search_as(&self, query: &SearchQuery<'_>, capped: bool) -> Result<SearchResults> {
-        let (query, lowered) = self.within_cap(query, capped)?;
-        let found = self.search_at(&query)?;
-        self.with_notes(found, &query, lowered)
-    }
-
-    /// `query` with its limit lowered to the corpus's
-    /// [`Store::max_results`] when `capped` and it is over that, and the
-    /// limit it was lowered to, if it was.
-    fn within_cap<'a>(
+    /// [`Store::search`] at `limit`, or at `query.limit` as given, with no
+    /// cap, when there is none.
+    fn search_as(
         &self,
-        query: &SearchQuery<'a>,
-        capped: bool,
-    ) -> Result<(SearchQuery<'a>, Option<u32>)> {
-        let lowered = if capped {
-            self.lowered_limit(query.limit)?
-        } else {
-            None
-        };
-        let query = SearchQuery {
-            limit: lowered.unwrap_or(query.limit),
-            ..query.clone()
-        };
-        Ok((query, lowered))
+        query: &SearchQuery<'_>,
+        limit: Option<ResultLimit>,
+    ) -> Result<SearchResults> {
+        let query = at_limit(query, limit);
+        let found = self.search_at(&query)?;
+        self.with_notes(found, &query, limit)
     }
 
     /// `found` with what the caller is told beside the list: the limit
@@ -602,9 +616,9 @@ impl Store {
         &self,
         mut found: SearchResults,
         query: &SearchQuery<'_>,
-        lowered: Option<u32>,
+        limit: Option<ResultLimit>,
     ) -> Result<SearchResults> {
-        found.limit_lowered_to = lowered;
+        found.limit_lowered_to = limit.and_then(|limit| limit.lowered_to);
         if found.results.is_empty() {
             found.path_keeps_no_file = self.path_keeps_no_file(query.path, query.exclude)?;
         }
@@ -661,7 +675,19 @@ impl Store {
         query: &SearchQuery<'_>,
         model: Option<&dyn crate::EmbedQuery>,
     ) -> Result<SearchResults> {
-        self.search_with_model_as(query, model, true)
+        self.search_results_at(query, self.result_limit(Some(query.limit))?, model)
+    }
+
+    /// [`Store::search_results`] at a `limit` already resolved
+    /// ([`Store::result_limit`]), which replaces `query.limit`: for a
+    /// caller whose own caller may have left the limit out.
+    pub fn search_results_at(
+        &self,
+        query: &SearchQuery<'_>,
+        limit: ResultLimit,
+        model: Option<&dyn crate::EmbedQuery>,
+    ) -> Result<SearchResults> {
+        self.search_with_model_as(query, model, Some(limit))
     }
 
     /// [`Store::search_with_model`] for a lookup codecite makes on its own,
@@ -672,20 +698,20 @@ impl Store {
         query: &SearchQuery<'_>,
         model: Option<&dyn crate::EmbedQuery>,
     ) -> Result<Vec<SearchResult>> {
-        Ok(self.search_with_model_as(query, model, false)?.results)
+        Ok(self.search_with_model_as(query, model, None)?.results)
     }
 
-    /// [`Store::search_with_model`], holding `query.limit` to the corpus's
-    /// cap only when `capped`.
+    /// [`Store::search_with_model`] at `limit`, or at `query.limit` as
+    /// given, with no cap, when there is none.
     fn search_with_model_as(
         &self,
         query: &SearchQuery<'_>,
         model: Option<&dyn crate::EmbedQuery>,
-        capped: bool,
+        limit: Option<ResultLimit>,
     ) -> Result<SearchResults> {
-        let (query, lowered) = self.within_cap(query, capped)?;
+        let query = at_limit(query, limit);
         let found = self.search_with_model_at(&query, model)?;
-        self.with_notes(found, &query, lowered)
+        self.with_notes(found, &query, limit)
     }
 
     /// [`Store::search_with_model`] at `query.limit` as given.
@@ -809,31 +835,28 @@ impl Store {
         Ok(())
     }
 
-    /// The limit for a `search` or `grep` whose caller may have left it
-    /// out: `limit` as asked, which the query then lowers to
-    /// [`Store::max_results`] when it is over that, or else
-    /// [`DEFAULT_SEARCH_LIMIT`], lowered to the corpus's cap when that is
-    /// less. So only a limit the caller set is ever reported as lowered.
-    pub fn limit_or_default(&self, limit: Option<u32>) -> Result<u32> {
-        match limit {
-            Some(limit) => Ok(limit),
-            None => Ok(DEFAULT_SEARCH_LIMIT.min(self.max_results()?)),
-        }
+    /// The limit a `search` or `grep` runs with, for the one its caller
+    /// `asked` for or left out, from one read of [`Store::max_results`].
+    ///
+    /// A limit over the cap is lowered to it: a caller that asks for more
+    /// than one call returns wants as many as it can have, so it gets
+    /// those and is told, not an error that costs it a second call. Left
+    /// out, the limit is [`DEFAULT_SEARCH_LIMIT`], or the cap when that is
+    /// less, and is never reported as lowered.
+    pub fn result_limit(&self, asked: Option<u32>) -> Result<ResultLimit> {
+        let max_results = self.max_results()?;
+        Ok(ResultLimit {
+            limit: asked.unwrap_or(DEFAULT_SEARCH_LIMIT).min(max_results),
+            lowered_to: asked
+                .is_some_and(|asked| asked > max_results)
+                .then_some(max_results),
+            max_results,
+        })
     }
 
     /// [`Store::max_results`] as a `usize`, for cutting a listing.
     pub(super) fn max_results_len(&self) -> Result<usize> {
         Ok(usize::try_from(self.max_results()?).unwrap_or(usize::MAX))
-    }
-
-    /// The corpus's [`Store::max_results`] when `limit` is over it, which
-    /// is what the query then runs with; none when `limit` stands. A
-    /// caller that asks for more than one call returns wants as many as
-    /// it can have, so it gets those and is told, not an error that costs
-    /// it a second call.
-    pub(super) fn lowered_limit(&self, limit: u32) -> Result<Option<u32>> {
-        let max_results = self.max_results()?;
-        Ok((limit > max_results).then_some(max_results))
     }
 
     /// Whether `path`, less the `exclude` globs, keeps no indexed file of
@@ -946,9 +969,12 @@ impl Store {
         // A corpus whose `max_results` is above the shortlist still gets
         // as many results as it asks for.
         let keep = FUSE_DENSE.max(usize::try_from(query.limit).unwrap_or(usize::MAX));
-        // The worst of the shortlist on top, to be dropped first.
+        // The worst of the shortlist on top, to be dropped first. An
+        // internal search's limit has no cap, so past the ceiling the heap
+        // grows only as chunks are found.
+        let room = keep.min(MAX_RESULTS_CEILING as usize) + 1;
         let mut best: std::collections::BinaryHeap<Reverse<DenseHit>> =
-            std::collections::BinaryHeap::with_capacity(keep + 1);
+            std::collections::BinaryHeap::with_capacity(room);
         // How many chunks had a vector to rank.
         let mut seen = 0_usize;
         while let Some(row) = rows.next()? {
@@ -4251,8 +4277,13 @@ mod tests {
         // A limit the caller left out is the default, lowered to the cap,
         // and is never reported as lowered.
         set_cap(&f.path(), "3");
-        assert_eq!(f.store.limit_or_default(None).unwrap(), 3);
-        assert_eq!(f.store.limit_or_default(Some(4)).unwrap(), 4);
+        let resolved = |asked| {
+            let limit = f.store.result_limit(asked).unwrap();
+            (limit.limit, limit.lowered_to, limit.max_results())
+        };
+        assert_eq!(resolved(None), (3, None, 3));
+        assert_eq!(resolved(Some(3)), (3, None, 3));
+        assert_eq!(resolved(Some(4)), (3, Some(3), 3));
         assert_eq!(found(3).limit_lowered_to, None);
         // A lookup codecite makes on its own is not held to the cap.
         set_cap(&f.path(), "1");
@@ -4262,12 +4293,30 @@ mod tests {
         assert!(all.len() > 1, "{all:?}");
         // Raised, it takes more than the default did.
         set_cap(&f.path(), "200");
-        assert_eq!(
-            f.store.limit_or_default(None).unwrap(),
-            DEFAULT_SEARCH_LIMIT
-        );
+        assert_eq!(resolved(None), (DEFAULT_SEARCH_LIMIT, None, 200));
         assert_eq!(found(200).limit_lowered_to, None);
         assert_eq!(found(201).limit_lowered_to, Some(200));
+    }
+
+    #[test]
+    fn a_cap_lowered_after_the_limit_is_resolved_changes_nothing() {
+        let f = fixture();
+        let left_out = f.store.result_limit(None).unwrap();
+        let asked = f.store.result_limit(Some(51)).unwrap();
+        // An index run lowers the cap before the search runs.
+        set_cap(&f.path(), "1");
+        let at = |limit| {
+            f.store
+                .search_results_at(&query("validate"), limit, None)
+                .unwrap()
+        };
+        let found = at(left_out);
+        assert_eq!(found.limit_lowered_to, None);
+        assert!(found.results.len() > 1, "{found:?}");
+        // A limit the caller set says the cap it was held to.
+        let found = at(asked);
+        assert_eq!(found.limit_lowered_to, Some(50));
+        assert!(found.results.len() > 1, "{found:?}");
     }
 
     #[test]
@@ -4959,8 +5008,8 @@ mod tests {
                     limit: limit + 1,
                     ..q.clone()
                 };
-                let found = store.search_as(&at, false).unwrap();
-                let longer = store.search_as(&next, false).unwrap().results;
+                let found = store.search_as(&at, None).unwrap();
+                let longer = store.search_as(&next, None).unwrap().results;
                 assert!(found.results.len() <= limit as usize, "{at:?}");
                 assert_eq!(
                     found.more,
@@ -5065,6 +5114,30 @@ mod tests {
                 store.search_with_model(&q, Some(&model)).unwrap(),
                 found.results
             );
+        }
+    }
+
+    #[test]
+    fn a_huge_internal_limit_allocates_nothing_for_it() {
+        // The internal searches aren't held to the corpus's cap. Room for
+        // `u32::MAX` dense hits up front would be hundreds of gigabytes,
+        // and a failed allocation aborts.
+        let (_dir, store) = embedded();
+        let model = FakeModel::new(TEST_MODEL);
+        let at = |limit| SearchQuery {
+            limit,
+            ..query("widget sprocket")
+        };
+        for mode in [Retrieval::Hybrid, Retrieval::Dense] {
+            store.set_retrieval(mode).unwrap();
+            let all = store
+                .search_with_model_internal(&at(50), Some(&model))
+                .unwrap();
+            assert!(!all.is_empty());
+            let huge = store
+                .search_with_model_internal(&at(u32::MAX), Some(&model))
+                .unwrap();
+            assert_eq!(huge, all, "{mode:?}");
         }
     }
 
