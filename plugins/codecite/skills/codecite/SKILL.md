@@ -29,7 +29,9 @@ the index does not cover.
 
 1. Find: `search` for a question or `definition` for a symbol name.
 2. Open: `read` the citation of the best hit to see the exact text; line n
-   of `text` is line `start_line + n - 1` of the file. When
+   of `text` is line `start_line + n - 1` of the file. To cite one line
+   inside a range, pass `numbered: true`: each line of `text` then starts
+   with its number (`41: text`) and is no longer the exact text. When
    `truncated` is true, `lines` of `total_lines` came back: raise `max_lines`
    (up to `max_lines_ceiling`), or `read` the `next` citation.
 3. Answer: quote the citation exactly as codecite printed it.

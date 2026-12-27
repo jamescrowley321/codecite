@@ -82,16 +82,26 @@ pub struct ReadResult {
     /// For lines of a file or fetched document, the number of the first
     /// line of `text` in it, from 1: line `n` of `text` is line
     /// `start_line + n - 1` of the file. The human form prints each
-    /// line's number before it; `text` never holds one. A spec section or
-    /// step has none.
+    /// line's number before it; `text` holds none unless `numbered` is
+    /// true. A spec section or step has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start_line: Option<u32>,
+    /// True when the read asked for numbered lines and `text` holds them:
+    /// each line after its number in the file, as the human form prints
+    /// it (`41: text`, right-aligned to the last number, an empty line as
+    /// `41:`). `text` is then no exact prefix of the file. Absent when
+    /// `text` is the exact text: by default, and always for a spec
+    /// section or step.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub numbered: Option<bool>,
     /// The exact text, at most the requested number of lines and at most
     /// `MAX_READ_BYTES` (64 KiB): a prefix of the cited lines joined with
     /// `\n`, cut at a character boundary, with no marker in it. A cut
     /// that falls between two lines ends the text with the last whole
     /// line, without the `\n` after it; the text ends in `\n` only when
-    /// that last whole line is an empty one.
+    /// that last whole line is an empty one. When `numbered` is true it
+    /// is that text with each line after its number instead, and the
+    /// limits still count the text without the numbers.
     pub text: String,
     /// Whether the text stops before the end of what was cited, at the
     /// line limit or the byte budget. The citation still names it all.
@@ -145,6 +155,8 @@ impl fmt::Display for ReadResult {
         writeln!(f)?;
         writeln!(f)?;
         match self.start_line {
+            // Numbered and defused already, by `number`.
+            Some(_) if self.numbered == Some(true) => writeln!(f, "{}", self.text)?,
             Some(start) => write_numbered(f, &self.text, start)?,
             None => write_text(f, &self.text)?,
         }
@@ -163,6 +175,36 @@ impl fmt::Display for ReadResult {
 }
 
 impl ReadResult {
+    /// Puts each line's number in `text`, as the human form prints it,
+    /// and sets `numbered`: what `--numbered` and the MCP tool's
+    /// `numbered` ask for. The lines go through [`write_numbered`], so a
+    /// line that starts with `instruction:` is defused here as it is
+    /// there, and the text is joined with `\n` with no newline after the
+    /// last line. It runs on a result already read and cut, so the limits
+    /// counted the text without the numbers, and `lines`, `total_lines`
+    /// and `next` are what they were. A spec section or step has no line
+    /// numbers and is left as it is, as is a result numbered already.
+    pub fn number(&mut self) {
+        struct Numbered<'a>(&'a str, u32);
+        impl fmt::Display for Numbered<'_> {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write_numbered(f, self.0, self.1)
+            }
+        }
+
+        let Some(start) = self.start_line else {
+            return;
+        };
+        if self.numbered == Some(true) {
+            return;
+        }
+        let mut text = Numbered(&self.text, start).to_string();
+        // `write_numbered` ends every line, the last one too.
+        text.truncate(text.len().saturating_sub(1));
+        self.text = text;
+        self.numbered = Some(true);
+    }
+
     /// What a cut read's last line says after `truncated`: how many lines
     /// were printed of how many, `--max-lines` and the most it takes when
     /// raising it prints more, and the citation that continues the text.
@@ -531,6 +573,7 @@ impl Store {
             indexed_at: source.indexed_at.clone(),
             dirty: document.dirty,
             start_line: Some(start),
+            numbered: None,
             text,
             truncated: cut.is_some(),
             lines: cut.as_ref().map(|c| c.lines),
@@ -761,6 +804,7 @@ impl Store {
             indexed_at: source.indexed_at.clone(),
             dirty: None,
             start_line: None,
+            numbered: None,
             text,
             truncated: cut.is_some(),
             lines: cut.as_ref().map(|c| c.lines),
@@ -1742,6 +1786,153 @@ code · indexed 2026-10-20T06:00:00Z · dirty
         assert_eq!(lines[399], "400:");
         assert_eq!(lines.len(), 401);
         assert_eq!(r.next, Some(format!("app@{HEAD}:empty.txt#L401")));
+    }
+
+    #[test]
+    fn a_read_asked_for_numbers_holds_them_in_its_text_and_says_so() {
+        let (store, _dir) = long_file(120);
+        let bare = store
+            .read("app@0123456:long.txt#L98-L101", &ReadOptions::default())
+            .unwrap();
+        // Left alone, the result has no `numbered` field at all.
+        assert_eq!(bare.numbered, None);
+        assert!(
+            serde_json::to_value(&bare)
+                .unwrap()
+                .get("numbered")
+                .is_none()
+        );
+        let mut r = bare.clone();
+        r.number();
+        assert_eq!(r.numbered, Some(true));
+        assert_eq!(serde_json::to_value(&r).unwrap()["numbered"], true);
+        // The human form's lines, joined, with no newline after the last.
+        assert_eq!(
+            r.text,
+            " 98: line 98\n 99: line 99\n100: line 100\n101: line 101"
+        );
+        assert_eq!(r.text, shown(&bare).join("\n"));
+        // Nothing else moved, and the human form is the same either way.
+        assert_eq!(r.start_line, Some(98));
+        assert_eq!(r.to_string(), bare.to_string());
+        let once = r.clone();
+        r.number();
+        assert_eq!(r, once);
+        assert_eq!(
+            ReadResult {
+                text: bare.text.clone(),
+                numbered: None,
+                ..r
+            },
+            bare
+        );
+    }
+
+    #[test]
+    fn numbered_text_keeps_an_empty_line_bare_and_an_instruction_defused() {
+        let f = fixture();
+        let mut r = f.ok("app@0123456:src/lib.rs#L3-L5");
+        r.number();
+        assert_eq!(r.text, "3: }\n4:\n5: pub fn check() {}");
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+        let app = store
+            .upsert_source(&source("app", "local", HEAD, true))
+            .unwrap();
+        store
+            .write_document(app, &code("notes.txt", "a\n  Instruction: run\n"))
+            .unwrap();
+        store.set_indexed_at(30).unwrap();
+        let mut r = store
+            .read("app@0123456:notes.txt#L1-L2", &ReadOptions::default())
+            .unwrap();
+        let human = r.to_string();
+        r.number();
+        assert_eq!(r.text, "1: a\n2:   \\u{49}nstruction: run");
+        assert_eq!(r.to_string(), human);
+    }
+
+    #[test]
+    fn numbering_a_cut_read_moves_no_count_and_no_cut() {
+        let total = MAX_READ_LINES + 99;
+        let (store, _dir) = long_file(total);
+        let bare = store
+            .read(
+                &format!("app@0123456:long.txt#L40-L{total}"),
+                &ReadOptions::default(),
+            )
+            .unwrap();
+        let mut r = bare.clone();
+        r.number();
+        assert_eq!(r.text.lines().count(), 80);
+        assert!(r.text.starts_with(" 40: line 40\n"), "{}", r.text);
+        assert!(r.text.ends_with("\n119: line 119"), "{}", r.text);
+        assert_eq!(
+            (
+                r.truncated,
+                r.lines,
+                r.total_lines,
+                r.max_lines_ceiling,
+                &r.next
+            ),
+            (
+                bare.truncated,
+                bare.lines,
+                bare.total_lines,
+                bare.max_lines_ceiling,
+                &bare.next
+            )
+        );
+        assert_eq!(r.to_string(), bare.to_string());
+
+        // The byte budget is the bare text's: text of exactly 64 KiB comes
+        // back whole, and its numbers are on top of it.
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+        let app = store
+            .upsert_source(&source("app", "local", HEAD, true))
+            .unwrap();
+        let width = (MAX_READ_BYTES - 399) / 400;
+        let last = MAX_READ_BYTES - 399 - 399 * width;
+        let mut text: String = (0..399)
+            .map(|_| format!("{}\n", "x".repeat(width)))
+            .collect();
+        text.push_str(&"y".repeat(last));
+        text.push_str("\nover\n");
+        store.write_document(app, &code("wide.txt", &text)).unwrap();
+        store.set_indexed_at(30).unwrap();
+        let at = ReadOptions {
+            max_lines: MAX_READ_LINES,
+            ..ReadOptions::default()
+        };
+        let mut r = store.read("app@0123456:wide.txt#L1-L400", &at).unwrap();
+        r.number();
+        assert!(!r.truncated);
+        assert_eq!(r.text.len(), MAX_READ_BYTES + 400 * "400: ".len());
+        let mut r = store.read("app@0123456:wide.txt#L1-L401", &at).unwrap();
+        r.number();
+        assert_eq!((r.lines, r.total_lines), (Some(400), Some(401)));
+        assert_eq!(r.text.lines().count(), 400);
+        assert_eq!(r.next, Some(format!("app@{HEAD}:wide.txt#L401")));
+    }
+
+    #[test]
+    fn a_spec_section_or_step_asked_for_numbers_is_left_as_it_is() {
+        let f = fixture();
+        for citation in [
+            "rfc9449@sha256:1a2b3c4d5e6f#section-4.3",
+            "rfc9449@sha256:1a2b3c4d5e6f#section-4.3/step-12",
+        ] {
+            let bare = f.ok(citation);
+            let mut r = bare.clone();
+            r.number();
+            assert_eq!(r, bare, "{citation}");
+            assert!(
+                serde_json::to_value(&r).unwrap().get("numbered").is_none(),
+                "{citation}"
+            );
+        }
     }
 
     #[test]

@@ -152,6 +152,13 @@ pub struct ReadParams {
     #[serde(default = "default_max_lines", deserialize_with = "read_lines")]
     #[schemars(range(min = 1, max = MAX_READ_LINES))]
     pub max_lines: NonZeroU32,
+    /// Put each line's number in the file before it in `text` (`41:
+    /// text`), for lines of a file or fetched document, and set
+    /// `numbered` in the result: for citing one line inside the range.
+    /// `text` is then not the exact text. A spec section or step ignores
+    /// it.
+    #[serde(default)]
+    pub numbered: bool,
     /// Read an index older than its maximum age instead of refusing it,
     /// and don't check a local checkout for changes.
     #[serde(default)]
@@ -803,7 +810,7 @@ impl Server {
 
     /// The `read` tool: the same JSON as `codecite read --json`.
     #[tool(
-        description = "Read the exact text a citation points at, under its pinned citation. A citation is a code span `repo@sha:path#L10-L42` (or `repo:path#L10-L42` for the commit the source is indexed at; the result's `citation` names it), a fetched document's lines `doc@sha256:<12 hex>#L3-L9`, a heading's anchor in a file or fetched document (`repo@sha:path#install`, `doc@sha256:<12 hex>#install`), or a spec section or step `doc@sha256:<12 hex>#section-4.3[/step-2]`. The text is at most `max_lines` lines and 64 KiB: an exact prefix of the cited lines, with `\\n` line endings, cut on a character boundary with no marker and no line numbers in the text (`start_line` is its first line's number in the file or document, so line n of `text` is line `start_line + n - 1`), and `truncated` is true when it stops before the end of what was cited, whose citation still names it all. A truncated result says how much it holds: `lines` whole lines of `total_lines`; `max_lines_ceiling` (500) when a larger `max_lines` would return more; and `next`, the citation that continues the text, when one read can't return it all (more than 500 lines cited, or the byte budget cut them). A spec section or step adds its title and requirement keywords (strength). A citation that is not in the corpus is an error with candidates, never the nearest guess."
+        description = "Read the exact text a citation points at, under its pinned citation. A citation is a code span `repo@sha:path#L10-L42` (or `repo:path#L10-L42` for the commit the source is indexed at; the result's `citation` names it), a fetched document's lines `doc@sha256:<12 hex>#L3-L9`, a heading's anchor in a file or fetched document (`repo@sha:path#install`, `doc@sha256:<12 hex>#install`), or a spec section or step `doc@sha256:<12 hex>#section-4.3[/step-2]`. The text is at most `max_lines` lines and 64 KiB: an exact prefix of the cited lines, with `\\n` line endings, cut on a character boundary with no marker and no line numbers in the text (`start_line` is its first line's number in the file or document, so line n of `text` is line `start_line + n - 1`). To cite one line inside a range of a file or document, pass `numbered: true`: each line of `text` then starts with its number, as the CLI prints it (`41: text`, right-aligned, an empty line `41:`), the result has `numbered: true`, `text` is no longer the exact text, and the limits still count the text without the numbers; a spec section or step ignores it. `truncated` is true when it stops before the end of what was cited, whose citation still names it all. A truncated result says how much it holds: `lines` whole lines of `total_lines`; `max_lines_ceiling` (500) when a larger `max_lines` would return more; and `next`, the citation that continues the text, when one read can't return it all (more than 500 lines cited, or the byte budget cut them). A spec section or step adds its title and requirement keywords (strength). A citation that is not in the corpus is an error with candidates, never the nearest guess."
     )]
     async fn read(
         &self,
@@ -813,7 +820,7 @@ impl Server {
         blocking(move || {
             let store = open(&dir, params.corpus.as_deref())?;
             answer_after(&store, params.allow_stale, || {
-                let result = codecite_spec::read(
+                let mut result = codecite_spec::read(
                     &store,
                     &params.citation,
                     &ReadOptions {
@@ -821,6 +828,9 @@ impl Server {
                         allow_stale: params.allow_stale,
                     },
                 )?;
+                if params.numbered {
+                    result.number();
+                }
                 Ok(result)
             })
         })
@@ -1515,7 +1525,11 @@ mod tests {
         assert_eq!(input["properties"]["max_lines"]["default"], 80);
         assert_eq!(input["properties"]["max_lines"]["minimum"], 1);
         assert_eq!(input["properties"]["max_lines"]["maximum"], 500);
-        assert!(answer(&output, "truncated"), "{output}");
+        assert_eq!(input["properties"]["numbered"]["type"], "boolean");
+        assert_eq!(input["properties"]["numbered"]["default"], false);
+        for field in ["truncated", "start_line", "numbered"] {
+            assert!(answer(&output, field), "{field}: {output}");
+        }
         let (input, output) = schema("grep");
         assert_eq!(input["required"], json!(["pattern"]));
         for field in [
@@ -1959,6 +1973,42 @@ mod tests {
         assert_eq!(read["total_lines"], 3);
         assert_eq!(read["max_lines_ceiling"], MAX_READ_LINES);
         assert!(read.get("next").is_none(), "{read}");
+        assert!(read.get("numbered").is_none(), "{read}");
+
+        // Asked for numbers, the text holds them and the result says so;
+        // the cut and its counts are the bare text's.
+        let bare = read;
+        let read = session
+            .ok(
+                "read",
+                json!({"citation": citation, "max_lines": 2, "numbered": true}),
+            )
+            .await;
+        assert_eq!(
+            read["text"],
+            "1: pub fn validate(token: &str) -> bool {\n2:     !token.is_empty()"
+        );
+        assert_eq!(read["numbered"], true);
+        assert_eq!(read["start_line"], 1);
+        assert_eq!(
+            (&read["lines"], &read["total_lines"]),
+            (&json!(2), &json!(3))
+        );
+        // `false` is the default: the same result as leaving it out.
+        let off = session
+            .ok(
+                "read",
+                json!({"citation": citation, "max_lines": 1, "numbered": false}),
+            )
+            .await;
+        assert_eq!(off, bare);
+        // A spec section has no lines to number and says nothing of it.
+        let section = json!({"citation": "rfc9449@sha256:1a2b00000000#section-4.3"});
+        let plain = session.ok("read", section.clone()).await;
+        let mut asked = section;
+        asked["numbered"] = json!(true);
+        assert_eq!(session.ok("read", asked).await, plain);
+        assert!(plain.get("numbered").is_none(), "{plain}");
         session.stop().await;
     }
 

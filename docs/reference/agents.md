@@ -29,7 +29,7 @@ when it isn't simply "left out".
 | `search` | `search` | `query`, `language?`, `path?` (a glob), `only?` (`spec` or `code`), `limit?` (1 or more; over the corpus's `max_results` it is lowered to that cap; default 5, or that cap when it is less), `allow_stale?` |
 | `grep` | `grep` | `pattern`, `fixed?`, `ignore_case?`, `language?`, `path?` (a glob), `exclude?` (a list of at most 32 globs to leave out), `only?` (`spec` or `code`), `limit?` (1 or more; over the corpus's `max_results` it is lowered to that cap; default 5, or that cap when it is less), `allow_stale?` |
 | `definition` | `def` | `symbol`, `allow_stale?` |
-| `read` | `read` | `citation`, `max_lines?` (1 to 500, default 80), `allow_stale?` |
+| `read` | `read` | `citation`, `max_lines?` (1 to 500, default 80), `numbered?`, `allow_stale?` |
 | `context` | `context` | `path`, `content?` (the text about to be written, in place of `--stdin`), `root?`, `allow_stale?` |
 | `requirements` | `requirements` | `citation?`, or `topic?` and `document?`; any other mix is an `invalid_arguments` tool error; `related?` (the related sections' statements too, not only their counts); `allow_stale?` |
 | `diff` | `diff` | `document`, `section?`, `from?`, `to?`, `allow_stale?` |
@@ -93,9 +93,19 @@ flood an agent's context:
   line is an empty one.
 - The citation still names the full lines, and reading it again returns the
   same capped text.
-- `read`'s `text` never holds line numbers, which only the CLI's human form
-  prints. For lines of a file or fetched document `start_line` is the number
-  of its first line, so line *n* of `text` is line `start_line + n - 1`.
+- `read`'s `text` holds no line numbers unless they are asked for. For lines
+  of a file or fetched document `start_line` is the number of its first
+  line, so line *n* of `text` is line `start_line + n - 1`.
+- Pass `numbered: true` (`--numbered` with `--json`) when the answer has to
+  cite one line inside a range: each line of `text` then starts with its
+  number in the file, in the form the CLI prints (`41: text`), and the
+  result has `numbered: true`. That `text` is no longer an exact prefix of
+  the file, and a line that starts with `instruction:` is escaped in it as
+  in the human form, so leave the option off to quote or compare the text.
+  The caps count the text without the numbers, so the cut, `lines`,
+  `total_lines` and `next` are the same either way. A spec section or step
+  has no line numbers: it ignores the option and its result has no
+  `numbered`.
 - A truncated `read` also says how much it holds and how to get the rest:
   `lines` of `total_lines`, `max_lines_ceiling` (500) when a larger
   `max_lines` would return more, and `next`, the citation that continues the

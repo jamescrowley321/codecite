@@ -186,6 +186,29 @@ fn the_human_form_and_the_line_cap() {
     assert_eq!(read["total_lines"], 5);
     assert_eq!(read["max_lines_ceiling"], MAX_READ_LINES);
     assert!(read.get("next").is_none(), "{read}");
+    assert!(read.get("numbered").is_none(), "{read}");
+    // `--numbered` puts the human form's lines in the JSON's text and says
+    // so; the cut is where it was.
+    let bare = read;
+    let args = ["read", "demo", &short, "--max-lines", "3", "--json"];
+    let read = demo.json(&[&args[..], &["--numbered"]].concat());
+    assert_eq!(
+        read["text"],
+        "1: pub fn validate(token: &str) -> bool {\n2:     !token.is_empty()\n3: }"
+    );
+    assert_eq!(read["numbered"], true);
+    for key in [
+        "citation",
+        "start_line",
+        "truncated",
+        "lines",
+        "total_lines",
+    ] {
+        assert_eq!(read[key], bare[key], "{key}");
+    }
+    // The human form is numbered once, with the option or without.
+    let numbered = demo.run(&["read", "demo", &short, "--max-lines", "3", "--numbered"]);
+    assert_eq!(String::from_utf8(numbered.stdout).unwrap(), text);
     // An uncut read has none of them.
     let read = demo.json(&["read", "demo", &short, "--json"]);
     assert_eq!(read["truncated"], false);

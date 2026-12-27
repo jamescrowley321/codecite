@@ -440,6 +440,26 @@ fn mcp_answers_on_stdout_and_logs_on_stderr() {
                 "--json",
             ],
         ),
+        // Numbered text is the CLI's too, and a spec section ignores the
+        // option on both sides.
+        (
+            "read",
+            json!({"citation": "app@0123456:src/lib.rs#L1-L3", "max_lines": 2, "numbered": true}),
+            vec![
+                "read",
+                "demo",
+                "app@0123456:src/lib.rs#L1-L3",
+                "--max-lines",
+                "2",
+                "--json",
+                "--numbered",
+            ],
+        ),
+        (
+            "read",
+            json!({"citation": "RFC 9449 §4.3", "numbered": true}),
+            vec!["read", "demo", "RFC 9449 §4.3", "--json", "--numbered"],
+        ),
         (
             "definition",
             json!({"symbol": "validate"}),

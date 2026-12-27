@@ -358,7 +358,8 @@ Output: the pinned citation, a line saying what it is, a blank line, then the
 exact text. A cut read ends `… (truncated: 80 of 599 lines; --max-lines prints
 up to 500; next: <citation>)`: read `next` for the lines one read can't hold.
 Lines of a file each start with their number in it (`41: text`); --json has
-the bare text and `start_line`.",
+the bare text and `start_line`, or with --numbered the numbered text and
+`numbered: true`.",
         after_long_help = "Examples:
   codecite read 'myrepo@9458d60:src/lib.rs#L10-L20'
   codecite read myrepo 'myrepo@9458d60:src/lib.rs#L10-L20' --max-lines 20 --json
@@ -367,7 +368,8 @@ Output: the pinned citation, a line saying what it is, a blank line, then the
 exact text. A cut read ends `… (truncated: 80 of 599 lines; --max-lines prints
 up to 500; next: <citation>)`: read `next` for the lines one read can't hold.
 Lines of a file each start with their number in it (`41: text`); --json has
-the bare text and `start_line`."
+the bare text and `start_line`, or with --numbered the numbered text and
+`numbered: true`."
     )]
     #[command(override_usage = "codecite read [OPTIONS] [CORPUS] <CITATION>")]
     Read {
@@ -384,6 +386,12 @@ the bare text and `start_line`."
         /// Print the result as JSON, as the MCP `read` tool returns it.
         #[arg(long)]
         json: bool,
+        /// With --json, put each line's number in `text` as the human
+        /// form prints it, and `numbered: true` in the result; `text` is
+        /// then not the exact text. The human form is numbered already,
+        /// and a spec section or step has no line numbers.
+        #[arg(long)]
+        numbered: bool,
         /// Read an index older than its manifest's `max_age_days`, and
         /// don't check a local checkout for changes.
         #[arg(long)]
@@ -745,6 +753,7 @@ fn main() -> anyhow::Result<()> {
             words,
             max_lines,
             json,
+            numbered,
             allow_stale,
         } => {
             let (corpus, citation) = corpus_arg::one("read", words)?;
@@ -752,7 +761,7 @@ fn main() -> anyhow::Result<()> {
                 max_lines,
                 allow_stale,
             };
-            read(&corpus, &citation, &options, json)
+            read(&corpus, &citation, &options, numbered, json)
         }
         Command::Cite {
             check:
@@ -1548,12 +1557,24 @@ fn def(corpus: &str, symbol: &str, allow_stale: bool, json: bool) -> anyhow::Res
 }
 
 /// `codecite read`: opens the corpus read-only and prints the cited text,
-/// as JSON or in its human form.
-fn read(corpus: &str, citation: &str, options: &ReadOptions, json: bool) -> anyhow::Result<()> {
+/// as JSON or in its human form. `numbered` puts each line's number in the
+/// JSON's `text`, as the MCP tool's `numbered` does; the human form prints
+/// the numbers either way.
+fn read(
+    corpus: &str,
+    citation: &str,
+    options: &ReadOptions,
+    numbered: bool,
+    json: bool,
+) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
     let (result, stale) = stale_beside(&store, corpus, options.allow_stale, || {
-        Ok(codecite_spec::read(&store, citation, options)?)
+        let mut result = codecite_spec::read(&store, citation, options)?;
+        if numbered {
+            result.number();
+        }
+        Ok(result)
     })?;
     to_stdout(|out| write_read(out, &result, json, stale.as_deref()))
 }
@@ -3100,6 +3121,7 @@ mod tests {
             words,
             max_lines,
             json,
+            numbered,
             allow_stale,
         } = cli.command
         else {
@@ -3107,7 +3129,7 @@ mod tests {
         };
         assert_eq!(words, ["identity", "RFC 9449 §4.3"]);
         assert_eq!(max_lines, 80);
-        assert!(!json && !allow_stale);
+        assert!(!json && !numbered && !allow_stale);
         let cli = Cli::try_parse_from([
             "codecite",
             "read",
@@ -3116,12 +3138,14 @@ mod tests {
             "--max-lines",
             "5",
             "--json",
+            "--numbered",
             "--allow-stale",
         ])
         .unwrap();
         let Command::Read {
             max_lines,
             json,
+            numbered,
             allow_stale,
             ..
         } = cli.command
@@ -3129,7 +3153,7 @@ mod tests {
             panic!("not read");
         };
         assert_eq!(max_lines, 5);
-        assert!(json && allow_stale);
+        assert!(json && numbered && allow_stale);
         for lines in ["0", "501"] {
             let args = ["codecite", "read", "identity", "§4.3", "--max-lines", lines];
             assert!(Cli::try_parse_from(args).is_err(), "{lines}");
@@ -3525,7 +3549,7 @@ read a body: codecite read demo 'app@0123456789ab:src/a.rs#L1-L5' (any citation 
             );
             assert!(
                 help.contains(
-                    "their number in it (`41: text`); --json has\nthe bare text and `start_line`."
+                    "their number in it (`41: text`); --json has\nthe bare text and `start_line`, or with --numbered the numbered text and\n`numbered: true`."
                 ),
                 "{help}"
             );
@@ -3543,6 +3567,7 @@ read a body: codecite read demo 'app@0123456789ab:src/a.rs#L1-L5' (any citation 
             indexed_at: "2026-10-20T06:00:00Z".into(),
             dirty: Some(false),
             start_line: Some(1),
+            numbered: None,
             text: "# Title\u{1b}]52;c;ZWNobyBoaQ==\u{7}\n\tend".into(),
             truncated: false,
             lines: None,
@@ -4134,6 +4159,7 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
             indexed_at: "2026-10-20T06:00:00Z".into(),
             dirty: None,
             start_line: Some(1),
+            numbered: None,
             text: text.clone(),
             truncated: false,
             lines: None,
