@@ -127,10 +127,10 @@ linux@7d0a66e4bb90:fs/smb/server/vfs.c#L355-L406 · function ksmbd_vfs_read · /
 `vfs_read` is mentioned all over the kernel, but its definition comes first.
 Functions with `vfs_read` as part of their name come next.
 
-**What it costs on Linux.** Over 14 questions, a search takes 50 ms at the
-median with the file in the page cache and 283 ms with the cache evicted,
-process start included. Over its 8 questions, `codecite def` takes 3 ms and
-29 ms ([Speed per lookup](comparison.md#speed-per-lookup)).
+**What it costs on Linux.** Over 14 questions, a search takes 34 ms at the
+median with the file in the page cache and 253 ms with the cache evicted,
+process start included. Over its 8 questions, `codecite def` takes 4 ms and
+30 ms ([Speed per lookup](comparison.md#speed-per-lookup)).
 
 **Where it stops.** Search matches words, not meaning. A search by name
 puts the definition first; a question in plain words that shares no name
