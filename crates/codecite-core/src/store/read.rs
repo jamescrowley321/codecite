@@ -88,7 +88,8 @@ pub struct ReadResult {
     pub start_line: Option<u32>,
     /// The exact text, at most the requested number of lines and at most
     /// `MAX_READ_BYTES` (64 KiB): a prefix of the cited lines joined with
-    /// `\n`, cut at a character boundary, with no marker in it.
+    /// `\n`, cut at a character boundary, with no marker in it. A cut
+    /// that falls between two lines leaves no `\n` at the end.
     pub text: String,
     /// Whether the text stops before the end of what was cited, at the
     /// line limit or the byte budget. The citation still names it all.
@@ -1128,6 +1129,17 @@ fn cap(lines: &[&str], max_lines: u32) -> (String, Option<Cut>) {
             fits
         })
         .count();
+    // A byte cut that falls right after a line's newline leaves that
+    // newline with nothing of the next line behind it. It is dropped: the
+    // text is still an exact prefix of the cited lines, and it never ends
+    // in an empty line that isn't one of them. An empty line that fits is
+    // counted in `whole`, and its newline stays.
+    let held = kept[..whole].iter().map(|line| line.len()).sum::<usize>() + whole.saturating_sub(1);
+    let cut = if whole > 0 && cut.len() == held + 1 {
+        &cut[..held]
+    } else {
+        cut
+    };
     let ceiling = usize::try_from(MAX_READ_LINES).unwrap_or(usize::MAX);
     let how = Cut {
         lines: u32::try_from(whole).unwrap_or(u32::MAX),
@@ -1662,6 +1674,70 @@ code · indexed 2026-10-20T06:00:00Z · dirty
         assert_eq!((r.text.len(), r.truncated), (MAX_READ_BYTES, true));
         assert_eq!((r.lines, r.total_lines), (Some(400), Some(401)));
         assert_eq!(r.next, Some(format!("app@{HEAD}:wide.txt#L401")));
+    }
+
+    #[test]
+    fn a_byte_cut_that_falls_after_a_newline_prints_no_line_it_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+        let app = store
+            .upsert_source(&source("app", "local", HEAD, true))
+            .unwrap();
+        // Two padding lines, then 399 lines that with their 399 newlines
+        // fill the budget to the byte, so the cut falls right after a
+        // newline; then a line the cut removes whole.
+        let width = (MAX_READ_BYTES - 399) / 399;
+        let last = MAX_READ_BYTES - 399 - 398 * width;
+        let mut text = String::from("pad\npad\n");
+        text.extend((0..398).map(|_| format!("{}\n", "x".repeat(width))));
+        text.push_str(&"y".repeat(last));
+        text.push_str("\nremoved\n\nafter\n");
+        store.write_document(app, &code("wide.txt", &text)).unwrap();
+        // The same lines, but the one after the cut is empty: it fits.
+        let mut empty = String::new();
+        empty.extend((0..398).map(|_| format!("{}\n", "x".repeat(width))));
+        empty.push_str(&"y".repeat(last));
+        empty.push_str("\n\nafter\n");
+        store
+            .write_document(app, &code("empty.txt", &empty))
+            .unwrap();
+        store.set_indexed_at(30).unwrap();
+        let at = ReadOptions {
+            max_lines: MAX_READ_LINES,
+            ..ReadOptions::default()
+        };
+
+        let r = store.read("app@0123456:wide.txt#L3-L403", &at).unwrap();
+        assert!(r.truncated);
+        assert_eq!((r.lines, r.total_lines), (Some(399), Some(401)));
+        // The text is the 399 whole lines, with no newline left behind.
+        assert_eq!(r.text.len(), MAX_READ_BYTES - 1);
+        assert!(
+            r.text.ends_with('y'),
+            "ends {:?}",
+            &r.text[r.text.len() - 3..]
+        );
+        assert_eq!(r.text.split('\n').count(), 399);
+        // The last number printed is the last whole line's, and the next
+        // citation starts at the line after it.
+        let lines = shown(&r);
+        assert_eq!(lines[398], format!("401: {}", "y".repeat(last)));
+        assert!(lines[399].starts_with("… (truncated: 399 of 401 lines; next: "));
+        assert_eq!(lines.len(), 400);
+        assert_eq!(r.next, Some(format!("app@{HEAD}:wide.txt#L402-L403")));
+        let next = store.read(r.next.as_deref().unwrap(), &at).unwrap();
+        assert_eq!(shown(&next), ["402: removed", "403:"]);
+
+        // An empty line that fits is a whole line: it is counted, kept in
+        // the text and printed under its own number.
+        let r = store.read("app@0123456:empty.txt#L1-L401", &at).unwrap();
+        assert_eq!((r.lines, r.total_lines), (Some(400), Some(401)));
+        assert_eq!(r.text.len(), MAX_READ_BYTES);
+        assert!(r.text.ends_with("y\n"));
+        let lines = shown(&r);
+        assert_eq!(lines[399], "400:");
+        assert_eq!(lines.len(), 401);
+        assert_eq!(r.next, Some(format!("app@{HEAD}:empty.txt#L401")));
     }
 
     #[test]
