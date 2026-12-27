@@ -7,7 +7,9 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
-use codecite_core::{DEFAULT_MAX_RESULTS, MAX_READ_BYTES, MAX_SNIPPET_BYTES};
+use codecite_core::{
+    DEFAULT_MAX_LINES, DEFAULT_MAX_RESULTS, MAX_READ_BYTES, MAX_READ_LINES, MAX_SNIPPET_BYTES,
+};
 
 /// The one indexed file: five lines, the third a lone `}` that no chunk
 /// holds.
@@ -167,9 +169,61 @@ fn the_human_form_and_the_line_cap() {
             "pub fn validate(token: &str) -> bool {",
             "    !token.is_empty()",
             "}",
-            "… (truncated)"
+            format!("… (truncated: 3 of 5 lines; --max-lines prints up to {MAX_READ_LINES})")
+                .as_str()
         ]
     );
+    // JSON carries the same numbers.
+    let read = demo.json(&["read", "demo", &short, "--max-lines", "3", "--json"]);
+    assert_eq!(read["truncated"], true);
+    assert_eq!(read["lines"], 3);
+    assert_eq!(read["total_lines"], 5);
+    assert_eq!(read["max_lines_ceiling"], MAX_READ_LINES);
+    assert!(read.get("next").is_none(), "{read}");
+    // An uncut read has none of them.
+    let read = demo.json(&["read", "demo", &short, "--json"]);
+    assert_eq!(read["truncated"], false);
+    for key in ["lines", "total_lines", "max_lines_ceiling", "next"] {
+        assert!(read.get(key).is_none(), "{key}: {read}");
+    }
+}
+
+#[test]
+fn a_range_past_the_hard_cap_cites_its_next_part() {
+    let total = MAX_READ_LINES + 99;
+    let most = MAX_READ_LINES.to_string();
+    let long: String = (1..=total).map(|n| format!("// line {n}\n")).collect();
+    let demo = Demo::with(&[("src/long.rs", &long)]);
+    let found = demo.json(&["grep", "demo", &format!("line {total}"), "--json"]);
+    let citation = found["matches"][0]["citation"].as_str().unwrap();
+    let file = citation.split_once('#').unwrap().0;
+    let all = format!("{file}#L1-L{total}");
+
+    let output = demo.run(&["read", "demo", &all]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        text.lines().last().unwrap(),
+        format!(
+            "… (truncated: {DEFAULT_MAX_LINES} of {total} lines; --max-lines prints up to {MAX_READ_LINES}; next: {file}#L{}-L{total})",
+            DEFAULT_MAX_LINES + 1
+        )
+    );
+    let read = demo.json(&["read", "demo", &all, "--max-lines", &most, "--json"]);
+    assert_eq!(read["lines"], MAX_READ_LINES);
+    assert_eq!(read["total_lines"], total);
+    assert!(read.get("max_lines_ceiling").is_none(), "{read}");
+    let next = read["next"].as_str().unwrap();
+    assert_eq!(next, format!("{file}#L{}-L{total}", MAX_READ_LINES + 1));
+    // The next citation reads the rest, uncut.
+    let rest = demo.json(&["read", "demo", next, "--max-lines", &most, "--json"]);
+    assert_eq!(rest["truncated"], false);
+    let text = rest["text"].as_str().unwrap();
+    assert!(
+        text.starts_with(&format!("// line {}\n", MAX_READ_LINES + 1)),
+        "{text}"
+    );
+    assert!(text.ends_with(&format!("\n// line {total}")), "{text}");
 }
 
 #[test]

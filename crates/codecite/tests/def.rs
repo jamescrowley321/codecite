@@ -202,7 +202,67 @@ fn an_ambiguous_symbol_lists_every_definition_source_first() {
         lines[3].contains(" · function callback · test · "),
         "{text}"
     );
-    assert_eq!(lines.len(), 4, "{text}");
+    // No line holds a body: the last one gives the call that reads the
+    // first definition's, and that call works as printed.
+    assert_eq!(lines.len(), 5, "{text}");
+    let hint = lines[4];
+    let first = lines[1].split_once(" · ").unwrap().0;
+    assert_eq!(
+        hint,
+        format!(
+            "read a body: codecite read demo '{first}' (any citation above reads the same way)"
+        )
+    );
+    assert_eq!(
+        demo.read(first),
+        "    pub fn callback(&self) -> bool {\n        true\n    }"
+    );
+
+    // One definition: the same call, and nothing about other citations.
+    let output = demo.run(&["def", "demo", "Client.callback"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = String::from_utf8(output.stdout).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 3, "{text}");
+    assert_eq!(
+        lines[2],
+        format!("read the body: codecite read demo '{first}'")
+    );
+}
+
+#[test]
+fn the_read_hint_works_on_a_stale_index_def_was_allowed_to_read() {
+    let demo = Demo::new();
+    // Age refuses only a corpus with a git (or document) source.
+    rusqlite::Connection::open(demo.tmp.path().join("data/codecite/demo.db"))
+        .unwrap()
+        .execute_batch(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES
+               ('indexed_at', '2000-01-01T00:00:00Z'), ('max_age_days', '30');
+             UPDATE source SET kind = 'git';",
+        )
+        .unwrap();
+    let refused = demo.run(&["def", "demo", "Client.callback"]);
+    assert!(!refused.status.success());
+    let output = demo.run(&["def", "demo", "Client.callback", "--allow-stale"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = String::from_utf8(output.stdout).unwrap();
+    // The hinted call carries the flag, and runs as printed.
+    let hint = text.lines().last().unwrap();
+    let call = hint.strip_prefix("read the body: codecite ").unwrap();
+    assert!(call.ends_with("' --allow-stale"), "{text}");
+    let args: Vec<String> = call.split(' ').map(|w| w.replace('\'', "")).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let read = demo.run(&args);
+    assert!(read.status.success(), "{}", stderr(&read));
+    assert!(
+        String::from_utf8(read.stdout)
+            .unwrap()
+            .contains("pub fn callback(&self) -> bool {"),
+        "{text}"
+    );
+    // Without the flag the same call is refused, as def was.
+    assert!(!demo.run(&args[..args.len() - 1]).status.success());
 }
 
 #[test]

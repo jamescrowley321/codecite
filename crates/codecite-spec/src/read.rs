@@ -150,7 +150,7 @@ fn only_document_with(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codecite_core::{ChunkRecord, DocumentRecord, Keyword, SourceRecord};
+    use codecite_core::{ChunkRecord, DocumentRecord, Keyword, MAX_READ_LINES, SourceRecord};
 
     const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
     const RFC9449: &str = "1a2b3c4d5e6f00000000000000000000000000000000000000000000000000ff";
@@ -557,7 +557,7 @@ step · ID Token Validation · MUST · indexed 2026-10-20T06:00:00Z
 code · indexed 2026-10-20T06:00:00Z · dirty
 
 pub fn validate() {{
-… (truncated)
+… (truncated: 1 of 2 lines; --max-lines prints up to {MAX_READ_LINES})
 "
             )
         );
@@ -585,6 +585,17 @@ pub fn validate() {{
         .unwrap();
         assert_eq!(r.text, "4.3.  Checking DPoP Proofs");
         assert!(r.truncated);
+        // A cut section says how much it printed; it has no line citation
+        // to continue with.
+        assert_eq!((r.lines, r.total_lines), (Some(1), Some(2)));
+        assert_eq!(r.max_lines_ceiling, Some(MAX_READ_LINES));
+        assert_eq!(r.next, None);
+        assert!(
+            r.to_string().contains(&format!(
+                "\n… (truncated: 1 of 2 lines; --max-lines prints up to {MAX_READ_LINES})\n"
+            )),
+            "{r}"
+        );
     }
 
     #[test]

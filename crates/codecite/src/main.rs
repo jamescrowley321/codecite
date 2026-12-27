@@ -295,14 +295,18 @@ nothing was searched`."
         after_help = "\
 Output: a header `N definition(s) of <symbol>`, with ` · indexed <at>`
 when every definition shares it, then one line each:
-  <citation> · <kind> <symbol> · <role> · <first snippet line>",
+  <citation> · <kind> <symbol> · <role> · <first snippet line>
+then `read the body: codecite read <corpus> '<citation>'`, the call that
+prints the first definition's body; def itself prints none.",
         after_long_help = "Examples:
   codecite def parse_config
   codecite def Client.connect
   codecite def myrepo Config --json
 Output: a header `N definition(s) of <symbol>`, with ` · indexed <at>`
 when every definition shares it, then one line each:
-  <citation> · <kind> <symbol> · <role> · <first snippet line>"
+  <citation> · <kind> <symbol> · <role> · <first snippet line>
+then `read the body: codecite read <corpus> '<citation>'`, the call that
+prints the first definition's body; def itself prints none."
     )]
     #[command(override_usage = "codecite def [OPTIONS] [CORPUS] <SYMBOL>")]
     Def {
@@ -324,12 +328,14 @@ when every definition shares it, then one line each:
     #[command(
         after_help = "\
 Output: the pinned citation, a line saying what it is, a blank line, then the
-exact text.",
+exact text. A cut read ends `… (truncated: 80 of 599 lines; --max-lines prints
+up to 500; next: <citation>)`: read `next` for the lines one read can't hold.",
         after_long_help = "Examples:
   codecite read 'myrepo@9458d60:src/lib.rs#L10-L20'
   codecite read myrepo 'myrepo@9458d60:src/lib.rs#L10-L20' --max-lines 20 --json
 Output: the pinned citation, a line saying what it is, a blank line, then the
-exact text."
+exact text. A cut read ends `… (truncated: 80 of 599 lines; --max-lines prints
+up to 500; next: <citation>)`: read `next` for the lines one read can't hold."
     )]
     #[command(override_usage = "codecite read [OPTIONS] [CORPUS] <CITATION>")]
     Read {
@@ -1497,7 +1503,7 @@ fn def(corpus: &str, symbol: &str, allow_stale: bool, json: bool) -> anyhow::Res
     let (found, stale) = stale_beside(&store, corpus, allow_stale, || {
         Ok(store.definition(symbol, allow_stale)?)
     })?;
-    to_stdout(|out| write_definitions(out, &found, json, stale.as_deref()))
+    to_stdout(|out| write_definitions(out, corpus, &found, allow_stale, json, stale.as_deref()))
 }
 
 /// `codecite read`: opens the corpus read-only and prints the cited text,
@@ -2063,14 +2069,16 @@ fn human_context(found: &Context) -> String {
 /// Writes definitions to `out`, as JSON or in the short human form.
 fn write_definitions(
     out: &mut impl std::io::Write,
+    corpus: &str,
     found: &Definitions,
+    allow_stale: bool,
     json: bool,
     stale_reason: Option<&str>,
 ) -> std::io::Result<()> {
     if json {
         write_json(out, answer(found, stale_reason)?)?;
     } else {
-        out.write_all(human_definitions(found).as_bytes())?;
+        out.write_all(human_definitions(corpus, found, allow_stale).as_bytes())?;
     }
     out.flush()
 }
@@ -2079,7 +2087,14 @@ fn write_definitions(
 /// whether the name is ambiguous, and `indexed_at` when every definition
 /// shares it. Per definition, one line: citation, kind and symbol, role,
 /// any `dirty` mark, `indexed_at` if not shared, and the snippet's first non-blank line.
-fn human_definitions(found: &Definitions) -> String {
+///
+/// No line holds a body, so a last line gives the `codecite read` call, in
+/// `corpus`, that prints the first definition's, and says the other
+/// citations read the same way when there are several. The call has
+/// `--allow-stale` when `allow_stale` let this one read a stale index,
+/// which `read` would refuse without it. There is no such line when
+/// escaping changed the citation: the call would not read back.
+fn human_definitions(corpus: &str, found: &Definitions, allow_stale: bool) -> String {
     use std::fmt::Write as _;
 
     let mut out = String::new();
@@ -2131,7 +2146,32 @@ fn human_definitions(found: &Definitions) -> String {
         }
         out.push('\n');
     }
+    let first = found
+        .results
+        .first()
+        .map(|d| abbreviate_commit(&d.citation))
+        .filter(|c| escape_controls(c) == *c);
+    if let Some(citation) = first {
+        let _ = write!(
+            out,
+            "read {} body: codecite read {corpus} {}",
+            if found.results.len() == 1 { "the" } else { "a" },
+            shell_quote(&citation)
+        );
+        if allow_stale {
+            out.push_str(" --allow-stale");
+        }
+        if found.results.len() > 1 {
+            out.push_str(" (any citation above reads the same way)");
+        }
+        out.push('\n');
+    }
     out
+}
+
+/// `text` as one single-quoted word of a POSIX shell command.
+fn shell_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
 }
 
 /// The most characters of a snippet line the human form shows.
@@ -3276,25 +3316,31 @@ section · Checking\\u{1b}[2J · MUST · indexed 2026-10-20T06:00:00Z
             results: vec![definition("src/a.rs", "source"), test],
         };
         assert_eq!(
-            human_definitions(&found),
+            human_definitions("demo", &found, false),
             "3 definitions of callback, the first 2 · ambiguous · indexed 2026-10-20T06:00:00Z
 app@0123456789ab:src/a.rs#L1-L5 · method callback · source · pub fn callback(&self) {
 app@0123456789ab:tests/a.rs#L1-L5 · method callback · test · dirty · pub fn callback(&self) {
+read a body: codecite read demo 'app@0123456789ab:src/a.rs#L1-L5' (any citation above reads the same way)
 "
         );
         let mut other = definition("src/b.rs", "source");
         other.indexed_at = "2026-10-21T06:00:00Z".into();
-        let out = human_definitions(&Definitions {
-            symbol: "callback".into(),
-            ambiguous: true,
-            total: 2,
-            results: vec![definition("src/a.rs", "source"), other],
-        });
+        let out = human_definitions(
+            "demo",
+            &Definitions {
+                symbol: "callback".into(),
+                ambiguous: true,
+                total: 2,
+                results: vec![definition("src/a.rs", "source"), other],
+            },
+            false,
+        );
         assert_eq!(
             out,
             "2 definitions of callback · ambiguous
 app@0123456789ab:src/a.rs#L1-L5 · method callback · source · indexed 2026-10-20T06:00:00Z · pub fn callback(&self) {
 app@0123456789ab:src/b.rs#L1-L5 · method callback · source · indexed 2026-10-21T06:00:00Z · pub fn callback(&self) {
+read a body: codecite read demo 'app@0123456789ab:src/a.rs#L1-L5' (any citation above reads the same way)
 "
         );
         let mut one = definition("src/a\u{1b}.rs", "source");
@@ -3305,15 +3351,54 @@ app@0123456789ab:src/b.rs#L1-L5 · method callback · source · indexed 2026-10-
             total: 1,
             results: vec![one],
         };
-        let out = human_definitions(&found);
+        let out = human_definitions("demo", &found, false);
         assert!(
             out.starts_with("1 definition of Client.callback\\u{1b} · indexed "),
             "{out}"
         );
+        // The escaped citation would not read back, so no call is hinted.
+        assert_eq!(out.lines().count(), 2, "{out}");
+        assert!(!out.contains("codecite read"), "{out}");
+        // One definition: the hint is the last of three lines, and names it.
+        let one = Definitions {
+            symbol: "callback".into(),
+            ambiguous: false,
+            total: 1,
+            results: vec![definition("src/a.rs", "source")],
+        };
+        let hinted = human_definitions("demo", &one, false);
+        assert_eq!(
+            hinted.lines().last(),
+            Some("read the body: codecite read demo 'app@0123456789ab:src/a.rs#L1-L5'")
+        );
+        assert_eq!(hinted.lines().count(), 3, "{hinted}");
+        // A def that read a stale index hints a read that may too.
+        assert_eq!(
+            human_definitions("demo", &one, true).lines().last(),
+            Some(
+                "read the body: codecite read demo 'app@0123456789ab:src/a.rs#L1-L5' --allow-stale"
+            )
+        );
+        // A quote in a path can't end the shell word early.
+        let quoted = human_definitions(
+            "demo",
+            &Definitions {
+                symbol: "callback".into(),
+                ambiguous: false,
+                total: 1,
+                results: vec![definition("src/it's.rs", "source")],
+            },
+            false,
+        );
+        assert!(
+            quoted.ends_with("codecite read demo 'app@0123456789ab:src/it'\\''s.rs#L1-L5'\n"),
+            "{quoted}"
+        );
         assert!(out.contains("src/a\\u{1b}.rs"), "{out}");
         assert!(out.contains("fn x() {} \\u{7}"), "{out}");
         assert!(!out.chars().any(|c| c.is_control() && c != '\n'), "{out}");
-        let err = write_definitions(&mut ClosedPipe, &found, true, None).unwrap_err();
+        let err =
+            write_definitions(&mut ClosedPipe, "demo", &found, false, true, None).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::BrokenPipe);
     }
 
@@ -3333,6 +3418,25 @@ app@0123456789ab:src/b.rs#L1-L5 · method callback · source · indexed 2026-10-
     }
 
     #[test]
+    fn the_read_help_names_the_caps_a_cut_read_prints() {
+        use clap::CommandFactory as _;
+
+        let mut cli = Cli::command();
+        let read = cli.find_subcommand_mut("read").unwrap();
+        for help in [
+            read.render_help().to_string(),
+            read.render_long_help().to_string(),
+        ] {
+            assert!(
+                help.contains(&format!(
+                    "(truncated: {DEFAULT_MAX_LINES} of 599 lines; --max-lines prints\nup to {MAX_READ_LINES}; next: <citation>)"
+                )),
+                "{help}"
+            );
+        }
+    }
+
+    #[test]
     fn the_read_form_escapes_control_characters() {
         let result = ReadResult {
             citation: "app@0123456:a.md#L1-L2".into(),
@@ -3344,6 +3448,10 @@ app@0123456789ab:src/b.rs#L1-L5 · method callback · source · indexed 2026-10-
             dirty: Some(false),
             text: "# Title\u{1b}]52;c;ZWNobyBoaQ==\u{7}\n\tend".into(),
             truncated: false,
+            lines: None,
+            total_lines: None,
+            max_lines_ceiling: None,
+            next: None,
             older_versions: None,
         };
         let mut out = Vec::new();
@@ -3888,6 +3996,10 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
             dirty: None,
             text: text.clone(),
             truncated: false,
+            lines: None,
+            total_lines: None,
+            max_lines_ceiling: None,
+            next: None,
             older_versions: None,
         };
         let cite = CiteResult {
