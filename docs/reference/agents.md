@@ -48,7 +48,13 @@ when it isn't simply "left out".
   result naming the limit the call ran with; a `limit` of 0, or one that is
   no number, is refused. `definition`, `references`,
   `callers`, `callees` and `context` stop at it with `total` counting all.
-- When `path` (with `grep`'s `exclude`) keeps no indexed file, `search` and
+- `search` and `grep` take the same three narrowing inputs. `path` is one
+  glob as a string or several in an array (a file passes when any
+  matches); one field takes both forms, so a caller that sends a string is
+  served as before. `exclude` is an array of globs to leave out, and
+  `no_tests: true` leaves out test files and the tests written inside
+  other files (for `grep`, their lines).
+- When `path` and `exclude` keep no indexed file, `search` and
   `grep` return an empty list with `path_keeps_no_file: true`: nothing was
   searched, which is not the same as no match in files that exist. Both
   fields are left out when they have nothing to say.
@@ -56,15 +62,15 @@ when it isn't simply "left out".
   one more ranks below them. It gives no total: a ranked list has none that
   means anything (see [Search output](queries.md#search-output)).
 - `grep` returns at most `limit` matches, with `total` counting every
-  matching line in the files `path` and `exclude` keep. On a large corpus the count stops 32 MiB of text past the
+  matching line that `path`, `exclude` and `no_tests` keep. On a large corpus the count stops 32 MiB of text past the
   last match returned, and `total_is_lower_bound` is true. When `total` is
   over the corpus's `max_results`, codecite can't list every match: the
   agent runs its own `rg` or grep (see
   [Getting every match](queries.md#getting-every-match)).
 - A `path` with `{a,b}` alternatives is a `bad_path` tool error on `search`
   and `grep`: the glob has none, and would match nothing. So is a glob in
-  `grep`'s `exclude`, which would leave nothing out, and so are more than
-  32 globs there, and any `path` or `exclude` glob longer than 1 KiB.
+  `exclude`, which would leave nothing out, and so are more than
+  32 globs in either, and any `path` or `exclude` glob longer than 1 KiB.
 - One server serves every corpus, so the `limit` schema has no `maximum`,
   and the descriptions say "the corpus's `max_results`", never a number a
   manifest may have changed.

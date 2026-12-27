@@ -37,12 +37,15 @@ the index does not cover.
 Use `grep` (the tool) for the lines matching a regex, with citations. It
 returns at most `limit` of them: when `total` is larger than `matches` is
 long, or `total_is_lower_bound` is true, lines were left out. Raise `limit`,
-narrow with `path`, leave paths out with `exclude` (a list of globs, such as
-`["*tests/*"]` when tests fill the list), or run your own grep when you need
-every match. A `limit` over the corpus's `max_results` is lowered to it, and
+narrow with `path` (one glob, or a list of them: a file passes when any
+matches), leave paths out with `exclude` (a list of globs, such as
+`["*tests/*"]` when tests fill the list), leave out test files and the tests
+written inside other files with `no_tests: true`, or run your own grep when
+you need every match. `search` takes the same `path`, `exclude` and
+`no_tests`. A `limit` over the corpus's `max_results` is lowered to it, and
 `limit_lowered_to` says so. `path_keeps_no_file: true` on an empty result,
-from `grep` or `search`, means no indexed file matched `path` (and
-`exclude`): fix the glob before reading it as an absence.
+from `grep` or `search`, means `path` and `exclude` kept no indexed file: fix the globs before
+reading it as an absence.
 
 ## Reading results
 

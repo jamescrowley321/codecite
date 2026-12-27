@@ -277,7 +277,9 @@ fn search(
         &SearchQuery {
             text: words,
             language: None,
-            path: None,
+            path: &[],
+            exclude: &[],
+            no_tests: false,
             only: None,
             // More than are shown, so dropping what grep found leaves some.
             limit: 4 * MAX_HITS as u32,

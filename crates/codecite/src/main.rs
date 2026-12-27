@@ -149,21 +149,24 @@ list, then one line per hit, best first:
   <citation> · <kind>[ <symbol or section title>] · <first snippet line>
 A --limit over the corpus's `max_results` prints that many, and the header
 says ` · --limit lowered to <max_results>, the most one call prints`. When
-no indexed file matches --path, the header is `no results · --path matches
-no indexed file, so nothing was searched`.
+--path and --exclude keep no indexed file, the header says so and that
+nothing was searched, naming the options given: `no results · --path
+matches no indexed file, so nothing was searched`.
 Pass a printed citation to `read` for the full text.",
         after_long_help = "Examples:
   codecite search retry backoff
   codecite search \"parse error\" --language rust --limit 5
   codecite search myrepo \"token\" --path \"src/auth/*\" --json
+  codecite search token --path 'src/*' --path 'lib/*' --exclude '*gen/*' --no-tests
 Output: a header `N result(s)` (or `no results`), with ` · indexed <at>`
 when every hit shares it and ` · more left out; …` when the limit cut the
 list, then one line per hit, best first:
   <citation> · <kind>[ <symbol or section title>] · <first snippet line>
 A --limit over the corpus's `max_results` prints that many, and the header
 says ` · --limit lowered to <max_results>, the most one call prints`. When
-no indexed file matches --path, the header is `no results · --path matches
-no indexed file, so nothing was searched`.
+--path and --exclude keep no indexed file, the header says so and that
+nothing was searched, naming the options given: `no results · --path
+matches no indexed file, so nothing was searched`.
 Pass a printed citation to `read` for the full text."
     )]
     #[command(override_usage = "codecite search [OPTIONS] [CORPUS] <QUERY>...")]
@@ -178,10 +181,22 @@ Pass a printed citation to `read` for the full text."
         /// Only files in this language, such as `rust` or `markdown`.
         #[arg(long)]
         language: Option<String>,
-        /// Only files whose path matches this glob; `*` matches `/` too.
-        /// There are no `{a,b}` alternatives: run one call per path.
+        /// Only files whose path matches this glob; `*` matches `/` too,
+        /// and the whole path must match. Repeat it for several, 32 at
+        /// most: a file passes when any of them matches. There are no
+        /// `{a,b}` alternatives: give --path once per alternative.
+        #[arg(long, value_name = "GLOB")]
+        path: Vec<String>,
+        /// Leave out files whose path matches this glob, written as
+        /// --path's is, so `*tests/*` leaves out a `tests` directory at
+        /// any depth. Repeat it for several, 32 at most. With --path, a
+        /// file must match one --path and no --exclude.
+        #[arg(long, value_name = "GLOB")]
+        exclude: Vec<String>,
+        /// Leave out test code: test files, and the tests written inside
+        /// other files, such as a Rust `#[test]` function.
         #[arg(long)]
-        path: Option<String>,
+        no_tests: bool,
         /// Only spec sections, or only code and the documents that are not
         /// specs. Without it, both.
         #[arg(long, value_enum)]
@@ -194,8 +209,8 @@ Pass a printed citation to `read` for the full text."
         limit: Option<u32>,
         /// Print the results as JSON: `{"results": [...]}`, as the MCP
         /// `search` tool returns them, with `limit_lowered_to` when
-        /// --limit was lowered and `path_keeps_no_file: true` when no
-        /// indexed file matches --path.
+        /// --limit was lowered and `path_keeps_no_file: true` when --path
+        /// and --exclude keep no indexed file.
         #[arg(long)]
         json: bool,
         /// Search an index older than its manifest's `max_age_days`, and
@@ -213,31 +228,36 @@ when every match shares it, then one line per match, in index order:
 When matches were left out, the header reads `N match(es)` then
 ` of <total>` (` of at least <total>` on a corpus too large to count
 through) and ends with how many were left out. The total counts only
-the files --path and --exclude keep. One call prints at most the
+the files --path and --exclude keep and, with --no-tests, only lines
+outside test code. One call prints at most the
 corpus's `max_results`: a --limit over it prints that many, and the header
 says ` · --limit lowered to <max_results>, the most one call prints`. For
-every match past that, narrow with --path, --exclude or --language, or run
-`rg` in the checkout. When --path and --exclude keep no indexed file, the
-header is `no matches · --path and --exclude keep no indexed file, so
-nothing was searched`.",
+every match past that, narrow with --path, --exclude, --no-tests or
+--language, or run `rg` in the checkout. When --path and --exclude keep no
+indexed file, the header says so and that nothing was searched, naming the
+options given: `no matches · --path matches no indexed file, so nothing
+was searched`.",
         after_long_help = "Examples:
   codecite grep 'fn \\w+_handler'
   codecite grep \"TODO(\" --fixed
   codecite grep myrepo 'timeout' -i --language rust --limit 20
   codecite grep 'jti' --exclude '*tests/*' --exclude '*_test.go'
+  codecite grep 'jti' --path 'src/*' --path 'lib/*' --no-tests
 Output: a header `N match(es)` (or `no matches`), with ` · indexed <at>`
 when every match shares it, then one line per match, in index order:
   <citation>: <matched line>
 When matches were left out, the header reads `N match(es)` then
 ` of <total>` (` of at least <total>` on a corpus too large to count
 through) and ends with how many were left out. The total counts only
-the files --path and --exclude keep. One call prints at most the
+the files --path and --exclude keep and, with --no-tests, only lines
+outside test code. One call prints at most the
 corpus's `max_results`: a --limit over it prints that many, and the header
 says ` · --limit lowered to <max_results>, the most one call prints`. For
-every match past that, narrow with --path, --exclude or --language, or run
-`rg` in the checkout. When --path and --exclude keep no indexed file, the
-header is `no matches · --path and --exclude keep no indexed file, so
-nothing was searched`."
+every match past that, narrow with --path, --exclude, --no-tests or
+--language, or run `rg` in the checkout. When --path and --exclude keep no
+indexed file, the header says so and that nothing was searched, naming the
+options given: `no matches · --path matches no indexed file, so nothing
+was searched`."
     )]
     #[command(override_usage = "codecite grep [OPTIONS] [CORPUS] <PATTERN>...")]
     Grep {
@@ -256,17 +276,24 @@ nothing was searched`."
         /// Only files in this language, such as `rust` or `markdown`.
         #[arg(long)]
         language: Option<String>,
-        /// Only files whose path matches this glob; `*` matches `/` too.
-        /// There are no `{a,b}` alternatives: run one call per path.
-        #[arg(long)]
-        path: Option<String>,
+        /// Only files whose path matches this glob; `*` matches `/` too,
+        /// and the whole path must match. Repeat it for several, 32 at
+        /// most: a file passes when any of them matches. There are no
+        /// `{a,b}` alternatives: give --path once per alternative.
+        #[arg(long, value_name = "GLOB")]
+        path: Vec<String>,
         /// Leave out files whose path matches this glob, written as
         /// --path's is: `*` matches `/` too, and the whole path must
         /// match, so `*tests/*` leaves out a `tests` directory at any
         /// depth. Repeat it for several, 32 at most. With --path, a file
-        /// must match that and no --exclude.
+        /// must match one --path and no --exclude.
         #[arg(long, value_name = "GLOB")]
         exclude: Vec<String>,
+        /// Leave out test code: test files, and the lines of tests written
+        /// inside other files, such as a Rust `#[test]` function. The
+        /// header's total then counts only the lines that are left.
+        #[arg(long)]
+        no_tests: bool,
         /// Only spec sections, or only code and the documents that are not
         /// specs. Without it, both.
         #[arg(long, value_enum)]
@@ -655,6 +682,8 @@ fn main() -> anyhow::Result<()> {
             words,
             language,
             path,
+            exclude,
+            no_tests,
             only,
             limit,
             json,
@@ -664,7 +693,9 @@ fn main() -> anyhow::Result<()> {
             let query = SearchQuery {
                 text: &query,
                 language: language.as_deref(),
-                path: path.as_deref(),
+                path: &path,
+                exclude: &exclude,
+                no_tests,
                 only: only.map(Scope::from),
                 // `search` sets it once the corpus is open.
                 limit: DEFAULT_SEARCH_LIMIT,
@@ -680,6 +711,7 @@ fn main() -> anyhow::Result<()> {
             language,
             path,
             exclude,
+            no_tests,
             only,
             limit,
             json,
@@ -691,8 +723,9 @@ fn main() -> anyhow::Result<()> {
                 fixed,
                 ignore_case,
                 language: language.as_deref(),
-                path: path.as_deref(),
+                path: &path,
                 exclude: &exclude,
+                no_tests,
                 only: only.map(Scope::from),
                 // `grep` sets it once the corpus is open.
                 limit: DEFAULT_SEARCH_LIMIT,
@@ -1477,7 +1510,8 @@ fn search(
     let (found, stale) = stale_beside(&store, corpus, query.allow_stale, || {
         Ok(store.search_results(&query, model.as_deref())?)
     })?;
-    to_stdout(|out| write_results(out, found, max_results, json, stale.as_deref()))
+    let given = GivenGlobs::of(query.path, query.exclude);
+    to_stdout(|out| write_results(out, found, (max_results, given), json, stale.as_deref()))
 }
 
 /// `codecite grep`: opens the corpus read-only and prints the matching
@@ -1498,7 +1532,8 @@ fn grep(corpus: &str, query: &GrepQuery<'_>, limit: Option<u32>, json: bool) -> 
             query.allow_stale,
             || Ok(store.grep(&query)?),
         )?;
-    to_stdout(|out| write_matches(out, found, max_results, json, stale.as_deref()))
+    let given = GivenGlobs::of(query.path, query.exclude);
+    to_stdout(|out| write_matches(out, found, (max_results, given), json, stale.as_deref()))
 }
 
 /// `codecite def`: opens the corpus read-only and prints every definition
@@ -1858,22 +1893,49 @@ fn write_diff(
     out.flush()
 }
 
+/// Which of `--path` and `--exclude` a call gave, so a header that says
+/// they keep no indexed file names only the options that were given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct GivenGlobs {
+    path: bool,
+    exclude: bool,
+}
+
+impl GivenGlobs {
+    fn of(path: &[String], exclude: &[String]) -> Self {
+        GivenGlobs {
+            path: !path.is_empty(),
+            exclude: !exclude.is_empty(),
+        }
+    }
+
+    /// The header's note that the globs kept no indexed file to look in.
+    fn keep_no_file(self) -> &'static str {
+        match (self.path, self.exclude) {
+            (true, false) => " · --path matches no indexed file, so nothing was searched",
+            (false, true) => " · --exclude leaves out every indexed file, so nothing was searched",
+            _ => " · --path and --exclude keep no indexed file, so nothing was searched",
+        }
+    }
+}
+
 /// Writes the results to `out`, as `{"more": false, "results": [...]}`
 /// JSON or in the short human form. `max_results` is the corpus's, which
-/// the human form names when the limit cut the list. Unlike `println!`,
+/// the human form names when the limit cut the list, and `given` says
+/// which path options the call gave. Unlike `println!`,
 /// which panics when stdout is closed, a failed write comes back as an
 /// error.
 fn write_results(
     out: &mut impl std::io::Write,
     found: SearchResults,
-    max_results: u32,
+    (max_results, given): (u32, GivenGlobs),
     json: bool,
     stale_reason: Option<&str>,
 ) -> std::io::Result<()> {
     if json {
         write_json(out, answer(found, stale_reason)?)?;
     } else {
-        out.write_all(human(&found, max_results).as_bytes())?;
+        out.write_all(human(&found, max_results, given).as_bytes())?;
     }
     out.flush()
 }
@@ -1881,18 +1943,18 @@ fn write_results(
 /// Writes grep matches to `out`, as `{"matches": [...], "total": N,
 /// "total_is_lower_bound": false}` JSON or in the short human form.
 /// `max_results` is the corpus's, which the human form names when matches
-/// were left out.
+/// were left out, and `given` says which path options the call gave.
 fn write_matches(
     out: &mut impl std::io::Write,
     found: GrepResults,
-    max_results: u32,
+    (max_results, given): (u32, GivenGlobs),
     json: bool,
     stale_reason: Option<&str>,
 ) -> std::io::Result<()> {
     if json {
         write_json(out, answer(found, stale_reason)?)?;
     } else {
-        out.write_all(human_matches(&found, max_results).as_bytes())?;
+        out.write_all(human_matches(&found, max_results, given).as_bytes())?;
     }
     out.flush()
 }
@@ -1917,8 +1979,9 @@ fn limit_lowered(lowered: u32) -> String {
 ///
 /// A `--limit` that was lowered to the corpus's cap is said before that
 /// ([`limit_lowered`]). When nothing matched because `--path` and
-/// `--exclude` kept no indexed file, the header says nothing was searched.
-fn human_matches(found: &GrepResults, max_results: u32) -> String {
+/// `--exclude` kept no indexed file, the header says nothing was searched
+/// and names the ones `given`.
+fn human_matches(found: &GrepResults, max_results: u32, given: GivenGlobs) -> String {
     use std::fmt::Write as _;
 
     let matches = &found.matches;
@@ -1926,9 +1989,7 @@ fn human_matches(found: &GrepResults, max_results: u32) -> String {
     let left_out = found.total > n || found.total_is_lower_bound;
     if n == 0 && !left_out {
         if found.path_keeps_no_file {
-            return "no matches · --path and --exclude keep no indexed file, \
-                    so nothing was searched\n"
-                .into();
+            return format!("no matches{}\n", given.keep_no_file());
         }
         return "no matches\n".into();
     }
@@ -2200,15 +2261,16 @@ const HUMAN_COMMIT_CHARS: usize = 12;
 /// none that means anything.
 ///
 /// A `--limit` that was lowered to the corpus's cap is said before that
-/// ([`limit_lowered`]). When nothing was found because `--path` matches no
-/// indexed file, the header says nothing was searched.
-fn human(found: &SearchResults, max_results: u32) -> String {
+/// ([`limit_lowered`]). When nothing was found because `--path` and
+/// `--exclude` keep no indexed file, the header says nothing was searched
+/// and names the ones `given`.
+fn human(found: &SearchResults, max_results: u32, given: GivenGlobs) -> String {
     use std::fmt::Write as _;
 
     let results = &found.results;
     let Some(first) = results.first() else {
         if found.path_keeps_no_file {
-            return "no results · --path matches no indexed file, so nothing was searched\n".into();
+            return format!("no results{}\n", given.keep_no_file());
         }
         return "no results\n".into();
     };
@@ -2360,6 +2422,12 @@ pub(crate) fn project_dirs() -> anyhow::Result<directories::ProjectDirs> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A call that gave `--path` alone.
+    const PATH: GivenGlobs = GivenGlobs {
+        path: true,
+        exclude: false,
+    };
     use codecite_core::SearchResult;
 
     #[test]
@@ -2816,7 +2884,9 @@ mod tests {
             .search(&SearchQuery {
                 text: "backoff_jitter",
                 language: None,
-                path: None,
+                path: &[],
+                exclude: &[],
+                no_tests: false,
                 only: None,
                 limit: 10,
                 allow_stale: false,
@@ -2949,6 +3019,8 @@ mod tests {
             words,
             language,
             path,
+            exclude,
+            no_tests,
             only,
             limit,
             json,
@@ -2958,8 +3030,9 @@ mod tests {
             panic!("not search");
         };
         assert_eq!(words, ["identity", "validate token"]);
-        assert_eq!((language, path, only, limit), (None, None, None, None));
-        assert!(!json && !allow_stale);
+        assert_eq!((language, only, limit), (None, None, None));
+        assert!(path.is_empty() && exclude.is_empty());
+        assert!(!json && !allow_stale && !no_tests);
         let cli = Cli::try_parse_from([
             "codecite",
             "search",
@@ -2969,6 +3042,13 @@ mod tests {
             "rust",
             "--path",
             "src/*",
+            "--path",
+            "lib/*",
+            "--exclude",
+            "src/gen/*",
+            "--exclude",
+            "*_test.rs",
+            "--no-tests",
             "--only",
             "spec",
             "--limit",
@@ -2980,6 +3060,8 @@ mod tests {
         let Command::Search {
             language,
             path,
+            exclude,
+            no_tests,
             only,
             limit,
             json,
@@ -2990,7 +3072,9 @@ mod tests {
             panic!("not search");
         };
         assert_eq!(language.as_deref(), Some("rust"));
-        assert_eq!(path.as_deref(), Some("src/*"));
+        assert_eq!(path, ["src/*", "lib/*"]);
+        assert_eq!(exclude, ["src/gen/*", "*_test.rs"]);
+        assert!(no_tests);
         assert_eq!(only.map(Scope::from), Some(Scope::Spec));
         assert_eq!(limit, Some(3));
         assert!(json && allow_stale);
@@ -3677,6 +3761,7 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
             language,
             path,
             exclude,
+            no_tests,
             only,
             limit,
             json,
@@ -3686,9 +3771,9 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
             panic!("not grep");
         };
         assert_eq!(words, ["identity", r"jti=\w+"]);
-        assert!(!fixed && !ignore_case && !json && !allow_stale);
-        assert!(exclude.is_empty());
-        assert_eq!((language, path, only, limit), (None, None, None, None));
+        assert!(!fixed && !ignore_case && !json && !allow_stale && !no_tests);
+        assert!(path.is_empty() && exclude.is_empty());
+        assert_eq!((language, only, limit), (None, None, None));
         for args in [["--fixed", "--ignore-case"], ["-F", "-i"]] {
             let mut all = vec!["codecite", "grep", "identity", "jti"];
             all.extend(args);
@@ -3710,10 +3795,13 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
             "rust",
             "--path",
             "src/*",
+            "--path",
+            "lib/*",
             "--exclude",
             "src/gen/*",
             "--exclude",
             "*_test.rs",
+            "--no-tests",
             "--only",
             "code",
             "--limit",
@@ -3726,6 +3814,7 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
             language,
             path,
             exclude,
+            no_tests,
             only,
             limit,
             json,
@@ -3736,8 +3825,9 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
             panic!("not grep");
         };
         assert_eq!(language.as_deref(), Some("rust"));
-        assert_eq!(path.as_deref(), Some("src/*"));
+        assert_eq!(path, ["src/*", "lib/*"]);
         assert_eq!(exclude, ["src/gen/*", "*_test.rs"]);
+        assert!(no_tests);
         assert_eq!(only.map(Scope::from), Some(Scope::Code));
         assert_eq!(limit, Some(50));
         assert!(json && allow_stale);
@@ -3784,7 +3874,8 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
                     matched(&format!("app@{SHA}:src/a.rs#L3"), "jti"),
                     dirty
                 ]),
-                50
+                50,
+                PATH
             ),
             "2 matches · indexed 2026-10-20T06:00:00Z
 app@0123456789ab:src/a.rs#L3: jti
@@ -3794,7 +3885,11 @@ app@0123456789ab:src/b.rs#L7 · dirty: let jti = x;\\u{1b}
         let mut spec = matched("rfc9449@sha256:0123456789ab#section-4.3/step-2", "The jti");
         spec.indexed_at = "2026-10-21T06:00:00Z".into();
         spec.dirty = None;
-        let out = human_matches(&whole(vec![matched("app@0123456:a.rs#L1", "x"), spec]), 50);
+        let out = human_matches(
+            &whole(vec![matched("app@0123456:a.rs#L1", "x"), spec]),
+            50,
+            PATH,
+        );
         assert_eq!(
             out,
             "2 matches
@@ -3802,14 +3897,15 @@ app@0123456:a.rs#L1 · indexed 2026-10-20T06:00:00Z: x
 rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: The jti
 "
         );
-        assert_eq!(human_matches(&whole(Vec::new()), 50), "no matches\n");
+        assert_eq!(human_matches(&whole(Vec::new()), 50, PATH), "no matches\n");
         let mut out = Vec::new();
-        write_matches(&mut out, whole(Vec::new()), 50, true, None).unwrap();
+        write_matches(&mut out, whole(Vec::new()), (50, PATH), true, None).unwrap();
         assert_eq!(
             out,
             b"{\"matches\":[],\"total\":0,\"total_is_lower_bound\":false}\n"
         );
-        let err = write_matches(&mut ClosedPipe, whole(Vec::new()), 50, false, None).unwrap_err();
+        let err =
+            write_matches(&mut ClosedPipe, whole(Vec::new()), (50, PATH), false, None).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::BrokenPipe);
     }
 
@@ -3828,7 +3924,7 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
                 total_is_lower_bound,
                 ..whole(Vec::new())
             };
-            let out = human_matches(&found, max_results);
+            let out = human_matches(&found, max_results, PATH);
             assert_eq!(out.lines().count(), 3, "{out}");
             out.lines().next().unwrap().to_owned()
         };
@@ -3884,6 +3980,7 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
                 ..whole(Vec::new())
             },
             50,
+            PATH,
         );
         assert!(
             out.starts_with("2 matches of 9 · 7 left out; --limit 9 prints them all\n"),
@@ -3895,7 +3992,7 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
             total: 2,
             ..whole(Vec::new())
         };
-        assert!(human_matches(&one, 50).starts_with("1 match of 2 · indexed "));
+        assert!(human_matches(&one, 50, PATH).starts_with("1 match of 2 · indexed "));
     }
 
     #[test]
@@ -3914,7 +4011,7 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
                 limit_lowered_to: Some(2),
                 path_keeps_no_file: false,
             };
-            let out = human_matches(&found, 2);
+            let out = human_matches(&found, 2, PATH);
             assert_eq!(out.lines().count(), 3, "{out}");
             out.lines().next().unwrap().to_owned()
         };
@@ -3941,9 +4038,9 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
             limit_lowered_to: Some(50),
             ..whole(Vec::new())
         };
-        assert_eq!(human_matches(&none, 50), "no matches\n");
+        assert_eq!(human_matches(&none, 50, PATH), "no matches\n");
         let mut out = Vec::new();
-        write_matches(&mut out, none, 50, true, None).unwrap();
+        write_matches(&mut out, none, (50, PATH), true, None).unwrap();
         assert_eq!(
             out,
             b"{\"limit_lowered_to\":50,\"matches\":[],\"total\":0,\"total_is_lower_bound\":false}\n"
@@ -3956,12 +4053,41 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
             path_keeps_no_file: true,
             ..whole(Vec::new())
         };
-        assert_eq!(
-            human_matches(&none, 50),
-            "no matches · --path and --exclude keep no indexed file, so nothing was searched\n"
-        );
+        // The header names the options that were given, and only those.
+        let given = |path, exclude| GivenGlobs { path, exclude };
+        for (given, said) in [
+            (PATH, "--path matches no indexed file"),
+            (
+                given(false, true),
+                "--exclude leaves out every indexed file",
+            ),
+            (
+                given(true, true),
+                "--path and --exclude keep no indexed file",
+            ),
+        ] {
+            assert_eq!(
+                human_matches(&none, 50, given),
+                format!("no matches · {said}, so nothing was searched\n")
+            );
+            let results = SearchResults {
+                path_keeps_no_file: true,
+                ..SearchResults::default()
+            };
+            assert_eq!(
+                human(&results, 50, given),
+                format!("no results · {said}, so nothing was searched\n")
+            );
+        }
+        let of = |path: &[&str], exclude: &[&str]| {
+            let owned = |globs: &[&str]| globs.iter().map(|g| (*g).to_owned()).collect::<Vec<_>>();
+            GivenGlobs::of(&owned(path), &owned(exclude))
+        };
+        assert_eq!(of(&["a", "b"], &[]), PATH);
+        assert_eq!(of(&[], &["a"]), given(false, true));
+        assert_eq!(of(&["a"], &["b"]), given(true, true));
         let mut out = Vec::new();
-        write_matches(&mut out, none, 50, true, None).unwrap();
+        write_matches(&mut out, none, (50, PATH), true, None).unwrap();
         assert_eq!(
             out,
             b"{\"matches\":[],\"path_keeps_no_file\":true,\"total\":0,\"total_is_lower_bound\":false}\n"
@@ -4059,14 +4185,14 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
     #[test]
     fn a_closed_stdout_is_an_error_not_a_panic() {
         for json in [true, false] {
-            let err = write_results(&mut ClosedPipe, none(), 50, json, None).unwrap_err();
+            let err = write_results(&mut ClosedPipe, none(), (50, PATH), json, None).unwrap_err();
             assert_eq!(err.kind(), std::io::ErrorKind::BrokenPipe);
         }
         let mut out = Vec::new();
-        write_results(&mut out, none(), 50, false, None).unwrap();
+        write_results(&mut out, none(), (50, PATH), false, None).unwrap();
         assert_eq!(out, b"no results\n");
         let mut out = Vec::new();
-        write_results(&mut out, none(), 50, true, None).unwrap();
+        write_results(&mut out, none(), (50, PATH), true, None).unwrap();
         assert_eq!(out, b"{\"more\":false,\"results\":[]}\n");
     }
 
@@ -4081,7 +4207,7 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
             results: results.to_vec(),
             ..SearchResults::default()
         };
-        human(&found, 50)
+        human(&found, 50, PATH)
     }
 
     #[test]
@@ -4093,7 +4219,7 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
                 more: true,
                 ..SearchResults::default()
             };
-            let text = human(&found, max_results);
+            let text = human(&found, max_results, PATH);
             assert_eq!(text.lines().count(), 1 + n, "{text}");
             text.lines().next().unwrap().to_owned()
         };
@@ -4122,9 +4248,10 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
             ..SearchResults::default()
         };
         assert!(
-            human(&mixed, 50).starts_with("2 results · more left out; --limit prints up to 50\n"),
+            human(&mixed, 50, PATH)
+                .starts_with("2 results · more left out; --limit prints up to 50\n"),
             "{}",
-            human(&mixed, 50)
+            human(&mixed, 50, PATH)
         );
         assert_eq!(
             human_all(&[a]).lines().next(),
@@ -4142,7 +4269,7 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
                 limit_lowered_to: Some(3),
                 path_keeps_no_file: false,
             };
-            let text = human(&found, 3);
+            let text = human(&found, 3, PATH);
             assert_eq!(text.lines().count(), 1 + n, "{text}");
             text.lines().next().unwrap().to_owned()
         };
@@ -4163,9 +4290,9 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
             limit_lowered_to: Some(50),
             ..SearchResults::default()
         };
-        assert_eq!(human(&none, 50), "no results\n");
+        assert_eq!(human(&none, 50, PATH), "no results\n");
         let mut out = Vec::new();
-        write_results(&mut out, none, 50, true, None).unwrap();
+        write_results(&mut out, none, (50, PATH), true, None).unwrap();
         assert_eq!(
             out,
             b"{\"limit_lowered_to\":50,\"more\":false,\"results\":[]}\n"
@@ -4179,11 +4306,11 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
             ..SearchResults::default()
         };
         assert_eq!(
-            human(&none, 50),
+            human(&none, 50, PATH),
             "no results · --path matches no indexed file, so nothing was searched\n"
         );
         let mut out = Vec::new();
-        write_results(&mut out, none, 50, true, None).unwrap();
+        write_results(&mut out, none, (50, PATH), true, None).unwrap();
         assert_eq!(
             out,
             b"{\"more\":false,\"path_keeps_no_file\":true,\"results\":[]}\n"

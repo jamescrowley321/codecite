@@ -95,7 +95,9 @@ fn exact_class_search_returns_declaration_among_short_same_file_matches() {
         .search(&SearchQuery {
             text: "TokenEndpoint",
             language: None,
-            path: None,
+            path: &[],
+            exclude: &[],
+            no_tests: false,
             only: None,
             limit: 10,
             allow_stale: false,

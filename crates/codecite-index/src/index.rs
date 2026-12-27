@@ -1777,7 +1777,9 @@ mod tests {
             let query = codecite_core::SearchQuery {
                 text,
                 language: None,
-                path: None,
+                path: &[],
+                exclude: &[],
+                no_tests: false,
                 only: None,
                 limit: 20,
                 allow_stale: true,
@@ -2470,7 +2472,9 @@ mod tests {
         let query = codecite_core::SearchQuery {
             text: "validate nonce",
             language: None,
-            path: None,
+            path: &[],
+            exclude: &[],
+            no_tests: false,
             only: None,
             limit: 20,
             allow_stale: true,
@@ -2746,7 +2750,9 @@ mod tests {
             let query = codecite_core::SearchQuery {
                 text: "token",
                 language: None,
-                path: Some("*.rb"),
+                path: &["*.rb".to_owned()],
+                exclude: &[],
+                no_tests: false,
                 only: None,
                 limit: 20,
                 allow_stale: true,
