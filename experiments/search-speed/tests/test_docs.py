@@ -1,6 +1,7 @@
 """The docs section: generated from the results, spliced between markers, checked for drift."""
 
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -248,21 +249,27 @@ def quoted_figures():
         return paired.tool_line(results.timed(rows, repo, state), tool)
 
     def ms(repo, state, tool, digits=0):
-        return f"{line(repo, state, tool)['median_ms']:.{digits}f}"
+        # From the published one-decimal median, half up, as the landing page rounds it.
+        shown = round(line(repo, state, tool)['median_ms'], 1)
+        return f'{shown:.1f}' if digits else str(math.floor(shown + 0.5))
 
     def verdict(repo, state, theirs):
         return paired.difference(results.timed(rows, repo, state), 'codecite-search',
                                  theirs)['verdict']
-    return line, ms, verdict
+
+    def p95(repo, kind):
+        times = sorted(row['ms'] for row in results.timed(rows, repo, 'warm')
+                       if row['tool'] == 'codecite-search' and row['class'] == kind)
+        return f'{times[math.ceil(0.95 * len(times)) - 1]:.0f}'
+    return line, ms, verdict, p95
 
 
 def prose():
     """Every sentence in a hand-written doc that quotes a search-speed figure, built from the
     committed results, with the verdict its wording rests on."""
-    line, ms, verdict = quoted_figures()
+    line, ms, verdict, p95 = quoted_figures()
     warm, cold = ms('linux', 'warm', 'codecite-search'), ms('linux', 'cold', 'codecite-search')
-    warm_others = (f"{warm} ms against {ms('linux', 'warm', 'zoekt')} ms and "
-                   f"{ms('linux', 'warm', 'rg-l')} ms")
+    cold_zoekt = f"({cold} ms against {ms('linux', 'cold', 'zoekt')} ms"
     small_cold = (f"({ms('codecite', 'cold', 'rg-l')} ms and "
                   f"{ms('codecite', 'cold', 'git-grep-l')} ms against "
                   f"{ms('codecite', 'cold', 'codecite-search')} ms)")
@@ -273,10 +280,12 @@ def prose():
             f'`rg -l` and `git grep -l` beat `codecite search` {small_cold}',
             f"as a running server, zoekt beats it there ({ms('codecite', 'server', 'zoekt', 1)} "
             f"ms against {ms('codecite', 'server', 'codecite-search', 1)} ms).",
-            f'Warm on Linux it ties zoekt and `rg -l`: {warm_others}, no difference',
+            'Warm there it is no faster than either grep, and cold on Linux no faster than '
+            f'zoekt {cold_zoekt}).',
         ],
         'docs/why.md': [
-            f'zoekt or `rg -l` ({warm_others}, no difference question by question).',
+            f'Cold on Linux, `codecite search` is no faster than zoekt {cold_zoekt}, no '
+            'difference question by question).',
             f'`rg` and `git grep` beat it {small_cold}.',
         ],
         'docs/how-it-works.md': [
@@ -292,9 +301,14 @@ def prose():
             f'takes about {warm} ms with the corpus in the page cache and about {cold_s} s '
             'without it',
         ],
+        'docs/design.md': [
+            f"warm p95 is {p95('linux', 'exact-symbol')} ms for exact-symbol searches and "
+            f"{p95('linux', 'natural-language')} ms for plain-English ones",
+        ],
     }
-    verdicts = {('linux', 'warm', 'zoekt'): 'no difference',
-                ('linux', 'warm', 'rg-l'): 'no difference',
+    verdicts = {('linux', 'cold', 'zoekt'): 'no difference',
+                ('codecite', 'warm', 'rg-l'): 'no difference',
+                ('codecite', 'warm', 'git-grep-l'): 'no difference',
                 ('codecite', 'cold', 'rg-l'): 'slower',
                 ('codecite', 'cold', 'git-grep-l'): 'slower',
                 ('codecite', 'server', 'zoekt'): 'slower'}
@@ -302,7 +316,7 @@ def prose():
 
 
 @pytest.mark.parametrize('doc', ['README.md', 'docs/why.md', 'docs/how-it-works.md',
-                                 'docs/roadmap.md'])
+                                 'docs/roadmap.md', 'docs/design.md'])
 def test_prose_that_quotes_a_figure_agrees_with_the_committed_results(doc):
     # A rerun that moves a figure fails here until the sentence is updated by hand.
     text = ' '.join((ROOT / doc).read_text().split())

@@ -34,9 +34,9 @@ Versions: codecite 0.0.1, git version 2.34.1, ripgrep 15.1.0, zoekt v0.0.0-20261
 | git grep -l | 10 | 0 | 0.51 | 0.71 | 90% | 4 | 4 |
 | zoekt | 10 | 0 | 0.49 | 0.80 | 90% | 4 | 4 |
 
-`codecite search` returned fewer than 10 distinct files in its 50 results on 1 of these questions, and was scored on what it returned:
+`codecite search` returned fewer than 10 distinct files on 1 of these questions, and was scored on what it returned:
 
-- `kc-feat-delegation-chain`: 7 files
+- `kc-feat-delegation-chain`: 7 files from 50 results
 
 | codecite search minus | questions | mean difference | 95% interval | verdict |
 | --- | ---: | ---: | --- | --- |
