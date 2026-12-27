@@ -742,7 +742,7 @@ impl Server {
 
     /// The `read` tool: the same JSON as `codecite read --json`.
     #[tool(
-        description = "Read the exact text a citation points at, under its pinned citation. A citation is a code span `repo@sha:path#L10-L42`, a fetched document's lines `doc@sha256:<12 hex>#L3-L9`, a heading's anchor in a file or fetched document (`repo@sha:path#install`, `doc@sha256:<12 hex>#install`), or a spec section or step `doc@sha256:<12 hex>#section-4.3[/step-2]`. The text is at most `max_lines` lines and 64 KiB: an exact prefix of the cited lines, with `\\n` line endings, cut on a character boundary with no marker in the text, and `truncated` is true when it stops before the end of what was cited, whose citation still names it all. A spec section or step adds its title and requirement keywords (strength). A citation that is not in the corpus is an error with candidates, never the nearest guess."
+        description = "Read the exact text a citation points at, under its pinned citation. A citation is a code span `repo@sha:path#L10-L42`, a fetched document's lines `doc@sha256:<12 hex>#L3-L9`, a heading's anchor in a file or fetched document (`repo@sha:path#install`, `doc@sha256:<12 hex>#install`), or a spec section or step `doc@sha256:<12 hex>#section-4.3[/step-2]`. The text is at most `max_lines` lines and 64 KiB: an exact prefix of the cited lines, with `\\n` line endings, cut on a character boundary with no marker in the text, and `truncated` is true when it stops before the end of what was cited, whose citation still names it all. A truncated result says how much it holds: `lines` whole lines of `total_lines`; `max_lines_ceiling` (500) when a larger `max_lines` would return more; and `next`, the citation that continues the text, when one read can't return it all (more than 500 lines cited, or the byte budget cut them). A spec section or step adds its title and requirement keywords (strength). A citation that is not in the corpus is an error with candidates, never the nearest guess."
     )]
     async fn read(
         &self,
@@ -1856,6 +1856,11 @@ mod tests {
             .await;
         assert_eq!(read["text"], "pub fn validate(token: &str) -> bool {");
         assert_eq!(read["truncated"], true);
+        // A cut read carries its counts and the most `max_lines` takes.
+        assert_eq!(read["lines"], 1);
+        assert_eq!(read["total_lines"], 3);
+        assert_eq!(read["max_lines_ceiling"], MAX_READ_LINES);
+        assert!(read.get("next").is_none(), "{read}");
         session.stop().await;
     }
 

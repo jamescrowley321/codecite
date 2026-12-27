@@ -85,6 +85,26 @@ pub struct ReadResult {
     /// Whether the text stops before the end of what was cited, at the
     /// line limit or the byte budget. The citation still names it all.
     pub truncated: bool,
+    /// When truncated, how many of the cited lines `text` holds whole: a
+    /// line the byte budget cut is not counted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lines: Option<u32>,
+    /// When truncated, how many lines were cited.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_lines: Option<u32>,
+    /// When the line limit cut the text and a larger `max_lines` would
+    /// return more of it, the largest `max_lines` a read takes
+    /// (`MAX_READ_LINES`, 500).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_lines_ceiling: Option<u32>,
+    /// When truncated lines of a file or fetched document can't all come
+    /// back in one read (more were cited than `MAX_READ_LINES`, or the
+    /// byte budget cut them), the citation of the lines after `lines`:
+    /// read it to continue. When the byte budget cut the first line
+    /// (`lines` is 0), it starts at the line after that one. A lone line
+    /// over the budget, and a spec section or step, have none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
     /// For the current version of a document that has older pinned
     /// versions, their pinned citations: `diff` shows how they differ.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -114,7 +134,7 @@ impl fmt::Display for ReadResult {
         writeln!(f)?;
         write_text(f, &self.text)?;
         if self.truncated {
-            writeln!(f, "… (truncated)")?;
+            writeln!(f, "… (truncated{})", self.cut_note())?;
         }
         if let Some(older) = &self.older_versions {
             writeln!(
@@ -124,6 +144,60 @@ impl fmt::Display for ReadResult {
             )?;
         }
         Ok(())
+    }
+}
+
+impl ReadResult {
+    /// What a cut read's last line says after `truncated`: how many lines
+    /// were printed of how many, `--max-lines` and the most it takes when
+    /// raising it prints more, and the citation that continues the text.
+    /// Empty when the result has no counts.
+    fn cut_note(&self) -> String {
+        use fmt::Write as _;
+
+        let mut note = String::new();
+        // `write!` to a `String` can't fail.
+        if let (Some(lines), Some(total)) = (self.lines, self.total_lines) {
+            let _ = write!(note, ": {lines} of {total} lines");
+        }
+        if let Some(most) = self.max_lines_ceiling {
+            let _ = write!(note, "; --max-lines prints up to {most}");
+        }
+        if let Some(next) = &self.next {
+            let _ = write!(note, "; next: {next}");
+        }
+        note
+    }
+}
+
+/// How a cut read stopped, as [`ReadResult`] reports it.
+struct Cut {
+    /// The lines the text holds whole.
+    lines: u32,
+    /// The lines cited.
+    total_lines: u32,
+    /// [`MAX_READ_LINES`], when a larger `max_lines` would return more.
+    max_lines_ceiling: Option<u32>,
+    /// Whether one read with the largest `max_lines` still can't return
+    /// every line, so only another citation continues the text.
+    needs_next: bool,
+}
+
+impl Cut {
+    /// The citation of the lines of `cited` after the text, up to `end`,
+    /// when the text needs one. With no whole line the byte budget cut
+    /// the first one, and no citation reads further into a line, so the
+    /// next part starts at the line after it; a lone line has none.
+    fn next(&self, cited: &str, start: u32, end: u32) -> Option<String> {
+        let from = start.checked_add(self.lines.max(1))?;
+        if !self.needs_next || from > end {
+            return None;
+        }
+        Some(if from == end {
+            format!("{cited}#L{from}")
+        } else {
+            format!("{cited}#L{from}-L{end}")
+        })
     }
 }
 
@@ -383,7 +457,10 @@ impl Store {
         };
         let (title, anchor) = heading.map_or((None, None), |(t, a)| (t, Some(a)));
         let cited = &lines[start as usize - 1..end as usize];
-        let (text, truncated) = cap(cited, options.max_lines);
+        let (text, cut) = cap(cited, options.max_lines);
+        let next = cut
+            .as_ref()
+            .and_then(|c| c.next(&document.cited, start, end));
         let older_versions = match document.dirty {
             Some(_) => None,
             None => self.older_versions(&source.name, source.id)?,
@@ -397,7 +474,11 @@ impl Store {
             indexed_at: source.indexed_at.clone(),
             dirty: document.dirty,
             text,
-            truncated,
+            truncated: cut.is_some(),
+            lines: cut.as_ref().map(|c| c.lines),
+            total_lines: cut.as_ref().map(|c| c.total_lines),
+            max_lines_ceiling: cut.as_ref().and_then(|c| c.max_lines_ceiling),
+            next,
             older_versions,
         })
     }
@@ -599,7 +680,7 @@ impl Store {
             }
         };
         let lines: Vec<&str> = chunk.text.lines().collect();
-        let (text, truncated) = cap(&lines, options.max_lines);
+        let (text, cut) = cap(&lines, options.max_lines);
         Ok(ReadResult {
             citation,
             kind: if step.is_some() { "step" } else { "section" }.into(),
@@ -614,7 +695,12 @@ impl Store {
             indexed_at: source.indexed_at.clone(),
             dirty: None,
             text,
-            truncated,
+            truncated: cut.is_some(),
+            lines: cut.as_ref().map(|c| c.lines),
+            total_lines: cut.as_ref().map(|c| c.total_lines),
+            max_lines_ceiling: cut.as_ref().and_then(|c| c.max_lines_ceiling),
+            // A spec is cited by section, never by line.
+            next: None,
             older_versions: self.older_versions(&source.name, source.id)?,
         })
     }
@@ -935,14 +1021,36 @@ pub(super) fn write_text(f: &mut fmt::Formatter<'_>, text: &str) -> fmt::Result 
     writeln!(f)
 }
 
-/// The first `max_lines` of `lines` joined, cut to [`MAX_READ_BYTES`], and
-/// whether anything was left out.
-fn cap(lines: &[&str], max_lines: u32) -> (String, bool) {
+/// The first `max_lines` of `lines` joined and cut to [`MAX_READ_BYTES`],
+/// and how it was cut when anything was left out.
+fn cap(lines: &[&str], max_lines: u32) -> (String, Option<Cut>) {
     let max = usize::try_from(max_lines.max(1)).unwrap_or(usize::MAX);
     let kept = &lines[..lines.len().min(max)];
     let text = kept.join("\n");
     let (cut, over) = byte_prefix(&text, MAX_READ_BYTES);
-    (cut.to_owned(), over || kept.len() < lines.len())
+    if !over && kept.len() == lines.len() {
+        return (text, None);
+    }
+    // The lines that end within the byte budget; without a byte cut, all
+    // that were kept.
+    let mut end = 0;
+    let whole = kept
+        .iter()
+        .take_while(|line| {
+            end += line.len();
+            let fits = end <= cut.len();
+            end += 1;
+            fits
+        })
+        .count();
+    let ceiling = usize::try_from(MAX_READ_LINES).unwrap_or(usize::MAX);
+    let how = Cut {
+        lines: u32::try_from(whole).unwrap_or(u32::MAX),
+        total_lines: u32::try_from(lines.len()).unwrap_or(u32::MAX),
+        max_lines_ceiling: (!over && max < ceiling).then_some(MAX_READ_LINES),
+        needs_next: over || lines.len() > ceiling,
+    };
+    (cut.to_owned(), Some(how))
 }
 
 /// The longest prefix of `text` that fits in `max` bytes and ends on a
@@ -1198,12 +1306,139 @@ mod tests {
         assert_eq!(r.text.len(), MAX_READ_BYTES - 1);
         assert!(line.starts_with(&r.text));
         assert!(r.truncated);
+        // No line is whole, so no citation reads further.
+        assert_eq!((r.lines, r.total_lines), (Some(0), Some(1)));
+        assert_eq!((r.max_lines_ceiling, &r.next), (None, &None));
+        // A range that starts with the long line still has its other
+        // lines to read: the next citation starts after the cut line.
+        let both = store
+            .read("app@0123456:dist/min.js#L1-L2", &ReadOptions::default())
+            .unwrap();
+        assert_eq!((both.lines, both.total_lines), (Some(0), Some(2)));
+        let next = format!("app@{HEAD}:dist/min.js#L2");
+        assert_eq!(both.next.as_deref(), Some(next.as_str()));
+        let rest = store.read(&next, &ReadOptions::default()).unwrap();
+        assert_eq!((rest.text.as_str(), rest.truncated), ("next", false));
         // The citation still names the whole line, and reads the same back.
         assert_eq!(r.citation, format!("app@{HEAD}:dist/min.js#L1"));
         assert_eq!(store.read(&r.citation, &options).unwrap(), r);
         // A line within the budget is whole.
         let r = store.read("app@0123456:dist/min.js#L2", &options).unwrap();
         assert_eq!((r.text.as_str(), r.truncated), ("next", false));
+    }
+
+    /// A corpus whose `long.txt` has `count` lines, `line 1` and on.
+    fn long_file(count: u32) -> (Store, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+        let app = store
+            .upsert_source(&source("app", "local", HEAD, true))
+            .unwrap();
+        let text: String = (1..=count).map(|n| format!("line {n}\n")).collect();
+        store.write_document(app, &code("long.txt", &text)).unwrap();
+        store.set_indexed_at(30).unwrap();
+        (store, dir)
+    }
+
+    #[test]
+    fn a_cut_read_counts_its_lines_and_cites_the_rest() {
+        let total = MAX_READ_LINES + 99;
+        let (store, _dir) = long_file(total);
+        let cited = format!("app@{HEAD}:long.txt");
+        let at = |max_lines| ReadOptions {
+            max_lines,
+            ..ReadOptions::default()
+        };
+
+        // Past the hard cap: the counts, the option and the next citation.
+        let all = format!("{cited}#L1-L{total}");
+        let r = store.read(&all, &ReadOptions::default()).unwrap();
+        assert!(r.truncated);
+        assert_eq!(r.lines, Some(DEFAULT_MAX_LINES));
+        assert_eq!(r.total_lines, Some(total));
+        assert_eq!(r.max_lines_ceiling, Some(MAX_READ_LINES));
+        let next = format!("{cited}#L{}-L{total}", DEFAULT_MAX_LINES + 1);
+        assert_eq!(r.next.as_deref(), Some(next.as_str()));
+        let last = format!(
+            "… (truncated: {DEFAULT_MAX_LINES} of {total} lines; --max-lines prints up to {MAX_READ_LINES}; next: {next})"
+        );
+        assert_eq!(r.to_string().lines().last(), Some(last.as_str()));
+        assert_eq!(last.lines().count(), 1);
+
+        // At the hard cap no option prints more: only the next citation.
+        let r = store.read(&all, &at(MAX_READ_LINES)).unwrap();
+        assert_eq!(r.lines, Some(MAX_READ_LINES));
+        assert_eq!(r.max_lines_ceiling, None);
+        let next = format!("{cited}#L{}-L{total}", MAX_READ_LINES + 1);
+        assert_eq!(r.next.as_deref(), Some(next.as_str()));
+        let last = format!("… (truncated: {MAX_READ_LINES} of {total} lines; next: {next})");
+        assert_eq!(r.to_string().lines().last(), Some(last.as_str()));
+        // The next citation continues where the text stopped, and ends it.
+        let rest = store.read(&next, &at(MAX_READ_LINES)).unwrap();
+        assert_eq!(rest.citation, next);
+        assert!(
+            rest.text
+                .starts_with(&format!("line {}\n", MAX_READ_LINES + 1))
+        );
+        assert!(rest.text.ends_with(&format!("\nline {total}")));
+        assert!(!rest.truncated);
+
+        // A range that starts later continues from its own start, and a
+        // last line alone is cited as one line.
+        let r = store
+            .read(
+                &format!("{cited}#L10-L{}", MAX_READ_LINES + 10),
+                &at(MAX_READ_LINES),
+            )
+            .unwrap();
+        assert_eq!(r.total_lines, Some(MAX_READ_LINES + 1));
+        assert_eq!(r.next, Some(format!("{cited}#L{}", MAX_READ_LINES + 10)));
+
+        // Within the hard cap the option is enough, so there is no next.
+        let r = store.read(&format!("{cited}#L1-L120"), &at(100)).unwrap();
+        assert_eq!((r.lines, r.total_lines), (Some(100), Some(120)));
+        assert_eq!(r.max_lines_ceiling, Some(MAX_READ_LINES));
+        assert_eq!(r.next, None);
+        assert!(r.to_string().ends_with(&format!(
+            "\n… (truncated: 100 of 120 lines; --max-lines prints up to {MAX_READ_LINES})\n"
+        )));
+    }
+
+    #[test]
+    fn an_uncut_read_has_no_counts_and_prints_as_it_did() {
+        let (store, _dir) = long_file(3);
+        let mut r = store
+            .read("app@0123456:long.txt#L1-L3", &ReadOptions::default())
+            .unwrap();
+        assert!(!r.truncated);
+        assert_eq!((r.lines, r.total_lines), (None, None));
+        assert_eq!((r.max_lines_ceiling, &r.next), (None, &None));
+        let json = serde_json::to_value(&r).unwrap();
+        let keys: Vec<&String> = json.as_object().unwrap().keys().collect();
+        assert_eq!(
+            keys,
+            [
+                "citation",
+                "dirty",
+                "indexed_at",
+                "kind",
+                "text",
+                "truncated"
+            ]
+        );
+        r.indexed_at = "2026-10-20T06:00:00Z".into();
+        assert_eq!(
+            r.to_string(),
+            format!(
+                "app@{HEAD}:long.txt#L1-L3
+code · indexed 2026-10-20T06:00:00Z · dirty
+
+line 1
+line 2
+line 3
+"
+            )
+        );
     }
 
     #[test]
@@ -1225,6 +1460,12 @@ mod tests {
         assert!(r.truncated);
         assert_eq!(r.text.len(), MAX_READ_BYTES);
         assert!(format!("a\n{second}").starts_with(&r.text));
+        // The byte budget cut line 2: one line is whole, a larger
+        // `max_lines` prints no more, and the next citation starts at the
+        // cut line.
+        assert_eq!((r.lines, r.total_lines), (Some(1), Some(2)));
+        assert_eq!(r.max_lines_ceiling, None);
+        assert_eq!(r.next, Some(format!("app@{HEAD}:crlf.txt#L2")));
     }
 
     #[test]
