@@ -266,12 +266,7 @@ impl Store {
             total: 0,
             counted: 0,
             stopped: false,
-            // One lookup per scanned file, and only when tests are left
-            // out of a corpus that marks them.
-            test_spans: match query.no_tests && self.chunk_roles {
-                true => Some(self.conn.prepare_cached(TEST_SPANS)?),
-                false => None,
-            },
+            test_spans: self.test_lookup(query)?,
         };
         // Without the text, which a sort would otherwise copy for every
         // file before the first one is scanned.
@@ -322,6 +317,16 @@ impl Store {
             limit_lowered_to: lowered,
             path_keeps_no_file,
         })
+    }
+
+    /// The lookup of a scanned file's test chunks ([`TEST_SPANS`]), run
+    /// once per file: prepared only when `query` leaves tests out of a
+    /// corpus that marks them, so any other grep makes no such lookup.
+    fn test_lookup(&self, query: &GrepQuery<'_>) -> Result<Option<rusqlite::CachedStatement<'_>>> {
+        if !(query.no_tests && self.chunk_roles) {
+            return Ok(None);
+        }
+        Ok(Some(self.conn.prepare_cached(TEST_SPANS)?))
     }
 
     /// Scans a code file's lines, or a generic fetched document's.
@@ -1572,6 +1577,9 @@ mod tests {
         };
         assert!(documents_sql(&no_tests).contains("AND d.role IS NOT 'test'"));
         assert!(!documents_sql(&query("jti")).contains("'test'"));
+        // No lookup is prepared for a grep that keeps tests.
+        assert!(store.test_lookup(&query("jti")).unwrap().is_none());
+        assert!(store.test_lookup(&no_tests).unwrap().is_some());
         // The spans of one file, merged and in line order.
         let mut stmt = store.conn.prepare_cached(TEST_SPANS).unwrap();
         let id: i64 = store

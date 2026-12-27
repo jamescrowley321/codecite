@@ -1176,6 +1176,12 @@ impl Store {
     /// Leaving out test code reads the chunk's role, or its document's,
     /// from rows the statement reads anyway. A file from before chunks had
     /// a role has only its documents'.
+    ///
+    /// # Panics
+    ///
+    /// When a query narrows and `sql` has no `anchor`: the statements are
+    /// constants of this file, so that is a bug in it, and running the
+    /// statement without the filters would return what was to be left out.
     fn narrowed<'a>(
         &self,
         sql: std::borrow::Cow<'a, str>,
@@ -1197,7 +1203,13 @@ impl Store {
         if extra.is_empty() {
             return sql;
         }
-        debug_assert!(sql.contains(anchor), "no {anchor} in {sql}");
+        // In every build: a statement that lost its path clause would run
+        // without the filters, and a search asked to leave out tests or
+        // paths would return them. Stopping is the safe answer to that.
+        assert!(
+            sql.contains(anchor),
+            "a search statement has no `{anchor}` to narrow after"
+        );
         std::borrow::Cow::Owned(sql.replacen(anchor, &format!("{anchor}{extra}"), 1))
     }
 
@@ -2527,6 +2539,41 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_statement_without_its_path_clause_is_never_run_unnarrowed() {
+        let f = fixture();
+        let unanchored = "SELECT c.id FROM chunk c JOIN document d ON d.id = c.document_id";
+        // Nothing to add: the statement comes back as it is.
+        assert_eq!(
+            f.store
+                .narrowed(unanchored.into(), RANK_PATH, 12, &query("validate")),
+            unanchored
+        );
+        let one = globs(&["src/*"]);
+        let several = globs(&["src/*", "web/*"]);
+        for q in [
+            SearchQuery {
+                no_tests: true,
+                ..query("validate")
+            },
+            SearchQuery {
+                exclude: &one,
+                ..query("validate")
+            },
+            SearchQuery {
+                path: &several,
+                ..query("validate")
+            },
+        ] {
+            let narrowed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                f.store
+                    .narrowed(unanchored.into(), RANK_PATH, 12, &q)
+                    .into_owned()
+            }));
+            assert!(narrowed.is_err(), "{q:?} ran {narrowed:?}");
+        }
+    }
+
     /// `src/validate.rs` with a function and a test of it inside the file,
     /// and `tests/validate.rs`, all saying the same words.
     fn with_tests() -> (tempfile::TempDir, Store) {
@@ -3359,6 +3406,18 @@ mod tests {
             },
             SearchQuery {
                 only: Some(Scope::Code),
+                ..q.clone()
+            },
+            SearchQuery {
+                path: &["web/*".to_owned(), "src/*".to_owned()],
+                ..q.clone()
+            },
+            SearchQuery {
+                exclude: &["web/*".to_owned()],
+                ..q.clone()
+            },
+            SearchQuery {
+                no_tests: true,
                 ..q.clone()
             },
         ];
