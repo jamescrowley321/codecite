@@ -18,8 +18,8 @@ flowchart LR
 ```
 
 Below are a few terms, then one section per index: what it is, what it costs
-and where it stops. How codecite does against `rg`, `git grep` and
-other indexers, losses included, is on [How codecite compares](comparison.md).
+and where it stops. How codecite does against `rg`, `git grep` and other
+indexers, losses included, is on [How codecite compares](comparison.md).
 
 ## Terms
 
@@ -48,8 +48,8 @@ other indexers, losses included, is on [How codecite compares](comparison.md).
 ## The indexes
 
 The numbers and examples below come from the Linux kernel at commit
-`7d0a66e4bb90`, large enough to show where each index helps. All of them are
-built by one command, the only step that writes:
+`7d0a66e4bb90`, large enough to show where each index helps. One command
+builds every index, and it is the only step that writes:
 
 <!-- example: index-linux -->
 ```console
