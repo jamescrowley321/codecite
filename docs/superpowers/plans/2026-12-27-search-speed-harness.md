@@ -5,8 +5,9 @@ Small fixes left from the reviews of #497, #502 and #505, plus the part of
 
 ## Decisions
 
-- **`compare`** counts a line with no pairs as one with too few, and exits 1
-  when the budget left a step unmeasured. No new report.
+- **`compare`** names a line with no pairs apart from one with too few,
+  pointing at `calls.jsonl`, and exits 1 on it. It exits 1 too when the budget
+  left a step unmeasured.
 - **`mcp.Session.request`** raises `McpError` on a reply that is not an
   object, so the step records a failed call and restarts the server.
 - **`restart`** stops the run when the warm-up search returns an error.

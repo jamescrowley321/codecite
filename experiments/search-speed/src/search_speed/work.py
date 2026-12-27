@@ -578,12 +578,12 @@ def short_lists(rows):
              and r['job'] != 'refactor' and r['scored'] < TOP]
     if not short:
         return []
-    # A row scored before `printed` was recorded is taken to have reached the cap.
-    printed = sorted({r.get('printed', SEARCH_LIMIT) for r in short})
-    return [f'`codecite search` returned fewer than {TOP} distinct files in its '
-            f"{' or '.join(map(str, printed))} results on {len(short)} of these questions, and "
-            'was scored on what it returned:', '',
-            *(f"- `{r['id']}`: {r['scored']} files" for r in short), '']
+    # Rows scored before `printed` was recorded keep the wording they were published with.
+    old = '' if 'printed' in short[0] else f' in its {SEARCH_LIMIT} results'
+    return [f'`codecite search` returned fewer than {TOP} distinct files{old} on {len(short)} of '
+            'these questions, and was scored on what it returned:', '',
+            *(f"- `{r['id']}`: {r['scored']} files"
+              + ('' if old else f" from {r['printed']} results") for r in short), '']
 
 
 def difference_table(rows):

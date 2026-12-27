@@ -104,7 +104,12 @@ def test_a_line_whose_every_head_call_failed_gets_no_verdict_and_is_named():
         if row['arm'] == 'head':
             row.update(ms=None, right=False, error='exit 101: boom')
     assert [line['verdict'] for line in compare.summarize(data)] == ['no pairs']
-    assert compare.too_few(data) == ['small warm codecite-search (0)']
+    assert compare.too_few(data) == []
+    assert compare.no_pairs(data) == ['small warm codecite-search']
+    text = compare.report(data, dict(seconds=1))
+    assert ('**No verdict on 1 line(s): no call worked with both binaries.** small warm '
+            'codecite-search. Each failed call has its error in `calls.jsonl`.') in text
+    assert 'more rounds' not in text
 
 
 def test_summary_calls_noise_unchanged():

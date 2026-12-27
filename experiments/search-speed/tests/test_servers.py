@@ -3,6 +3,7 @@
 import sys
 import textwrap
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -180,19 +181,40 @@ def test_the_start_probe_waits_only_for_what_is_left_of_the_start(tmp_path):
     assert time.monotonic() - began < 3
 
 
-def test_every_start_attempt_shares_one_allowance(tmp_path):
-    # Each server exits after 0.7 s without answering: the second attempt gets what is left of
-    # the 1 s, and there is no third.
-    ports = []
+def test_every_start_attempt_shares_one_allowance(tmp_path, monkeypatch):
+    # On a fake clock, each server exits after 0.7 s without answering: the second attempt
+    # gets what is left of the 1 s, and there is no third.
+    clock = SimpleNamespace(now=0.0)
+    clock.monotonic = lambda: clock.now
+    clock.sleep = lambda seconds: setattr(clock, 'now', clock.now + seconds)
+    started = []
 
-    def argv(port):
-        ports.append(port)
-        return [sys.executable, '-c', 'import time; time.sleep(0.7)']
+    class Server:
+        returncode = 1
 
+        def __init__(self, *_args, **_kwargs):
+            self.exits = clock.now + 0.7
+            started.append(self)
+
+        def poll(self):
+            return 1 if clock.now >= self.exits else None
+
+        def terminate(self):
+            self.exits = clock.now
+
+        def wait(self, timeout):
+            return 1
+
+    def refused(_session):
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(webserver, 'time', clock)
+    monkeypatch.setattr(webserver.subprocess, 'Popen', Server)
+    monkeypatch.setattr(webserver.Session, 'connect', refused)
     with pytest.raises(mcp.McpError, match='did not answer within 1.0 s'):
-        webserver.Session(argv, cwd=tmp_path, env=None, stderr=tmp_path / 'server.log',
-                          start_timeout=1.0)
-    assert len(ports) == 2
+        webserver.Session(lambda port: [], cwd=tmp_path, env=None,
+                          stderr=tmp_path / 'server.log', start_timeout=1.0)
+    assert len(started) == 2
 
 
 def test_the_start_probe_leaves_the_sessions_timeout_in_place(tmp_path):

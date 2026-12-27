@@ -476,7 +476,9 @@ def test_a_short_list_says_how_many_results_were_printed():
     q = question('question', answers=['a'])
     [row, *_rest] = work.score_question(q, queries()['q1'], CTX, run_with({
         'codecite-search': (['a', 'b'], 12, 900, None)}))
-    assert 'fewer than 10 distinct files in its 12 results on 1 of' in work.short_lists([row])[0]
+    head, _blank, line, _end = work.short_lists([row])
+    assert 'fewer than 10 distinct files on 1 of these' in head
+    assert line == '- `q1`: 2 files from 12 results'
 
 
 def test_a_summary_is_refused_when_the_questions_have_changed(tmp_path):

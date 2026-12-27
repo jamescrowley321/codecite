@@ -369,9 +369,10 @@ uv run search-speed compare --base ../../../base/target/release/codecite \
   **faster** or **slower** when p < 0.01 and the change is at least 2%. A
   line with under 30 pairs gets no verdict (`too few pairs`): pairs made in
   the same round share the machine's state, and a handful can all lean one
-  way by chance. The report names those lines, and any whose calls all
-  failed, and `compare` exits 1: a slowdown there would not show, so run more
-  rounds or more repositories. Every
+  way by chance. The report names those lines and `compare` exits 1: a
+  slowdown there would not show, so run more rounds or more repositories. It
+  also names each line where no call worked with both binaries (`no pairs`)
+  and exits 1: read the errors in `calls.jsonl`. Every
   question whose share of right answers differs between the arms is listed.
   `report.md`, `calls.jsonl` and `metadata.json` go to
   `RUN_DIR/compare/results/<time>/` (`--out` picks another).
