@@ -417,6 +417,17 @@ fn mcp_answers_on_stdout_and_logs_on_stderr() {
             json!({"citation": "RFC 9449 §4.3"}),
             vec!["read", "demo", "RFC 9449 §4.3", "--json"],
         ),
+        // A document by its own name, which has no alias.
+        (
+            "read",
+            json!({"citation": "house-rules §1"}),
+            vec!["read", "demo", "house-rules §1", "--json"],
+        ),
+        (
+            "requirements",
+            json!({"citation": "house-rules Section 1"}),
+            vec!["requirements", "demo", "house-rules Section 1", "--json"],
+        ),
         (
             "read",
             json!({"citation": "app@0123456:src/lib.rs#L1-L3", "max_lines": 2}),
