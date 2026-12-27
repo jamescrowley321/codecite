@@ -259,7 +259,9 @@ def quoted_figures():
 
     def p95(repo, kind):
         times = sorted(row['ms'] for row in results.timed(rows, repo, 'warm')
-                       if row['tool'] == 'codecite-search' and row['class'] == kind)
+                       if row['tool'] == 'codecite-search' and row['class'] == kind
+                       and row['error'] is None)
+        assert times, f'no timed {kind} searches on {repo}'
         return f'{times[math.ceil(0.95 * len(times)) - 1]:.0f}'
     return line, ms, verdict, p95
 
