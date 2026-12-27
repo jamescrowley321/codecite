@@ -2,6 +2,8 @@
 //! in one walk over the HTML tree: a spec page by its layout's section
 //! markup, any other page at its `<h1>` to `<h6>` tags.
 
+use std::collections::HashSet;
+
 use ego_tree::NodeId;
 use ego_tree::iter::Edge;
 use scraper::{CaseSensitivity, ElementRef, Html, Node, Selector};
@@ -91,6 +93,11 @@ pub fn detect(html: &Html) -> Option<SpecFormat> {
 /// `Close` edge when it leaves, so this needs no recursion and a deeply
 /// nested page can't overflow the stack.
 pub fn render(html: &Html, layout: Layout) -> Rendered {
+    let spec = matches!(layout, Layout::Spec(_));
+    let references = reference_anchors(html, layout);
+    // The latest tooltip link looked at, and whether it is one to the
+    // bibliography: read once for all its spans.
+    let mut tooltip_link: Option<(NodeId, bool)> = None;
     let mut out = Writer::default();
     let mut headings: Vec<Heading> = Vec::new();
     let mut lists: Vec<List> = Vec::new();
@@ -112,11 +119,13 @@ pub fn render(html: &Html, layout: Layout) -> Rendered {
                     Node::Text(text) => out.text(text),
                     Node::Element(_) => {
                         let el = ElementRef::wrap(node).expect("an element node");
-                        if is_skipped(layout, el) {
+                        if is_skipped(layout, el)
+                            || is_reference_tooltip(el, references.as_ref(), &mut tooltip_link)
+                        {
                             skipping = Some(node.id());
                             continue;
                         }
-                        open(el, &mut out, &mut lists, &mut items, &mut pre_depth);
+                        open(el, &mut out, &mut lists, &mut items, &mut pre_depth, spec);
                         if let Some(numbered) = heading(layout, el, &mut slugs) {
                             let line = out.next_line();
                             let wraps = heading_end.is_some_and(|end| end + 1 == line)
@@ -153,7 +162,7 @@ pub fn render(html: &Html, layout: Layout) -> Rendered {
                 } else if skipping.is_none()
                     && let Some(el) = ElementRef::wrap(node)
                 {
-                    close(el, &mut out, &mut lists, &mut items, &mut pre_depth);
+                    close(el, &mut out, &mut lists, &mut items, &mut pre_depth, spec);
                 }
             }
         }
@@ -193,6 +202,100 @@ fn is_skipped(layout: Layout, el: ElementRef) -> bool {
     }
 }
 
+/// The anchors of an OpenID page's bibliography entries: `RFC3629` for
+/// `<td class="author-text"><a name="RFC3629">[RFC3629]</a></td>`. `None`
+/// for another layout, which has no tooltips to drop.
+fn reference_anchors(html: &Html, layout: Layout) -> Option<HashSet<String>> {
+    if layout != Layout::Spec(SpecFormat::OpenId) {
+        return None;
+    }
+    let selector = Selector::parse("td.author-text > a[name]").expect("a valid selector");
+    Some(
+        html.select(&selector)
+            .filter_map(|a| a.value().attr("name"))
+            .map(str::to_owned)
+            .collect(),
+    )
+}
+
+/// Whether `el` is part of the tooltip an OpenID page hangs on a link to a
+/// bibliography entry, which a browser shows only on hover:
+///
+/// ```text
+/// <a class='info' href='#RFC3629'>[RFC3629]<span> (</span><span
+///   class='info'>Yergeau, F., “UTF-8, …,” November 2003.</span><span>)</span></a>
+/// ```
+///
+/// The page reads `[RFC3629]`, so the text does too: the `span.info` and
+/// the spans holding its parentheses go, and no other span. The link is one to
+/// the bibliography when its `href` names an entry, or its own text is a
+/// label in brackets, for a page cut off before its references. A link to
+/// a section has the same markup around the section's title, which stays:
+/// it is how the text names the section.
+///
+/// `seen` holds the verdict on the latest link, so a link with many spans
+/// is read once.
+fn is_reference_tooltip(
+    el: ElementRef,
+    references: Option<&HashSet<String>>,
+    seen: &mut Option<(NodeId, bool)>,
+) -> bool {
+    let Some(references) = references else {
+        return false;
+    };
+    if el.value().name() != "span" {
+        return false;
+    }
+    // The entry, and the parentheses the page puts around it. Any other
+    // span in the link is the page's own text.
+    let entry = el
+        .value()
+        .has_class("info", CaseSensitivity::AsciiCaseInsensitive);
+    let parenthesis = || {
+        let mut texts = el.text();
+        matches!(
+            (texts.next().map(str::trim), texts.next()),
+            (Some("(" | ")"), None)
+        )
+    };
+    if !entry && !parenthesis() {
+        return false;
+    }
+    let Some(link) = el.parent().and_then(ElementRef::wrap).filter(|a| {
+        a.value().name() == "a"
+            && a.value()
+                .has_class("info", CaseSensitivity::AsciiCaseInsensitive)
+    }) else {
+        return false;
+    };
+    if let Some((id, verdict)) = *seen
+        && id == link.id()
+    {
+        return verdict;
+    }
+    let named = link
+        .value()
+        .attr("href")
+        .and_then(|href| href.strip_prefix('#'))
+        .is_some_and(|anchor| references.contains(anchor));
+    let label = || {
+        link.children()
+            .find_map(|child| child.value().as_text().map(|text| text.trim().to_owned()))
+            .is_some_and(|text| text.starts_with('[') && text.ends_with(']'))
+    };
+    let verdict = named || label();
+    *seen = Some((link.id(), verdict));
+    verdict
+}
+
+/// How far a spec page's `<dd>` is indented past its `<dt>`, as an older
+/// RFC hangs a definition under its term.
+const DEFINITION_INDENT: usize = 4;
+
+/// How many open `<dd>`s indent a line. Deeper ones stay at this depth, so
+/// a page of nested definitions renders to text in proportion to its size.
+const MAX_DEFINITION_DEPTH: usize = 8;
+
 /// A list being written, for numbering its items.
 enum List {
     /// `<ol>`: the next item's number and whether it is written as a letter.
@@ -223,6 +326,7 @@ fn open(
     lists: &mut Vec<List>,
     items: &mut Items,
     pre_depth: &mut usize,
+    spec: bool,
 ) {
     let e = el.value();
     match e.name() {
@@ -269,7 +373,29 @@ fn open(
             }
         }
         "br" => out.break_line(pre_depth),
-        "dt" | "dd" | "tr" => out.end_line(),
+        "dt" => out.end_line(),
+        "tr" => {
+            out.end_line();
+            out.cells = 0;
+        }
+        // A spec page's definition hangs under its term, so the two can
+        // be told apart in the text: on the next line, even when the
+        // definition starts with a `<p>`.
+        "dd" => {
+            out.end_line();
+            if spec {
+                out.definitions += 1;
+                out.hanging = out.term_end == Some(out.next_line());
+            }
+        }
+        // A spec page's table row keeps its cells apart by position: `sub
+        // | string | Subject`, and `a |  | c` around an empty cell.
+        "td" | "th" if spec => {
+            if out.cells > 0 {
+                out.cell_separator();
+            }
+            out.cells += 1;
+        }
         "td" | "th" => out.text(" "),
         name if is_block(name) => out.end_paragraph(),
         _ => {}
@@ -282,6 +408,7 @@ fn close(
     lists: &mut Vec<List>,
     items: &mut Items,
     pre_depth: &mut usize,
+    spec: bool,
 ) {
     match el.value().name() {
         "pre" => {
@@ -307,7 +434,19 @@ fn close(
                 });
             }
         }
-        "dt" | "dd" | "tr" => out.end_line(),
+        "tr" => out.end_line(),
+        "dt" => {
+            let wrote = !out.line.trim().is_empty();
+            out.end_line();
+            out.term_end = wrote.then(|| out.next_line());
+        }
+        "dd" => {
+            out.end_line();
+            if spec {
+                out.definitions = out.definitions.saturating_sub(1);
+                out.hanging = false;
+            }
+        }
         name if is_block(name) => out.end_paragraph(),
         _ => {}
     }
@@ -623,6 +762,18 @@ struct Writer {
     /// so it stays on that text's line when a `<p>` inside the item starts
     /// a new paragraph.
     label: Option<String>,
+    /// How many `<dd>`s of a spec page are open: each indents a line, up
+    /// to [`MAX_DEFINITION_DEPTH`].
+    definitions: usize,
+    /// The line after the latest `<dt>` that wrote a term: where its
+    /// definition starts.
+    term_end: Option<usize>,
+    /// Whether a `<dd>` opened right after its term and wrote nothing
+    /// yet: no blank line goes between a term and its definition. A
+    /// `<dd>` after an empty `<dt>` is a paragraph of its own.
+    hanging: bool,
+    /// How many cells of a spec page's table row have opened.
+    cells: usize,
 }
 
 impl Writer {
@@ -635,9 +786,37 @@ impl Writer {
                     self.line.push(' ');
                 }
             } else {
+                self.write_indent();
                 self.write_label();
                 self.line.push(c);
             }
+        }
+    }
+
+    /// Starts an empty line at the indent. A definition has its first
+    /// text now.
+    fn write_indent(&mut self) {
+        self.hanging = false;
+        if self.line.is_empty() {
+            let depth = self.definitions.min(MAX_DEFINITION_DEPTH);
+            self.line
+                .extend(std::iter::repeat_n(' ', depth * DEFINITION_INDENT));
+        }
+    }
+
+    /// Ends a table cell that is not its row's last: ` | ` after text, and
+    /// `| ` where the line has none, so an empty first cell leaves the row
+    /// starting with `|` and an empty cell between two leaves `a |  | c`.
+    fn cell_separator(&mut self) {
+        self.write_indent();
+        self.write_label();
+        if self.line.trim().is_empty() {
+            self.line.push_str("| ");
+        } else {
+            if !self.line.ends_with("| ") {
+                self.line.truncate(self.line.trim_end().len());
+            }
+            self.line.push_str(" | ");
         }
     }
 
@@ -661,6 +840,7 @@ impl Writer {
 
     fn push_str_pre(&mut self, segment: &str) {
         if !segment.trim().is_empty() {
+            self.write_indent();
             self.write_label();
         }
         self.line
@@ -701,7 +881,7 @@ impl Writer {
     fn push_line(&mut self) {
         let line = std::mem::take(&mut self.line);
         let line = line.trim_end();
-        if line.is_empty() && self.lines.last().is_none_or(String::is_empty) {
+        if line.is_empty() && (self.hanging || self.lines.last().is_none_or(String::is_empty)) {
             return;
         }
         self.lines.push(line.to_owned());
@@ -783,6 +963,187 @@ mod tests {
         assert!(!is_page_footer("   indented text [Page 3]"));
         assert!(!is_page_footer("Hardt [Page ]"));
         assert!(!is_page_footer("Hardt [Page 3] and more"));
+    }
+
+    /// An OpenID page's definition list, a table and both kinds of
+    /// tooltip link: to a bibliography entry and to a section.
+    const DEFINITIONS: &str = "<h3>2. ID Token</h3>\
+        <p>Per <a class='info' href='#JWS'>JWS<span> (</span><span class='info'>Jones, M., \
+        &ldquo;JSON Web Signature (JWS),&rdquo; May 2015.</span><span>)</span></a> [JWS] and \
+        <a class='info' href='#Validation'>Section 3<span> (</span><span class='info'>Validation\
+        </span><span>)</span></a>, octets of UTF-8 <a class='info' href='#RFC3629'>[RFC3629]\
+        <span> (</span><span class='info'>Yergeau, F., &ldquo;UTF-8,&rdquo; 2003.</span>\
+        <span>)</span></a> text.</p>\
+        <p>See <a class='info' href='#JWS'><span>the JWS</span> spec<span> (</span>\
+        <span class='info'>Jones, M.</span><span>)</span></a>.</p>\
+        <dl><dt>auth_time</dt><dd>Time of authentication. This Claim is REQUIRED.\
+        <dl><dt>inner</dt><dd>Nested.<pre>  {\n  }</pre></dd></dl></dd>\
+        <dt>nonce</dt><dd>String value.</dd></dl>\
+        <table><tr><th>Member</th><th>Type</th><th>Description</th></tr>\
+        <tr><td>profile</td><td>string</td><td>URL of the page.</td></tr>\
+        <tr><td></td><td>second</td></tr></table>\
+        <table><tr><td class=\"author-text\"><a name=\"JWS\">[JWS]</a></td>\
+        <td class=\"author-text\">Jones, M.</td></tr>\
+        </table>";
+
+    #[test]
+    fn a_spec_pages_definition_hangs_under_its_term_and_its_cells_stay_apart() {
+        let html = Html::parse_document(DEFINITIONS);
+        let rendered = render(&html, Layout::Spec(SpecFormat::OpenId));
+        assert_eq!(
+            rendered.lines,
+            [
+                "2. ID Token",
+                "",
+                "Per JWS [JWS] and Section 3 (Validation), octets of UTF-8 [RFC3629] text.",
+                "",
+                "See the JWS spec.",
+                "",
+                "auth_time",
+                "    Time of authentication. This Claim is REQUIRED.",
+                "",
+                "    inner",
+                "        Nested.",
+                "",
+                "          {",
+                "          }",
+                "",
+                "nonce",
+                "    String value.",
+                "",
+                "Member | Type | Description",
+                "profile | string | URL of the page.",
+                "| second",
+                "",
+                "[JWS] | Jones, M.",
+            ]
+        );
+    }
+
+    /// An xml2rfc v3 page often puts a definition's text in `<p>`s: the
+    /// first still hangs on the line after its term.
+    #[test]
+    fn a_definition_that_starts_with_a_paragraph_hangs_under_its_term() {
+        let html = Html::parse_document(
+            "<dl><dt>alg:</dt><dd><p>An identifier.</p><p>It MUST NOT be none.</p></dd>\
+             <dt>empty:</dt><dd></dd>\
+             <dt></dt><dd><ul><li>An item.</li></ul></dd>\
+             <dt>jwk:</dt><dd><pre>{\n}</pre><p>The key.</p></dd></dl><p>After.</p>",
+        );
+        let rendered = render(&html, Layout::Spec(SpecFormat::RfcV3));
+        assert_eq!(
+            rendered.lines,
+            [
+                "alg:",
+                "    An identifier.",
+                "",
+                "    It MUST NOT be none.",
+                "",
+                "empty:",
+                "",
+                "    - An item.",
+                "",
+                "jwk:",
+                "    {",
+                "    }",
+                "",
+                "    The key.",
+                "",
+                "After.",
+            ]
+        );
+    }
+
+    /// Cells keep their place in a row: an empty one leaves its
+    /// separators, and a row whose first cell is empty starts with `|`.
+    #[test]
+    fn an_empty_cell_keeps_its_place_in_the_row() {
+        let html = Html::parse_document(
+            "<table><tr><td>a</td><td></td><td>c</td></tr>\
+             <tr><td></td><td>second</td><td>third</td></tr>\
+             <tr><td>x </td><td> y</td><td></td></tr></table>",
+        );
+        let rendered = render(&html, Layout::Spec(SpecFormat::OpenId));
+        assert_eq!(rendered.lines, ["a |  | c", "| second | third", "x | y |"]);
+    }
+
+    /// Each open `<dd>` indents a line only up to a depth, so nesting
+    /// can't square the size of the text.
+    #[test]
+    fn deeply_nested_definitions_render_to_text_of_linear_size() {
+        let depth = 3000;
+        let page = format!(
+            "{}{}",
+            "<dl><dd>x".repeat(depth),
+            "</dd></dl>".repeat(depth)
+        );
+        let html = Html::parse_document(&page);
+        let rendered = render(&html, Layout::Spec(SpecFormat::OpenId));
+        let widest = rendered.lines.iter().map(String::len).max().unwrap();
+        assert_eq!(widest, MAX_DEFINITION_DEPTH * DEFINITION_INDENT + 1);
+        let bytes: usize = rendered.lines.iter().map(|l| l.len() + 1).sum();
+        assert!(bytes < page.len() * 4, "{bytes} for {}", page.len());
+        // Text after the definitions is back at the margin.
+        let html = Html::parse_document("<dl><dd>a<dl><dd>b</dd></dl></dd></dl><p>c</p>");
+        let rendered = render(&html, Layout::Spec(SpecFormat::OpenId));
+        assert_eq!(rendered.lines.last().map(String::as_str), Some("c"));
+    }
+
+    /// One link with very many spans is read once, not once per span.
+    #[test]
+    fn a_link_with_many_spans_renders_in_linear_time() {
+        let spans = 60_000;
+        let page = format!(
+            "<h3>1. T</h3><p><a class='info' href='#R'>{}[R]</a></p>\
+             <table><tr><td class=\"author-text\"><a name=\"R\">[R]</a></td></tr></table>",
+            "<span>x</span>".repeat(spans)
+        );
+        let html = Html::parse_document(&page);
+        let started = std::time::Instant::now();
+        let rendered = render(&html, Layout::Spec(SpecFormat::OpenId));
+        let took = started.elapsed();
+        assert_eq!(rendered.lines[2].len(), spans + "[R]".len());
+        assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+
+        // Spans that could each be an entry, in a link with no text and
+        // no entry in the bibliography: its verdict is still read once.
+        let page = format!(
+            "<h3>1. T</h3><p><a class='info' href='#none'>{}</a> end</p>",
+            "<span class='info'>x</span>".repeat(spans)
+        );
+        let html = Html::parse_document(&page);
+        let started = std::time::Instant::now();
+        let rendered = render(&html, Layout::Spec(SpecFormat::OpenId));
+        let took = started.elapsed();
+        assert_eq!(rendered.lines[2].len(), spans + " end".len());
+        assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+    }
+
+    /// A page that is no spec keeps its text as it was: nothing indented,
+    /// cells a space apart and every span's text.
+    #[test]
+    fn a_generic_pages_definitions_and_cells_are_as_they_were() {
+        let html = Html::parse_document(DEFINITIONS);
+        let rendered = render(&html, Layout::Generic);
+        let lines = rendered.lines;
+        assert!(lines.contains(&"auth_time".to_owned()), "{lines:?}");
+        assert!(
+            lines.contains(&"Time of authentication. This Claim is REQUIRED.".to_owned()),
+            "{lines:?}"
+        );
+        assert!(
+            lines.contains(&"profile string URL of the page.".to_owned()),
+            "{lines:?}"
+        );
+        assert!(
+            lines.iter().any(|l| l.contains("(Yergeau, F.")),
+            "{lines:?}"
+        );
+        assert!(
+            lines
+                .iter()
+                .all(|l| !l.starts_with(' ') || l.contains('{') || l.contains('}'))
+        );
     }
 
     #[test]

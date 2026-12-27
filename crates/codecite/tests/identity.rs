@@ -405,6 +405,75 @@ fn no_section_of_the_identity_corpus_loses_its_body() {
         assert!(rules.iter().any(|text| text.contains(rule)), "{rules:?}");
     }
 
+    // A rule from a definition names its term: OpenID Connect Core §2's
+    // `auth_time` says "this Claim is REQUIRED" and never its own name. A
+    // link to a bibliography entry reads `[RFC3629]`, without the entry.
+    let listed = run(
+        data.path(),
+        &["requirements", "identity", "OIDC Core §3.1.3.7", "--json"],
+    );
+    assert!(
+        listed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&listed.stderr)
+    );
+    let result: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+    let groups = result["sections"].as_array().unwrap();
+    let asked: Vec<&str> = groups
+        .iter()
+        .filter(|group| group["relation"] == "asked")
+        .flat_map(|group| group["statements"].as_array().unwrap())
+        .map(|statement| statement["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(asked.len(), 14, "{asked:#?}");
+    let utf8 = asked.iter().find(|text| text.starts_with("8. ")).unwrap();
+    assert!(utf8.contains("UTF-8 [RFC3629] representation"), "{utf8}");
+    assert!(
+        asked.iter().all(|text| !text.contains("Yergeau")),
+        "{asked:#?}"
+    );
+    // §2 is referenced: one line, with its count, until `--related`.
+    let id_token = groups
+        .iter()
+        .find(|group| group["citation"].as_str().unwrap().ends_with("#section-2"))
+        .unwrap();
+    assert_eq!(id_token["relation"], "referenced");
+    assert_eq!(id_token["statements"], serde_json::json!([]));
+    assert!(
+        id_token["statement_count"].as_u64().unwrap() > 10,
+        "{id_token}"
+    );
+
+    let listed = run(
+        data.path(),
+        &["requirements", "identity", "OIDC Core §2", "--json"],
+    );
+    assert!(
+        listed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&listed.stderr)
+    );
+    let result: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+    let rules: Vec<&str> = result["sections"][0]["statements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|statement| statement["text"].as_str().unwrap())
+        .collect();
+    println!("OIDC Core §2 rules: {rules:#?}");
+    for rule in [
+        "auth_time: When a max_age request is made or when auth_time is requested as an \
+         Essential Claim, then this Claim is REQUIRED; otherwise, its inclusion is OPTIONAL.",
+        "nonce: If present in the ID Token, Clients MUST verify that the nonce Claim Value is \
+         equal to the value of the nonce parameter sent in the Authentication Request.",
+    ] {
+        assert!(rules.contains(&rule), "{rules:#?}");
+    }
+    assert!(
+        rules.iter().any(|text| text.starts_with("acr: OPTIONAL.")),
+        "{rules:#?}"
+    );
+
     // An appendix anchored `section-appendix.a` is a section too, and a
     // written citation names it by its letter.
     for citation in ["RFC 8693 §A.1.1", "RFC 8693 Appendix A.1.1"] {

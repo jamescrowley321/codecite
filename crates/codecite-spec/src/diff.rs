@@ -221,9 +221,12 @@ pub(crate) struct StepText {
 /// line `start_line` of the document, and `steps` are its steps. Each step
 /// is one unit and its lines belong to no other. Of the other lines, a run
 /// of lines that start with whitespace, up to a blank line, is one unit
-/// (an older RFC's wrapped plain text, or a `<pre>` block); a definition's
-/// term, a short line with no sentence punctuation followed by a line,
-/// joins that line; and any other line is a unit of its own.
+/// (an older RFC's wrapped plain text), when the section's body is all
+/// indented. Otherwise the page writes a paragraph per line: a
+/// definition's term, a short line with no sentence punctuation, joins
+/// the line hung under it, at any depth, unless that line is a nested
+/// term, which starts its own unit (or joins the next unindented line, as
+/// an older index has it); and any other line is a unit of its own.
 pub(crate) fn version_units(text: &str, start_line: u32, steps: &[StepText]) -> Vec<Unit> {
     let lines: Vec<&str> = text.lines().collect();
     let mut in_step: Vec<Option<usize>> = vec![None; lines.len()];
@@ -241,6 +244,20 @@ pub(crate) fn version_units(text: &str, start_line: u32, steps: &[StepText]) -> 
     let mut units = Vec::new();
     let free = |j: usize| j < lines.len() && in_step[j].is_none() && !lines[j].trim().is_empty();
     let indented = |line: &str| line.starts_with(char::is_whitespace);
+    let indent = |line: &str| line.len() - line.trim_start().len();
+    // An OpenID or xml2rfc v3 page writes a paragraph per line and hangs a
+    // definition under its term; an older RFC's body is all indented.
+    let hung = lines
+        .iter()
+        .skip(1)
+        .any(|line| !line.trim().is_empty() && !indented(line));
+    // A term with its definition hung under it, at any depth.
+    let entry = |j: usize| {
+        hung && free(j)
+            && is_term(lines[j])
+            && free(j + 1)
+            && indent(lines[j + 1]) > indent(lines[j])
+    };
     // Line 0 is the heading.
     let mut i = 1;
     while i < lines.len() {
@@ -255,6 +272,20 @@ pub(crate) fn version_units(text: &str, start_line: u32, steps: &[StepText]) -> 
         let line = lines[i];
         if line.trim().is_empty() {
             i += 1;
+        } else if entry(i) && !entry(i + 1) {
+            // The term and the first line hung under it. A later line of
+            // the definition is a paragraph, and a unit, of its own, so a
+            // keyword in one can't hide a change in another.
+            units.push(new_unit(
+                format!("{line}\n{}", lines[i + 1]),
+                None,
+                Some(line.trim()),
+            ));
+            i += 2;
+        } else if hung && indented(line) {
+            // A paragraph of a definition, or a term over nested ones.
+            units.push(new_unit(line.to_owned(), None, None));
+            i += 1;
         } else if indented(line) {
             let mut j = i;
             while free(j) && indented(lines[j]) {
@@ -265,6 +296,8 @@ pub(crate) fn version_units(text: &str, start_line: u32, steps: &[StepText]) -> 
             units.push(new_unit(block.join("\n"), None, term));
             i = j;
         } else if is_term(line) && free(i + 1) && !indented(lines[i + 1]) {
+            // A term and its definition as an index made before chunker
+            // version 11 has them: on two unindented lines.
             units.push(new_unit(
                 format!("{line}\n{}", lines[i + 1]),
                 None,
@@ -334,7 +367,8 @@ const MONTHS: [&str; 12] = [
 /// A unit's content words: runs of letters, digits and `_`, lower-cased,
 /// without what changes between versions with no change to a rule.
 ///
-/// An OpenID page renders each reference's tooltip inline, so a citation
+/// An OpenID page indexed before chunker version 11 has each reference's
+/// tooltip inline, so a citation
 /// reads `[RFC6749] (Hardt, D., Ed., “The OAuth 2.0 …,” October 2012.)`:
 /// the parenthesis with a quoted title is dropped and the label kept. A
 /// cross-reference reads `Section 7.1 (TLS Requirements)`: its number is
@@ -1013,6 +1047,137 @@ mod tests {
             "   client_id\n         REQUIRED.  The client\n         identifier."
         );
         assert_eq!(units[0].term.as_deref(), Some("client_id"));
+    }
+
+    /// An OpenID page's definition is indented under its term: the two
+    /// are one unit, and so is a term with the unindented line after it,
+    /// as an index made before chunker version 11 has it.
+    #[test]
+    fn a_term_and_the_definition_hung_under_it_are_one_unit() {
+        let units = version_units(
+            "2.4. Logout Token\n\nThe claims are:\n\niss\n    REQUIRED. Issuer.\n    More.\n\
+             exp\n    REQUIRED. Expiration time.\n\nsub\nOPTIONAL. Subject.\nA line.",
+            1,
+            &[],
+        );
+        let texts: Vec<&str> = units.iter().map(|u| u.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            [
+                "The claims are:",
+                "iss\n    REQUIRED. Issuer.",
+                "    More.",
+                "exp\n    REQUIRED. Expiration time.",
+                "sub\nOPTIONAL. Subject.",
+                "A line.",
+            ]
+        );
+        assert_eq!(units[1].term.as_deref(), Some("iss"));
+        assert_eq!(units[3].term.as_deref(), Some("exp"));
+    }
+
+    /// OpenID Connect Core §3.1.2.1's shape: a term, its definition, a
+    /// nested list of values, then more paragraphs of the definition.
+    /// Each value is a unit of its own, and so is each paragraph.
+    #[test]
+    fn nested_definitions_are_each_a_unit() {
+        let units = version_units(
+            "3.1.2.1. Request\n\nprompt\n    OPTIONAL. How the server prompts. One of:\n\n    \
+             none\n        The server MUST NOT show pages.\n    \
+             login\n        The server SHOULD prompt again.\n\n    \
+             The parameter MUST be checked.\n    \
+             An unknown value SHOULD be an error.\n\
+             max_age\n    OPTIONAL. The age allowed.",
+            1,
+            &[],
+        );
+        let texts: Vec<&str> = units.iter().map(|u| u.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            [
+                "prompt\n    OPTIONAL. How the server prompts. One of:",
+                "    none\n        The server MUST NOT show pages.",
+                "    login\n        The server SHOULD prompt again.",
+                "    The parameter MUST be checked.",
+                "    An unknown value SHOULD be an error.",
+                "max_age\n    OPTIONAL. The age allowed.",
+            ]
+        );
+        let terms: Vec<Option<&str>> = units.iter().map(|u| u.term.as_deref()).collect();
+        assert_eq!(
+            terms,
+            [
+                Some("prompt"),
+                Some("none"),
+                Some("login"),
+                None,
+                None,
+                Some("max_age")
+            ]
+        );
+        assert_eq!(units[2].keywords, [Keyword::Should]);
+
+        // A term whose value is the nested list itself, with no blank
+        // line anywhere, and an older RFC's wrapped text, still one unit
+        // to its blank line.
+        let units = version_units(
+            "3. P\n\nprompt\n    none\n        The server MUST NOT show pages.\n    \
+             login\n        The server SHOULD prompt again.",
+            1,
+            &[],
+        );
+        let texts: Vec<&str> = units.iter().map(|u| u.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            [
+                "prompt",
+                "    none\n        The server MUST NOT show pages.",
+                "    login\n        The server SHOULD prompt again.",
+            ]
+        );
+        let units = version_units(
+            "2. P\n\n   The client MUST send\n   it.  The server\n      SHOULD answer.",
+            1,
+            &[],
+        );
+        assert_eq!(units.len(), 1, "{units:?}");
+    }
+
+    /// One value of a nested list goes from SHOULD to MUST while its
+    /// sibling already says MUST: a strength change of that value, not a
+    /// rewording of the whole list.
+    #[test]
+    fn a_strength_change_in_one_nested_value_is_reported_for_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("nested.db")).unwrap();
+        let text = |login: &str| {
+            format!(
+                "3. P\n\nprompt\n    none\n        The server MUST NOT show pages.\n    \
+                 login\n        The server {login} prompt again.\n    \
+                 consent\n        The server MUST ask."
+            )
+        };
+        let (old, new) = (text("SHOULD"), text("MUST"));
+        write(&mut store, OLD, false, vec![section("3", 1, &old)]);
+        write(&mut store, NEW, true, vec![section("3", 1, &new)]);
+        store.set_indexed_at(30).unwrap();
+        let d = super::diff(&store, DOC, &DiffOptions::default()).unwrap();
+        assert!(d.reworded.is_empty(), "{:#?}", d.reworded);
+        assert_eq!(d.changes.len(), 1, "{:#?}", d.changes);
+        let change = &d.changes[0];
+        assert_eq!(change.change, "strength_changed");
+        assert_eq!(
+            change.to_text.as_deref(),
+            Some("    login\n        The server MUST prompt again.")
+        );
+        assert_eq!(
+            change.from_strength.as_deref(),
+            Some(&["SHOULD".to_owned()][..])
+        );
+        assert_eq!(
+            change.to_strength.as_deref(),
+            Some(&["MUST".to_owned()][..])
+        );
     }
 
     #[test]

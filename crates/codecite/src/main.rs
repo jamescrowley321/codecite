@@ -474,11 +474,14 @@ Set CODECITE_ASSIST_DEBUG=1 to see on stderr why nothing was printed.")]
     /// List the normative statements governing a spec section, cited and
     /// grouped by the section that states it: the section's, its
     /// subsections' and those of the sections of the same document linked
-    /// to it. Only uppercase BCP 14 keywords, REQUIRED and PROHIBITED rows
-    /// and steps count, and references into other documents aren't
-    /// followed, so `read` a section when you need all of it.
+    /// to it. A section linked by a reference is one line with how many
+    /// rules it has, unless `--related` asks for them. Only uppercase BCP
+    /// 14 keywords, REQUIRED and PROHIBITED rows and steps count, and
+    /// references into other documents aren't followed, so `read` a
+    /// section when you need all of it.
     #[command(after_long_help = "Examples:
   codecite requirements identity \"RFC 6749 §2.3\"
+  codecite requirements identity \"RFC 6749 §2.3\" --related
   codecite requirements identity --document \"RFC 6749\" --topic \"client authentication\"")]
     Requirements {
         /// The corpus to look in.
@@ -495,6 +498,12 @@ Set CODECITE_ASSIST_DEBUG=1 to see on stderr why nothing was printed.")]
         /// its name, an alias or `RFC 6749`.
         #[arg(long, requires = "topic")]
         document: Option<String>,
+        /// Print the rules of the related sections too: those the section
+        /// refers to, those that refer to it and their enclosing sections.
+        /// Without it each is one line with its citation, title and how
+        /// many rules it has.
+        #[arg(long)]
+        related: bool,
         /// Print the result as JSON, as the MCP `requirements` tool
         /// returns it.
         #[arg(long)]
@@ -787,10 +796,14 @@ fn main() -> anyhow::Result<()> {
             citation,
             topic,
             document,
+            related,
             json,
             allow_stale,
         } => {
-            let options = RequirementsOptions { allow_stale };
+            let options = RequirementsOptions {
+                allow_stale,
+                related,
+            };
             let target = match (citation, topic, document) {
                 (Some(citation), _, _) => Target::Citation(citation),
                 (None, Some(topic), Some(document)) => Target::Topic { topic, document },
@@ -3173,6 +3186,7 @@ mod tests {
             citation,
             topic,
             document,
+            related,
             json,
             allow_stale,
         } = parse(&["RFC 6749 §2.3"]).unwrap().command
@@ -3182,6 +3196,14 @@ mod tests {
         assert_eq!(corpus, "identity");
         assert_eq!(citation.as_deref(), Some("RFC 6749 §2.3"));
         assert!(topic.is_none() && document.is_none() && !json && !allow_stale);
+        // The related sections are one line each unless asked for.
+        assert!(!related);
+        let Command::Requirements { related, .. } =
+            parse(&["RFC 6749 §2.3", "--related"]).unwrap().command
+        else {
+            panic!("not requirements");
+        };
+        assert!(related);
         let topical = ["--topic", "logout", "--document", "rfc6749", "--json"];
         let Command::Requirements {
             citation,
