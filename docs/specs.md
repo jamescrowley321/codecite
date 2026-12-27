@@ -49,6 +49,7 @@ when you need all of it.
 ```sh
 codecite requirements identity "Back-Channel Logout §2.6"
 codecite requirements identity "RFC 6749 §2.3" --json
+codecite requirements identity "OIDC Core §3.1.3.7" --related
 codecite requirements identity --topic "logout token validation" --document "Back-Channel Logout"
 ```
 
@@ -64,6 +65,13 @@ reads only what `index` stored. A rule is:
   count);
 - a row of a claim or parameter list whose value starts REQUIRED or
   PROHIBITED, or holds one of those keywords, printed as `term: value`;
+- a sentence with one of those keywords in a longer definition or a table
+  row, printed with its term, since the sentence seldom repeats it:
+  OpenID Connect Core §2 defines `auth_time` and then says only "this Claim
+  is REQUIRED", which is listed as `auth_time: When a max_age request is
+  made …, then this Claim is REQUIRED; …`. A term is one word (`auth_time`,
+  `invalid_request`); under a term of several words a sentence stays as it
+  is;
 - a step: every step of the section and its subsections, and elsewhere a step
   with one of those keywords.
 
@@ -85,7 +93,12 @@ section counts as any other does: `RFC 8693 §A.1` asks about one, and a
 reference to one is read as a reference to a section is, written `Appendix A`,
 `Appendix A.1`, `Appendices A and B` or `Section A.1`.
 Each group lists MUST-level rules first, then its steps in order, then
-SHOULD-level rules:
+SHOULD-level rules. The section asked about, its subsections and its
+enclosing sections print their rules. The related sections (`referenced`,
+`referring` and `context`) come last, one line each with how many rules it
+has, so they are there to ask about next; `--related` prints their rules
+too. A reference reads as the spec writes it (`[RFC3629]`), without the
+bibliography entry an OpenID page shows on hover:
 
 ```text
 $ codecite requirements identity "Back-Channel Logout §2.6"
@@ -97,6 +110,15 @@ openid-connect-backchannel-1_0@sha256:3b5c933d5269#section-2.6 · Logout Token V
   - 2. Validate the Logout Token signature in the same way that an ID Token signature is validated, with the following refinements.
   …
 
+Related sections (--related prints their rules):
+openid-connect-backchannel-1_0@sha256:3b5c933d5269#section-2.4 · Logout Token (referenced) · 13 rules
+```
+
+With `--related`, each related section is a group like the first:
+
+```text
+$ codecite requirements identity "Back-Channel Logout §2.6" --related
+…
 openid-connect-backchannel-1_0@sha256:3b5c933d5269#section-2.4 · Logout Token (referenced)
   [REQUIRED] exp: REQUIRED. Expiration time, as specified in Section 2 of [OpenID.Core] …
   [MUST, REQUIRED, SHOULD] events: REQUIRED. Claim whose value is a JSON object … The corresponding member value MUST be a JSON object and SHOULD be the empty JSON object {}.
@@ -106,8 +128,11 @@ openid-connect-backchannel-1_0@sha256:3b5c933d5269#section-2.4 · Logout Token (
 
 `--json` prints `{"citation", "title", "indexed_at", "sections",
 "truncated"}`; each section has `citation`, `title`,
-`relation` and `statements`, and each statement `citation` (its section or
-step), `kind` (`sentence`, `row` or `step`), `keywords` and `text`. The
+`relation`, `statement_count` and `statements`, and each statement `citation`
+(its section or step), `kind` (`sentence`, `row` or `step`), `keywords` and
+`text`. A related section's `statements` is empty without `--related`
+(`related: true` for the MCP tool), and its `statement_count` says how many
+it has. The
 statements' text is capped at 64 KiB; past it the rest is left out and
 `truncated` is `true`. A citation `read` refuses is the same error, a code
 citation is an error, and a topic the document has no section on is
@@ -141,7 +166,7 @@ openid-connect-backchannel-1_0@sha256:02343424f9e5 → openid-connect-backchanne
    from openid-connect-backchannel-1_0@sha256:02343424f9e5#section-2.4
    to   openid-connect-backchannel-1_0@sha256:3b5c933d5269#section-2.4
    + exp
-   + REQUIRED. Expiration time, as specified in Section 2 of [OpenID.Core] (…, December 2023.).
+   +     REQUIRED. Expiration time, as specified in Section 2 of [OpenID.Core].
 
 2. changed · section 2.6 · no keyword
    from openid-connect-backchannel-1_0@sha256:02343424f9e5#section-2.6/step-4
@@ -149,9 +174,8 @@ openid-connect-backchannel-1_0@sha256:02343424f9e5 → openid-connect-backchanne
    - 4. Validate the iss, aud, and iat Claims in the same way they are validated in ID Tokens.
    + 4. Validate the iss, aud, iat, and exp Claims in the same way they are validated in ID Tokens.
 
-6 reworded, with no normative change:
-  openid-connect-backchannel-1_0@sha256:3b5c933d5269#section-2.4 · iss
-  …
+1 reworded, with no normative change:
+  openid-connect-backchannel-1_0@sha256:3b5c933d5269#section-2.8 · If the logout request was invalid or the logout failed, the RP MUST respond with …
 ```
 
 A statement is normative when it holds a requirement keyword or is a numbered
@@ -159,7 +183,7 @@ step. Each change is `added`, `removed`, `changed`, or `strength_changed` (its
 keywords differ: OPTIONAL → REQUIRED, SHOULD → MUST), with the statement's
 citation in each version (or, for one added or removed, the section it is
 missing from), its text and its keywords. Statements whose wording changed but
-not their content, such as a reference's date or a spelling fix, are listed
+not their content, such as a spelling fix, are listed
 apart as `reworded`; prose without a keyword is left out. At most the corpus's
 `max_results` (default 50) of each are listed, with their texts held to 64 KiB in all and 4 KiB each; `total` and
 `reworded_total` count them all, `truncated` says a list was cut, and a cut

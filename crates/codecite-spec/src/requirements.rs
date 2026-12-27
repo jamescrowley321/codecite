@@ -29,6 +29,9 @@ const TOPIC_HITS: u32 = 10;
 pub struct RequirementsOptions {
     /// Read an index older than its maximum age instead of refusing it.
     pub allow_stale: bool,
+    /// List the statements of the related sections too (`referenced`,
+    /// `referring` and `context`), not only how many each has.
+    pub related: bool,
 }
 
 /// The normative statements found governing a spec section, grouped by
@@ -45,11 +48,18 @@ pub struct Requirements {
     /// When the document was last indexed.
     pub indexed_at: String,
     /// The governing sections: the one asked about, its subsections, then
-    /// the sections linked to it by reference, in document order.
+    /// the sections linked to it by reference, in document order. A
+    /// related section (`referenced`, `referring` or `context`) has its
+    /// `statement_count` and no `statements`, unless they were asked for.
     pub sections: Vec<RequirementSection>,
     /// Whether statements or sections were left out to keep the result
     /// within 64 KiB (`MAX_READ_BYTES`), counted as serialized JSON.
     pub truncated: bool,
+    /// Whether the related sections' statements were asked for, which the
+    /// human form needs to know.
+    #[serde(skip)]
+    #[schemars(skip)]
+    related: bool,
 }
 
 /// One governing section and its normative statements.
@@ -66,8 +76,12 @@ pub struct RequirementSection {
     /// their titles holds); `referring` to one of those; or `context`, the
     /// enclosing section of a referring subsection.
     pub relation: String,
+    /// How many statements it has, listed in `statements` or not.
+    pub statement_count: usize,
     /// Its statements: `MUST`-level first, then its steps in order, then
-    /// `SHOULD`-level. Empty when it states no rule.
+    /// `SHOULD`-level. Empty when it states no rule, and for a related
+    /// section (`referenced`, `referring` or `context`) unless the
+    /// related sections' statements were asked for.
     pub statements: Vec<Requirement>,
 }
 
@@ -89,19 +103,35 @@ pub struct Requirement {
 
 impl fmt::Display for Requirements {
     /// The human form: the section asked about, then each
-    /// governing section and its statements, one per line.
+    /// governing section and its statements, one per line. The related
+    /// sections come last, one line each with how many rules it has,
+    /// unless their statements were asked for.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.citation)?;
         if let Some(title) = &self.title {
             write!(f, " · {title}")?;
         }
         writeln!(f, " · indexed {}", self.indexed_at)?;
+        let mut short_started = false;
         for section in &self.sections {
-            write!(f, "\n{}", section.citation)?;
+            let short = !self.related && is_related(&section.relation);
+            if short && !short_started {
+                writeln!(f, "\nRelated sections (--related prints their rules):")?;
+                short_started = true;
+            } else if !short {
+                writeln!(f)?;
+            }
+            write!(f, "{}", section.citation)?;
             if let Some(title) = &section.title {
                 write!(f, " · {title}")?;
             }
-            writeln!(f, " ({})", section.relation)?;
+            write!(f, " ({})", section.relation)?;
+            if short {
+                let count = section.statement_count;
+                let rules = if count == 1 { "rule" } else { "rules" };
+                write!(f, " · {count} {rules}")?;
+            }
+            writeln!(f)?;
             for statement in &section.statements {
                 // A statement's text after its first line starts a line
                 // of its own, so it can't pass for a line codecite writes.
@@ -120,6 +150,14 @@ impl fmt::Display for Requirements {
         }
         Ok(())
     }
+}
+
+/// Whether `relation` is one of a related section: one linked to the
+/// section asked about by a reference, not part of it or around it.
+fn is_related(relation: &str) -> bool {
+    [Relation::Referenced, Relation::Referring, Relation::Context]
+        .iter()
+        .any(|r| r.as_str() == relation)
 }
 
 /// A section or step row of one document version.
@@ -170,7 +208,9 @@ impl Relation {
 /// holds; the sections that name it or a subsection; and the enclosing
 /// section of each such referring subsection. Elsewhere only steps
 /// with a requirement keyword count. Statements come from
-/// [`normative_statements`].
+/// [`normative_statements`]. A section linked by a reference
+/// (`referenced`, `referring`, `context`) carries only its statement
+/// count unless [`RequirementsOptions::related`] asks for the statements.
 ///
 /// A citation `read` refuses is the same error, and a code citation is
 /// [`Error::NotASpecCitation`].
@@ -201,7 +241,7 @@ pub fn requirements(
             version: format!("sha256:{}", spec.hash()),
             known: Vec::new(),
         })?;
-    requirements_of(store, &source, &spec.section().to_string())
+    requirements_of(store, &source, &spec.section().to_string(), options.related)
 }
 
 /// The requirements of the section of `document` (a name, an alias or
@@ -262,8 +302,15 @@ pub fn requirements_on(
     requirements(store, &top.citation, options)
 }
 
-/// The requirements of section `number` of one document version.
-fn requirements_of(store: &Store, source: &DocumentVersion, number: &str) -> Result<Requirements> {
+/// The requirements of section `number` of one document version, the
+/// related sections' statements listed with `related` and only counted
+/// without.
+fn requirements_of(
+    store: &Store,
+    source: &DocumentVersion,
+    number: &str,
+    related: bool,
+) -> Result<Requirements> {
     let document = source.pinned();
     let sections = numbered_chunks(store, source, "section")?;
     let steps = numbered_chunks(store, source, "step")?;
@@ -293,13 +340,17 @@ fn requirements_of(store: &Store, source: &DocumentVersion, number: &str) -> Res
         let relation = relations[&i];
         let all_steps = matches!(relation, Relation::Asked | Relation::Subsection);
         let citation = format!("{document}#section-{}", section.number);
-        let statements = statements_of(section, &steps, &citation, all_steps);
+        let mut statements = statements_of(section, &steps, &citation, all_steps);
         let mut group = RequirementSection {
             citation,
             title: section.title.clone(),
             relation: relation.as_str().into(),
+            statement_count: statements.len(),
             statements: Vec::new(),
         };
+        if !related && is_related(relation.as_str()) {
+            statements.clear();
+        }
         let header = serialized_len(&group) + 1;
         if header > budget {
             truncated = true;
@@ -327,6 +378,7 @@ fn requirements_of(store: &Store, source: &DocumentVersion, number: &str) -> Res
         indexed_at: source.indexed_at().to_owned(),
         sections: groups,
         truncated,
+        related,
     })
 }
 
@@ -841,7 +893,10 @@ mod tests {
     #[test]
     fn a_section_with_its_subsections_and_the_sections_linked_to_it() {
         let (store, _dir) = fixture();
-        let options = RequirementsOptions::default();
+        let options = RequirementsOptions {
+            related: true,
+            ..Default::default()
+        };
         let r = requirements(&store, "Logout §2.2 step 1", &options).unwrap();
         assert_eq!(r.citation, format!("{PINNED}#section-2.2"));
         assert_eq!(r.title.as_deref(), Some("Logout Token Validation"));
@@ -919,6 +974,94 @@ mod tests {
         );
         // A blank line follows the header line.
         assert_eq!(human.lines().nth(1), Some(""), "{human}");
+    }
+
+    /// Without `related`, a section linked by a reference keeps its place
+    /// and its count and loses its statements; the asked section, its
+    /// subsections and its enclosing sections keep theirs.
+    #[test]
+    fn a_related_section_is_one_line_unless_asked_for() {
+        let (store, _dir) = fixture();
+        let short = requirements(&store, "Logout §2.2", &RequirementsOptions::default()).unwrap();
+        let options = RequirementsOptions {
+            related: true,
+            ..Default::default()
+        };
+        let full = requirements(&store, "Logout §2.2", &options).unwrap();
+
+        let counts = |r: &Requirements| -> Vec<(String, usize, usize)> {
+            r.sections
+                .iter()
+                .map(|s| (s.relation.clone(), s.statement_count, s.statements.len()))
+                .collect()
+        };
+        assert_eq!(
+            counts(&short),
+            [
+                ("asked".to_owned(), 5, 5),
+                ("subsection".to_owned(), 1, 1),
+                ("referenced".to_owned(), 2, 0),
+                ("referenced".to_owned(), 2, 0),
+                ("context".to_owned(), 0, 0),
+                ("referring".to_owned(), 1, 0),
+                ("referring".to_owned(), 1, 0),
+            ]
+        );
+        for (section, (_, count, listed)) in full.sections.iter().zip(counts(&full)) {
+            assert_eq!(count, listed, "{}", section.citation);
+        }
+        assert_eq!(short.sections[..2], full.sections[..2]);
+
+        let human = short.to_string();
+        let tail: Vec<&str> = human
+            .lines()
+            .skip_while(|l| !l.starts_with("Related"))
+            .collect();
+        assert_eq!(
+            tail,
+            [
+                "Related sections (--related prints their rules):".to_owned(),
+                format!("{PINNED}#section-2.1 · Logout Token (referenced) · 2 rules"),
+                format!("{PINNED}#section-3 · Endpoints (referenced) · 2 rules"),
+                format!("{PINNED}#section-4 · Other (context) · 0 rules"),
+                format!("{PINNED}#section-4.1 · Use (referring) · 1 rule"),
+                format!("{PINNED}#section-A.1 · Appendix (referring) · 1 rule"),
+            ],
+            "{human}"
+        );
+        assert!(
+            human.contains("  [MUST] The RP MUST return 400."),
+            "{human}"
+        );
+        assert!(!human.contains("exp: REQUIRED"), "{human}");
+        // The JSON says how many statements a short section has.
+        let json = serde_json::to_value(&short).unwrap();
+        assert_eq!(json["sections"][2]["statement_count"], 2);
+        assert_eq!(json["sections"][2]["statements"], serde_json::json!([]));
+        assert!(json.get("related").is_none(), "{json}");
+
+        // An enclosing section is not a related one: asked about its
+        // subsection, §2.2 keeps its statements.
+        let nested =
+            requirements(&store, "Logout §2.2.1", &RequirementsOptions::default()).unwrap();
+        let enclosing = &nested.sections[1];
+        assert_eq!(enclosing.relation, "enclosing");
+        assert!(!enclosing.statements.is_empty());
+        assert_eq!(enclosing.statement_count, enclosing.statements.len());
+        let human = nested.to_string();
+        assert!(
+            human.contains(&format!(
+                "{PINNED}#section-2.2 · Logout Token Validation (enclosing)\n  [MUST] "
+            )),
+            "{human}"
+        );
+        let related = human.split("Related sections").nth(1).unwrap();
+        assert!(!related.contains("(enclosing)"), "{human}");
+
+        // With them asked for, the form is the one it always was.
+        let human = full.to_string();
+        assert!(!human.contains("Related sections"), "{human}");
+        assert!(!human.contains(" rules"), "{human}");
     }
 
     #[test]
@@ -1087,7 +1230,10 @@ mod tests {
         let err = requirements_on(&store, "decrypt", "Logout", &RequirementsOptions::default())
             .unwrap_err();
         assert_eq!(err.kind(), "stale_index");
-        let allowed = RequirementsOptions { allow_stale: true };
+        let allowed = RequirementsOptions {
+            allow_stale: true,
+            ..Default::default()
+        };
         assert!(requirements(&store, "Logout §2.2", &allowed).is_ok());
     }
 

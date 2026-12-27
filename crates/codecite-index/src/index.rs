@@ -4154,7 +4154,7 @@ mod tests {
             exp.to_text
                 .as_deref()
                 .unwrap()
-                .starts_with("exp\nREQUIRED. Expiration time"),
+                .starts_with("exp\n    REQUIRED. Expiration time"),
             "{exp:?}"
         );
         assert_eq!(
@@ -4163,8 +4163,10 @@ mod tests {
         );
         assert_eq!(exp.from.as_deref(), Some(&*format!("{old}#section-2.4")));
         assert_eq!(exp.to.as_deref(), Some(&*format!("{new}#section-2.4")));
-        // Every other claim changed only the date of its Core reference.
-        assert!(d.reworded.len() >= 5, "{:#?}", d.reworded);
+        // Every other claim changed only the date of its Core reference,
+        // which was in the reference's tooltip: the text no longer holds
+        // it, so they are the same.
+        assert!(d.reworded.is_empty(), "{:#?}", d.reworded);
     }
 
     #[test]

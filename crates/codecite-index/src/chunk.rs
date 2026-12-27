@@ -18,10 +18,12 @@ pub(crate) use text::{Heading, Lines, markdown_headings, sections, sections_at};
 /// file's chunks pass [`CHUNK_BYTES_FACTOR`] times its size; 10 keeps the
 /// body of an older RFC's section whose heading wraps onto a second line, and
 /// splits the appendices an xml2rfc v3 page anchors as `section-appendix.a`;
-/// 11 marks the chunks that are test code inside a source file
-/// ([`Chunk::test`]), which splits no file differently but stores a role
-/// with those chunks.
-pub const CHUNKER_VERSION: u32 = 11;
+/// 11 changes a spec page's text: a definition is indented under its term,
+/// a table row's cells are apart by ` | `, and an OpenID page's link to a
+/// bibliography entry no longer carries the entry; 12 marks the chunks that
+/// are test code inside a source file ([`Chunk::test`]), which splits no
+/// file differently but stores a role with those chunks.
+pub const CHUNKER_VERSION: u32 = 12;
 
 /// The longest window, in lines.
 pub const WINDOW_LINES: u32 = 60;

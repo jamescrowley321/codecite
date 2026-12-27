@@ -38,7 +38,7 @@ Reuse the role and its weight; add no knob.
   already, so no query gains a statement. The migration is read-compatible:
   a file opened below version 22 runs the same statements with the
   document's columns, chosen once at the open.
-- `CHUNKER_VERSION` 11, so an index run stores the marks for files that did
+- `CHUNKER_VERSION` 12, so an index run stores the marks for files that did
   not change.
 - `grep`, `def` and `refs` keep the file's role.
 

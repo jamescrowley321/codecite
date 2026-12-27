@@ -124,7 +124,7 @@ fn holds(group: &Value, words: &str) -> bool {
 #[test]
 fn back_channel_logout_2_6_lays_out_its_rules() {
     let home = indexed();
-    let result = requirements(home.path(), &["Back-Channel Logout §2.6"]);
+    let result = requirements(home.path(), &["Back-Channel Logout §2.6", "--related"]);
     let pinned = "openid-connect-backchannel-1_0@sha256:3b5c933d5269";
     assert_eq!(result["citation"], format!("{pinned}#section-2.6"));
     assert_eq!(result["truncated"], false);
@@ -164,19 +164,132 @@ fn back_channel_logout_2_6_lays_out_its_rules() {
     // The human form names each section and its statements.
     let human = stdout(&codecite(
         home.path(),
-        &["requirements", "specs", "Back-Channel Logout §2.6"],
+        &[
+            "requirements",
+            "specs",
+            "Back-Channel Logout §2.6",
+            "--related",
+        ],
     ));
     assert!(
-        human.contains("#section-2.4 · Logout Token (referenced)"),
+        human.contains("#section-2.4 · Logout Token (referenced)\n  ["),
         "{human}"
     );
     assert!(human.contains("[REQUIRED] exp: REQUIRED."), "{human}");
+    assert!(!human.contains("Related sections"), "{human}");
+}
+
+/// Without `--related` the asked section is in full and a related one is
+/// a line: its citation, title, relation and how many rules it has.
+#[test]
+fn a_related_section_is_one_line_until_asked_for() {
+    let home = indexed();
+    let full = requirements(home.path(), &["Back-Channel Logout §2.6", "--related"]);
+    let short = requirements(home.path(), &["Back-Channel Logout §2.6"]);
+    assert_eq!(group(&short, "2.6"), group(&full, "2.6"));
+    let count = group(&full, "2.4")["statements"].as_array().unwrap().len();
+    assert!(count > 5, "{count}");
+    let token = group(&short, "2.4");
+    assert_eq!(token["relation"], "referenced");
+    assert_eq!(token["statement_count"], count);
+    assert_eq!(token["statements"], serde_json::json!([]));
+    assert_eq!(group(&full, "2.4")["statement_count"], count);
+
+    let human = stdout(&codecite(
+        home.path(),
+        &["requirements", "specs", "Back-Channel Logout §2.6"],
+    ));
+    let pinned = "openid-connect-backchannel-1_0@sha256:3b5c933d5269";
+    let tail = format!(
+        "\n\nRelated sections (--related prints their rules):\n\
+         {pinned}#section-2.4 · Logout Token (referenced) · {count} rules\n"
+    );
+    assert!(human.ends_with(&tail), "{human}");
+    assert!(human.contains("  [MUST] Upon receiving"), "{human}");
+    assert!(!human.contains("exp: REQUIRED."), "{human}");
+
+    // RFC 6749 §2.3: the subsection in full, the token endpoint a line.
+    let human = stdout(&codecite(
+        home.path(),
+        &["requirements", "specs", "RFC 6749 §2.3"],
+    ));
+    assert!(human.contains("client_id: REQUIRED."), "{human}");
+    let related: Vec<&str> = human
+        .lines()
+        .skip_while(|line| !line.starts_with("Related sections"))
+        .skip(1)
+        .collect();
+    assert!(!related.is_empty(), "{human}");
+    for line in &related {
+        assert!(line.starts_with("rfc6749@sha256:"), "{line}");
+        assert!(
+            line.ends_with(" rules") || line.ends_with(" 1 rule"),
+            "{line}"
+        );
+    }
+    assert!(
+        related
+            .iter()
+            .any(|l| l.contains("#section-3.2 · Token Endpoint (context) · ")),
+        "{human}"
+    );
+}
+
+/// An enclosing section is in full without `--related`: RFC 6749 §2.3's
+/// rule on authentication methods governs §2.3.1.
+#[test]
+fn an_enclosing_section_is_in_full_by_default() {
+    let home = indexed();
+    let result = requirements(home.path(), &["RFC 6749 §2.3.1"]);
+    let enclosing = group(&result, "2.3");
+    assert_eq!(enclosing["relation"], "enclosing");
+    assert!(holds(
+        enclosing,
+        "MUST NOT use more than one authentication method"
+    ));
+    assert_eq!(
+        enclosing["statement_count"],
+        enclosing["statements"].as_array().unwrap().len()
+    );
+    // The token endpoint, context, is a counted line.
+    let context = group(&result, "3.2");
+    assert_eq!(context["statements"], serde_json::json!([]));
+    assert!(context["statement_count"].as_u64().unwrap() > 0);
+}
+
+/// A rule from a definition whose text starts with no keyword names its
+/// term, as a `REQUIRED.` row always has: RFC 6749 §5.2's error codes.
+#[test]
+fn a_rule_from_a_definition_names_its_term() {
+    let home = indexed();
+    let result = requirements(home.path(), &["RFC 6749 §5.2"]);
+    let asked = group(&result, "5.2");
+    let rule = asked["statements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["text"].as_str().unwrap().starts_with("invalid_client: "))
+        .unwrap_or_else(|| panic!("{asked:#}"));
+    assert_eq!(rule["kind"], "row");
+    assert!(
+        rule["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("invalid_client: If the client attempted to authenticate via"),
+        "{rule:#}"
+    );
+    // A row with its keyword first is as it was.
+    let result = requirements(home.path(), &["RFC 6749 §4.1.3"]);
+    assert!(holds(
+        group(&result, "4.1.3"),
+        "code: REQUIRED. The authorization code"
+    ));
 }
 
 #[test]
 fn rfc_6749_2_3_lays_out_its_rules() {
     let home = indexed();
-    let result = requirements(home.path(), &["RFC 6749 §2.3"]);
+    let result = requirements(home.path(), &["RFC 6749 §2.3", "--related"]);
     assert!(
         holds(
             group(&result, "2.3"),
@@ -268,7 +381,7 @@ fn a_subsection_takes_in_what_governs_its_enclosing_sections() {
     let home = indexed();
     // Agents ask for the subsection; the token endpoint's rule hangs off
     // §2.3, which §3.2.1 names.
-    let result = requirements(home.path(), &["RFC 6749 §2.3.1"]);
+    let result = requirements(home.path(), &["RFC 6749 §2.3.1", "--related"]);
     let order: Vec<&str> = sections(&result);
     assert!(order[0].ends_with("#section-2.3.1"), "{order:?}");
     assert_eq!(group(&result, "2.3.1")["relation"], "asked");

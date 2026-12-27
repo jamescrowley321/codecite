@@ -31,7 +31,7 @@ when it isn't simply "left out".
 | `definition` | `def` | `symbol`, `allow_stale?` |
 | `read` | `read` | `citation`, `max_lines?` (1 to 500, default 80), `allow_stale?` |
 | `context` | `context` | `path`, `content?` (the text about to be written, in place of `--stdin`), `root?`, `allow_stale?` |
-| `requirements` | `requirements` | `citation?`, or `topic?` and `document?`; any other mix is an `invalid_arguments` tool error; `allow_stale?` |
+| `requirements` | `requirements` | `citation?`, or `topic?` and `document?`; any other mix is an `invalid_arguments` tool error; `related?` (the related sections' statements too, not only their counts); `allow_stale?` |
 | `diff` | `diff` | `document`, `section?`, `from?`, `to?`, `allow_stale?` |
 | `references` | `refs` | `symbol`, `min_confidence?` (0 to 3, default 0), `allow_stale?` |
 | `callers` | `graph callers` | `symbol`, `depth?` (1 to 10, default 1), `min_confidence?` (0 to 3, default 0), `allow_stale?` |
