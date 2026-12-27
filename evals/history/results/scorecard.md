@@ -93,11 +93,11 @@
 | terraform-provider-descope | all | zoekt (committed) | 32 | 0.22 | 0.66 | 0.40 |
 | terraform-provider-descope | all | semble (committed) | 32 | 0.38 | 0.81 | 0.54 |
 
-- blind-peer-review: chunks: 1382 written · elapsed: 0.26s
-- codecite: chunks: 2233 written · elapsed: 0.34s
-- identity-model: chunks: 9910 written · elapsed: 0.59s
-- identity-stack: chunks: 3723 written · elapsed: 0.39s
-- terraform-provider-descope: chunks: 3830 written · elapsed: 0.37s
+- blind-peer-review: chunks: 1382 written · elapsed: 0.20s
+- codecite: chunks: 2233 written · elapsed: 0.25s
+- identity-model: chunks: 9910 written · elapsed: 0.43s
+- identity-stack: chunks: 3723 written · elapsed: 0.29s
+- terraform-provider-descope: chunks: 3830 written · elapsed: 0.30s
 
 ## Pooled over 5 repositories
 
@@ -118,8 +118,8 @@ Comparators are reported, never gated. Plain BM25 (files) ranks whole files (pat
 
 | Repository | Queries | codecite bytes | codecite ms | rg -n bytes | rg -n ms | rg -l bytes | rg -l ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| blind-peer-review | 36 | 767 | 4.7 (6.6) | 224971 | 7.2 (20.3) | 4574 | 5.8 (8.8) |
-| codecite | 44 | 732 | 6.2 (13.3) | 519336 | 17.7 (27.8) | 4843 | 7.0 (9.1) |
-| identity-model | 48 | 761 | 11.5 (14.9) | 346853 | 13.4 (78.7) | 16160 | 10.1 (31.0) |
-| identity-stack | 46 | 692 | 6.1 (10.0) | 107254 | 19.8 (24.9) | 5746 | 11.0 (18.7) |
-| terraform-provider-descope | 32 | 724 | 4.9 (6.5) | 26093 | 7.3 (18.5) | 2019 | 6.9 (14.4) |
+| blind-peer-review | 36 | 767 | 3.9 (5.4) | 224971 | 5.9 (14.2) | 4574 | 5.0 (6.9) |
+| codecite | 44 | 732 | 5.0 (10.4) | 519336 | 13.0 (19.0) | 4843 | 5.8 (7.1) |
+| identity-model | 48 | 761 | 8.8 (11.4) | 346853 | 10.3 (52.5) | 16160 | 8.1 (21.4) |
+| identity-stack | 46 | 692 | 4.9 (7.6) | 107254 | 14.3 (17.7) | 5746 | 8.4 (13.4) |
+| terraform-provider-descope | 32 | 724 | 4.0 (5.2) | 26093 | 6.0 (13.0) | 2019 | 5.8 (10.7) |
