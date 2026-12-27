@@ -404,7 +404,8 @@ def test_a_question_goes_through_every_tool_that_is_asked_it():
     assert by['git-grep-l']['score'] == 0
     assert by['zoekt'] == dict(id='q1', job='refactor', tool='zoekt', files=None, printed=None,
                                bytes=None, error='exit 1: bad query', score=None, hits=None,
-                               rr=None, near=None, precision=None, whole=None, cut=None, scored=None)
+                               rr=None, near=None, precision=None, whole=None, cut=None,
+                               scored=None)
 
 
 # The report.
