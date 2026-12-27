@@ -67,8 +67,9 @@ pub struct SearchParams {
     #[serde(default)]
     #[schemars(range(min = 1))]
     pub limit: Option<NonZeroU32>,
-    /// Search an index older than its maximum age instead of refusing it,
-    /// and don't check a local checkout for changes.
+    /// Search an index older than its maximum age instead of refusing it.
+    /// Set it only after a `stale_index` error: without one to pass, it
+    /// turns off the warning that a local checkout changed.
     #[serde(default)]
     pub allow_stale: bool,
 }
@@ -128,8 +129,9 @@ pub struct GrepParams {
     #[serde(default)]
     #[schemars(range(min = 1))]
     pub limit: Option<NonZeroU32>,
-    /// Grep an index older than its maximum age instead of refusing it,
-    /// and don't check a local checkout for changes.
+    /// Grep an index older than its maximum age instead of refusing it.
+    /// Set it only after a `stale_index` error: without one to pass, it
+    /// turns off the warning that a local checkout changed.
     #[serde(default)]
     pub allow_stale: bool,
 }
@@ -159,8 +161,9 @@ pub struct ReadParams {
     /// it.
     #[serde(default)]
     pub numbered: bool,
-    /// Read an index older than its maximum age instead of refusing it,
-    /// and don't check a local checkout for changes.
+    /// Read an index older than its maximum age instead of refusing it.
+    /// Set it only after a `stale_index` error: without one to pass, it
+    /// turns off the warning that a local checkout changed.
     #[serde(default)]
     pub allow_stale: bool,
 }
@@ -176,8 +179,9 @@ pub struct DefinitionParams {
     /// only corpus there is.
     #[serde(default)]
     pub corpus: Option<String>,
-    /// Look in an index older than its maximum age instead of refusing it,
-    /// and don't check a local checkout for changes.
+    /// Look in an index older than its maximum age instead of refusing it.
+    /// Set it only after a `stale_index` error: without one to pass, it
+    /// turns off the warning that a local checkout changed.
     #[serde(default)]
     pub allow_stale: bool,
 }
@@ -199,8 +203,9 @@ pub struct ReferencesParams {
     #[serde(default, deserialize_with = "confidence")]
     #[schemars(range(max = 3))]
     pub min_confidence: u8,
-    /// Look in an index older than its maximum age instead of refusing it,
-    /// and don't check a local checkout for changes.
+    /// Look in an index older than its maximum age instead of refusing it.
+    /// Set it only after a `stale_index` error: without one to pass, it
+    /// turns off the warning that a local checkout changed.
     #[serde(default)]
     pub allow_stale: bool,
 }
@@ -227,8 +232,9 @@ pub struct GraphParams {
     #[serde(default, deserialize_with = "confidence")]
     #[schemars(range(max = 3))]
     pub min_confidence: u8,
-    /// Look in an index older than its maximum age instead of refusing it,
-    /// and don't check a local checkout for changes.
+    /// Look in an index older than its maximum age instead of refusing it.
+    /// Set it only after a `stale_index` error: without one to pass, it
+    /// turns off the warning that a local checkout changed.
     #[serde(default)]
     pub allow_stale: bool,
 }
@@ -251,8 +257,9 @@ pub struct ContextParams {
     /// or empty, the only corpus there is.
     #[serde(default)]
     pub corpus: Option<String>,
-    /// Answer from an index older than its maximum age instead of refusing it,
-    /// and don't check a local checkout for changes.
+    /// Answer from an index older than its maximum age instead of refusing it.
+    /// Set it only after a `stale_index` error: without one to pass, it
+    /// turns off the warning that a local checkout changed.
     #[serde(default)]
     pub allow_stale: bool,
 }
@@ -278,8 +285,9 @@ pub struct DiffParams {
     /// only corpus there is.
     #[serde(default)]
     pub corpus: Option<String>,
-    /// Diff an index older than its maximum age instead of refusing it,
-    /// and don't check a local checkout for changes.
+    /// Diff an index older than its maximum age instead of refusing it.
+    /// Set it only after a `stale_index` error: without one to pass, it
+    /// turns off the warning that a local checkout changed.
     #[serde(default)]
     pub allow_stale: bool,
 }
@@ -311,8 +319,9 @@ pub struct RequirementsParams {
     /// only corpus there is.
     #[serde(default)]
     pub corpus: Option<String>,
-    /// Look in an index older than its maximum age instead of refusing it,
-    /// and don't check a local checkout for changes.
+    /// Look in an index older than its maximum age instead of refusing it.
+    /// Set it only after a `stale_index` error: without one to pass, it
+    /// turns off the warning that a local checkout changed.
     #[serde(default)]
     pub allow_stale: bool,
 }

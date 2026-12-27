@@ -225,7 +225,8 @@ still answers.
   staging anything new, as `git status` can, the check reads the file once
   per query to confirm nothing staged changed, until the next index run.
 - **Turning it off.** `freshness_check = false` in the manifest, or
-  `--allow-stale` on one query.
+  `--allow-stale` on one query. When `--allow-stale` is what lets a query
+  read an index past its maximum age, the check stays on.
 
 `codecite index --if-stale` makes the full check, and the quick one with
 it, so it indexes whenever a query would warn. An index run snapshots

@@ -126,8 +126,11 @@ symbol nothing defines is a tool error whose structured content is
   stash or restore of one, so a miss
   with no `stale_reason` can still be a symbol written since
   ([A stale local checkout](indexing.md#a-stale-local-checkout)).
-- `allow_stale` lets a tool read an index past its `max_age_days`, and
-  turns off the check of local checkouts for that call.
+- `allow_stale` is for a call refused as `stale_index`: it lets the tool
+  read an index past its `max_age_days`. That call still checks the local
+  checkouts, and `stale_reason` gives the age and then any change. On an
+  index that is not refused, `allow_stale` turns the check off for the
+  call, so a checkout that moved goes unreported: don't set it by default.
 - Each tool's output schema admits both its result and this error.
 
 ### Specs and descriptions

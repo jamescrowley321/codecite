@@ -36,7 +36,8 @@
 //! The index file is read only as a regular file ([`open_index`]). When
 //! the index run could read nothing from it, there is nothing to compare:
 //! the check judges HEAD alone and never reports a staged change
-//! ([`Quick::judges_index`]), since no index run could clear it.
+//! ([`Quick::judges_index`]), even once the file can be read, until an
+//! index run reads it.
 //!
 //! Whatever this check reports, the full check reports too
 //! (`Store::full_staleness` runs both), so `codecite index --if-stale`
@@ -544,6 +545,10 @@ impl Quick {
                 to: now,
             }));
         }
+        // Nothing to compare the index with, even if it can be read now.
+        if !self.judges_index() {
+            return Ok(None);
+        }
         let gitdir = index_gitdir(root);
         if !self.index_stat.is_empty()
             && gitdir
@@ -554,14 +559,10 @@ impl Quick {
         }
         // The file was written since, or its stat proves nothing: a write
         // that only refreshed git's cached stat data stages the same.
-        let same = match gitdir.and_then(|gitdir| index_digest(&gitdir, &now)) {
-            Some(digest) => digest == self.index_digest,
-            // No digest now. A record that had something to compare saw
-            // the file move. One that had nothing ([`Quick::judges_index`])
-            // has nothing to set against it: the index isn't judged, which
-            // is never a change.
-            None => !self.judges_index(),
-        };
+        // No digest now means the file moved since the record was taken.
+        let same = gitdir
+            .and_then(|gitdir| index_digest(&gitdir, &now))
+            .is_some_and(|digest| digest == self.index_digest);
         Ok((!same).then_some(Change::IndexChanged))
     }
 
@@ -570,7 +571,10 @@ impl Quick {
     /// the file isn't a regular file, can't be opened, or is a split index
     /// with no checksum that git had just written. [`Quick::check`] then
     /// judges HEAD alone and never reports a staged change, since a
-    /// warning no index run could clear is worse than none.
+    /// warning no index run could clear is worse than none. That holds
+    /// even if the file can be read by then (git's next write puts a
+    /// regular file where a symlink was): the record has nothing to
+    /// compare it with, and the next index run's will.
     #[must_use]
     pub fn judges_index(&self) -> bool {
         !(self.index_stat.is_empty() && self.index_digest.is_empty())
@@ -1687,35 +1691,38 @@ pub(crate) mod tests {
         assert_eq!(quick(&repo, &record), None);
     }
 
+    // Linux only: other systems refuse a file name that isn't UTF-8.
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_git_directory_only_git_can_name_is_asked_of_git() {
-        // A `.git` file in a form `gitdir` doesn't read: git still does.
+        use std::os::unix::ffi::OsStrExt as _;
+
+        // The `.git` file names the directory through a link whose name
+        // isn't UTF-8, so `gitdir` can't read the file. git can, and
+        // answers with the directory the link leads to.
         let repo = Repo::new();
         let elsewhere = tempfile::tempdir().unwrap();
         let real = elsewhere.path().join("real.git");
         fs::rename(repo.root().join(".git"), &real).unwrap();
-        fs::write(
-            repo.root().join(".git"),
-            format!("gitdir:   {}\n", real.display()),
-        )
-        .unwrap();
-        let reads = Command::new("git")
-            .arg("-C")
-            .arg(repo.root())
-            .args(["rev-parse", "--absolute-git-dir"])
-            .output()
-            .unwrap();
-        if !reads.status.success() {
-            return; // This git doesn't read the form either.
-        }
+        let link = elsewhere
+            .path()
+            .join(std::ffi::OsStr::from_bytes(b"link-\xff.git"));
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let mut text = b"gitdir: ".to_vec();
+        text.extend_from_slice(link.as_os_str().as_bytes());
+        text.push(b'\n');
+        fs::write(repo.root().join(".git"), text).unwrap();
         assert_eq!(gitdir(repo.root()), None);
         assert_eq!(
-            index_gitdir(repo.root()).map(|dir| fs::canonicalize(dir).unwrap()),
+            index_gitdir(repo.root()),
             Some(fs::canonicalize(&real).unwrap())
         );
         let record = Quick::take(repo.root()).unwrap();
         assert!(record.judges_index());
         assert_eq!(quick(&repo, &record), None);
+        repo.write("src/a.rs", "fn a() { staged }\n");
+        repo.git(&["add", "src/a.rs"]);
+        assert_eq!(quick(&repo, &record), Some(Change::IndexChanged));
     }
 
     #[test]
@@ -1753,12 +1760,17 @@ pub(crate) mod tests {
             quick(&repo, &moved),
             Some(Change::HeadMoved { .. })
         ));
-        // Once the file can be read, the record is behind: a change, which
-        // the next index run clears.
+        // Once the file can be read, the record still has nothing to
+        // compare it with, whatever is staged. The next index run's has.
         fs::remove_dir(repo.root().join(".git/index")).unwrap();
         repo.git(&["reset", "-q"]);
+        repo.write("src/a.rs", "fn a() { staged }\n");
+        repo.git(&["add", "src/a.rs"]);
+        assert_eq!(quick(&repo, &record), None);
+        let record = Quick::take(repo.root()).unwrap();
+        assert!(record.judges_index());
+        repo.git(&["reset", "-q"]);
         assert_eq!(quick(&repo, &record), Some(Change::IndexChanged));
-        assert_eq!(quick(&repo, &Quick::take(repo.root()).unwrap()), None);
     }
 
     #[cfg(unix)]
@@ -1975,10 +1987,6 @@ pub(crate) mod tests {
         assert_eq!(quick(&repo, &record), None);
         repo.write("src/a.rs", "fn a() { edited }\n");
         repo.git(&["add", "src/a.rs"]);
-        assert_eq!(quick(&repo, &record), Some(Change::IndexChanged));
-        // Neither a stat nor a digest: always a change.
-        record.index_digest = String::new();
-        repo.git(&["reset", "-q"]);
         assert_eq!(quick(&repo, &record), Some(Change::IndexChanged));
     }
 

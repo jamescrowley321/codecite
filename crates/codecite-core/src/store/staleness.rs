@@ -12,8 +12,8 @@
 //!   git's index against the record ([`Quick`]) the index run left in
 //!   `meta`, one small row per source. It visits no file of the checkout
 //!   and never reads the snapshot's blobs. It misses a change that isn't
-//!   staged. The manifest's `freshness_check = false` and a query's
-//!   `allow_stale` turn it off.
+//!   staged. The manifest's `freshness_check = false` turns it off, and so
+//!   does a query's `allow_stale` when the age rule has nothing to refuse.
 //! - `codecite index --if-stale` runs the full one
 //!   ([`Store::full_staleness`]): every file against the snapshot
 //!   ([`Snapshot`]) in `source_freshness`.
@@ -33,9 +33,9 @@ use crate::freshness::{Quick, Snapshot};
 pub struct Staleness {
     /// Whether any source is stale by its rule.
     pub stale: bool,
-    /// Why, for the first stale source found: an index too old for its
-    /// git or document sources, else the first local source by name whose
-    /// checkout changed (`app: staged changes differ`). `None` when fresh.
+    /// Why: an index too old for its git or document sources, the first
+    /// local source by name whose checkout changed (`app: staged changes
+    /// differ`), or both, joined by `; `. `None` when fresh.
     pub reason: Option<String>,
 }
 
@@ -45,6 +45,17 @@ impl Staleness {
         stale: false,
         reason: None,
     };
+
+    /// Stale for this reason and for `other`'s, both already bounded: the
+    /// two are cut again as one.
+    fn and(&self, other: &Staleness) -> Staleness {
+        let reasons = [self, other].map(|staleness| staleness.reason.as_deref());
+        let reason = reasons.into_iter().flatten().collect::<Vec<_>>().join("; ");
+        Staleness {
+            stale: true,
+            reason: Some(bounded(&reason)),
+        }
+    }
 }
 
 /// A query's result with why its corpus is stale, if it is: what a
@@ -60,7 +71,7 @@ pub struct Answer<T> {
     /// Why the corpus is stale (`app: HEAD moved from 1a2b3c4d5e6f to
     /// 0f9e8d7c6b5a`), when it is: a local checkout's HEAD or staged
     /// changes moved since the index run, or an index past its maximum age
-    /// that the query allowed. Index the corpus again to clear it.
+    /// that the query allowed, or both. Index the corpus again to clear it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stale_reason: Option<String>,
 }
@@ -174,9 +185,12 @@ impl Store {
     /// deleted, no longer a git work tree) is stale too, with git's error
     /// as the reason, so the check only ever errs towards stale.
     ///
-    /// The local check is skipped, and the corpus is fresh, when
-    /// `allow_stale` is set or the manifest set `freshness_check = false`
-    /// ([`Store::freshness_check`]).
+    /// The local check is skipped when the manifest set
+    /// `freshness_check = false` ([`Store::freshness_check`]), or when
+    /// `allow_stale` is set and the index is within its age. Past its age,
+    /// `allow_stale` is how a query gets by the refusal, which says nothing
+    /// of a checkout that moved, so the check runs and the reason gives
+    /// both.
     ///
     /// It costs a few small `meta` reads and, per local source, reading
     /// HEAD and the closing checksum of git's index file. It
@@ -196,13 +210,14 @@ impl Store {
     /// indexed, and SQLite errors. A malformed record makes its source
     /// stale, as a missing one does.
     pub fn query_staleness(&self, allow_stale: bool) -> Result<Staleness> {
-        if let Some(old) = self.too_old()? {
-            return Ok(old);
+        let old = self.too_old()?;
+        if (allow_stale && old.is_none()) || !self.freshness_check()? {
+            return Ok(old.unwrap_or(Staleness::FRESH));
         }
-        if allow_stale || !self.freshness_check()? {
-            return Ok(Staleness::FRESH);
-        }
-        Ok(self.quick_change()?.unwrap_or(Staleness::FRESH))
+        Ok(match (old, self.quick_change()?) {
+            (Some(old), Some(changed)) => old.and(&changed),
+            (old, changed) => old.or(changed).unwrap_or(Staleness::FRESH),
+        })
     }
 
     /// Every local source's name, root and stored quick record, by name.
@@ -994,6 +1009,34 @@ mod tests {
             Err(Error::StaleIndex { .. })
         ));
         corpus.reader().check_fresh(true).unwrap();
+    }
+
+    #[test]
+    fn allow_stale_past_the_age_still_checks_the_checkout() {
+        let repo = Repo::new();
+        let mut corpus = Corpus::new();
+        corpus.add_local("app", &repo);
+        corpus.add("dep", "git", "https://example.com/dep.git");
+        stage(&repo, "src/a.rs", "fn a() { edited }\n");
+        // Within its age there is no refusal to pass: the check is off.
+        assert_eq!(
+            corpus.store.query_staleness(true).unwrap(),
+            Staleness::FRESH
+        );
+        // Past it, the query is told both, and so is `corpora`.
+        corpus.age(31);
+        for allow_stale in [true, false] {
+            let staleness = corpus.store.query_staleness(allow_stale).unwrap();
+            let reason = staleness.reason.unwrap();
+            assert!(
+                reason.ends_with(&format!(", more than 30 days ago; {STAGED}")),
+                "{reason}"
+            );
+        }
+        // The manifest's switch still leaves the age alone.
+        corpus.store.set_freshness_check(false).unwrap();
+        let reason = corpus.store.query_staleness(true).unwrap().reason.unwrap();
+        assert!(reason.ends_with(", more than 30 days ago"), "{reason}");
     }
 
     #[test]

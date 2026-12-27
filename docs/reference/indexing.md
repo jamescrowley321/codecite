@@ -415,14 +415,18 @@ codecite: stale: myservice (myservice: HEAD moved from 4f0c2a9d1b7e to 9a3e5c6f2
   git's index only when it is a regular file: not a symlink, a FIFO or a
   device, and not one it has no permission to open. Otherwise it checks
   HEAD alone and never reports a staged change, since no index run could
-  clear such a warning. `codecite index` says so on stderr:
+  clear such a warning. That lasts until an index run can read the file,
+  even if git has replaced it with a regular one since (a `git add` does
+  that to a symlink). `codecite index` says so on stderr:
   `codecite: <source>: git's index file can't be read, so queries check
   HEAD only and miss staged changes`. A `.git` that is a symlink to a
   directory, or a file naming one (a linked worktree), is read as usual.
 - **To turn the check off**, set `freshness_check = false` in the manifest
   or `.codecite.toml`
   ([Turn the freshness check off](manifest.md#turn-the-freshness-check-off)),
-  or pass `--allow-stale` to one query.
+  or pass `--allow-stale` to one query. On an index past its
+  `max_age_days`, `--allow-stale` only passes that rule, and the query
+  still makes the check.
 
 - A query that fails on such a corpus prints the same line before its
   error. So `codecite def` on a symbol added since the index run, or `read`
@@ -432,4 +436,6 @@ codecite: stale: myservice (myservice: HEAD moved from 4f0c2a9d1b7e to 9a3e5c6f2
 - Run `codecite index` again to clear it.
 - Any index except one that holds only local checkouts is refused once it
   is older than `max_age_days` instead, unless you pass `--allow-stale`.
-  An allowed query still says the index is past its age.
+  An allowed query still says the index is past its age, and then whether
+  a local checkout in it changed:
+  `indexed at …, more than 30 days ago; myservice: staged changes differ`.

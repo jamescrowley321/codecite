@@ -213,8 +213,9 @@ Pass a printed citation to `read` for the full text."
         /// and --exclude keep no indexed file.
         #[arg(long)]
         json: bool,
-        /// Search an index older than its manifest's `max_age_days`, and
-        /// don't check a local checkout for changes.
+        /// Search an index older than its manifest's `max_age_days`.
+        /// On an index that isn't refused for its age, don't check a local
+        /// checkout for changes.
         #[arg(long)]
         allow_stale: bool,
     },
@@ -312,8 +313,9 @@ was searched`."
         /// indexed file.
         #[arg(long)]
         json: bool,
-        /// Grep an index older than its manifest's `max_age_days`, and
-        /// don't check a local checkout for changes.
+        /// Grep an index older than its manifest's `max_age_days`.
+        /// On an index that isn't refused for its age, don't check a local
+        /// checkout for changes.
         #[arg(long)]
         allow_stale: bool,
     },
@@ -346,8 +348,9 @@ prints the first definition's body; def itself prints none."
         /// Print the result as JSON, as the MCP `definition` tool returns it.
         #[arg(long)]
         json: bool,
-        /// Look in an index older than its manifest's `max_age_days`, and
-        /// don't check a local checkout for changes.
+        /// Look in an index older than its manifest's `max_age_days`.
+        /// On an index that isn't refused for its age, don't check a local
+        /// checkout for changes.
         #[arg(long)]
         allow_stale: bool,
     },
@@ -392,8 +395,9 @@ the bare text and `start_line`, or with --numbered the numbered text and
         /// and a spec section or step has no line numbers.
         #[arg(long)]
         numbered: bool,
-        /// Read an index older than its manifest's `max_age_days`, and
-        /// don't check a local checkout for changes.
+        /// Read an index older than its manifest's `max_age_days`.
+        /// On an index that isn't refused for its age, don't check a local
+        /// checkout for changes.
         #[arg(long)]
         allow_stale: bool,
     },
@@ -424,8 +428,9 @@ the bare text and `start_line`, or with --numbered the numbered text and
         /// Print the result as JSON.
         #[arg(long)]
         json: bool,
-        /// Check against an index older than its manifest's `max_age_days`, and
-        /// don't check a local checkout for changes.
+        /// Check against an index older than its manifest's `max_age_days`.
+        /// On an index that isn't refused for its age, don't check a local
+        /// checkout for changes.
         #[arg(long)]
         allow_stale: bool,
     },
@@ -453,8 +458,9 @@ the bare text and `start_line`, or with --numbered the numbered text and
         /// Print the result as JSON, as the MCP `context` tool returns it.
         #[arg(long)]
         json: bool,
-        /// Answer from an index older than its manifest's `max_age_days`, and
-        /// don't check a local checkout for changes.
+        /// Answer from an index older than its manifest's `max_age_days`.
+        /// On an index that isn't refused for its age, don't check a local
+        /// checkout for changes.
         #[arg(long)]
         allow_stale: bool,
     },
@@ -507,8 +513,9 @@ Set CODECITE_ASSIST_DEBUG=1 to see on stderr why nothing was printed.")]
         /// Print the result as JSON, as the MCP `diff` tool returns it.
         #[arg(long)]
         json: bool,
-        /// Diff an index older than its manifest's `max_age_days`, and
-        /// don't check a local checkout for changes.
+        /// Diff an index older than its manifest's `max_age_days`.
+        /// On an index that isn't refused for its age, don't check a local
+        /// checkout for changes.
         #[arg(long)]
         allow_stale: bool,
     },
@@ -549,8 +556,9 @@ Set CODECITE_ASSIST_DEBUG=1 to see on stderr why nothing was printed.")]
         /// returns it.
         #[arg(long)]
         json: bool,
-        /// Look in an index older than its manifest's `max_age_days`, and
-        /// don't check a local checkout for changes.
+        /// Look in an index older than its manifest's `max_age_days`.
+        /// On an index that isn't refused for its age, don't check a local
+        /// checkout for changes.
         #[arg(long)]
         allow_stale: bool,
     },
@@ -651,8 +659,9 @@ read).")]
         /// Print the result as JSON.
         #[arg(long)]
         json: bool,
-        /// Check against an index older than its manifest's `max_age_days`, and
-        /// don't check a local checkout for changes.
+        /// Check against an index older than its manifest's `max_age_days`.
+        /// On an index that isn't refused for its age, don't check a local
+        /// checkout for changes.
         #[arg(long)]
         allow_stale: bool,
         /// Let a citation of a superseded version pass.

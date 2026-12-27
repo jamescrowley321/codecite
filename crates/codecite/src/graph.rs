@@ -62,8 +62,9 @@ pub(crate) struct RefsArgs {
     /// Print the result as JSON, as the MCP `references` tool returns it.
     #[arg(long)]
     json: bool,
-    /// Look in an index older than its manifest's `max_age_days`, and
-    /// don't check a local checkout for changes.
+    /// Look in an index older than its manifest's `max_age_days`.
+    /// On an index that isn't refused for its age, don't check a local
+    /// checkout for changes.
     #[arg(long)]
     allow_stale: bool,
 }
@@ -116,8 +117,9 @@ pub(crate) struct WalkArgs {
     /// return it.
     #[arg(long)]
     json: bool,
-    /// Look in an index older than its manifest's `max_age_days`, and
-    /// don't check a local checkout for changes.
+    /// Look in an index older than its manifest's `max_age_days`.
+    /// On an index that isn't refused for its age, don't check a local
+    /// checkout for changes.
     #[arg(long)]
     allow_stale: bool,
 }

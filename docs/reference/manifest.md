@@ -125,7 +125,9 @@ freshness_check = false
 - A work tree's `.codecite.toml` takes the same field (see
   [Index a work tree without a manifest](indexing.md#index-a-work-tree-without-a-manifest)).
 - For one query, `--allow-stale` (the MCP tools' `allow_stale`) does the
-  same: no check of local checkouts and no warning about them.
+  same, unless the index is past its `max_age_days`. Then it passes that
+  rule, and the query still checks the local checkouts and says when one
+  changed.
 
 ### Source fields
 

@@ -382,6 +382,38 @@ fn an_index_file_that_cannot_be_read_is_said_by_the_run_and_never_stale() {
     assert!(app.stale_reason().unwrap().starts_with("app: HEAD moved"));
 }
 
+#[cfg(unix)]
+#[test]
+fn an_index_file_that_becomes_readable_is_not_stale_until_a_run_reads_it() {
+    // The index run could read nothing from a symlinked index file. git's
+    // next `git add` puts a regular file in its place, which a query can
+    // read but has nothing to compare with.
+    let app = App::indexed();
+    let index = app.repo().join(".git/index");
+    let real = app.home().join("index.real");
+    fs::rename(&index, &real).unwrap();
+    std::os::unix::fs::symlink(&real, &index).unwrap();
+    app.index();
+    assert!(index.is_symlink(), "the index run replaced the link");
+    app.stage_edit("// edited\n");
+    if index.is_symlink() {
+        // A git that writes through the link: put the file there itself.
+        fs::remove_file(&index).unwrap();
+        fs::rename(&real, &index).unwrap();
+    }
+    assert_eq!(app.stale_reason(), None);
+    // `--if-stale` finds the edit, and queries then judge the index.
+    let (stdout, stderr) = ok(&codecite(&app.repo(), app.home(), &["index", "--if-stale"]));
+    assert!(stdout.contains("indexed corpus `app`"), "{stdout}");
+    assert!(!stderr.contains("can't be read"), "{stderr}");
+    assert_eq!(app.stale_reason(), None);
+    app.stage_edit("// edited again\n");
+    assert_eq!(
+        app.stale_reason().as_deref(),
+        Some("app: staged changes differ")
+    );
+}
+
 /// Checks that a query doesn't see `change`, that `codecite index
 /// --if-stale` does and indexes, and that the query then finds `symbol`.
 fn missed_by_a_query_found_by_if_stale(change: impl FnOnce(&App), symbol: Option<&str>) {
@@ -583,6 +615,44 @@ fn an_old_git_source_in_the_corpus_still_refuses() {
     assert!(reason.contains("more than 30 days ago"), "{reason}");
     assert!(
         stderr.contains("codecite: stale: app (indexed at "),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn allow_stale_past_the_age_still_says_the_checkout_moved() {
+    // A git source makes the age rule judge the corpus the checkout is in.
+    let app = App::indexed();
+    let db = app.db();
+    db.execute(
+        "INSERT INTO source (name, kind, url, revision, is_current, indexed_at)
+         VALUES ('dep', 'git', 'https://example.com/dep.git', ?1, 1, '2020-01-01T00:00:00Z')",
+        ["0".repeat(40)],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE meta SET value = '2020-01-01T00:00:00Z' WHERE key = 'indexed_at'",
+        [],
+    )
+    .unwrap();
+    app.stage_edit("// edited\n");
+    let (succeeded, stderr) = run(&app, &["def", "validate_token"]);
+    assert!(!succeeded, "{stderr}");
+    let (stdout, stderr) = ok(&codecite(
+        &app.repo(),
+        app.home(),
+        &["def", "validate_token", "--allow-stale", "--json"],
+    ));
+    let json: Value = serde_json::from_str(&stdout).unwrap();
+    let reason = json["stale_reason"].as_str().unwrap();
+    assert_eq!(
+        reason,
+        "indexed at 2020-01-01T00:00:00Z, more than 30 days ago; app: staged changes differ"
+    );
+    assert!(
+        stderr.contains(&format!(
+            "codecite: stale: app ({reason}); run codecite index"
+        )),
         "{stderr}"
     );
 }
