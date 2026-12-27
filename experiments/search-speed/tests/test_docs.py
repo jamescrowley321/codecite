@@ -271,6 +271,10 @@ def prose():
     committed results, with the verdict its wording rests on."""
     line, ms, verdict, p95 = quoted_figures()
     warm, cold = ms('linux', 'warm', 'codecite-search'), ms('linux', 'cold', 'codecite-search')
+    assert (line('linux', 'cold', 'codecite-search')['median_ms']
+            > line('linux', 'cold', 'zoekt')['median_ms']), (
+        "codecite search's cold Linux median is no longer above zoekt's: reword \"Cold on Linux "
+        'it ties zoekt: its median is higher" in README.md and docs/why.md')
     cold_zoekt = (f"ties zoekt: its median is higher ({cold} ms against "
                   f"{ms('linux', 'cold', 'zoekt')} ms), but question by question neither is "
                   'clearly faster.')
