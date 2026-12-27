@@ -84,7 +84,6 @@ def test_verdict_compares_recall_as_printed():
 
 
 ROOT = Path(__file__).resolve().parents[3]
-RESULTS = Path(__file__).resolve().parents[1] / 'results'
 
 
 def table_rows(text):
@@ -149,7 +148,44 @@ def test_the_committed_page_matches_the_committed_results(flags, page):
     assert str(ROOT / page) in done.output
 
 
-def test_the_readme_dates_the_run_its_times_come_from():
-    dates = {m['measured_at'][:10] for m in score.read_meta(RESULTS).values()}
-    assert len(dates) == 1
-    assert f'The times are from the {dates.pop()} run.' in (ROOT / 'README.md').read_text()
+def measured(day, *runs):
+    """A repository's metadata: its latest run, then every run as (day, tools)."""
+    return dict(measured_at=f'{day}T08:00:00+00:00',
+                runs=[dict(measured_at=f'{d}T08:00:00+00:00', tools=list(t)) for d, t in runs])
+
+
+def test_the_readme_gives_one_date_when_both_time_columns_share_it():
+    # Another repository's date is not in the table's time columns, so it doesn't count.
+    meta = {'codecite': measured('2026-12-12'), 'linux': measured('2026-12-12'),
+            'django': measured('2026-12-20')}
+    assert docs.times_line(meta) == 'The times are from the 2026-12-12 run.'
+
+
+def test_the_readme_gives_both_dates_when_the_time_columns_differ():
+    meta = {'codecite': measured('2026-12-12'), 'linux': measured('2026-12-20')}
+    assert docs.times_line(meta) == ('The small-repo times are from the 2026-12-12 run, and the '
+                                     'Linux times from the 2026-12-20 run.')
+
+
+def test_the_readme_names_every_date_of_a_column_measured_on_two_days():
+    meta = {'codecite': measured('2026-12-12'), 'identity-model': measured('2026-12-13'),
+            'linux': measured('2026-12-13')}
+    assert docs.times_line(meta) == ('The small-repo times are from the 2026-12-12 and '
+                                     '2026-12-13 runs, and the Linux times from the 2026-12-13 '
+                                     'run.')
+
+
+def test_a_rerun_dates_only_the_tools_it_timed():
+    every = [t for t, _name in docs.README_TOOLS]
+    meta = {'codecite': measured('2026-12-20', ('2026-12-12', every), ('2026-12-20', ['probe'])),
+            'linux': measured('2026-12-12')}
+    # Probe is not in the README's table, so its rerun moves no date.
+    assert docs.times_line(meta) == 'The times are from the 2026-12-12 run.'
+    meta['codecite'] = measured('2026-12-20', ('2026-12-12', every), ('2026-12-20', every))
+    assert docs.times_line(meta).startswith('The small-repo times are from the 2026-12-20 run,')
+
+
+def test_the_readme_block_ends_with_the_date_of_its_times(tmp_path, monkeypatch):
+    out = results(tmp_path, monkeypatch)
+    monkeypatch.setattr(score, 'read_meta', lambda _out: {'linux': measured('2026-12-12')})
+    assert docs.readme(out).endswith(' |\n\nThe times are from the 2026-12-12 run.\n')

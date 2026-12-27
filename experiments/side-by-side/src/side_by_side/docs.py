@@ -201,10 +201,40 @@ def short_time(value):
     return f'{value:,.0f} ms' if round(value, 1) >= 30 else f'{value:.1f} ms'
 
 
+def timed_dates(meta, group):
+    """The days a size group's times in the README's table were measured. A rerun replaces
+    only the tools it ran, so each tool counts its latest run on each repository."""
+    dates = set()
+    for repo, m in meta.items():
+        if score.size_group(repo) != group:
+            continue
+        for tool, _name in README_TOOLS:
+            ran = [run['measured_at'] for run in m.get('runs', []) if tool in run['tools']]
+            dates.add(max(ran, default=m['measured_at'])[:10])
+    return sorted(dates)
+
+
+def times_line(meta):
+    """The sentence that dates the README's time columns: one date when they share it, else
+    each column's; '' when neither group was measured."""
+    def runs(dates):
+        return f"the {' and '.join(dates)} run{'' if len(dates) == 1 else 's'}"
+
+    dated = [(name, timed_dates(meta, group))
+             for group, name in (('small', 'small-repo'), ('linux', 'Linux'))]
+    dated = [(name, dates) for name, dates in dated if dates]
+    every = sorted({d for _name, dates in dated for d in dates})
+    if len(every) <= 1:
+        return f'The times are from {runs(every)}.' if every else ''
+    return 'The ' + ', and the '.join(
+        f"{name} times {'are ' if i == 0 else ''}from {runs(dates)}"
+        for i, (name, dates) in enumerate(dated)) + '.'
+
+
 def readme(out):
     """The README's comparison table: Recall@10 per question type, the best of each column in
-    bold, and warm p50 on the small repositories and on Linux."""
-    _out, rows, _meta, questions, card = load(out)
+    bold, and warm p50 on the small repositories and on Linux; then the date of those times."""
+    _out, rows, meta, questions, card = load(out)
     cell = {(r['set'], r['tool']): r for r in card}
     sized = {(r['group'], r['tool']): r for r in score.by_size(rows, questions)}
     sets = [c for c in README_SETS if any(r['set'] == c[0] for r in card)]
@@ -227,6 +257,8 @@ def readme(out):
         cells = [recall(s, t) for s, *_ in sets]
         cells += [short_time(sized.get((g, t), {}).get('ms')) for g, _name in README_TIMES]
         lines.append(f'| {name} | ' + ' | '.join(cells) + ' |')
+    if dated := times_line(meta):
+        lines += ['', dated]
     return '\n'.join(lines) + '\n'
 
 

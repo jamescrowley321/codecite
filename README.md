@@ -64,9 +64,11 @@ Keycloak and Linux:
 | CodeGraph (`query`) | 0.34 | 0.94 | 0.36 | 157 ms | 613 ms |
 | `rg -l` (agent's keywords) | 0.28 | 0.74 | 0.15 | 8.2 ms | 91 ms |
 
+The times are from the 2026-12-12 run.
+
 <!-- side-by-side-table:end -->
 
-The times are from the 2026-12-12 run. A later run, compared question by
+A later run, compared question by
 question, is in [Speed per lookup](docs/comparison.md#speed-per-lookup);
 there `codecite search` takes 50 ms warm on Linux.
 
