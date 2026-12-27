@@ -108,6 +108,11 @@ impl Demo {
         assert_eq!(stderr(&out), "");
         String::from_utf8(out.stdout).unwrap()
     }
+
+    #[cfg(feature = "embeddings")]
+    fn db(&self) -> std::path::PathBuf {
+        self.tmp.path().join("data/codecite/demo.db")
+    }
 }
 
 fn stderr(output: &Output) -> String {

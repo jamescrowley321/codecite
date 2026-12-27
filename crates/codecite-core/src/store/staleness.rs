@@ -11,13 +11,16 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::Store;
-use crate::Result;
 use crate::freshness::{Snapshot, head};
+use crate::{Result, escape_controls};
 
 /// `codecite index --if-stale` indexes a corpus holding a source that isn't
 /// a local checkout once its index is older than this: nothing else tells
 /// it that a guidance file changed.
 const MAX_AGE_DAYS: f64 = 30.0;
+
+/// The most characters a stale reason runs to.
+const MAX_REASON_CHARS: usize = 200;
 
 /// A query's result with why its corpus is stale, if it is: what a
 /// query command prints with `--json` and its MCP tool returns. The
@@ -42,7 +45,32 @@ type Record = (String, Vec<u8>, Vec<u8>, Vec<u8>, String);
 
 /// The first 12 characters of a commit id, as people quote them.
 fn short(sha: &str) -> &str {
-    sha.get(..12).unwrap_or(sha)
+    sha.char_indices()
+        .nth(12)
+        .map_or(sha, |(end, _)| &sha[..end])
+}
+
+/// `text` as a stale reason may carry it. The source name in it can be any
+/// text, yet every MCP result and `--json` answer carries the reason as
+/// codecite's own status, so it is escaped ([`escape_controls`]) and cut to
+/// [`MAX_REASON_CHARS`], never inside an escape.
+fn bounded(text: &str) -> String {
+    let escaped = escape_controls(text);
+    if escaped.chars().count() <= MAX_REASON_CHARS {
+        return escaped;
+    }
+    let mut out = String::new();
+    let mut used = 0;
+    for c in text.chars() {
+        let piece = escape_controls(c.encode_utf8(&mut [0; 4]));
+        used += piece.chars().count();
+        if used > MAX_REASON_CHARS - 1 {
+            break;
+        }
+        out.push_str(&piece);
+    }
+    out.push('…');
+    out
 }
 
 impl Store {
@@ -66,11 +94,11 @@ impl Store {
             if let Ok(now) = head(Path::new(&root))
                 && now != indexed
             {
-                return Ok(Some(format!(
+                return Ok(Some(bounded(&format!(
                     "{name}: HEAD moved from {} to {}",
                     short(&indexed),
                     short(&now)
-                )));
+                ))));
             }
         }
         Ok(None)
@@ -249,6 +277,41 @@ mod tests {
         assert!(corpus.reason().unwrap().starts_with("lib: HEAD moved"));
         move_head(&app);
         assert!(corpus.reason().unwrap().starts_with("app: HEAD moved"));
+    }
+
+    /// The reason [`Store::answer`] gives for a moved checkout whose source
+    /// is called `name` and was indexed at `revision`.
+    fn answered(name: &str, revision: &str) -> String {
+        let repo = Repo::new();
+        let mut corpus = Corpus::new();
+        corpus.add(name, "local", repo.root().to_str().unwrap(), revision);
+        corpus.store.answer(()).unwrap().stale_reason.unwrap()
+    }
+
+    #[test]
+    fn the_reason_is_escaped_and_cut_short() {
+        let sha = "0123456789abcdef";
+        let reason = answered("ev\u{1b}[2J\nil\u{200b}", sha);
+        assert!(
+            reason.starts_with("ev\\u{1b}[2J\\u{a}il\\u{200b}: HEAD moved from 0123456789ab to "),
+            "{reason:?}"
+        );
+
+        let long = answered(&"n".repeat(500), sha);
+        assert_eq!(long, format!("{}…", "n".repeat(MAX_REASON_CHARS - 1)));
+        // An escape that doesn't fit is left out whole.
+        let split = answered(&format!("{}\u{200b}", "n".repeat(195)), sha);
+        assert_eq!(split, format!("{}…", "n".repeat(195)));
+    }
+
+    #[test]
+    fn a_revision_that_is_not_hex_is_still_cut_to_12_characters() {
+        // Byte 12 is inside the `é`.
+        let reason = answered("app", "0123456789aéand a long tail");
+        assert!(
+            reason.starts_with("app: HEAD moved from 0123456789aé to "),
+            "{reason}"
+        );
     }
 
     #[test]

@@ -122,6 +122,7 @@ symbol nothing defines is a tool error whose structured content is
   `no_such_symbol` beside it may just mean the symbol is newer than the
   index.
 - A corpus is stale when a local checkout's HEAD moved since the index run.
+  It says nothing of the index's age, which `corpora` reports as `age_days`.
   Uncommitted changes don't count, so a miss with no `stale_reason` can
   still be a symbol written since
   ([A stale local checkout](indexing.md#a-stale-local-checkout)).

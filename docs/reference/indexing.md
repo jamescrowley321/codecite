@@ -346,8 +346,10 @@ resolved). Each entry also has `local_root`, the matched root, and
 
 `stale` is true when a query would say so: a local checkout's HEAD moved
 since it was indexed ([A stale local checkout](#a-stale-local-checkout)).
-`stale_reason` then names the first one. `age_days` is how old the index is;
-no query is refused for it.
+`stale_reason` then names the first one. `stale: false` doesn't mean the
+index is current: uncommitted changes don't count, and nor does the age of a
+git, document or guidance source's copy. `age_days` and `indexed_at` report
+the age beside it; no query is refused for it.
 
 `pins_stale` is true when the manifest the corpus was last indexed from now
 pins a commit or document version the corpus doesn't hold, and `stale_pins`

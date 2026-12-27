@@ -100,7 +100,8 @@ graph.
 
 A corpus is a copy, so it can fall behind what it copied. A corpus is
 **stale** when a local checkout's HEAD is no longer the commit that was
-indexed. Every query checks that, says so and still answers.
+indexed. Every query checks that, says so and still answers. A corpus
+that isn't stale can still be old: `codecite corpora` shows its age.
 
 ## The pipeline at a glance
 
