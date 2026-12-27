@@ -283,7 +283,9 @@ pub fn requirements_on(
     let results = store.search_internal(&SearchQuery {
         text: topic,
         language: None,
-        path: Some(&glob),
+        path: std::slice::from_ref(&glob),
+        exclude: &[],
+        no_tests: false,
         only: Some(Scope::Spec),
         limit: TOPIC_HITS,
         allow_stale: options.allow_stale,

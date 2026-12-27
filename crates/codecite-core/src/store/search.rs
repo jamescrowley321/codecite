@@ -118,10 +118,21 @@ pub struct SearchQuery<'a> {
     pub text: &'a str,
     /// Only documents in this language, as the index names it (`rust`).
     pub language: Option<&'a str>,
-    /// Only documents whose path matches this glob (SQLite `GLOB`: `*`
-    /// matches any run of characters, `/` included, and case matters).
-    /// It has no `{a,b}` alternatives: one is [`Error::BadPath`].
-    pub path: Option<&'a str>,
+    /// Only documents whose path matches any of these globs (SQLite
+    /// `GLOB`: `*` matches any run of characters, `/` included, and case
+    /// matters); none keeps every path. A glob has no `{a,b}`
+    /// alternatives: one is [`Error::BadPath`], and so are more than
+    /// [`MAX_PATH_GLOBS`] globs.
+    pub path: &'a [String],
+    /// Leave out the documents whose path matches any of these globs, read
+    /// as `path`'s are and held to the same number. With `path`, a document
+    /// must match one of its globs and none of these.
+    pub exclude: &'a [String],
+    /// Leave out test code: the documents whose role is `test`, and in any
+    /// other file the chunks the index marks as tests, such as a Rust
+    /// `#[test]` function. A corpus indexed before chunks had a role of
+    /// their own marks none, so there only the test files are left out.
+    pub no_tests: bool,
     /// Only specs or only code. Without it, a search covers both.
     pub only: Option<Scope>,
     /// The most results to return.
@@ -144,6 +155,13 @@ pub struct SearchQuery<'a> {
 /// comes near it, and a glob is matched against every document's path, so
 /// a longer one is [`Error::BadPath`] rather than work for SQLite.
 pub const MAX_PATH_GLOB_BYTES: usize = 1024;
+
+/// The most globs a query's `path` may hold, and the most its `exclude`
+/// may. Each one is a clause and a bound value in the statement that picks
+/// the files, and each count of them is a statement of its own to prepare
+/// and cache, so the count is held well under what SQLite binds: a longer
+/// list is [`Error::BadPath`], not an error from SQLite.
+pub const MAX_PATH_GLOBS: usize = 32;
 
 /// The most of an over-long glob, in bytes, that its error quotes.
 const QUOTED_GLOB_BYTES: usize = 64;
@@ -199,8 +217,8 @@ pub(super) fn check_path_glob(path: Option<&str>) -> Result<()> {
             '}' if open.pop() == Some(true) => {
                 return Err(Error::BadPath {
                     glob: glob.into(),
-                    reason: "`{a,b}` alternatives are not supported; run one call per path, \
-                             or write `[{]` for a literal brace"
+                    reason: "`{a,b}` alternatives are not supported; give the path once \
+                             per alternative, or write `[{]` for a literal brace"
                         .into(),
                 });
             }
@@ -208,6 +226,108 @@ pub(super) fn check_path_glob(path: Option<&str>) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Refuses a query's `path` globs as [`check_path_glob`] refuses one, and
+/// more than [`MAX_PATH_GLOBS`] of them, naming the first one past the cap.
+pub(super) fn check_paths(paths: &[String]) -> Result<()> {
+    if let Some(over) = paths.get(MAX_PATH_GLOBS) {
+        return Err(Error::BadPath {
+            glob: byte_prefix(over, QUOTED_GLOB_BYTES).0.into(),
+            reason: format!(
+                "it is one of {} paths, and a call takes at most {MAX_PATH_GLOBS}; \
+                 cover several paths with one glob, such as `src/*`",
+                paths.len()
+            ),
+        });
+    }
+    paths
+        .iter()
+        .try_for_each(|glob| check_path_glob(Some(glob)))
+}
+
+/// Refuses an exclude glob with `{a,b}` alternatives, as
+/// [`check_path_glob`] refuses a `path` with them: it would leave nothing
+/// out and look like a filter that worked. The error names what to write
+/// for an exclude, which is given once per path. More than
+/// [`MAX_PATH_GLOBS`] globs are refused the same way, naming the first
+/// one past the cap.
+pub(super) fn check_excludes(excludes: &[String]) -> Result<()> {
+    if let Some(over) = excludes.get(MAX_PATH_GLOBS) {
+        return Err(Error::BadPath {
+            glob: byte_prefix(over, QUOTED_GLOB_BYTES).0.into(),
+            reason: format!(
+                "it is one of {} excludes, and a call takes at most {MAX_PATH_GLOBS}; \
+                 cover several paths with one glob, such as `*tests/*`",
+                excludes.len()
+            ),
+        });
+    }
+    for glob in excludes {
+        check_path_glob(Some(glob)).map_err(|err| match err {
+            // A glob that is too long keeps the reason that says so.
+            Error::BadPath { glob: given, .. } if glob.len() <= MAX_PATH_GLOB_BYTES => {
+                Error::BadPath {
+                    glob: given,
+                    reason: "`{a,b}` alternatives are not supported; give the exclude once \
+                             per path, or write `[{]` for a literal brace"
+                        .into(),
+                }
+            }
+            err => err,
+        })?;
+    }
+    Ok(())
+}
+
+/// The one glob a statement's own path parameter carries: `paths`' only
+/// one. With none, or with several ([`glob_clauses`] writes those), the
+/// parameter is NULL and its clause keeps every path, so a query with one
+/// path runs the statement it ran when a query had at most one.
+pub(super) fn single_path(paths: &[String]) -> Option<&str> {
+    match paths {
+        [one] => Some(one),
+        _ => None,
+    }
+}
+
+/// The `WHERE` clauses for several `paths` (a document passes when any
+/// glob matches) and for `excludes` globs, bound from `?first` on in the
+/// order [`glob_values`] gives them. Empty when `paths` holds at most one
+/// and there is no exclude, so a statement gains no text for filters a
+/// query doesn't use.
+pub(super) fn glob_clauses(paths: &[String], excludes: usize, first: usize) -> String {
+    use std::fmt::Write as _;
+
+    let mut sql = String::new();
+    let mut n = first;
+    // `write!` to a `String` can't fail.
+    if paths.len() > 1 {
+        for i in 0..paths.len() {
+            let open = if i == 0 { " AND (" } else { " OR " };
+            let _ = write!(sql, "{open}d.path GLOB ?{n}");
+            n += 1;
+        }
+        sql.push(')');
+    }
+    for _ in 0..excludes {
+        let _ = write!(sql, " AND d.path NOT GLOB ?{n}");
+        n += 1;
+    }
+    sql
+}
+
+/// The values [`glob_clauses`]' parameters take: several paths, then the
+/// excludes.
+pub(super) fn glob_values<'a>(
+    paths: &'a [String],
+    excludes: &'a [String],
+) -> impl Iterator<Item = &'a dyn rusqlite::ToSql> {
+    let several = if paths.len() > 1 { paths } else { &[] };
+    several
+        .iter()
+        .chain(excludes)
+        .map(|glob| glob as &dyn rusqlite::ToSql)
 }
 
 /// The results of a search, best first: what `codecite search --json`
@@ -228,9 +348,10 @@ pub struct SearchResults {
     /// limit was served as asked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit_lowered_to: Option<u32>,
-    /// True when the query's `path` matches no indexed file, so nothing
-    /// was searched: the glob is wrong for this corpus, which is not the
-    /// same as no result in files that exist. Left out otherwise.
+    /// True when the query's `path` and `exclude` together keep no
+    /// indexed file, so nothing was searched: the globs are wrong for
+    /// this corpus, which is not the same as no result in files that
+    /// exist. Left out otherwise.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub path_keeps_no_file: bool,
 }
@@ -474,8 +595,8 @@ impl Store {
     }
 
     /// `found` with what the caller is told beside the list: the limit
-    /// its own was lowered to, and whether `query.path` keeps no indexed
-    /// file. The second is looked up only for an empty list, so a search
+    /// its own was lowered to, and whether `query.path` and
+    /// `query.exclude` keep no indexed file. The second is looked up only for an empty list, so a search
     /// that finds something pays nothing for it.
     fn with_notes(
         &self,
@@ -485,7 +606,7 @@ impl Store {
     ) -> Result<SearchResults> {
         found.limit_lowered_to = lowered;
         if found.results.is_empty() {
-            found.path_keeps_no_file = self.path_keeps_no_file(query.path, &[])?;
+            found.path_keeps_no_file = self.path_keeps_no_file(query.path, query.exclude)?;
         }
         Ok(found)
     }
@@ -493,7 +614,8 @@ impl Store {
     /// [`Store::search`] at `query.limit` as given.
     fn search_at(&self, query: &SearchQuery<'_>) -> Result<SearchResults> {
         let fts = fts_query(query.text).ok_or(Error::EmptyQuery)?;
-        check_path_glob(query.path)?;
+        check_paths(query.path)?;
+        check_excludes(query.exclude)?;
         self.check_fresh(query.allow_stale)?;
         let names = self.boosted_names(query.text)?;
         let model = match query.dense {
@@ -582,7 +704,8 @@ impl Store {
         }
         // What `search` refuses, it refuses before the model is loaded.
         fts_query(query.text).ok_or(Error::EmptyQuery)?;
-        check_path_glob(query.path)?;
+        check_paths(query.path)?;
+        check_excludes(query.exclude)?;
         self.check_fresh(query.allow_stale)?;
         let Ok(vector) = model.embed_query(query.text) else {
             return self.search_at(query);
@@ -718,28 +841,19 @@ impl Store {
     /// them searched nothing. False with neither, without a look. A call
     /// makes this one indexed lookup only when it found nothing, to tell a
     /// wrong path from a true absence.
-    pub(super) fn path_keeps_no_file(
-        &self,
-        path: Option<&str>,
-        exclude: &[String],
-    ) -> Result<bool> {
-        use std::fmt::Write as _;
-
-        if path.is_none() && exclude.is_empty() {
+    pub(super) fn path_keeps_no_file(&self, paths: &[String], exclude: &[String]) -> Result<bool> {
+        if paths.is_empty() && exclude.is_empty() {
             return Ok(false);
         }
-        let mut sql = String::from(
+        let path = single_path(paths);
+        let sql = format!(
             "SELECT NOT EXISTS (
                SELECT 1 FROM document d JOIN source s ON s.id = d.source_id
-               WHERE s.is_current AND (?1 IS NULL OR d.path GLOB ?1)",
+               WHERE s.is_current AND (?1 IS NULL OR d.path GLOB ?1){})",
+            glob_clauses(paths, exclude.len(), 2)
         );
-        for n in 0..exclude.len() {
-            // `write!` to a `String` can't fail.
-            let _ = write!(sql, " AND d.path NOT GLOB ?{}", n + 2);
-        }
-        sql.push(')');
         let mut values: Vec<&dyn rusqlite::ToSql> = vec![&path];
-        values.extend(exclude.iter().map(|glob| glob as &dyn rusqlite::ToSql));
+        values.extend(glob_values(paths, exclude));
         Ok(self
             .conn
             .prepare_cached(&sql)?
@@ -821,9 +935,14 @@ impl Store {
         query: &SearchQuery<'_>,
     ) -> Result<(Vec<i64>, bool)> {
         use std::cmp::Reverse;
-        let mut stmt = self.conn.prepare_cached(DENSE)?;
+        let mut stmt =
+            self.conn
+                .prepare_cached(&self.narrowed(DENSE.into(), DENSE_PATH, 5, query))?;
         let only = query.only.map(|scope| scope == Scope::Spec);
-        let mut rows = stmt.query(params![model, query.language, query.path, only])?;
+        let path = single_path(query.path);
+        let mut values: Vec<&dyn rusqlite::ToSql> = vec![&model, &query.language, &path, &only];
+        values.extend(glob_values(query.path, query.exclude));
+        let mut rows = stmt.query(&values[..])?;
         // A corpus whose `max_results` is above the shortlist still gets
         // as many results as it asks for.
         let keep = FUSE_DENSE.max(usize::try_from(query.limit).unwrap_or(usize::MAX));
@@ -1048,6 +1167,40 @@ impl Store {
         )
     }
 
+    /// `sql` with the clauses for what only some queries narrow by: several
+    /// paths, excludes and no test code. They follow the statement's own
+    /// path clause, `anchor`, and bind from `?first` on, as [`glob_values`]
+    /// orders them. A query with none of them gets `sql` back as it is, so
+    /// it runs the statement, and the plan, it would without this.
+    ///
+    /// Leaving out test code reads the chunk's role, or its document's,
+    /// from rows the statement reads anyway. A file from before chunks had
+    /// a role has only its documents'.
+    fn narrowed<'a>(
+        &self,
+        sql: std::borrow::Cow<'a, str>,
+        anchor: &str,
+        first: usize,
+        query: &SearchQuery<'_>,
+    ) -> std::borrow::Cow<'a, str> {
+        let mut extra = glob_clauses(query.path, query.exclude.len(), first);
+        if query.no_tests {
+            let role = if self.chunk_roles {
+                CHUNK_ROLE
+            } else {
+                "d.role"
+            };
+            extra.push_str(" AND ");
+            extra.push_str(role);
+            extra.push_str(" IS NOT 'test'");
+        }
+        if extra.is_empty() {
+            return sql;
+        }
+        debug_assert!(sql.contains(anchor), "no {anchor} in {sql}");
+        std::borrow::Cow::Owned(sql.replacen(anchor, &format!("{anchor}{extra}"), 1))
+    }
+
     /// Runs the phase 1 statement `sql` for `query`, over the candidates
     /// `cut` (a JSON array of chunk IDs) for a `_CUT` statement. It asks
     /// for one row more than `query.limit`, which [`cut_to_limit`] drops:
@@ -1062,43 +1215,32 @@ impl Store {
         cut: Option<&str>,
     ) -> Result<Ranked> {
         let (w_symbol, w_path, w_text) = COLUMN_WEIGHTS;
-        let mut stmt = self.conn.prepare_cached(&self.for_schema(sql))?;
+        let sql = self.narrowed(self.for_schema(sql), RANK_PATH, 12, query);
+        let mut stmt = self.conn.prepare_cached(&sql)?;
         let only = query.only.map(|scope| scope == Scope::Spec);
         let rows_asked = query.limit.saturating_add(1);
-        let row = |row: &rusqlite::Row<'_>| Ok((row.get(0)?, row.get(1)?));
-        let rows = match cut {
-            None => stmt.query_map(
-                params![
-                    fts,
-                    bound_names,
-                    w_symbol,
-                    w_path,
-                    w_text,
-                    query.language,
-                    query.path,
-                    rows_asked,
-                    NAME_BOOST,
-                    only,
-                ],
-                row,
-            )?,
-            Some(cut) => stmt.query_map(
-                params![
-                    fts,
-                    bound_names,
-                    w_symbol,
-                    w_path,
-                    w_text,
-                    query.language,
-                    query.path,
-                    rows_asked,
-                    NAME_BOOST,
-                    only,
-                    cut,
-                ],
-                row,
-            )?,
-        };
+        let path = single_path(query.path);
+        let mut values: Vec<&dyn rusqlite::ToSql> = vec![
+            &fts,
+            &bound_names,
+            &w_symbol,
+            &w_path,
+            &w_text,
+            &query.language,
+            &path,
+            &rows_asked,
+            &NAME_BOOST,
+            &only,
+        ];
+        // `?11` is the candidates, which only a `_CUT` statement names. A
+        // full statement with globs binds past it, so it is bound there
+        // too, as NULL.
+        let mut globs = glob_values(query.path, query.exclude).peekable();
+        if cut.is_some() || globs.peek().is_some() {
+            values.push(&cut);
+        }
+        values.extend(globs);
+        let rows = stmt.query_map(&values[..], |row| Ok((row.get(0)?, row.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -1339,6 +1481,11 @@ const DENSE: &str = "SELECT c.id, s.name, d.path, c.start_line, c.end_line, e.ve
        AND (?3 IS NULL OR d.path GLOB ?3)
        AND (?4 IS NULL OR (d.role = 'spec') = ?4)";
 
+/// The path clause of phase 1's statements and of [`DENSE`], which
+/// [`Store::narrowed`] writes a query's other filters after.
+const RANK_PATH: &str = "AND (?7 IS NULL OR d.path GLOB ?7)";
+const DENSE_PATH: &str = "AND (?3 IS NULL OR d.path GLOB ?3)";
+
 /// When no names can be boosted, rank without probing the symbol table.
 /// Multiplying by 1.0 keeps the arithmetic identical to `RANK_BOOSTED`.
 /// Parameters use the same numbering as `RANK_BOOSTED`.
@@ -1428,13 +1575,17 @@ fn cut_to_limit(ranked: &mut Ranked, limit: u32) -> bool {
 
 /// The pre-cut's size for `query`, or `None` to score every match.
 ///
-/// A filter (language, path, `only`) skips the pre-cut. The full statement
-/// computes BM25 only for the matches the filter keeps, while [`PRECUT`]
+/// A filter (language, path, exclude, no tests, `only`) skips the pre-cut.
+/// The full statement computes BM25 only for the matches the filter keeps, while [`PRECUT`]
 /// computes it for every match, which on a warm page cache costs more than
 /// the chunk reads it saves: a path filter's search took twice as long on
 /// FHIR and Kubernetes with the pre-cut.
 fn precut_size(query: &SearchQuery<'_>) -> Option<u32> {
-    let filtered = query.language.is_some() || query.path.is_some() || query.only.is_some();
+    let filtered = query.language.is_some()
+        || !query.path.is_empty()
+        || !query.exclude.is_empty()
+        || query.no_tests
+        || query.only.is_some();
     (!filtered).then(|| PRECUT_FACTOR.saturating_mul(query.limit))
 }
 
@@ -1667,7 +1818,9 @@ mod tests {
         SearchQuery {
             text,
             language: None,
-            path: None,
+            path: &[],
+            exclude: &[],
+            no_tests: false,
             only: None,
             limit: 10,
             allow_stale: false,
@@ -2166,7 +2319,7 @@ mod tests {
             [format!("app@{HEAD}:web/validate_token.ts#L1-L9")]
         );
         let by_path = SearchQuery {
-            path: Some("src/*"),
+            path: &["src/*".to_owned()],
             ..query("validate")
         };
         let paths = f.citations(&by_path);
@@ -2182,6 +2335,398 @@ mod tests {
             ..query("validate")
         };
         assert!(f.citations(&nothing).is_empty());
+    }
+
+    fn globs(globs: &[&str]) -> Vec<String> {
+        globs.iter().map(|g| (*g).to_owned()).collect()
+    }
+
+    #[test]
+    fn several_paths_keep_a_file_any_of_them_matches() {
+        let f = fixture();
+        let at = |path: &[&str]| {
+            f.citations(&SearchQuery {
+                path: &globs(path),
+                ..query("validate")
+            })
+        };
+        let all = f.citations(&query("validate"));
+        let (src, web) = (at(&["src/*"]), at(&["web/*"]));
+        assert_eq!((src.len(), web.len()), (2, 1), "{src:?} {web:?}");
+        // Both globs' files, in the order the whole list has them.
+        let both = at(&["src/*", "web/*"]);
+        let expected: Vec<String> = all
+            .iter()
+            .filter(|c| src.contains(c) || web.contains(c))
+            .cloned()
+            .collect();
+        assert_eq!(both, expected);
+        assert_eq!(both.len(), 3);
+        // A glob that matches no file adds none, and the order of the
+        // globs changes nothing.
+        assert_eq!(at(&["src/*", "nowhere/*"]), src);
+        assert_eq!(at(&["web/*", "src/*"]), both);
+        // An exclude takes its files out of what the paths keep.
+        let q = SearchQuery {
+            path: &globs(&["src/*", "web/*"]),
+            exclude: &globs(&["*checks*", "*.ts"]),
+            ..query("validate")
+        };
+        assert_eq!(
+            f.citations(&q),
+            [format!("app@{HEAD}:src/validate.rs#L5-L9")]
+        );
+    }
+
+    #[test]
+    fn an_exclude_leaves_its_files_out_of_every_ranking() {
+        let f = fixture();
+        let all = f.citations(&query("validate"));
+        let q = SearchQuery {
+            exclude: &globs(&["src/*", "README*"]),
+            ..query("validate")
+        };
+        let kept: Vec<String> = all
+            .iter()
+            .filter(|c| !c.contains(":src/") && !c.contains("README"))
+            .cloned()
+            .collect();
+        assert!(!kept.is_empty() && kept.len() < all.len(), "{all:?}");
+        assert_eq!(f.citations(&q), kept);
+        // The cut statement leaves them out as the full one does.
+        let fts = fts_query(q.text).unwrap();
+        for precut in [None, Some(1), Some(50)] {
+            let found = f.store.ranked_with(&fts, &[], &q, precut).unwrap();
+            let cited: Vec<String> = found.results.into_iter().map(|r| r.citation).collect();
+            assert_eq!(cited, kept, "{precut:?}");
+        }
+        // With a boosted name, and with several: the other two statements.
+        for text in ["validate", "validate checks"] {
+            let q = SearchQuery {
+                exclude: &globs(&["src/validate*"]),
+                ..query(text)
+            };
+            let cited = f.citations(&q);
+            let whole: Vec<String> = f
+                .citations(&query(text))
+                .into_iter()
+                .filter(|c| !c.contains("src/validate"))
+                .collect();
+            assert_eq!(cited, whole, "{text}");
+        }
+
+        // The dense ranking, alone and fused.
+        let (_dir, store) = embedded();
+        let dense = SearchQuery {
+            exclude: &globs(&["web/*", "*beta*"]),
+            ..dense_query("nomatch")
+        };
+        assert_eq!(
+            cited(&store.search(&dense).unwrap()),
+            [
+                format!("app@{HEAD}:src/gamma.rs#L1"),
+                "rfc9449@sha256:1a2b3c4d5e6f#section-4.3/step-2".to_owned(),
+                "rfc9449@sha256:1a2b3c4d5e6f#section-4.3".to_owned(),
+            ]
+        );
+        let several = SearchQuery {
+            path: &globs(&["web/*", "src/beta*"]),
+            ..dense_query("nomatch")
+        };
+        assert_eq!(
+            cited(&store.search(&several).unwrap()),
+            [
+                format!("app@{HEAD}:web/delta.ts#L1"),
+                format!("app@{HEAD}:src/beta.rs#L1"),
+            ]
+        );
+        let fused = SearchQuery {
+            exclude: &globs(&["src/alpha*", "web/*"]),
+            ..dense_query("widget sprocket")
+        };
+        let results = store.search(&fused).unwrap();
+        let whole = store.search(&dense_query("widget sprocket")).unwrap();
+        assert!(cited(&whole).iter().any(|c| c.contains("alpha")));
+        assert!(cited(&whole).iter().any(|c| c.contains("web/")));
+        assert!(!results.is_empty());
+        assert!(
+            !cited(&results)
+                .iter()
+                .any(|c| c.contains("alpha") || c.contains("web/")),
+            "{results:?}"
+        );
+        store.set_retrieval(Retrieval::Dense).unwrap();
+        let model = FakeModel::new(TEST_MODEL);
+        let q = SearchQuery {
+            exclude: &globs(&["web/*"]),
+            limit: 1,
+            ..query("widget")
+        };
+        assert_eq!(
+            cited(&store.search_with_model(&q, Some(&model)).unwrap()),
+            [format!("app@{HEAD}:src/gamma.rs#L1")]
+        );
+    }
+
+    #[test]
+    fn a_query_that_narrows_by_nothing_new_runs_the_statements_it_did() {
+        let f = fixture();
+        let one = globs(&["src/*"]);
+        for q in [
+            query("validate"),
+            SearchQuery {
+                path: &one,
+                ..query("validate")
+            },
+        ] {
+            for sql in [RANK, RANK_BOOSTED, RANK_LEGACY, RANK_CUT] {
+                assert!(matches!(
+                    f.store.narrowed(sql.into(), RANK_PATH, 12, &q),
+                    std::borrow::Cow::Borrowed(same) if same == sql
+                ));
+            }
+            assert!(matches!(
+                f.store.narrowed(DENSE.into(), DENSE_PATH, 5, &q),
+                std::borrow::Cow::Borrowed(DENSE)
+            ));
+        }
+        // Each narrowing is a clause after the statement's own path
+        // clause, in every statement, and never a join.
+        let several = globs(&["src/*", "web/*"]);
+        let q = SearchQuery {
+            path: &several,
+            exclude: &one,
+            no_tests: true,
+            ..query("validate")
+        };
+        for (sql, anchor, first) in [
+            (RANK, RANK_PATH, 12),
+            (RANK_BOOSTED, RANK_PATH, 12),
+            (RANK_LEGACY, RANK_PATH, 12),
+            (RANK_CUT, RANK_PATH, 12),
+            (RANK_BOOSTED_CUT, RANK_PATH, 12),
+            (RANK_LEGACY_CUT, RANK_PATH, 12),
+            (DENSE, DENSE_PATH, 5),
+        ] {
+            let narrowed = f.store.narrowed(sql.into(), anchor, first, &q);
+            let clauses = format!(
+                "{anchor} AND (d.path GLOB ?{first} OR d.path GLOB ?{}) \
+                 AND d.path NOT GLOB ?{} AND coalesce(c.role, d.role) IS NOT 'test'",
+                first + 1,
+                first + 2
+            );
+            assert!(narrowed.contains(&clauses), "{narrowed}");
+            assert_eq!(narrowed.replace(&clauses, anchor), sql);
+        }
+    }
+
+    /// `src/validate.rs` with a function and a test of it inside the file,
+    /// and `tests/validate.rs`, all saying the same words.
+    fn with_tests() -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+        let app = store.upsert_source(&code_source("app")).unwrap();
+        let text = "validate_nonce(token, audience)";
+        let in_file_test = ChunkRecord {
+            test: true,
+            ..chunk("function", (10, 10), text, Some("nonce_is_checked"))
+        };
+        let docs = [
+            file(
+                "src/validate.rs",
+                "rust",
+                false,
+                vec![chunk("function", (1, 1), text, Some("check")), in_file_test],
+            ),
+            file(
+                "tests/validate.rs",
+                "rust",
+                false,
+                vec![chunk("function", (1, 1), text, Some("in_a_test_file"))],
+            ),
+        ];
+        for doc in &docs {
+            store.write_document(app, doc).unwrap();
+        }
+        store.set_indexed_at(30).unwrap();
+        (dir, store)
+    }
+
+    #[test]
+    fn no_tests_leaves_out_test_files_and_the_tests_inside_other_files() {
+        let (dir, store) = with_tests();
+        let symbols = |store: &Store, q: &SearchQuery<'_>| -> Vec<String> {
+            let found = store.search_results(q, None).unwrap();
+            assert!(!found.path_keeps_no_file);
+            found
+                .results
+                .into_iter()
+                .map(|r| r.symbol.unwrap())
+                .collect()
+        };
+        let q = query("validate nonce audience");
+        let no_tests = SearchQuery {
+            no_tests: true,
+            ..q.clone()
+        };
+        assert_eq!(
+            symbols(&store, &q),
+            ["check", "nonce_is_checked", "in_a_test_file"]
+        );
+        assert_eq!(symbols(&store, &no_tests), ["check"]);
+        // The kept result scores what it did: nothing about it changed.
+        let whole = store.search(&q).unwrap();
+        assert_eq!(store.search(&no_tests).unwrap(), whole[..1]);
+        // A test asked for by name is still left out.
+        let named = SearchQuery {
+            no_tests: true,
+            ..query("nonce_is_checked")
+        };
+        assert_eq!(symbols(&store, &named), ["check"]);
+        // With the other filters.
+        let narrowed = SearchQuery {
+            path: &globs(&["src/*", "tests/*"]),
+            exclude: &globs(&["nowhere/*"]),
+            ..no_tests.clone()
+        };
+        assert_eq!(symbols(&store, &narrowed), ["check"]);
+        // Only tests under the path: files exist there, so the path is
+        // not what kept nothing.
+        let only_tests = SearchQuery {
+            path: &globs(&["tests/*"]),
+            ..no_tests.clone()
+        };
+        assert!(symbols(&store, &only_tests).is_empty());
+        drop(store);
+
+        // A file from before chunks had a role marks no test inside a
+        // source file, so only the test file is left out.
+        let path = dir.path().join("demo.db");
+        let raw = rusqlite::Connection::open(&path).unwrap();
+        raw.execute_batch(
+            "ALTER TABLE chunk DROP COLUMN role;
+             ALTER TABLE chunk DROP COLUMN role_weight;
+             UPDATE meta SET value = '21' WHERE key = 'schema_version';",
+        )
+        .unwrap();
+        drop(raw);
+        let store = Store::open_read_only(&path).unwrap();
+        let mut kept = symbols(&store, &no_tests);
+        kept.sort();
+        assert_eq!(kept, ["check", "nonce_is_checked"]);
+    }
+
+    #[test]
+    fn no_tests_holds_for_the_dense_ranking() {
+        let (_dir, store) = embedded();
+        store
+            .conn
+            .execute_batch(
+                "UPDATE document SET role = 'test' WHERE path = 'web/delta.ts';
+                 UPDATE chunk SET role = 'test'
+                 WHERE document_id = (SELECT id FROM document WHERE path = 'src/gamma.rs');",
+            )
+            .unwrap();
+        let q = SearchQuery {
+            no_tests: true,
+            ..dense_query("nomatch")
+        };
+        assert_eq!(
+            cited(&store.search(&q).unwrap()),
+            [
+                "rfc9449@sha256:1a2b3c4d5e6f#section-4.3/step-2".to_owned(),
+                "rfc9449@sha256:1a2b3c4d5e6f#section-4.3".to_owned(),
+                format!("app@{HEAD}:src/beta.rs#L1"),
+            ]
+        );
+    }
+
+    #[test]
+    fn too_many_paths_or_excludes_are_an_error_naming_the_cap() {
+        let f = fixture();
+        let many = |n: usize| (0..n).map(|i| format!("gen{i}/*")).collect::<Vec<_>>();
+        let (most, over) = (many(MAX_PATH_GLOBS), many(MAX_PATH_GLOBS + 1));
+        let mut paths = most.clone();
+        paths[0] = "src/*".into();
+        let at_cap = SearchQuery {
+            path: &paths,
+            exclude: &most,
+            ..query("validate")
+        };
+        assert_eq!(f.citations(&at_cap).len(), 2);
+        let err = f
+            .store
+            .search(&SearchQuery {
+                path: &over,
+                ..query("validate")
+            })
+            .unwrap_err();
+        assert_eq!(err.kind(), "bad_path");
+        assert_eq!(
+            err.to_string(),
+            "invalid path glob \"gen32/*\": it is one of 33 paths, and a call takes at most 32; \
+             cover several paths with one glob, such as `src/*`"
+        );
+        let over_excludes = SearchQuery {
+            exclude: &over,
+            ..query("validate")
+        };
+        let err = f.store.search(&over_excludes).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "invalid path glob \"gen32/*\": it is one of 33 excludes, and a call takes at most \
+             32; cover several paths with one glob, such as `*tests/*`"
+        );
+        let err = f.store.search_with_model(&over_excludes, None).unwrap_err();
+        assert_eq!(err.kind(), "bad_path");
+        // A brace in any path or exclude, wherever it is in the list.
+        for (path, exclude) in [
+            (&["src/*", "{a,b}/*"][..], &[][..]),
+            (&[][..], &["src/*", "{a,b}/*"][..]),
+        ] {
+            let err = f
+                .store
+                .search(&SearchQuery {
+                    path: &globs(path),
+                    exclude: &globs(exclude),
+                    ..query("validate")
+                })
+                .unwrap_err();
+            assert!(
+                matches!(&err, Error::BadPath { glob, .. } if glob == "{a,b}/*"),
+                "{err:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn several_paths_and_excludes_that_keep_no_file_say_so() {
+        let f = fixture();
+        let at = |text, path: &[&str], exclude: &[&str]| {
+            let q = SearchQuery {
+                path: &globs(path),
+                exclude: &globs(exclude),
+                ..query(text)
+            };
+            f.store.search_results(&q, None).unwrap()
+        };
+        // No glob of several matches a file.
+        assert!(at("validate", &["python/*", "go/*"], &[]).path_keeps_no_file);
+        // The excludes leave out all the paths keep, or every file.
+        assert!(at("validate", &["src/*", "web/*"], &["*.rs", "*.ts"]).path_keeps_no_file);
+        assert!(at("validate", &[], &["*"]).path_keeps_no_file);
+        // One glob of several keeps a file that holds no such word.
+        for (path, exclude) in [
+            (&["python/*", "src/*"][..], &[][..]),
+            (&["src/*", "web/*"][..], &["*.rs"][..]),
+            (&[][..], &["src/*"][..]),
+        ] {
+            let absent = at("zzzz", path, exclude);
+            assert!(absent.results.is_empty());
+            assert!(!absent.path_keeps_no_file, "{path:?} {exclude:?}");
+        }
+        let hit = at("validate", &["python/*", "src/*"], &["nowhere/*"]);
+        assert!(!hit.results.is_empty() && !hit.path_keeps_no_file);
     }
 
     #[test]
@@ -2339,7 +2884,7 @@ mod tests {
                 ..query("validate")
             },
             SearchQuery {
-                path: Some("web/*"),
+                path: &["web/*".to_owned()],
                 ..query("validate")
             },
             SearchQuery {
@@ -2365,7 +2910,7 @@ mod tests {
                             5.0,
                             1.0,
                             q.language,
-                            q.path,
+                            single_path(q.path),
                             q.limit,
                             NAME_BOOST,
                             q.only.map(|s| s == Scope::Spec)
@@ -2393,7 +2938,7 @@ mod tests {
                 ..query("validate")
             },
             SearchQuery {
-                path: Some("web/*"),
+                path: &["web/*".to_owned()],
                 ..query("validate")
             },
             SearchQuery {
@@ -2425,7 +2970,7 @@ mod tests {
                             5.0,
                             1.0,
                             q.language,
-                            q.path,
+                            single_path(q.path),
                             q.limit,
                             NAME_BOOST,
                             q.only.map(|s| s == Scope::Spec)
@@ -2462,7 +3007,7 @@ mod tests {
             Box::new(5.0),
             Box::new(1.0),
             Box::new(q.language.map(str::to_owned)),
-            Box::new(q.path.map(str::to_owned)),
+            Box::new(single_path(q.path).map(str::to_owned)),
             Box::new(q.limit),
             Box::new(NAME_BOOST),
             Box::new(q.only.map(|s| s == Scope::Spec)),
@@ -2516,7 +3061,7 @@ mod tests {
                 ..query("validate token")
             },
             SearchQuery {
-                path: Some("web/*"),
+                path: &["web/*".to_owned()],
                 ..query("validate")
             },
             SearchQuery {
@@ -2758,7 +3303,7 @@ mod tests {
                     },
                     SearchQuery {
                         limit,
-                        path: Some("web/*"),
+                        path: &["web/*".to_owned()],
                         ..query(text)
                     },
                     SearchQuery {
@@ -2802,7 +3347,7 @@ mod tests {
                 ..q.clone()
             },
             SearchQuery {
-                path: Some("web/*"),
+                path: &["web/*".to_owned()],
                 ..q.clone()
             },
             SearchQuery {
@@ -3028,11 +3573,12 @@ mod tests {
                 .map(|_| WORDS[rng.below(WORDS.len())])
                 .collect();
             let text = words.join(" ");
-            let path = [None, Some("src/*"), Some("tests/*")][rng.below(3)];
+            let path = [vec![], vec!["src/*".to_owned()], vec!["tests/*".to_owned()]][rng.below(3)]
+                .clone();
             for limit in [1, 5, 10] {
                 let q = SearchQuery {
                     limit,
-                    path,
+                    path: &path,
                     ..query(&text)
                 };
                 for how in assert_precuts_rank_as_full(&store, &q, &[1, 2, 3, 5, 8, 13, 21, 40]) {
@@ -3571,7 +4117,7 @@ mod tests {
         // A search refuses one where it used to find nothing.
         let f = fixture();
         let braces = SearchQuery {
-            path: Some("{src,web}/*"),
+            path: &["{src,web}/*".to_owned()],
             ..query("jti")
         };
         let err = f.store.search(&braces).unwrap_err();
@@ -3663,7 +4209,7 @@ mod tests {
         let f = fixture();
         let at = |text, path| {
             let q = SearchQuery {
-                path: Some(path),
+                path: &[String::from(path)],
                 ..query(text)
             };
             f.store.search_results(&q, None).unwrap()
@@ -4100,7 +4646,7 @@ mod tests {
             ]
         );
         let web = SearchQuery {
-            path: Some("web/*"),
+            path: &["web/*".to_owned()],
             ..dense_query("nomatch")
         };
         assert_eq!(
@@ -4399,7 +4945,7 @@ mod tests {
                 ..query("jti token validate")
             },
             SearchQuery {
-                path: Some("src/*"),
+                path: &["src/*".to_owned()],
                 ..query("jti token validate")
             },
         ] {

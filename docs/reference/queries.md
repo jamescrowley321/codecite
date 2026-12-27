@@ -49,6 +49,7 @@ How the positionals are read:
 codecite search identity "DPoP proof jti replay"
 codecite search identity "verify proof" --language rust --limit 5
 codecite search identity "nonce" --path "py/src/*" --json
+codecite search identity "nonce" --path "py/src/*" --path "rust/src/*" --exclude "*gen/*" --no-tests
 codecite search identity "token_type_hint" --only spec
 ```
 
@@ -67,7 +68,21 @@ codecite search identity "token_type_hint" --only spec
 - `--path` takes a glob in which `*` matches any run of characters, `/`
   included, `?` one character and `[...]` a class. It has no `{a,b}`
   alternatives: such a glob is refused with an error (`bad_path`), since it
-  would match nothing. Run one call per path; `[{]` matches a literal brace.
+  would match nothing. `[{]` matches a literal brace.
+- `--path` can be repeated, 32 times at most: a file passes when any of the
+  globs matches, so three files take one call, not three. One `--path`
+  runs the query it always did.
+- `--exclude <glob>` leaves out files whose path matches the glob, written
+  as `--path`'s is and repeated the same way, 32 at most. With `--path`, a
+  file must match one `--path` and no `--exclude`. It is the same option
+  [`grep` has](#grep).
+- `--no-tests` leaves out test code: files whose role is `test`, and the
+  tests written inside other files, such as a Rust `#[test]` function or
+  anything under `#[cfg(test)]` (the chunks search already ranks as tests).
+  A corpus indexed before codecite marked those leaves out only the test
+  files, until `codecite index` runs again.
+- None of the three changes the ranking of what is left: a result that
+  passes has the score and the place among the others it had without them.
 - A chunk's score triples when a word of the query, or the whole query, is
   its symbol's name, when at most 3 definitions share that name. Java
   same-name methods, including constructors, count with their enclosing
@@ -117,12 +132,16 @@ rfc9449@sha256:2d8657f07291#section-4.3/step-2 · step · Check that the jti has
   that many and the header says
   `· --limit lowered to 50, the most one call prints`, then `· more left out`
   when the list was cut there. The JSON carries `"limit_lowered_to": 50`.
-- **When no indexed file matches `--path`,** the header is
+- **When `--path` and `--exclude` keep no indexed file,** the header says
+  so, naming the options that were given:
   `no results · --path matches no indexed file, so nothing was searched`,
-  and the JSON carries `"path_keeps_no_file": true`. The glob is wrong for
+  `· --exclude leaves out every indexed file, …` or
+  `· --path and --exclude keep no indexed file, …`.
+  The JSON carries `"path_keeps_no_file": true`. The globs are wrong for
   this corpus, which is not the same as no result in files that exist: `*`
-  matches `/` too, and the whole path must match. Both JSON fields are left
-  out when they have nothing to say.
+  matches `/` too, and the whole path must match. `--no-tests` plays no
+  part in it: a path that holds only tests is a plain `no results`. Both
+  JSON fields are left out when they have nothing to say.
 - **There is no total.** `grep` counts the lines that match, and a ranked
   list has no count that means as much: a chunk matches when it holds any
   word of the query, so most of a total would be the commonest word's
@@ -215,6 +234,7 @@ codecite grep identity 'token_type_hint=\w+'
 codecite grep identity 'invalid_dpop_proof' -i --only spec
 codecite grep identity '^pub fn ' --language rust --path 'rust/src/*' --limit 20 --json
 codecite grep identity 'jti' --exclude '*tests/*' --exclude '*_test.go'
+codecite grep identity 'jti' --path 'rust/src/*' --path 'py/src/*' --no-tests
 ```
 
 | Option | Effect |
@@ -222,8 +242,9 @@ codecite grep identity 'jti' --exclude '*tests/*' --exclude '*_test.go'
 | (pattern) | [`regex` crate syntax](https://docs.rs/regex/latest/regex/#syntax), matched against one line at a time, so `^` and `$` are a line's ends |
 | `--fixed` (`-F`) | Reads the pattern as exact text |
 | `--ignore-case` (`-i`) | Matches any case |
-| `--language`, `--path`, `--only`, `--limit` | As for `search` |
+| `--language`, `--path`, `--only`, `--limit` | As for `search`; `--path` repeats there too |
 | `--exclude <glob>` | Leaves out files whose path matches the glob. Repeat it to leave out more |
+| `--no-tests` | Leaves out test files, and the lines of tests written inside other files |
 
 `--exclude` is for a corpus where one kind of file fills the page, such as
 tests that repeat every term. Filtering the output afterwards
@@ -234,14 +255,27 @@ printed.
   `/` included, case matters and the whole path must match. So `tests/*` is
   the `tests` directory at the top, and `*tests/*` is one at any depth
   (and any directory whose name ends in `tests`).
-- With `--path`, a file must match `--path` and no `--exclude`.
-- One call takes at most 32 of them. Cover several paths with one glob
-  where you can.
+- With `--path`, a file must match one `--path` and no `--exclude`.
+- One call takes at most 32 of them, and at most 32 `--path` globs. Cover
+  several paths with one glob where you can.
 - The header's total and the JSON's `total` count only the files both
   filters keep.
 - Leaving out every file is not an error. It prints
-  `no matches · --path and --exclude keep no indexed file, so nothing was searched`
+  `no matches · --exclude leaves out every indexed file, so nothing was searched`
   (see [Grep output](#grep-output)).
+
+`--no-tests` is for the tests a path can't name: on a Rust crate half the
+matches can be lines inside `mod tests` of the file that holds the code.
+
+- It leaves out the files whose role is `test`, and in every other file
+  the lines of the chunks the index marks as test code (see
+  [Matching and ranking](#matching-and-ranking)). A line that is in no
+  such chunk is kept.
+- The total counts only the lines that are left.
+- It costs one lookup of a file's test chunks per file scanned, and
+  nothing on a grep without it.
+- A corpus indexed before codecite marked those chunks leaves out only the
+  test files, until `codecite index` runs again.
 
 ### Grep output
 
@@ -265,9 +299,12 @@ rfc9449@sha256:2d8657f07291#section-12.2: invalid_dpop_proof
   that many and the header says so before any count of what was left out:
   `50 matches of 147 · indexed … · --limit lowered to 50, the most one call prints · 97 left out; run rg in the checkout for every match`.
   The JSON carries `"limit_lowered_to": 50`.
-- **When `--path` and `--exclude` keep no indexed file,** the header is
-  `no matches · --path and --exclude keep no indexed file, so nothing was searched`,
-  and the JSON carries `"path_keeps_no_file": true`. A plain `no matches`
+- **When `--path` and `--exclude` keep no indexed file,** the header says
+  so, naming the options that were given:
+  `no matches · --path matches no indexed file, so nothing was searched`,
+  `· --exclude leaves out every indexed file, …` or
+  `· --path and --exclude keep no indexed file, …`.
+  The JSON carries `"path_keeps_no_file": true`. A plain `no matches`
   means files were searched and no line matched; this one means the globs
   are wrong for the corpus. It looks only at the paths, across every
   source: a glob that some file matches, in a language `--language` leaves
@@ -301,8 +338,8 @@ codecite lists at most the corpus's `max_results` matches in one call (50
 unless the manifest raises it, to 500 at most), and has no paging.
 
 - When the total fits, pass it as `--limit`.
-- When it doesn't, narrow the grep with `--path`, `--exclude`, `--language`
-  or `--only` until each call's header shows no total.
+- When it doesn't, narrow the grep with `--path`, `--exclude`, `--no-tests`,
+  `--language` or `--only` until each call's header shows no total.
 - Otherwise codecite can't give the full list: run `rg` (or `git grep`) in
   the checkout, which prints every matching line. A hook never blocks or
   rewrites that call.
@@ -313,10 +350,11 @@ unless the manifest raises it, to 500 at most), and has no paging.
   `search` lowers it, and the header says so. A `--limit` of 0, or one that
   is no number, is an error.
 - An invalid regex is an error that says what is wrong with it.
-- A `--path` with `{a,b}` alternatives is an error, as for `search`. So is
-  an `--exclude` with them, which would otherwise leave nothing out: give
-  `--exclude` once per path. More than 32 `--exclude` options are the same
-  error.
+- A `--path` with `{a,b}` alternatives is an error, as for `search`: give
+  `--path` once per alternative. So is an `--exclude` with them, which
+  would otherwise leave nothing out: give `--exclude` once per path. More
+  than 32 `--path` options, or 32 `--exclude` options, are the same error,
+  on `search` too.
 - A `--path` or `--exclude` glob longer than 1 KiB is refused the same way,
   on `search` too.
 - So is an empty pattern, or one that holds a newline (`\n`), since each

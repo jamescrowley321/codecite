@@ -586,7 +586,7 @@ fn a_path_that_keeps_no_file_is_told_from_no_match() {
     let wrong = ["grep", "demo", "gizmo", "--path", "python/src/*"];
     assert_eq!(
         printed(&wrong),
-        "no matches · --path and --exclude keep no indexed file, so nothing was searched\n"
+        "no matches · --path matches no indexed file, so nothing was searched\n"
     );
     assert_eq!(
         json(&wrong),
@@ -769,9 +769,199 @@ fn grep_exclude_leaves_paths_out_of_the_list_and_the_count() {
     ];
     assert_eq!(
         printed(&none),
-        "no matches · --path and --exclude keep no indexed file, so nothing was searched\n"
+        "no matches · --exclude leaves out every indexed file, so nothing was searched\n"
     );
     assert!(grep(&demo, &none[2..]).is_empty());
+}
+
+#[test]
+fn several_paths_and_search_excludes_narrow_the_files() {
+    let demo = Demo::many_matches();
+    let found = |args: &[&str]| demo.json(&[&["gizmo", "--limit", "50"], args].concat());
+    // 20 files under src/ and 20 under tests/, one result each.
+    assert_eq!(found(&[]).len(), 40);
+    let two = found(&["--path", "src/part2.rs", "--path", "tests/part3.rs"]);
+    let mut cited = citations(&two)
+        .iter()
+        .map(|c| c.split_once(':').unwrap().1.split_once('#').unwrap().0)
+        .collect::<Vec<_>>();
+    cited.sort_unstable();
+    assert_eq!(cited, ["src/part2.rs", "tests/part3.rs"]);
+    // One --path is the list it always was, in the same order.
+    let src = found(&["--path", "src/*"]);
+    assert_eq!(src.len(), 20);
+    let all = found(&[]);
+    let in_src: Vec<&str> = citations(&all)
+        .into_iter()
+        .filter(|c| c.contains(":src/"))
+        .collect();
+    assert_eq!(citations(&src), in_src);
+    // --exclude leaves files out of search as it does out of grep, and
+    // repeats; with --path a file passes both.
+    let kept = found(&["--exclude", "tests/*", "--exclude", "src/part1*"]);
+    assert_eq!(kept.len(), 15);
+    assert!(citations(&kept).iter().all(|c| c.contains(":src/")));
+    let kept = found(&[
+        "--path",
+        "src/*",
+        "--path",
+        "tests/*",
+        "--exclude",
+        "*part1*",
+    ]);
+    assert_eq!(kept.len(), 29);
+    // grep takes several paths too, and its total counts only their files.
+    let output = demo.run(&[
+        "grep",
+        "demo",
+        "gizmo",
+        "--path",
+        "src/part2.rs",
+        "--path",
+        "tests/part3.rs",
+        "--limit",
+        "1",
+    ]);
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.starts_with("1 match of 2 · indexed "), "{text}");
+
+    // The header names only the options that were given.
+    let header = |args: &[&str]| {
+        let output = demo.run(args);
+        assert!(output.status.success(), "{args:?}: {}", stderr(&output));
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let nothing = ", so nothing was searched\n";
+    for command in ["search", "grep"] {
+        let none = if command == "search" {
+            "no results"
+        } else {
+            "no matches"
+        };
+        let at = |args: &[&str]| header(&[&[command, "demo", "gizmo"], args].concat());
+        assert_eq!(
+            at(&["--path", "python/*", "--path", "go/*"]),
+            format!("{none} · --path matches no indexed file{nothing}")
+        );
+        assert_eq!(
+            at(&["--exclude", "src/*", "--exclude", "tests/*"]),
+            format!("{none} · --exclude leaves out every indexed file{nothing}")
+        );
+        assert_eq!(
+            at(&["--path", "src/*", "--path", "tests/*", "--exclude", "*.rs"]),
+            format!("{none} · --path and --exclude keep no indexed file{nothing}")
+        );
+    }
+    let json = header(&["search", "demo", "gizmo", "--exclude", "*", "--json"]);
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json["path_keeps_no_file"], true);
+}
+
+#[test]
+fn too_many_paths_and_search_excludes_are_refused() {
+    let demo = Demo::new();
+    let globs: Vec<String> = (0..33).map(|i| format!("gen{i}/*")).collect();
+    for (command, option, what) in [
+        ("search", "--path", "paths"),
+        ("grep", "--path", "paths"),
+        ("search", "--exclude", "excludes"),
+    ] {
+        let args = |n: usize| {
+            let mut args = vec![command, "demo", "validate"];
+            for glob in &globs[..n] {
+                args.extend([option, glob.as_str()]);
+            }
+            args
+        };
+        let at_cap = demo.run(&args(32));
+        assert!(at_cap.status.success(), "{}", stderr(&at_cap));
+        let output = demo.run(&args(33));
+        assert!(!output.status.success(), "{command} {option}");
+        assert!(output.stdout.is_empty());
+        let err = stderr(&output);
+        let want = format!(
+            "invalid path glob \"gen32/*\": it is one of 33 {what}, and a call takes at most 32"
+        );
+        assert!(err.contains(&want), "{command} {option}: {err}");
+    }
+    let output = demo.run(&["search", "demo", "validate", "--exclude", "{src,web}/*"]);
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("give the exclude once per path"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn no_tests_leaves_out_test_files_and_tests_inside_source_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("app");
+    fs::create_dir_all(repo.join("src")).unwrap();
+    fs::create_dir_all(repo.join("tests")).unwrap();
+    git(&repo, &["init", "-q"]);
+    fs::write(
+        repo.join("src/lib.rs"),
+        "pub fn sprocket_count() -> u32 {\n    7\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    \
+         #[test]\n    fn sprocket_count_is_seven() {\n        assert_eq!(sprocket_count(), 7);\n    }\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("tests/sprockets.rs"),
+        "#[test]\nfn sprocket_count_from_outside() {\n    assert_eq!(app::sprocket_count(), 7);\n}\n",
+    )
+    .unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "init"]);
+    let demo = Demo::indexed(tmp, &repo);
+
+    let roles = |results: &[serde_json::Value]| -> Vec<String> {
+        results
+            .iter()
+            .map(|r| r["role"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let all = demo.json(&["sprocket_count"]);
+    assert!(all.len() >= 3, "{all:#?}");
+    assert_eq!(roles(&all)[0], "source");
+    assert!(
+        roles(&all)[1..].iter().all(|role| role == "test"),
+        "{all:#?}"
+    );
+    let kept = demo.json(&["sprocket_count", "--no-tests"]);
+    assert_eq!(roles(&kept), ["source"], "{kept:#?}");
+    assert_eq!(kept[0], all[0], "the result kept is the one it was");
+
+    let printed = |args: &[&str]| {
+        let output = demo.run(args);
+        assert!(output.status.success(), "{}", stderr(&output));
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let all = printed(&["grep", "demo", "sprocket_count"]);
+    assert!(all.starts_with("5 matches · indexed "), "{all}");
+    // Line 1 alone: the test module's lines and the test file are out,
+    // and the total counts only what is left.
+    let kept = printed(&["grep", "demo", "sprocket_count", "--no-tests"]);
+    let (header, lines) = kept.split_once('\n').unwrap();
+    assert!(header.starts_with("1 match · indexed "), "{kept}");
+    assert!(
+        lines.contains(":src/lib.rs#L1: pub fn sprocket_count"),
+        "{kept}"
+    );
+    let json = printed(&["grep", "demo", "sprocket_count", "--no-tests", "--json"]);
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json["total"], 1);
+    assert_eq!(json["matches"].as_array().unwrap().len(), 1);
+    // Only test files under the path is no match, not a wrong path.
+    let none = printed(&[
+        "grep",
+        "demo",
+        "sprocket_count",
+        "--no-tests",
+        "--path",
+        "tests/*",
+    ]);
+    assert_eq!(none, "no matches\n");
 }
 
 #[test]
@@ -817,7 +1007,7 @@ fn more_excludes_than_grep_takes_are_refused() {
     let err = stderr(&output);
     assert!(
         err.contains(
-            "invalid path glob \"gen32/*\": it is one of 33 excludes, and a grep takes at most 32"
+            "invalid path glob \"gen32/*\": it is one of 33 excludes, and a call takes at most 32"
         ),
         "{err}"
     );

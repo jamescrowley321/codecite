@@ -10,8 +10,8 @@ use serde::Serialize;
 
 use super::read::{byte_prefix, file_lines};
 use super::search::{
-    MAX_PATH_GLOB_BYTES, MAX_SNIPPET_BYTES, Scope, check_path_glob, code_citation,
-    document_citation, spec_citation,
+    MAX_SNIPPET_BYTES, Scope, check_excludes, check_paths, code_citation, document_citation,
+    glob_clauses, glob_values, single_path, spec_citation,
 };
 use super::{Store, stored_role};
 use crate::{Error, Result, Role, SectionNumber};
@@ -30,16 +30,24 @@ pub struct GrepQuery<'a> {
     pub ignore_case: bool,
     /// Only documents in this language, as the index names it (`rust`).
     pub language: Option<&'a str>,
-    /// Only documents whose path matches this glob (SQLite `GLOB`: `*`
-    /// matches any run of characters, `/` included, and case matters).
-    /// It has no `{a,b}` alternatives: one is [`Error::BadPath`], and so is
-    /// a glob longer than [`MAX_PATH_GLOB_BYTES`].
-    pub path: Option<&'a str>,
+    /// Only documents whose path matches any of these globs (SQLite
+    /// `GLOB`: `*` matches any run of characters, `/` included, and case
+    /// matters); none keeps every path. A glob has no `{a,b}`
+    /// alternatives: one is [`Error::BadPath`], and so are a glob longer
+    /// than [`MAX_PATH_GLOB_BYTES`](super::MAX_PATH_GLOB_BYTES) and more
+    /// than [`MAX_PATH_GLOBS`](super::MAX_PATH_GLOBS) globs.
+    pub path: &'a [String],
     /// Leave out the documents whose path matches any of these globs, read
-    /// as `path` is. With `path`, a document must match it and none of
-    /// these. One with `{a,b}` alternatives is [`Error::BadPath`], and so
-    /// are more than [`MAX_GREP_EXCLUDES`] of them.
+    /// as `path`'s are. With `path`, a document must match one of its
+    /// globs and none of these. One with `{a,b}` alternatives is
+    /// [`Error::BadPath`], and so are more than [`MAX_PATH_GLOBS`](super::MAX_PATH_GLOBS) of them.
     pub exclude: &'a [String],
+    /// Leave out test code: the documents whose role is `test`, and in any
+    /// other file the lines of the chunks the index marks as tests, such
+    /// as a Rust `#[test]` function. A corpus indexed before chunks had a
+    /// role of their own marks none, so there only the test files are left
+    /// out.
+    pub no_tests: bool,
     /// Only specs or only code. Without it, a grep covers both.
     pub only: Option<Scope>,
     /// The most matches to return.
@@ -59,13 +67,6 @@ pub struct GrepQuery<'a> {
 /// `docs/design.md`, `docs/reference/queries.md` and
 /// `docs/reference/agents.md`, which no test reads: change them with it.
 pub const GREP_COUNT_BYTES: usize = 32 * 1024 * 1024;
-
-/// The most globs a grep's `exclude` may hold. Each one is a clause and a
-/// bound value in the statement that picks the files to scan, and each
-/// count of them is a statement of its own to prepare and cache, so the
-/// count is held well under what SQLite binds: a longer list is
-/// [`Error::BadPath`], not an error from SQLite.
-pub const MAX_GREP_EXCLUDES: usize = 32;
 
 /// The matching lines, in index order: what `codecite grep --json` prints
 /// and the MCP `grep` tool returns, as the same JSON.
@@ -109,6 +110,9 @@ struct Scan<'a> {
     counted: usize,
     /// Whether the budget ran out with a line still unread.
     stopped: bool,
+    /// The lookup of a file's test chunks, whose lines are skipped. `None`
+    /// when the query keeps them, or the corpus marks none.
+    test_spans: Option<rusqlite::CachedStatement<'a>>,
 }
 
 impl Scan<'_> {
@@ -233,7 +237,7 @@ impl Store {
     /// A pattern that is empty, holds a newline (or `\n`, `\r`) or is not a
     /// valid regular expression is [`Error::BadPattern`], and a `query.path`
     /// or a `query.exclude` glob with `{a,b}` alternatives is
-    /// [`Error::BadPath`], as are more than [`MAX_GREP_EXCLUDES`] excludes.
+    /// [`Error::BadPath`], as are more than [`MAX_PATH_GLOBS`](super::MAX_PATH_GLOBS) of either.
     /// An index older than
     /// its maximum age is [`Error::StaleIndex`] unless `query.allow_stale`
     /// is set. A `query.limit` above the corpus's [`Store::max_results`]
@@ -248,7 +252,7 @@ impl Store {
     /// past the last match it returns.
     fn grep_within(&self, query: &GrepQuery<'_>, budget: usize) -> Result<GrepResults> {
         let re = pattern(query)?;
-        check_path_glob(query.path)?;
+        check_paths(query.path)?;
         check_excludes(query.exclude)?;
         self.check_fresh(query.allow_stale)?;
         let lowered = self.lowered_limit(query.limit)?;
@@ -262,14 +266,19 @@ impl Store {
             total: 0,
             counted: 0,
             stopped: false,
+            // One lookup per scanned file, and only when tests are left
+            // out of a corpus that marks them.
+            test_spans: match query.no_tests && self.chunk_roles {
+                true => Some(self.conn.prepare_cached(TEST_SPANS)?),
+                false => None,
+            },
         };
         // Without the text, which a sort would otherwise copy for every
         // file before the first one is scanned.
-        let mut docs = self
-            .conn
-            .prepare_cached(&documents_sql(query.exclude.len()))?;
-        let mut values: Vec<&dyn ToSql> = vec![&query.language, &query.path, &only_spec];
-        values.extend(query.exclude.iter().map(|glob| glob as &dyn ToSql));
+        let mut docs = self.conn.prepare_cached(&documents_sql(query))?;
+        let path = single_path(query.path);
+        let mut values: Vec<&dyn ToSql> = vec![&query.language, &path, &only_spec];
+        values.extend(glob_values(query.path, query.exclude));
         let mut rows = docs.query(&values[..])?;
         while let Some(row) = rows.next()? {
             let doc = DocRow {
@@ -325,7 +334,20 @@ impl Store {
             path: self.path.clone(),
             reason: format!("it holds no text for {}; re-run codecite index", doc.path),
         })?;
+        let tests = match &mut scan.test_spans {
+            Some(spans) if !doc.is_fetched() => test_spans(spans, doc.id)?,
+            _ => Vec::new(),
+        };
+        // The first span that ends at or after the line: the spans are
+        // apart and in line order, as the lines are.
+        let mut span = 0;
         for (n, line) in (1..).zip(file_lines(&text)) {
+            while tests.get(span).is_some_and(|&(_, end)| end < n) {
+                span += 1;
+            }
+            if tests.get(span).is_some_and(|&(start, _)| start <= n) {
+                continue;
+            }
             if !scan.reads(line) {
                 break;
             }
@@ -413,17 +435,37 @@ impl Store {
     }
 }
 
-/// The statement that lists the documents a grep scans, in index order,
-/// leaving out those whose path matches any of `excludes` globs, bound
-/// from `?4` on. With no excludes it is the same text every time, so a grep
-/// without them runs the statement it always did.
-fn documents_sql(excludes: usize) -> String {
-    use std::fmt::Write as _;
+/// The lines of the chunks of document `?1` that are test code inside a
+/// file that is not a test file (#528), in line order.
+const TEST_SPANS: &str = "SELECT start_line, end_line FROM chunk
+     WHERE document_id = ?1 AND role = 'test'
+     ORDER BY start_line, end_line";
 
-    let mut not_excluded = String::new();
-    for n in 0..excludes {
-        // `write!` to a `String` can't fail.
-        let _ = write!(not_excluded, " AND d.path NOT GLOB ?{}", n + 4);
+/// The line spans of the test chunks of the document `id`, merged where
+/// they overlap or touch (a test module's chunk holds its functions'), so
+/// they are apart and in line order.
+fn test_spans(stmt: &mut rusqlite::CachedStatement<'_>, id: i64) -> Result<Vec<(u32, u32)>> {
+    let mut spans: Vec<(u32, u32)> = Vec::new();
+    let mut rows = stmt.query([id])?;
+    while let Some(row) = rows.next()? {
+        let (start, end): (u32, u32) = (row.get(0)?, row.get(1)?);
+        match spans.last_mut() {
+            Some(last) if start <= last.1.saturating_add(1) => last.1 = last.1.max(end),
+            _ => spans.push((start, end)),
+        }
+    }
+    Ok(spans)
+}
+
+/// The statement that lists the documents a grep scans, in index order.
+/// Several paths and the excludes are clauses bound from `?4` on
+/// ([`glob_clauses`]), and leaving out tests is one more on the document's
+/// role. A grep with none of them, or with one path, gets the same text
+/// every time, so it runs the statement it always did.
+fn documents_sql(query: &GrepQuery<'_>) -> String {
+    let mut narrowed = glob_clauses(query.path, query.exclude.len(), 4);
+    if query.no_tests {
+        narrowed.push_str(" AND d.role IS NOT 'test'");
     }
     format!(
         "SELECT d.id, d.path, d.dirty, s.name, s.kind, s.revision,
@@ -434,43 +476,9 @@ fn documents_sql(excludes: usize) -> String {
            AND (?1 IS NULL OR d.language = ?1)
            AND (?2 IS NULL OR d.path GLOB ?2)
            AND (?3 IS NULL OR (s.kind = 'document' AND t.document_id IS NULL) = ?3)
-           {not_excluded}
+           {narrowed}
          ORDER BY s.id, d.path"
     )
-}
-
-/// Refuses an exclude glob with `{a,b}` alternatives, as
-/// [`check_path_glob`] refuses a `path` with them: it would leave nothing
-/// out and look like a filter that worked. The error names what to write
-/// for an exclude, which is given once per path. More than
-/// [`MAX_GREP_EXCLUDES`] globs are refused the same way, naming the first
-/// one past the cap.
-fn check_excludes(excludes: &[String]) -> Result<()> {
-    if let Some(over) = excludes.get(MAX_GREP_EXCLUDES) {
-        return Err(Error::BadPath {
-            glob: over.clone(),
-            reason: format!(
-                "it is one of {} excludes, and a grep takes at most {MAX_GREP_EXCLUDES}; \
-                 cover several paths with one glob, such as `*tests/*`",
-                excludes.len()
-            ),
-        });
-    }
-    for glob in excludes {
-        check_path_glob(Some(glob)).map_err(|err| match err {
-            // A glob that is too long keeps the reason that says so.
-            Error::BadPath { glob: given, .. } if glob.len() <= MAX_PATH_GLOB_BYTES => {
-                Error::BadPath {
-                    glob: given,
-                    reason: "`{a,b}` alternatives are not supported; give the exclude once \
-                             per path, or write `[{]` for a literal brace"
-                        .into(),
-                }
-            }
-            err => err,
-        })?;
-    }
-    Ok(())
 }
 
 /// The query's pattern as a regex: escaped when `fixed`, and matching any
@@ -525,7 +533,7 @@ fn names_newline(pattern: &str, fixed: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ChunkRecord, Citation, DocumentRecord, Keyword, SourceRecord};
+    use crate::{ChunkRecord, Citation, DocumentRecord, Keyword, MAX_PATH_GLOBS, SourceRecord};
     use std::path::Path;
 
     const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -619,8 +627,9 @@ mod tests {
             fixed: false,
             ignore_case: false,
             language: None,
-            path: None,
+            path: &[],
             exclude: &[],
+            no_tests: false,
             only: None,
             limit: 50,
             allow_stale: false,
@@ -824,7 +833,7 @@ mod tests {
         };
         assert_eq!(f.citations(&by_language), [at("web/check.ts", 2)]);
         let by_path = GrepQuery {
-            path: Some("tests/*"),
+            path: &["tests/*".to_owned()],
             ..query("jti")
         };
         assert_eq!(f.citations(&by_path), [at("tests/jti.rs", 2)]);
@@ -970,14 +979,14 @@ mod tests {
     fn a_brace_glob_is_an_error_not_an_empty_list() {
         let f = fixture();
         let plain = GrepQuery {
-            path: Some("src/lib.rs"),
+            path: &["src/lib.rs".to_owned()],
             ..query("jti")
         };
         assert_eq!(f.grep(&plain).len(), 2);
         let err = f
             .store
             .grep(&GrepQuery {
-                path: Some("{src/lib,tests/jti}.rs"),
+                path: &["{src/lib,tests/jti}.rs".to_owned()],
                 ..query("jti")
             })
             .unwrap_err();
@@ -985,7 +994,7 @@ mod tests {
         assert_eq!(
             err.to_string(),
             "invalid path glob \"{src/lib,tests/jti}.rs\": `{a,b}` alternatives are not supported; \
-             run one call per path, or write `[{]` for a literal brace"
+             give the path once per alternative, or write `[{]` for a literal brace"
         );
     }
 
@@ -1015,7 +1024,7 @@ mod tests {
         assert_eq!(code(&["[{]tests/*"]).len(), 3);
         // With `path`: under the one glob and under none of the others.
         let both = f.citations(&GrepQuery {
-            path: Some("*.rs"),
+            path: &["*.rs".to_owned()],
             exclude: &globs(&["tests/*"]),
             ..query("jti")
         });
@@ -1042,7 +1051,7 @@ mod tests {
         assert_eq!(cut.matches[0].citation, at("src/lib.rs", 1));
         assert_eq!((cut.total, cut.total_is_lower_bound), (5, false));
         let both = f.results(&GrepQuery {
-            path: Some("*.rs"),
+            path: &["*.rs".to_owned()],
             exclude: &exclude,
             limit: 1,
             ..query("jti")
@@ -1093,7 +1102,7 @@ mod tests {
         let as_path = f
             .store
             .grep(&GrepQuery {
-                path: Some(&long),
+                path: std::slice::from_ref(&long),
                 ..query("jti")
             })
             .unwrap_err();
@@ -1124,14 +1133,14 @@ mod tests {
         let f = fixture();
         let globs = |n: usize| -> Vec<String> { (0..n).map(|i| format!("gen{i}/*")).collect() };
         // The cap itself is fine, and its globs still filter.
-        let mut most = globs(MAX_GREP_EXCLUDES - 1);
+        let mut most = globs(MAX_PATH_GLOBS - 1);
         most.push("tests/*".into());
         let kept = f.results(&GrepQuery {
             exclude: &most,
             ..query("jti")
         });
         assert_eq!(kept.total, 5);
-        let over = globs(MAX_GREP_EXCLUDES + 1);
+        let over = globs(MAX_PATH_GLOBS + 1);
         let err = f
             .store
             .grep(&GrepQuery {
@@ -1142,7 +1151,7 @@ mod tests {
         assert_eq!(err.kind(), "bad_path");
         assert_eq!(
             err.to_string(),
-            "invalid path glob \"gen32/*\": it is one of 33 excludes, and a grep takes at most \
+            "invalid path glob \"gen32/*\": it is one of 33 excludes, and a call takes at most \
              32; cover several paths with one glob, such as `*tests/*`"
         );
         // Far past what SQLite could bind, still the same error.
@@ -1349,43 +1358,258 @@ mod tests {
     }
 
     #[test]
+    fn several_paths_keep_a_file_any_of_them_matches() {
+        let f = fixture();
+        let globs = |globs: &[&str]| globs.iter().map(|g| (*g).to_owned()).collect::<Vec<_>>();
+        let found = |path: &[&str], exclude: &[&str]| {
+            f.results(&GrepQuery {
+                path: &globs(path),
+                exclude: &globs(exclude),
+                only: Some(Scope::Code),
+                ..query("jti")
+            })
+        };
+        let cited = |found: GrepResults| -> Vec<String> {
+            assert_eq!(found.total, found.matches.len());
+            found.matches.into_iter().map(|m| m.citation).collect()
+        };
+        let lib = [at("src/lib.rs", 1), at("src/lib.rs", 3)];
+        let both = [&lib[..], &[at("tests/jti.rs", 2)]].concat();
+        // In index order, whatever order the globs come in, and the total
+        // counts only the files they keep.
+        assert_eq!(cited(found(&["src/*", "tests/*"], &[])), both);
+        assert_eq!(cited(found(&["tests/*", "src/*"], &[])), both);
+        assert_eq!(cited(found(&["src/*", "nowhere/*"], &[])), lib);
+        assert_eq!(
+            cited(found(&["src/*", "web/*", "tests/*"], &["tests/*"])),
+            lib
+        );
+        assert_eq!(
+            cited(found(&["src/*", "tests/*"], &["*lib*", "web/*"])),
+            [at("tests/jti.rs", 2)]
+        );
+        // None of several, or all of them excluded: nothing was searched.
+        assert!(found(&["python/*", "go/*"], &[]).path_keeps_no_file);
+        assert!(found(&["src/*", "tests/*"], &["*.rs"]).path_keeps_no_file);
+        assert!(!found(&["python/*", "web/*"], &[]).path_keeps_no_file);
+    }
+
+    #[test]
+    fn too_many_paths_or_a_brace_in_one_is_an_error() {
+        let f = fixture();
+        let globs = |n: usize| (0..n).map(|i| format!("gen{i}/*")).collect::<Vec<_>>();
+        let mut most = globs(MAX_PATH_GLOBS - 1);
+        most.push("tests/*".into());
+        let at_cap = GrepQuery {
+            path: &most,
+            ..query("jti")
+        };
+        assert_eq!(f.citations(&at_cap), [at("tests/jti.rs", 2)]);
+        let over = globs(MAX_PATH_GLOBS + 1);
+        let err = f
+            .store
+            .grep(&GrepQuery {
+                path: &over,
+                ..query("jti")
+            })
+            .unwrap_err();
+        assert_eq!(err.kind(), "bad_path");
+        assert_eq!(
+            err.to_string(),
+            "invalid path glob \"gen32/*\": it is one of 33 paths, and a call takes at most 32; \
+             cover several paths with one glob, such as `src/*`"
+        );
+        let err = f
+            .store
+            .grep(&GrepQuery {
+                path: &["src/*".to_owned(), "{tests,web}/*".to_owned()],
+                ..query("jti")
+            })
+            .unwrap_err();
+        assert!(
+            matches!(&err, Error::BadPath { glob, .. } if glob == "{tests,web}/*"),
+            "{err:?}"
+        );
+    }
+
+    /// `src/lib.rs`, whose lines 5 to 9 are a test module holding a test
+    /// function on lines 7 and 8, and `tests/jti.rs`. Every line but the
+    /// blank one and the closing braces says `jti`.
+    fn with_tests() -> (tempfile::TempDir, Store) {
+        const MIXED: &str = "fn jti_a() {}\nfn jti_b() {}\n\n// jti tests\nmod jti_tests {\n    \
+                             use jti;\n    fn jti_c() {\n        jti();\n    }\n}\nfn jti_d() {}\n";
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+        let app = store
+            .upsert_source(&source("app", "local", HEAD, true))
+            .unwrap();
+        let test = |kind, lines| ChunkRecord {
+            test: true,
+            ..chunk(kind, lines, "", None, &[])
+        };
+        let mixed = DocumentRecord {
+            chunks: vec![
+                chunk("window", (1, 4), "", None, &[]),
+                test("module", (5, 10)),
+                test("function", (7, 9)),
+                chunk("function", (11, 11), "", None, &[]),
+            ],
+            ..code("src/lib.rs", "rust", false, MIXED)
+        };
+        store.write_document(app, &mixed).unwrap();
+        store
+            .write_document(app, &code("tests/jti.rs", "rust", false, TEST))
+            .unwrap();
+        store.set_indexed_at(30).unwrap();
+        (dir, store)
+    }
+
+    #[test]
+    fn no_tests_skips_test_files_and_the_lines_of_tests_inside_other_files() {
+        let (dir, store) = with_tests();
+        let grep = |store: &Store, no_tests, limit| {
+            store
+                .grep(&GrepQuery {
+                    no_tests,
+                    limit,
+                    ..query("jti")
+                })
+                .unwrap()
+        };
+        let lines = |found: &GrepResults| -> Vec<String> {
+            found.matches.iter().map(|m| m.citation.clone()).collect()
+        };
+        let lib = |n| at("src/lib.rs", n);
+        let all = grep(&store, false, 50);
+        assert_eq!(all.total, 9);
+        assert_eq!(lines(&all).last().unwrap(), &at("tests/jti.rs", 2));
+        // The test file is gone, and so are lines 5 to 10 of the other.
+        let kept = grep(&store, true, 50);
+        assert_eq!(lines(&kept), [lib(1), lib(2), lib(4), lib(11)]);
+        assert_eq!(kept.total, 4);
+        assert!(!kept.total_is_lower_bound && !kept.path_keeps_no_file);
+        // The total counts only what passes, past the limit too.
+        let cut = grep(&store, true, 3);
+        assert_eq!(lines(&cut), [lib(1), lib(2), lib(4)]);
+        assert_eq!((cut.total, cut.total_is_lower_bound), (4, false));
+        // With paths and excludes. Only test files under the path is a
+        // true absence: files are there.
+        let narrowed = |path: &[&str], exclude: &[&str]| {
+            let owned = |globs: &[&str]| globs.iter().map(|g| (*g).to_owned()).collect::<Vec<_>>();
+            store
+                .grep(&GrepQuery {
+                    path: &owned(path),
+                    exclude: &owned(exclude),
+                    no_tests: true,
+                    ..query("jti")
+                })
+                .unwrap()
+        };
+        assert_eq!(narrowed(&["src/*", "tests/*"], &["nowhere/*"]).total, 4);
+        let only_tests = narrowed(&["tests/*"], &[]);
+        assert_eq!(only_tests.total, 0);
+        assert!(!only_tests.path_keeps_no_file);
+        drop(store);
+
+        // A file from before chunks had a role marks no test inside a
+        // source file: the test file is still left out, by its role, and
+        // nothing else is.
+        let path = dir.path().join("demo.db");
+        let raw = rusqlite::Connection::open(&path).unwrap();
+        raw.execute_batch(
+            "ALTER TABLE chunk DROP COLUMN role;
+             ALTER TABLE chunk DROP COLUMN role_weight;
+             UPDATE meta SET value = '21' WHERE key = 'schema_version';",
+        )
+        .unwrap();
+        drop(raw);
+        let store = Store::open_read_only(&path).unwrap();
+        let kept = grep(&store, true, 50);
+        assert_eq!(kept.total, 8);
+        assert!(lines(&kept).iter().all(|c| c.contains("src/lib.rs")));
+    }
+
+    #[test]
+    fn test_lines_are_looked_up_once_per_file_and_only_when_asked() {
+        let (_dir, store) = with_tests();
+        assert_eq!(
+            documents_sql(&query("jti")),
+            documents_sql(&GrepQuery {
+                path: &["src/*".to_owned()],
+                ..query("jti")
+            }),
+            "one path is bound, not written"
+        );
+        let no_tests = GrepQuery {
+            no_tests: true,
+            ..query("jti")
+        };
+        assert!(documents_sql(&no_tests).contains("AND d.role IS NOT 'test'"));
+        assert!(!documents_sql(&query("jti")).contains("'test'"));
+        // The spans of one file, merged and in line order.
+        let mut stmt = store.conn.prepare_cached(TEST_SPANS).unwrap();
+        let id: i64 = store
+            .conn
+            .query_row(
+                "SELECT id FROM document WHERE path = 'src/lib.rs'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(test_spans(&mut stmt, id).unwrap(), [(5, 10)]);
+        // The lookup reads the chunks of its document by their index.
+        let plan: Vec<String> = store
+            .conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {TEST_SPANS}"))
+            .unwrap()
+            .query_map([id], |row| row.get(3))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert!(
+            plan.iter().any(|step| step.contains("chunk_document")),
+            "{plan:?}"
+        );
+    }
+
+    #[test]
     fn a_path_that_keeps_no_file_is_told_from_no_match() {
         let f = fixture();
         let globs = |globs: &[&str]| globs.iter().map(|g| (*g).to_owned()).collect::<Vec<_>>();
-        let at = |pattern, path: Option<&str>, exclude: &[&str]| {
+        let at = |pattern, path: &[&str], exclude: &[&str]| {
             f.results(&GrepQuery {
-                path,
+                path: &globs(path),
                 exclude: &globs(exclude),
                 ..query(pattern)
             })
         };
         // No indexed file is under the glob: nothing was searched.
-        let wrong = at("jti", Some("python/src/*"), &[]);
+        let wrong = at("jti", &["python/src/*"], &[]);
         assert_eq!((wrong.matches.len(), wrong.total), (0, 0));
         assert!(wrong.path_keeps_no_file);
         // A path and an exclude that together keep no file, and an
         // exclude that leaves out every file on its own.
-        assert!(at("jti", Some("src/*"), &["*.rs"]).path_keeps_no_file);
-        assert!(at("jti", None, &["*"]).path_keeps_no_file);
+        assert!(at("jti", &["src/*"], &["*.rs"]).path_keeps_no_file);
+        assert!(at("jti", &[], &["*"]).path_keeps_no_file);
         // Files passed the globs and none holds the pattern: a true
         // absence, whatever the other filters left out.
-        assert!(!at("zzzz", Some("src/*"), &[]).path_keeps_no_file);
-        assert!(!at("zzzz", Some("src/*"), &["tests/*"]).path_keeps_no_file);
-        assert!(!at("zzzz", None, &["tests/*"]).path_keeps_no_file);
-        assert!(!at("zzzz", None, &[]).path_keeps_no_file);
+        assert!(!at("zzzz", &["src/*"], &[]).path_keeps_no_file);
+        assert!(!at("zzzz", &["src/*"], &["tests/*"]).path_keeps_no_file);
+        assert!(!at("zzzz", &[], &["tests/*"]).path_keeps_no_file);
+        assert!(!at("zzzz", &[], &[]).path_keeps_no_file);
         let other_language = f.results(&GrepQuery {
-            path: Some("src/*"),
+            path: &["src/*".to_owned()],
             language: Some("typescript"),
             ..query("jti")
         });
         assert_eq!(other_language.total, 0);
         assert!(!other_language.path_keeps_no_file);
         // A match never sets it.
-        let hit = at("jti", Some("src/*"), &[]);
+        let hit = at("jti", &["src/*"], &[]);
         assert!(hit.total > 0);
         assert!(!hit.path_keeps_no_file);
         // The JSON leaves both notes out unless they say something.
-        let json = serde_json::to_value(at("zzzz", Some("src/*"), &[])).unwrap();
+        let json = serde_json::to_value(at("zzzz", &["src/*"], &[])).unwrap();
         assert_eq!(
             json,
             serde_json::json!({"matches": [], "total": 0, "total_is_lower_bound": false})
@@ -1422,7 +1646,7 @@ mod tests {
         let at = |pattern, path| {
             store
                 .grep(&GrepQuery {
-                    path: Some(path),
+                    path: &[String::from(path)],
                     ..query(pattern)
                 })
                 .unwrap()

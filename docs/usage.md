@@ -141,14 +141,16 @@ first.
 - `--language`, `--path` and `--limit` (default 5, at most the corpus's
   `max_results`, which is 50 unless its manifest says otherwise) narrow it,
   and `--json` gives structured output.
+- `--path` can be repeated (a file passes when any glob matches),
+  `--exclude '<glob>'` leaves files out, and `--no-tests` leaves out test
+  files and the tests written inside other files. `grep` takes all three.
 - When the limit cut the list, the header ends `· more left out; …`. It
   gives no total: a ranked list has none worth printing.
 - A `--limit` over `max_results` prints that many, and the header says
   `· --limit lowered to 50, the most one call prints`.
-- When no indexed file matches `--path`, the header says so
+- When `--path` and `--exclude` keep no indexed file, the header says so
   (`no results · --path matches no indexed file, so nothing was searched`):
-  fix the glob before reading it as an absence. `grep` says the same of
-  `--path` and `--exclude`.
+  fix the glob before reading it as an absence. `grep` says the same.
 
 ## Grep
 
@@ -174,10 +176,11 @@ linux@7d0a66e4bb90:fs/read_write.c#L1249: COMPAT_SYSCALL_DEFINE6(preadv2, compat
   `5 matches of 147 · indexed … · 142 left out; …`. On a large corpus the
   count stops early and the header says `of at least`.
 - `--exclude '<glob>'` leaves out files by path, and can be repeated:
-  `--exclude '*tests/*'` when tests fill the page. The header's total
-  counts only what is kept.
+  `--exclude '*tests/*'` when tests fill the page. `--no-tests` also
+  leaves out the tests inside other files, such as a Rust `mod tests`. The
+  header's total counts only what is kept.
 - codecite can't list more matches than `max_results` in one call. To check
-  every use of something, narrow with `--path`, `--exclude` or `--language`
+  every use of something, narrow with `--path`, `--exclude`, `--no-tests` or `--language`
   until the header shows no total, or run `rg` in the checkout.
 - For a quick literal search in a checkout, plain `rg` works just as well.
   Use `grep` when you want citations you can `read` back.
