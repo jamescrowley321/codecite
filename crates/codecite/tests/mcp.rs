@@ -169,12 +169,8 @@ fn corpora_prints_the_corpora_as_json() {
     assert_eq!(listed["corpora"][0]["corpus"], "demo");
     // `app`, `rfc9449` at two versions, and `house-rules`.
     assert_eq!(listed["corpora"][0]["sources"], 4);
-    // `app` was written without the freshness record an index run takes.
-    assert_eq!(listed["corpora"][0]["stale"], true);
-    assert_eq!(
-        listed["corpora"][0]["stale_reason"],
-        "app: no freshness record"
-    );
+    // `app` has no checkout whose HEAD could have moved.
+    assert_eq!(listed["corpora"][0]["stale"], false);
     assert_eq!(listed["corpora"].as_array().unwrap().len(), 1);
 
     let empty = tempfile::tempdir().unwrap();

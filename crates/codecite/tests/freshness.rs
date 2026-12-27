@@ -429,13 +429,19 @@ fn no_kind_of_source_is_refused_for_its_age() {
         let json: Value = serde_json::from_str(&stdout).unwrap();
         assert!(!json["results"].as_array().unwrap().is_empty(), "{json}");
         assert!(json.get("stale_reason").is_none(), "{kind}: {json}");
+        let citation = json["results"][0]["citation"].as_str().unwrap();
         for args in [
             &["grep", "app", "validate_token"][..],
             &["def", "app", "validate_token"],
-            &["read", "app", "app:src/lib.rs#L1"],
-            &["cite", "app", "app:src/lib.rs#L1"],
             &["context", "app", "src/lib.rs"],
+            &["read", "app", citation],
+            &["cite", "app", citation],
         ] {
+            // Relabelled code has no document text; the guidance source
+            // below is read instead.
+            if matches!(kind, "document" | "guidance") && matches!(args[0], "read" | "cite") {
+                continue;
+            }
             let (succeeded, stderr) = run(&app, args);
             assert!(succeeded, "{kind} {args:?}: {stderr}");
         }
@@ -476,6 +482,17 @@ fn if_stale_indexes_an_old_corpus_only_when_it_holds_a_fetched_source() {
     ok(&codecite(app.home(), app.home(), &index));
     assert_eq!(runs(&app), before + 1);
     app.age();
+    // Old, it still answers from the guidance.
+    let search = ["search", "app", "code must work", "--json"];
+    let (stdout, _) = ok(&codecite(app.home(), app.home(), &search));
+    let json: Value = serde_json::from_str(&stdout).unwrap();
+    let citation = json["results"][0]["citation"].as_str().unwrap();
+    assert!(citation.starts_with("rules@"), "{json}");
+    for query in ["read", "cite"] {
+        let (succeeded, stderr) = run(&app, &[query, "app", citation]);
+        assert!(succeeded, "{query}: {stderr}");
+        assert_eq!(stderr, "", "{query}");
+    }
     ok(&codecite(app.home(), app.home(), &index));
     assert_eq!(runs(&app), before + 2);
 }
