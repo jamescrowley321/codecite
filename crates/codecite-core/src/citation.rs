@@ -199,7 +199,7 @@ pub enum CitationError {
 
 /// Whether a fragment names lines: `L` then a digit. Heading anchors are
 /// lowercase, so `l10` stays free for them.
-fn is_line_fragment(fragment: &str) -> bool {
+pub(crate) fn is_line_fragment(fragment: &str) -> bool {
     fragment
         .strip_prefix('L')
         .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))

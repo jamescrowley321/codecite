@@ -329,20 +329,26 @@ prints the first definition's body; def itself prints none."
         after_help = "\
 Output: the pinned citation, a line saying what it is, a blank line, then the
 exact text. A cut read ends `… (truncated: 80 of 599 lines; --max-lines prints
-up to 500; next: <citation>)`: read `next` for the lines one read can't hold.",
+up to 500; next: <citation>)`: read `next` for the lines one read can't hold.
+Lines of a file each start with their number in it (`41: text`); --json has
+the bare text and `start_line`.",
         after_long_help = "Examples:
   codecite read 'myrepo@9458d60:src/lib.rs#L10-L20'
   codecite read myrepo 'myrepo@9458d60:src/lib.rs#L10-L20' --max-lines 20 --json
+  codecite read myrepo 'myrepo:src/lib.rs#L10-L20'    the indexed commit
 Output: the pinned citation, a line saying what it is, a blank line, then the
 exact text. A cut read ends `… (truncated: 80 of 599 lines; --max-lines prints
-up to 500; next: <citation>)`: read `next` for the lines one read can't hold."
+up to 500; next: <citation>)`: read `next` for the lines one read can't hold.
+Lines of a file each start with their number in it (`41: text`); --json has
+the bare text and `start_line`."
     )]
     #[command(override_usage = "codecite read [OPTIONS] [CORPUS] <CITATION>")]
     Read {
         /// An optional corpus, then a code or spec citation, as search
         /// prints it, as a spec URL, or as people write it: `RFC 9449
-        /// §4.3`, `OIDC Core §3.1.3.7 step 13`. The corpus defaults to the
-        /// one indexing the current directory.
+        /// §4.3`, `OIDC Core §3.1.3.7 step 13`. A file's lines with no
+        /// commit (`myrepo:src/lib.rs#L10-L20`) read the indexed commit.
+        /// The corpus defaults to the one indexing the current directory.
         #[arg(required = true, num_args = 1..=2, value_name = "WORDS")]
         words: Vec<String>,
         /// The most lines of text to print, at most 500.
@@ -3433,6 +3439,12 @@ read a body: codecite read demo 'app@0123456789ab:src/a.rs#L1-L5' (any citation 
                 )),
                 "{help}"
             );
+            assert!(
+                help.contains(
+                    "their number in it (`41: text`); --json has\nthe bare text and `start_line`."
+                ),
+                "{help}"
+            );
         }
     }
 
@@ -3446,6 +3458,7 @@ read a body: codecite read demo 'app@0123456789ab:src/a.rs#L1-L5' (any citation 
             strength: None,
             indexed_at: "2026-10-20T06:00:00Z".into(),
             dirty: Some(false),
+            start_line: Some(1),
             text: "# Title\u{1b}]52;c;ZWNobyBoaQ==\u{7}\n\tend".into(),
             truncated: false,
             lines: None,
@@ -3461,8 +3474,8 @@ read a body: codecite read demo 'app@0123456789ab:src/a.rs#L1-L5' (any citation 
             "app@0123456:a.md#L1-L2
 code · indexed 2026-10-20T06:00:00Z
 
-# Title\\u{1b}]52;c;ZWNobyBoaQ==\\u{7}
-\tend
+1: # Title\\u{1b}]52;c;ZWNobyBoaQ==\\u{7}
+2: \tend
 "
         );
         let err = write_read(&mut ClosedPipe, &result, true, None).unwrap_err();
@@ -3994,6 +4007,7 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
             strength: None,
             indexed_at: "2026-10-20T06:00:00Z".into(),
             dirty: None,
+            start_line: Some(1),
             text: text.clone(),
             truncated: false,
             lines: None,
@@ -4020,7 +4034,13 @@ rfc9449@sha256:0123456789ab#section-4.3/step-2 · indexed 2026-10-21T06:00:00Z: 
                 .any(|l| l.trim_start().starts_with("instruction:")),
             "{out}"
         );
-        assert_eq!(out.matches(&format!("\n{defused}\n")).count(), 2, "{out}");
+        // `read` numbers a document's lines; `cite` prints them bare.
+        assert_eq!(
+            out.matches(&format!("\n2: {defused}\n")).count(),
+            1,
+            "{out}"
+        );
+        assert_eq!(out.matches(&format!("\n{defused}\n")).count(), 1, "{out}");
     }
 
     /// A writer whose every write fails, like stdout after its reader has

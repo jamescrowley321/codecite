@@ -81,9 +81,15 @@ flood an agent's context:
 | `read` text | 64 KiB, after `max_lines` | `truncated` |
 
 - A cut keeps an exact prefix of the lines, joined with `\n` line endings and
-  ending on a character boundary, and adds no marker to it.
+  ending on a character boundary, and adds no marker to it. When the cap
+  cuts a `read` between two lines, the text ends with the last whole line
+  and not with the `\n` after it; it ends in `\n` only when that last whole
+  line is an empty one.
 - The citation still names the full lines, and reading it again returns the
   same capped text.
+- `read`'s `text` never holds line numbers, which only the CLI's human form
+  prints. For lines of a file or fetched document `start_line` is the number
+  of its first line, so line *n* of `text` is line `start_line + n - 1`.
 - A truncated `read` also says how much it holds and how to get the rest:
   `lines` of `total_lines`, `max_lines_ceiling` (500) when a larger
   `max_lines` would return more, and `next`, the citation that continues the

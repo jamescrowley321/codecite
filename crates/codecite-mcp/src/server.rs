@@ -112,6 +112,8 @@ pub struct GrepParams {
 pub struct ReadParams {
     /// A code or spec citation, as `search` returns it, as a spec URL, or
     /// as people write it: `RFC 9449 §4.3`, `OIDC Core §3.1.3.7 step 13`.
+    /// A file's lines with no commit, `repo:path#L10-L42`, read the commit
+    /// the source is indexed at.
     pub citation: String,
     /// The corpus to read from, as `corpora` lists it. Omitted or empty,
     /// the only corpus there is.
@@ -747,7 +749,7 @@ impl Server {
 
     /// The `read` tool: the same JSON as `codecite read --json`.
     #[tool(
-        description = "Read the exact text a citation points at, under its pinned citation. A citation is a code span `repo@sha:path#L10-L42`, a fetched document's lines `doc@sha256:<12 hex>#L3-L9`, a heading's anchor in a file or fetched document (`repo@sha:path#install`, `doc@sha256:<12 hex>#install`), or a spec section or step `doc@sha256:<12 hex>#section-4.3[/step-2]`. The text is at most `max_lines` lines and 64 KiB: an exact prefix of the cited lines, with `\\n` line endings, cut on a character boundary with no marker in the text, and `truncated` is true when it stops before the end of what was cited, whose citation still names it all. A truncated result says how much it holds: `lines` whole lines of `total_lines`; `max_lines_ceiling` (500) when a larger `max_lines` would return more; and `next`, the citation that continues the text, when one read can't return it all (more than 500 lines cited, or the byte budget cut them). A spec section or step adds its title and requirement keywords (strength). A citation that is not in the corpus is an error with candidates, never the nearest guess."
+        description = "Read the exact text a citation points at, under its pinned citation. A citation is a code span `repo@sha:path#L10-L42` (or `repo:path#L10-L42` for the commit the source is indexed at; the result's `citation` names it), a fetched document's lines `doc@sha256:<12 hex>#L3-L9`, a heading's anchor in a file or fetched document (`repo@sha:path#install`, `doc@sha256:<12 hex>#install`), or a spec section or step `doc@sha256:<12 hex>#section-4.3[/step-2]`. The text is at most `max_lines` lines and 64 KiB: an exact prefix of the cited lines, with `\\n` line endings, cut on a character boundary with no marker and no line numbers in the text (`start_line` is its first line's number in the file or document, so line n of `text` is line `start_line + n - 1`), and `truncated` is true when it stops before the end of what was cited, whose citation still names it all. A truncated result says how much it holds: `lines` whole lines of `total_lines`; `max_lines_ceiling` (500) when a larger `max_lines` would return more; and `next`, the citation that continues the text, when one read can't return it all (more than 500 lines cited, or the byte budget cut them). A spec section or step adds its title and requirement keywords (strength). A citation that is not in the corpus is an error with candidates, never the nearest guess."
     )]
     async fn read(
         &self,
