@@ -12,7 +12,9 @@ Two products: `results/scorecard.md`, the numbers, and
 every other repository, with each tool's exact command and the first lines it
 printed (tree paths shown relative to the tree). `docs` puts both, shortened
 and with the first three transcripts only, into
-`docs/comparison.md`.
+`docs/comparison.md`, and `docs --readme` writes the README's comparison
+table. `--check` with either writes nothing and fails when the page is out of
+date.
 
 ## Questions
 
@@ -164,6 +166,7 @@ uv run side-by-side run --large --detach    # Linux, Keycloak, Django, ripgrep, 
 uv run side-by-side score                   # results/scorecard.md
 uv run side-by-side transcripts             # results/transcripts.md
 uv run side-by-side docs                    # docs/comparison.md's block
+uv run side-by-side docs --readme           # the README's comparison table
 uv run pytest && uv run ruff check
 ```
 
