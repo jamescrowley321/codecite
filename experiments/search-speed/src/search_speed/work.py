@@ -70,8 +70,8 @@ TIMEOUT = 60
 # Files that are not what a feature, a fix or a question is about: tests, docs and CI. Test
 # code is a `tests/` directory at any depth, `src/test/` or `test/`, `src/it/`, and a
 # `.spec` or `.test` JavaScript or TypeScript file wherever it sits.
-SUPPORT = re.compile(r'^(docs|testsuite|test-framework|\.github)/|(^|/)tests/|/(src/)?test/'
-                     r'|/src/it/|\.(spec|test)\.[jt]sx?$|\.(adoc|md)$')
+SUPPORT = re.compile(r'^(docs|testsuite|test-framework|\.github)/|(^|/)(tests?|src/it)/'
+                     r'|\.(spec|test)\.[jt]sx?$|\.(adoc|md)$')
 # For a refactor every file the commit touched has to change, tests included; only docs are
 # set aside (the release notes are in every removal commit).
 DOCS = re.compile(r'^docs/|\.(adoc|md)$')
@@ -129,16 +129,23 @@ def touched_at_pin(clone, pin, commit):
     return sorted(path for path in files if path in there)
 
 
+def read(path):
+    """The question file at `path`, refused when a field every reader needs is missing."""
+    data = json.loads(Path(path).read_text())
+    missing = [key for key in ('repo', 'commit', 'questions') if data.get(key) in (None, '')]
+    if missing:
+        raise bench.BenchError(f"{path}: no {', '.join(missing)}")
+    return data
+
+
 def write_labels(clone, path=QUESTIONS):
     """Write every question's label again from `clone`'s history, and the clone's HEAD the
     labels were read at (`labels_from`). A label marked `hand` is kept as it is. Returns the
     ids whose label changed."""
     path = Path(path)
-    data = json.loads(path.read_text())
+    data = read(path)
     # The fields read below, checked first: a missing one is a message naming the question.
-    if not data.get('commit'):
-        raise bench.BenchError(f'{path}: no pinned commit')
-    for q in data.get('questions') or []:
+    for q in data['questions']:
         if not q.get('id'):
             raise bench.BenchError(f'{path}: a question with no id')
         if q.get('job') not in JOBS:
@@ -187,8 +194,7 @@ def load(questions=QUESTIONS, queries=QUERIES, frozen=None):
         raise bench.BenchError(
             f'{queries} is frozen and has changed (sha256 {found}, not {frozen}). A query is '
             'never retuned; for new questions see the README, "Add questions"')
-    return (json.loads(Path(questions).read_text()),
-            json.loads(Path(queries).read_text())['queries'])
+    return (read(questions), json.loads(Path(queries).read_text())['queries'])
 
 
 def names(path):
@@ -292,11 +298,17 @@ def corpus_limit(ctx):
     `SEARCH_LIMIT`: every search asks for that many, and `cut` is judged against it, so
     another cap would fail every call or leave no list marked as cut."""
     env = adapters.ADAPTERS['codecite-search'].env(ctx)
-    got = subprocess.run([ctx.program('codecite'), 'corpora'], env=env, capture_output=True,
-                         text=True, stdin=subprocess.DEVNULL, timeout=TIMEOUT)
+    try:
+        got = subprocess.run([ctx.program('codecite'), 'corpora'], env=env, capture_output=True,
+                             text=True, stdin=subprocess.DEVNULL, timeout=TIMEOUT)
+    except subprocess.TimeoutExpired as error:
+        raise bench.BenchError(f'codecite corpora timed out after {TIMEOUT} s') from error
     if got.returncode:
         raise bench.BenchError(f'codecite corpora failed: {got.stderr.strip()[:300]}')
-    found = [c for c in json.loads(got.stdout).get('corpora', []) if c.get('corpus') == ctx.corpus]
+    listed = json.loads(got.stdout)
+    if not isinstance(listed, dict):
+        raise bench.BenchError(f'codecite corpora printed no JSON object: {listed!r:.100}')
+    found = [c for c in listed.get('corpora', []) if c.get('corpus') == ctx.corpus]
     if not found:
         raise bench.BenchError(f'codecite lists no corpus {ctx.corpus}; run prepare')
     cap = found[0].get('max_results')
@@ -411,9 +423,9 @@ def score_question(q, queries, ctx, run=call):
             continue
         bench.log(f"{q['id']} {tool}")
         found, printed, size, error = run(tool, q['job'], query, ctx)
-        row = dict(id=q['id'], job=q['job'], tool=tool, files=None, bytes=size, error=error,
-                   score=None, hits=None, rr=None, near=None, precision=None, whole=None,
-                   cut=None, scored=None)
+        row = dict(id=q['id'], job=q['job'], tool=tool, files=None, printed=printed, bytes=size,
+                   error=error, score=None, hits=None, rr=None, near=None, precision=None,
+                   whole=None, cut=None, scored=None)
         if error is None:
             row.update(files=len(found), **measure(q['job'], tool, found, q['label']))
             if q['job'] == 'refactor' and tool == 'codecite-search':
@@ -562,9 +574,12 @@ def short_lists(rows):
              and r['job'] != 'refactor' and r['scored'] < TOP]
     if not short:
         return []
+    # A row scored before `printed` was recorded is taken to have reached the cap.
+    printed = sorted({r.get('printed', SEARCH_LIMIT) for r in short})
     return [f'`codecite search` returned fewer than {TOP} distinct files in its '
-            f'{SEARCH_LIMIT} results on {len(short)} of these questions, and was scored on '
-            'what it returned:', '', *(f"- `{r['id']}`: {r['scored']} files" for r in short), '']
+            f"{' or '.join(map(str, printed))} results on {len(short)} of these questions, and "
+            'was scored on what it returned:', '',
+            *(f"- `{r['id']}`: {r['scored']} files" for r in short), '']
 
 
 def difference_table(rows):

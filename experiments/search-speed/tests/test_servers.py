@@ -72,6 +72,19 @@ def test_one_call_can_wait_less_than_the_session_does(tmp_path):
         session.close()
 
 
+def test_a_reply_that_is_not_an_object_is_an_mcp_error(tmp_path):
+    # An McpError is what `measure_step` records as one failed call.
+    listy = SERVER.replace("result = {'content'",
+                           "print('[1]', flush=True)\n        result = {'content'")
+    session = mcp.Session([sys.executable, '-c', listy], cwd=tmp_path, env=None,
+                          stderr=tmp_path / 'server.log')
+    try:
+        with pytest.raises(mcp.McpError, match=r'not a JSON object: \[1\]'):
+            session.call_tool('search', {})
+    finally:
+        session.close()
+
+
 def test_session_reports_a_dead_server(tmp_path):
     with pytest.raises(mcp.McpError, match='closed'):
         mcp.Session([sys.executable, '-c', 'pass'], cwd=tmp_path, env=None,
@@ -165,6 +178,21 @@ def test_the_start_probe_waits_only_for_what_is_left_of_the_start(tmp_path):
     # Given up within the 1 s start allowance (and a little teardown), not the 30 s a call
     # may take.
     assert time.monotonic() - began < 3
+
+
+def test_every_start_attempt_shares_one_allowance(tmp_path):
+    # Each server exits after 0.7 s without answering: the second attempt gets what is left of
+    # the 1 s, and there is no third.
+    ports = []
+
+    def argv(port):
+        ports.append(port)
+        return [sys.executable, '-c', 'import time; time.sleep(0.7)']
+
+    with pytest.raises(mcp.McpError, match='did not answer within 1.0 s'):
+        webserver.Session(argv, cwd=tmp_path, env=None, stderr=tmp_path / 'server.log',
+                          start_timeout=1.0)
+    assert len(ports) == 2
 
 
 def test_the_start_probe_leaves_the_sessions_timeout_in_place(tmp_path):

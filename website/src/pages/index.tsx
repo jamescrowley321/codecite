@@ -24,7 +24,9 @@ const minutes = Math.round(N.linux_index_seconds / 60);
 // questions, written by `uv run search-speed docs` in
 // experiments/search-speed from its committed 30-minute run.
 const LINUX_WARM_MS = Math.round(speed.linux.warm['codecite-search'].median_ms);
-const LINUX_COLD_S = (speed.linux.cold['codecite-search'].median_ms / 1000).toFixed(1);
+const COLD_MS = speed.linux.cold['codecite-search'].median_ms;
+const LINUX_COLD =
+  COLD_MS < 1000 ? `${Math.round(COLD_MS)} ms` : `${(COLD_MS / 1000).toFixed(1)} s`;
 
 // A result line: a citation, then ` · ` and what it is. A graph result
 // starts with its distance (`1 · `).
@@ -124,7 +126,7 @@ const POINTS: {title: string; body: ReactNode}[] = [
         telemetry. The Linux kernel ({fmt(N.linux_files)} files,{' '}
         {millions(N.linux_chunks)} chunks) indexes in about {minutes} minutes,
         and a search there takes about {LINUX_WARM_MS} ms with the index
-        in memory, and about {LINUX_COLD_S} s from a cold cache.
+        in memory, and about {LINUX_COLD} from a cold cache.
       </>
     ),
   },

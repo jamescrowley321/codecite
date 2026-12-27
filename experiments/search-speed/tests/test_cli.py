@@ -176,6 +176,20 @@ def test_compare_fails_when_a_line_has_too_few_pairs_for_a_verdict(monkeypatch, 
             'rounds or more repositories') in result.output
 
 
+def test_compare_fails_when_a_step_was_skipped_over_budget(monkeypatch, tmp_path):
+    report = tmp_path / 'report.md'
+    report.write_text('# the report\n')
+    (tmp_path / 'metadata.json').write_text(
+        '{"too_few_pairs": [], "unmeasured": [["kubernetes", "warm"], ["codecite", "cold"]]}')
+    monkeypatch.setattr(cli.compare, 'compare', lambda *args, **kwargs: report)
+    (tmp_path / 'a').write_text('')
+    result = CliRunner().invoke(cli.main, [
+        'compare', '--run-dir', str(tmp_path / 'r'), '--base', str(tmp_path / 'a'),
+        '--head', str(tmp_path / 'a')])
+    assert result.exit_code == 1 and '# the report' in result.output
+    assert 'over budget, not measured: kubernetes warm, codecite cold' in result.output
+
+
 def test_compare_needs_both_binaries(tmp_path):
     result = CliRunner().invoke(cli.main, ['compare', '--run-dir', str(tmp_path),
                                            '--base', str(tmp_path / 'nope'),

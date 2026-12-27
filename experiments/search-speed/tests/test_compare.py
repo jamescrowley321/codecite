@@ -98,6 +98,15 @@ def test_too_few_pairs_get_no_verdict():
     assert compare.too_few(rows([10.0] * 30, [12.0] * 30)) == []
 
 
+def test_a_line_whose_every_head_call_failed_gets_no_verdict_and_is_named():
+    data = rows([10.0] * 30, [10.0] * 30)
+    for row in data:
+        if row['arm'] == 'head':
+            row.update(ms=None, right=False, error='exit 101: boom')
+    assert [line['verdict'] for line in compare.summarize(data)] == ['no pairs']
+    assert compare.too_few(data) == ['small warm codecite-search (0)']
+
+
 def test_summary_calls_noise_unchanged():
     base = [10.0, 11.0] * 15
     head = [11.0, 10.0] * 15

@@ -969,6 +969,15 @@ def test_a_restarted_server_that_cannot_answer_a_search_stops_the_run(monkeypatc
         step(tmp_path, 'server', 1, questions=QUESTIONS[:1])
 
 
+def test_a_restarted_server_whose_warm_up_search_is_an_error_stops_the_run(monkeypatch,
+                                                                           tmp_path):
+    fake_servers(monkeypatch, {'codecite': {'definition': mcp.McpError('no reply'),
+                                            'search': {'error': 'the corpus is locked'}}})
+    with pytest.raises(bench.BenchError, match="warming codecite's restarted server: JSON-RPC "
+                                               'error: the corpus is locked'):
+        step(tmp_path, 'server', 1, questions=QUESTIONS[:1])
+
+
 def test_a_server_reply_of_an_unexpected_shape_is_a_failed_call(monkeypatch, tmp_path):
     # `content` holds strings where objects belong: reading it raises AttributeError.
     fake_servers(monkeypatch, {'codecite': {'search': {'result': {

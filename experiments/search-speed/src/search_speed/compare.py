@@ -241,9 +241,10 @@ def summarize(rows):
 
 
 def too_few(rows):
-    """The lines with pairs but too few for a verdict, named."""
+    """The lines with too few pairs for a verdict, named. One whose every call failed in
+    either arm has none."""
     return [f"{line['group']} {line['state']} {line['tool']} ({line['pairs']})"
-            for line in summarize(rows) if line['verdict'] == 'too few pairs']
+            for line in summarize(rows) if line['verdict'] in ('no pairs', 'too few pairs')]
 
 
 def flips(rows):
