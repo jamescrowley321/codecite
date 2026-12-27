@@ -344,7 +344,9 @@ an empty line is its number and `:` alone:
 100: }
 ```
 
-- `sed -E 's/^ *[0-9]+: ?//'` gives the bare text back.
+- `sed -E 's/^ *[0-9]+: ?//'` strips the numbers. What is left is the text
+  as the human form prints it: a line that starts with `instruction:` stays
+  escaped (`\u{69}nstruction:`). `--json`'s `text` is the exact text.
 - `--json` and the MCP tool never number `text`: they give `start_line`, the
   number of its first line, so line *n* of `text` is line `start_line + n - 1`.
 - The numbers are not counted against `--max-lines` or the 64 KiB cap, and
@@ -383,7 +385,7 @@ It accepts:
 | Spec citation | `rfc9449@sha256:2d8657f07291#section-4.3` |
 | Spec step | `openid-connect-core-1_0@sha256:4d016752a645#section-3.1.3.7/step-11` |
 | Spec appendix, by its letter | `rfc8693@sha256:cad0eccfa08d#section-A.1`, `RFC 8693 §A.1`, `RFC 8693 Appendix A` |
-| Written forms, with the manifest's aliases | `RFC 9449 §4.3`, `RFC9449 Section 4.3`, `OIDC Core §3.1.3.7 step 13`, `Core 3.1.3.7(13)` |
+| Written forms: the document by its name, a manifest alias or `RFC <n>`, in any case | `RFC 9449 §4.3`, `RFC9449 Section 4.3`, `OIDC Core §3.1.3.7 step 13`, `Core 3.1.3.7(13)`, `openid-connect-core-1_0 §3.1.3.7` |
 | A bare section, when only one current document has it | `§3.1.3.7 step 11` |
 | A spec URL with its anchor | `https://www.rfc-editor.org/rfc/rfc9449.html#section-4.3` |
 | Lines of a fetched document | `notes@sha256:71aef1acbd81#L5-L7` |
@@ -451,7 +453,7 @@ flowchart TD
   anchor -- yes --> heading["the heading's lines"]
   anchor -- no --> nocommit{"a source's name, then<br/>:path#L…?"}
   nocommit -- yes --> code
-  nocommit -- no --> written{"written spec form?<br/>RFC 9449 §4.3, manifest aliases"}
+  nocommit -- no --> written{"written spec form?<br/>RFC 9449 §4.3, document names, manifest aliases"}
   written -- yes --> cur["the document's current version, or<br/>the one current document with that §"]
   written -- no --> nac["error: not a citation"]
   code & ver & heading & cur --> one{"exactly one span?"}

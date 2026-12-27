@@ -89,7 +89,9 @@ pub struct ReadResult {
     /// The exact text, at most the requested number of lines and at most
     /// `MAX_READ_BYTES` (64 KiB): a prefix of the cited lines joined with
     /// `\n`, cut at a character boundary, with no marker in it. A cut
-    /// that falls between two lines leaves no `\n` at the end.
+    /// that falls between two lines ends the text with the last whole
+    /// line, without the `\n` after it; the text ends in `\n` only when
+    /// that last whole line is an empty one.
     pub text: String,
     /// Whether the text stops before the end of what was cited, at the
     /// line limit or the byte budget. The citation still names it all.
@@ -1090,7 +1092,9 @@ pub(super) fn write_text(f: &mut fmt::Formatter<'_>, text: &str) -> fmt::Result 
 /// each line after its number: `41: text`, the number right-aligned to
 /// the width of the last one so the text stays in one column, then `: `.
 /// An empty line is its number and `:` alone, so no line ends in a space.
-/// `sed -E 's/^ *[0-9]+: ?//'` gives the text back. The numbers are
+/// `sed -E 's/^ *[0-9]+: ?//'` strips the numbers and leaves the text as
+/// [`write_text`] prints it, a defused `instruction:` line still escaped;
+/// only the result's `text` is the exact text. The numbers are
 /// written here and never counted against [`MAX_READ_BYTES`]: the cap is
 /// on the text, and at most [`MAX_READ_LINES`] lines carry one.
 fn write_numbered(f: &mut fmt::Formatter<'_>, text: &str, start: u32) -> fmt::Result {

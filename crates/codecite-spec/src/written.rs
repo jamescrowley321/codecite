@@ -5,15 +5,23 @@
 //! [`SpecReference`]; resolving one against a corpus is `read`'s and `cite`'s
 //! job.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use codecite_core::{CitationError, SectionNumber, SpecTarget, is_doc_name, parse_number};
 
 /// The names people write for spec documents, such as `OIDC Core` for
 /// `openid-connect-core-1_0`. The manifest supplies them. Lookups ignore
 /// ASCII case and treat any run of whitespace as one space.
+///
+/// A query adds each document's own name, which then names that document
+/// too. An alias wins over a name. A name matches as written, or in
+/// another ASCII case when only one document's name matches so: of
+/// `Notes` and `notes`, `NOTES` names neither.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SpecAliases(HashMap<String, String>);
+pub struct SpecAliases {
+    aliases: HashMap<String, String>,
+    documents: BTreeSet<String>,
+}
 
 impl SpecAliases {
     /// An empty table.
@@ -23,16 +31,36 @@ impl SpecAliases {
 
     /// Makes `alias` name the document `doc`, replacing any earlier entry.
     pub fn insert(&mut self, alias: &str, doc: &str) {
-        self.0.insert(normalize(alias), doc.into());
+        self.aliases.insert(normalize(alias), doc.into());
     }
 
-    /// The document `alias` names, if any.
+    /// Makes each of `names`, the corpus's document names, name its own
+    /// document. They are no aliases: [`SpecAliases::iter`] leaves them out.
+    pub fn insert_documents<'a>(&mut self, names: impl IntoIterator<Item = &'a str>) {
+        self.documents.extend(names.into_iter().map(String::from));
+    }
+
+    /// The document `alias` names, if any: by an alias, or else by its
+    /// own name.
     pub fn get(&self, alias: &str) -> Option<&str> {
-        self.0.get(&normalize(alias)).map(String::as_str)
+        if let Some(doc) = self.aliases.get(&normalize(alias)) {
+            return Some(doc);
+        }
+        let name = alias.trim();
+        if let Some(doc) = self.documents.get(name) {
+            return Some(doc);
+        }
+        let mut matches = self
+            .documents
+            .iter()
+            .filter(|doc| doc.eq_ignore_ascii_case(name));
+        let doc = matches.next()?;
+        matches.next().is_none().then_some(doc.as_str())
     }
 
     /// The document `text` names as a citation's document does: an alias,
-    /// or `RFC 6749` / `rfc6749` as `rfc6749`. `None` for anything else.
+    /// a document's own name, or `RFC 6749` / `rfc6749` as `rfc6749`.
+    /// `None` for anything else.
     pub fn document(&self, text: &str) -> Option<String> {
         resolve_doc(text, self).ok().flatten()
     }
@@ -40,7 +68,7 @@ impl SpecAliases {
     /// Each alias, as lookups normalize it, with the document it names, in
     /// no particular order.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.0
+        self.aliases
             .iter()
             .map(|(alias, doc)| (alias.as_str(), doc.as_str()))
     }
@@ -216,7 +244,8 @@ impl SpecReference {
 }
 
 /// Resolves the document text before `§` or `Section`: empty is `None`, an
-/// alias wins, then `RFC <n>` or `RFC<n>` is `rfc<n>`.
+/// alias wins, then a document's own name, then `RFC <n>` or `RFC<n>`, in
+/// any ASCII case, is `rfc<n>`.
 fn resolve_doc(text: &str, aliases: &SpecAliases) -> Result<Option<String>, CitationError> {
     let text = text.trim();
     if text.is_empty() {
@@ -225,9 +254,8 @@ fn resolve_doc(text: &str, aliases: &SpecAliases) -> Result<Option<String>, Cita
     if let Some(doc) = aliases.get(text) {
         return Ok(Some(doc.into()));
     }
-    if let Some(n) = text
-        .strip_prefix("RFC")
-        .or_else(|| text.strip_prefix("rfc"))
+    if let Some((prefix, n)) = text.split_at_checked(3)
+        && prefix.eq_ignore_ascii_case("rfc")
     {
         return Ok(Some(format!("rfc{}", parse_number(n.trim(), "RFC")?)));
     }
@@ -361,6 +389,67 @@ mod tests {
         ]
         .into_iter()
         .collect()
+    }
+
+    /// The document a written citation names, given the table.
+    fn doc_of(s: &str, aliases: &SpecAliases) -> Result<String, CitationError> {
+        let r = SpecReference::parse(s, aliases)?.expect("a written citation");
+        Ok(r.doc().expect("a document").to_owned())
+    }
+
+    #[test]
+    fn names_that_differ_only_in_case_are_each_their_own_document() {
+        let mut aliases = SpecAliases::new();
+        aliases.insert_documents(["Notes", "notes", "openid-connect-core-1_0"]);
+        assert_eq!(doc_of("Notes §1", &aliases).unwrap(), "Notes");
+        assert_eq!(doc_of("notes §1", &aliases).unwrap(), "notes");
+        assert_eq!(doc_of("notes Section 1", &aliases).unwrap(), "notes");
+        // Neither spelling: it names no one document, so it names none.
+        let err = doc_of("NOTES §1", &aliases).unwrap_err();
+        assert!(
+            matches!(&err, CitationError::UnknownDocument { found } if found == "NOTES"),
+            "{err:?}"
+        );
+        // A name with one spelling ignores case.
+        assert_eq!(
+            doc_of("OpenID-Connect-Core-1_0 §2", &aliases).unwrap(),
+            "openid-connect-core-1_0"
+        );
+        assert_eq!(aliases.document("NOTES"), None);
+        assert_eq!(aliases.document("Notes").as_deref(), Some("Notes"));
+    }
+
+    #[test]
+    fn an_alias_spelled_as_another_documents_name_keeps_its_meaning() {
+        // In either order of filling the table.
+        let mut names_first = SpecAliases::new();
+        names_first.insert_documents(["logout-1_0", "session-1_0"]);
+        names_first.insert("session-1_0", "logout-1_0");
+        let mut alias_first = SpecAliases::new();
+        alias_first.insert("Session-1_0", "logout-1_0");
+        alias_first.insert_documents(["logout-1_0", "session-1_0"]);
+        for aliases in [&names_first, &alias_first] {
+            assert_eq!(doc_of("session-1_0 §2", aliases).unwrap(), "logout-1_0");
+            assert_eq!(doc_of("logout-1_0 §2", aliases).unwrap(), "logout-1_0");
+        }
+        // The names are no aliases: only what the manifest gave is stored.
+        assert_eq!(names_first.iter().count(), 1);
+    }
+
+    #[test]
+    fn the_rfc_prefix_ignores_case() {
+        for written in ["Rfc 9449 §4.3", "rFC9449 Section 4.3", "RFC 9449 §4.3"] {
+            assert_eq!(
+                doc_of(written, &SpecAliases::new()).unwrap(),
+                "rfc9449",
+                "{written}"
+            );
+        }
+        // A document whose name starts with `rfc` is read by its name.
+        let mut aliases = SpecAliases::new();
+        aliases.insert_documents(["rfc-notes"]);
+        assert_eq!(doc_of("rfc-notes §1", &aliases).unwrap(), "rfc-notes");
+        assert_eq!(aliases.document("Rfc 6749").as_deref(), Some("rfc6749"));
     }
 
     /// Parses `s` and checks the document, section parts and step.
