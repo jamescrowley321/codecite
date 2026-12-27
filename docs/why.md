@@ -47,8 +47,9 @@ reviewer can check. The full transcript, with every tool's output, is on
 | An answer pinned to a commit and line range | A one-off scan of a small tree, where `rg` is faster |
 
 It doesn't win everywhere. On plain-English questions Semble finds the
-answer more often. Cold on Linux, `codecite search` is no faster than zoekt
-(253 ms against 206 ms, no difference question by question). Cold on a
+answer more often. Cold on Linux, `codecite search` ties zoekt: its
+median is higher (253 ms against 206 ms), but question by question neither
+is clearly faster. Cold on a
 small repository, `rg` and `git grep` beat it (17 ms and 12 ms against
 28 ms).
 [How it compares](comparison.md) has the

@@ -271,7 +271,9 @@ def prose():
     committed results, with the verdict its wording rests on."""
     line, ms, verdict, p95 = quoted_figures()
     warm, cold = ms('linux', 'warm', 'codecite-search'), ms('linux', 'cold', 'codecite-search')
-    cold_zoekt = f"({cold} ms against {ms('linux', 'cold', 'zoekt')} ms"
+    cold_zoekt = (f"ties zoekt: its median is higher ({cold} ms against "
+                  f"{ms('linux', 'cold', 'zoekt')} ms), but question by question neither is "
+                  'clearly faster.')
     small_cold = (f"({ms('codecite', 'cold', 'rg-l')} ms and "
                   f"{ms('codecite', 'cold', 'git-grep-l')} ms against "
                   f"{ms('codecite', 'cold', 'codecite-search')} ms)")
@@ -282,12 +284,10 @@ def prose():
             f'`rg -l` and `git grep -l` beat `codecite search` {small_cold}',
             f"as a running server, zoekt beats it there ({ms('codecite', 'server', 'zoekt', 1)} "
             f"ms against {ms('codecite', 'server', 'codecite-search', 1)} ms).",
-            'Warm there it is no faster than either grep, and cold on Linux no faster than '
-            f'zoekt {cold_zoekt}).',
+            f'Warm there it is no faster than either grep. Cold on Linux it {cold_zoekt}',
         ],
         'docs/why.md': [
-            f'Cold on Linux, `codecite search` is no faster than zoekt {cold_zoekt}, no '
-            'difference question by question).',
+            f'Cold on Linux, `codecite search` {cold_zoekt}',
             f'`rg` and `git grep` beat it {small_cold}.',
         ],
         'docs/how-it-works.md': [

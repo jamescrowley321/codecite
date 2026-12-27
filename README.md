@@ -69,8 +69,9 @@ there `codecite search` takes 34 ms warm on Linux.
 plain-English questions, though it is far slower per call. Cold on a small
 repository `rg -l` and `git grep -l` beat `codecite search` (17 ms and 12 ms
 against 28 ms), and as a running server, zoekt beats it there (1.2 ms
-against 1.7 ms). Warm there it is no faster than either grep, and cold on
-Linux no faster than zoekt (253 ms against 206 ms).
+against 1.7 ms). Warm there it is no faster than either grep. Cold on
+Linux it ties zoekt: its median is higher (253 ms against 206 ms), but
+question by question neither is clearly faster.
 `rg` also wins for a literal string you already know.
 [Every loss, with the full comparison and transcripts →](docs/comparison.md)
 
