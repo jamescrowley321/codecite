@@ -345,11 +345,14 @@ impl Store {
             while tests.get(span).is_some_and(|&(_, end)| end < n) {
                 span += 1;
             }
-            if tests.get(span).is_some_and(|&(start, _)| start <= n) {
-                continue;
-            }
+            // A skipped line is read like any other: past the limit it
+            // counts toward the budget, so test code can't carry the scan
+            // beyond it.
             if !scan.reads(line) {
                 break;
+            }
+            if tests.get(span).is_some_and(|&(start, _)| start <= n) {
+                continue;
             }
             if scan.re.is_match(line) {
                 scan.found(|| {
@@ -1527,6 +1530,29 @@ mod tests {
         let kept = grep(&store, true, 50);
         assert_eq!(kept.total, 8);
         assert!(lines(&kept).iter().all(|c| c.contains("src/lib.rs")));
+    }
+
+    #[test]
+    fn skipped_test_lines_count_toward_the_budget_past_the_limit() {
+        let (_dir, store) = with_tests();
+        let one = GrepQuery {
+            no_tests: true,
+            limit: 1,
+            ..query("jti")
+        };
+        // Past line 1, lines 2 to 4 are 28 bytes with their endings, and
+        // the test module follows. A budget that ends inside the module
+        // stops the count there: line 11 is never reached.
+        let bounded = store.grep_within(&one, 40).unwrap();
+        assert_eq!((bounded.matches.len(), bounded.total), (1, 3));
+        assert!(bounded.total_is_lower_bound);
+        // With room for the whole file the count is exact.
+        let exact = store.grep_within(&one, 1 << 20).unwrap();
+        assert_eq!((exact.total, exact.total_is_lower_bound), (4, false));
+        // Before the limit is reached nothing is charged, as for any line.
+        let all = GrepQuery { limit: 50, ..one };
+        let kept = store.grep_within(&all, 0).unwrap();
+        assert_eq!((kept.total, kept.total_is_lower_bound), (4, false));
     }
 
     #[test]

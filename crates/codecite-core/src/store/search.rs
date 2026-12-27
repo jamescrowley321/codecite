@@ -2479,7 +2479,14 @@ mod tests {
                 ..query("validate")
             },
         ] {
-            for sql in [RANK, RANK_BOOSTED, RANK_LEGACY, RANK_CUT] {
+            for sql in [
+                RANK,
+                RANK_BOOSTED,
+                RANK_LEGACY,
+                RANK_CUT,
+                RANK_BOOSTED_CUT,
+                RANK_LEGACY_CUT,
+            ] {
                 assert!(matches!(
                     f.store.narrowed(sql.into(), RANK_PATH, 12, &q),
                     std::borrow::Cow::Borrowed(same) if same == sql
