@@ -28,7 +28,9 @@ the index does not cover.
 ## Call order
 
 1. Find: `search` for a question or `definition` for a symbol name.
-2. Open: `read` the citation of the best hit to see the exact text.
+2. Open: `read` the citation of the best hit to see the exact text. When
+   `truncated` is true, `lines` of `total_lines` came back: raise `max_lines`
+   (up to `max_lines_ceiling`), or `read` the `next` citation.
 3. Answer: quote the citation exactly as codecite printed it.
 
 Use `grep` (the tool) for the lines matching a regex, with citations. It

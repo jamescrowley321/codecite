@@ -189,7 +189,7 @@ ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
 
 	if (!(file->f_mode & FMODE_READ))
 		return -EBADF;
-… (truncated)
+… (truncated: 6 of 30 lines; --max-lines prints up to 500)
 ```
 
 A citation names the commit because line numbers only mean something at
@@ -359,6 +359,7 @@ Documentation/trace/boottime-trace.rst:218:        kprobes.vfs_read {
 $ codecite def linux vfs_read
 1 definition of vfs_read · indexed 2026-12-05T06:26:53Z
 linux@7d0a66e4bb90:fs/read_write.c#L552-L581 · function vfs_read · source · ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
+read the body: codecite read linux 'linux@7d0a66e4bb90:fs/read_write.c#L552-L581'
 ```
 
 When several things share a name, `def` lists them all and marks the answer

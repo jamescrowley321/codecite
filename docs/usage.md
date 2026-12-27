@@ -198,11 +198,15 @@ ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
 
 	if (!(file->f_mode & FMODE_READ))
 		return -EBADF;
-… (truncated)
+… (truncated: 6 of 30 lines; --max-lines prints up to 500)
 ```
 
 - A commit can be abbreviated. Lines can be a range (`#L10-L42`) or one line
   (`#L12`).
+- `read` prints 80 lines unless `--max-lines` asks for more, 500 at most. A
+  cut read's last line says how many lines it printed of how many. When one
+  read can't print the rest (the range is over 500 lines, or the 64 KiB cap
+  cut the text), it also gives the citation that continues it (`next: …`).
 - A Markdown heading works by its GitHub anchor, such as
   `myrepo@18975fe:docs/design.md#summary`.
 - A citation that doesn't name exactly one span is an error listing the
@@ -232,6 +236,8 @@ linux@7d0a66e4bb90:drivers/gpu/drm/tyr/driver.rs#L103-L152 · method probe · so
   type.
 - When several things share a name, all of them are listed, source files
   first, and marked ambiguous.
+- `def` prints no bodies. Its last line is the `codecite read` call that
+  prints the first definition's; every citation it lists reads the same way.
 - A name nothing defines suggests near misses (`callBack` → `callback`).
 - Definitions come from tree-sitter for Rust, Python, TypeScript,
   JavaScript, Go, C, C# and Java ([Supported languages](#supported-languages)).
