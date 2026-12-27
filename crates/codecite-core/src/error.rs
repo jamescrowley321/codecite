@@ -128,20 +128,6 @@ pub enum Error {
         known: Vec<String>,
     },
 
-    /// The corpus was last indexed longer ago than its manifest's
-    /// `max_age_days` allows.
-    #[error(
-        "corpus `{corpus}` was indexed at {indexed_at}, more than {max_age_days} days ago; re-run codecite index, or allow a stale index"
-    )]
-    StaleIndex {
-        /// The corpus's name.
-        corpus: String,
-        /// When it was last indexed.
-        indexed_at: String,
-        /// Its maximum age.
-        max_age_days: u32,
-    },
-
     /// A read-only git command against a local source failed.
     #[error("`{command}` failed in {}: {stderr}", root.display())]
     Git {
@@ -402,7 +388,6 @@ impl Error {
             Error::InvalidCorpusName { .. } => "invalid_corpus_name",
             Error::UnknownCorpus { .. } => "unknown_corpus",
             Error::NoCorpusNamed { .. } => "no_corpus_named",
-            Error::StaleIndex { .. } => "stale_index",
             Error::Git { .. } => "git",
             Error::EmptyQuery => "empty_query",
             Error::BadPattern { .. } => "bad_pattern",
@@ -662,29 +647,9 @@ mod tests {
             err.candidates(),
             ["rfc9449@sha256:1a2b3c4d5e6f#section-4.3"]
         );
-        let err = Error::StaleIndex {
-            corpus: "demo".into(),
-            indexed_at: "2026-01-01T00:00:00Z".into(),
-            max_age_days: 7,
-        };
-        assert_eq!(err.kind(), "stale_index");
-        assert!(err.candidates().is_empty());
         assert_eq!(Error::EmptyQuery.kind(), "empty_query");
         let err = Error::from(io::Error::other("disk on fire"));
         assert_eq!(err.kind(), "io");
-    }
-
-    #[test]
-    fn stale_index_names_the_age_limit() {
-        let err = Error::StaleIndex {
-            corpus: "identity".into(),
-            indexed_at: "2026-09-01T00:00:00Z".into(),
-            max_age_days: 30,
-        };
-        assert_eq!(
-            err.to_string(),
-            "corpus `identity` was indexed at 2026-09-01T00:00:00Z, more than 30 days ago; re-run codecite index, or allow a stale index"
-        );
     }
 
     #[test]

@@ -769,7 +769,7 @@ pub fn validate(&self, token: &str) -> bool {\n        check(token) && !self.iss
                 .write_document(id, &document(path, text, &[]))
                 .unwrap();
         }
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         (dir, store, id)
     }
 
@@ -784,7 +784,7 @@ pub fn validate(&self, token: &str) -> bool {\n        check(token) && !self.iss
         store
             .write_document(id, &document(path, text, defs))
             .unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         (dir, store, id)
     }
 
@@ -840,7 +840,7 @@ pub fn validate(&self, token: &str) -> bool {\n        check(token) && !self.iss
                 ),
             )
             .unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         (dir, store, id)
     }
 
@@ -1261,22 +1261,22 @@ mod tests {
     #[test]
     fn definition_reports_scip_and_finds_dotted_names_in_scip_ids() {
         let (_dir, mut store, id) = app();
-        let before = store.definition("login", false).unwrap();
+        let before = store.definition("login").unwrap();
         assert_eq!(before.results[0].id, local("src/lib.rs", "login()."));
         assert_eq!(before.results[0].providers, ["treesitter"]);
         assert_eq!(before.results[0].confidence, 2);
         store.write_scip(id, &index()).unwrap();
-        let after = store.definition("login", false).unwrap();
+        let after = store.definition("login").unwrap();
         assert_eq!(after.results[0].providers, ["scip", "treesitter"]);
         assert_eq!(after.results[0].id, scip("login()."));
         assert_eq!(after.results[0].confidence, 3);
         assert_eq!(after.results[0].citation, before.results[0].citation);
-        let dotted = store.definition("Client.validate", false).unwrap();
+        let dotted = store.definition("Client.validate").unwrap();
         assert_eq!(dotted.total, 1);
         assert_eq!(dotted.results[0].providers, ["scip", "treesitter"]);
         // SCIP-only symbols have no chunk, so `definition` doesn't list them,
         // nor suggest them.
-        let err = store.definition("Issuer", false).unwrap_err();
+        let err = store.definition("Issuer").unwrap_err();
         let Error::NoSuchSymbol { candidates, .. } = &err else {
             panic!("{err:?}")
         };
@@ -1718,7 +1718,6 @@ mod tests {
                 direction: crate::Direction::Callers,
                 depth: 1,
                 min_confidence: 0,
-                allow_stale: false,
             })
             .unwrap();
         let ids: Vec<&str> = callers.results.iter().map(|n| n.id.as_str()).collect();
@@ -1897,7 +1896,6 @@ mod tests {
                 direction: crate::Direction::Callers,
                 depth: 1,
                 min_confidence: 0,
-                allow_stale: false,
             })
         };
         assert_eq!(walk("f").unwrap().id, f, "the parameter `f` is left out");
@@ -1940,7 +1938,7 @@ mod tests {
             encoding: ColumnUnit::Utf8,
         };
         store.write_scip(id, &[doc]).unwrap();
-        let found = store.definition("Foo.into_iter", false).unwrap();
+        let found = store.definition("Foo.into_iter").unwrap();
         assert_eq!(found.total, 1);
         assert_eq!(found.results[0].id, into_iter);
         let callees = store
@@ -1949,7 +1947,6 @@ mod tests {
                 direction: crate::Direction::Callees,
                 depth: 1,
                 min_confidence: 0,
-                allow_stale: false,
             })
             .unwrap();
         assert_eq!(callees.id, into_iter);

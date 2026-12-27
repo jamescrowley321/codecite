@@ -26,8 +26,6 @@ const TOPIC_HITS: u32 = 10;
 /// How to gather requirements.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RequirementsOptions {
-    /// Read an index older than its maximum age instead of refusing it.
-    pub allow_stale: bool,
     /// List the statements of the related sections too (`referenced`,
     /// `referring` and `context`), not only how many each has.
     pub related: bool,
@@ -218,14 +216,7 @@ pub fn requirements(
     citation: &str,
     options: &RequirementsOptions,
 ) -> Result<Requirements> {
-    let read = crate::read(
-        store,
-        citation,
-        &ReadOptions {
-            max_lines: 1,
-            allow_stale: options.allow_stale,
-        },
-    )?;
+    let read = crate::read(store, citation, &ReadOptions { max_lines: 1 })?;
     let Ok(Citation::Spec(spec)) = read.citation.parse::<Citation>() else {
         return Err(Error::NotASpecCitation {
             text: citation.trim().into(),
@@ -254,7 +245,7 @@ pub fn requirements_on(
     document: &str,
     options: &RequirementsOptions,
 ) -> Result<Requirements> {
-    store.check_fresh(options.allow_stale)?;
+    store.indexed()?;
     let aliases = spec_aliases(store)?;
     let resolved = aliases.document(document);
     let name = resolved.as_deref().unwrap_or(document.trim());
@@ -283,7 +274,6 @@ pub fn requirements_on(
         no_tests: false,
         only: Some(Scope::Spec),
         limit: TOPIC_HITS,
-        allow_stale: options.allow_stale,
         dense: None,
     })?;
     // A topic asks for the section that rules on it. An appendix is
@@ -867,7 +857,7 @@ mod tests {
         store.write_document(logout, &doc).unwrap();
         let aliases: SpecAliases = [("Logout", "logout-1_0")].into_iter().collect();
         store.set_aliases(aliases.iter()).unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         drop(store);
         (Store::open_read_only(&path).unwrap(), dir)
     }
@@ -892,10 +882,7 @@ mod tests {
     #[test]
     fn a_section_with_its_subsections_and_the_sections_linked_to_it() {
         let (store, _dir) = fixture();
-        let options = RequirementsOptions {
-            related: true,
-            ..Default::default()
-        };
+        let options = RequirementsOptions { related: true };
         let r = requirements(&store, "Logout §2.2 step 1", &options).unwrap();
         assert_eq!(r.citation, format!("{PINNED}#section-2.2"));
         assert_eq!(r.title.as_deref(), Some("Logout Token Validation"));
@@ -982,10 +969,7 @@ mod tests {
     fn a_related_section_is_one_line_unless_asked_for() {
         let (store, _dir) = fixture();
         let short = requirements(&store, "Logout §2.2", &RequirementsOptions::default()).unwrap();
-        let options = RequirementsOptions {
-            related: true,
-            ..Default::default()
-        };
+        let options = RequirementsOptions { related: true };
         let full = requirements(&store, "Logout §2.2", &options).unwrap();
 
         let counts = |r: &Requirements| -> Vec<(String, usize, usize)> {
@@ -1220,28 +1204,6 @@ mod tests {
     }
 
     #[test]
-    fn a_stale_index_is_refused_unless_allowed() {
-        let (store, _dir) = fixture();
-        rusqlite::Connection::open(store.path())
-            .unwrap()
-            .execute(
-                "UPDATE meta SET value = '2000-01-01T00:00:00Z' WHERE key = 'indexed_at'",
-                [],
-            )
-            .unwrap();
-        let err = requirements(&store, "Logout §2.2", &RequirementsOptions::default()).unwrap_err();
-        assert_eq!(err.kind(), "stale_index");
-        let err = requirements_on(&store, "decrypt", "Logout", &RequirementsOptions::default())
-            .unwrap_err();
-        assert_eq!(err.kind(), "stale_index");
-        let allowed = RequirementsOptions {
-            allow_stale: true,
-            ..Default::default()
-        };
-        assert!(requirements(&store, "Logout §2.2", &allowed).is_ok());
-    }
-
-    #[test]
     fn a_huge_section_is_cut_at_the_byte_budget() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("big.db");
@@ -1274,7 +1236,7 @@ mod tests {
             chunks: vec![section("1", "Big", None, 1, &text)],
         };
         store.write_document(id, &doc).unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let r = requirements(
             &store,
             "big@sha256:106000000000#section-1",

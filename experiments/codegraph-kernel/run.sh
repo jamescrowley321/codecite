@@ -38,7 +38,6 @@ for repo in "${repos[@]}"; do
   echo "== $repo codecite index" >&2
   cat > "$out/manifest.toml" <<EOF
 name = "$repo"
-max_age_days = 365
 
 [[source]]
 kind = "local"

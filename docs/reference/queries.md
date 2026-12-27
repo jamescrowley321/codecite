@@ -545,9 +545,8 @@ read a body: codecite read app 'app@0123456789ab:src/client.rs#L4-L6' (any citat
   definitions there are. The last line is the call that prints the first
   definition's: `read the body: codecite read <corpus> '<citation>'` for one
   definition, `read a body: … (any citation above reads the same way)` for
-  several. The call ends `--allow-stale` when `def` ran with it, and is left
-  out when the citation holds a control character, which is printed escaped
-  and would not read back. `--json` has no such line: each result has its `citation` and a
+  several. It is left out when the citation holds a control character,
+  which is printed escaped and would not read back. `--json` has no such line: each result has its `citation` and a
   `snippet` of up to 40 lines.
 - `--json` prints `{"symbol", "ambiguous", "total", "results"}`. Each result
   also carries `id`, the symbol ID the graph tools take, and `providers` and

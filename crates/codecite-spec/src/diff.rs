@@ -31,8 +31,6 @@ pub struct DiffOptions<'a> {
     pub from: Option<&'a str>,
     /// The newer version, by hash. `None` is the current version.
     pub to: Option<&'a str>,
-    /// Diff an index older than its maximum age instead of refusing it.
-    pub allow_stale: bool,
 }
 
 /// How two pinned versions of a document differ in their rules, in the
@@ -691,11 +689,9 @@ fn keep_within(list: &mut Vec<VersionChange>, max: usize, budget: &mut usize) ->
 /// last. A document the corpus doesn't have is
 /// [`Error::UnknownSource`]; a version it doesn't have, or no older
 /// version to compare with, [`Error::UnknownVersion`]; a section in
-/// neither version [`Error::NoSuchSection`]. An index older than its
-/// maximum age is [`Error::StaleIndex`] unless `options.allow_stale`
-/// is set.
+/// neither version [`Error::NoSuchSection`].
 pub fn diff(store: &Store, document: &str, options: &DiffOptions<'_>) -> Result<DiffResult> {
-    store.check_fresh(options.allow_stale)?;
+    store.indexed()?;
     let mut name = document.trim().to_owned();
     let aliases = spec_aliases(store)?;
     let mut versions = store.document_versions(&name)?;
@@ -1159,7 +1155,7 @@ mod tests {
         let (old, new) = (text("SHOULD"), text("MUST"));
         write(&mut store, OLD, false, vec![section("3", 1, &old)]);
         write(&mut store, NEW, true, vec![section("3", 1, &new)]);
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let d = super::diff(&store, DOC, &DiffOptions::default()).unwrap();
         assert!(d.reworded.is_empty(), "{:#?}", d.reworded);
         assert_eq!(d.changes.len(), 1, "{:#?}", d.changes);
@@ -1521,7 +1517,7 @@ mod tests {
         let mut aliases = SpecAliases::new();
         aliases.insert("Back-Channel Logout", DOC);
         store.set_aliases(aliases.iter()).unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         Fixture { store, _dir: dir }
     }
 
@@ -1676,7 +1672,6 @@ mod tests {
             from: Some(NEW),
             to: Some(OLD),
             section: Some("2.4"),
-            ..DiffOptions::default()
         };
         let d = super::diff(&f.store, DOC, &swapped).unwrap();
         let changes: Vec<&str> = d.changes.iter().map(|c| c.change.as_str()).collect();
@@ -1741,7 +1736,6 @@ mod tests {
             from: Some(OLD_PIN),
             to: Some(NEW_PIN),
             section: Some("2.4"),
-            ..DiffOptions::default()
         };
         let d = super::diff(&f.store, "Back-Channel Logout", &options).unwrap();
         assert_eq!((d.from.as_str(), d.to.as_str()), (OLD_PIN, NEW_PIN));
@@ -1770,7 +1764,7 @@ mod tests {
                 vec![section("2.5", 1, "2.5. R\n\nX MUST.")],
             );
         }
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let to_v2 = DiffOptions {
             to: Some(&v2),
             ..DiffOptions::default()
@@ -1802,7 +1796,7 @@ mod tests {
             false,
             vec![section("2.5", 1, "2.5. R\n\nX SHOULD.")],
         );
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let options = DiffOptions {
             to: Some(NEW_PIN),
             ..DiffOptions::default()
@@ -1833,7 +1827,7 @@ mod tests {
             true,
             vec![section("2.5", 1, &long), section("2.6", 10, &many)],
         );
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let d = super::diff(&store, DOC, &DiffOptions::default()).unwrap();
         let first = &d.changes[0];
         assert!(first.text_truncated, "{first:?}");
@@ -1916,7 +1910,7 @@ mod tests {
                 chunk("2.7", "rfc.section.2.7", 30, "2.7. Plain\n\nX MAY."),
             ],
         );
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let d = super::diff(&store, DOC, &DiffOptions::default()).unwrap();
         let changes: Vec<(&str, &str)> = d
             .changes
@@ -1967,7 +1961,7 @@ mod tests {
                 chunk("D", "section-appendix.d", 30, "More\n\nY MUST."),
             ],
         );
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let d = super::diff(&store, DOC, &DiffOptions::default()).unwrap();
         let changes: Vec<(&str, &str)> = d
             .changes
@@ -2043,7 +2037,7 @@ mod tests {
             true,
             vec![section("2.5", 1, "2.5. R\n\nX MUST.")],
         );
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let err = super::diff(&store, DOC, &DiffOptions::default()).unwrap_err();
         let Error::UnknownVersion { version, known, .. } = err else {
             panic!("{err}");

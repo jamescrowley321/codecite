@@ -139,7 +139,7 @@ def test_server_outcomes():
     assert 'bad query' in bench.server_error('zoekt', 'miss', {'Error': 'bad query',
                                                                 'status': 400})
     assert bench.server_error('codecite-def', 'exact-symbol', tool_error('no_such_symbol'))
-    assert bench.server_error('codecite-def', 'miss', tool_error('stale_index'))
+    assert bench.server_error('codecite-def', 'miss', tool_error('unknown_corpus'))
     assert bench.server_error('codecite-search', 'miss', {'error': {'code': -32602}})
     assert 'not a JSON object' in bench.server_error('zoekt', 'miss', None)
     assert 'not a JSON object' in bench.server_error('codecite-search', 'miss', [])

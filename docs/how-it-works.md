@@ -99,17 +99,9 @@ graph.
 ### Freshness
 
 A corpus is a copy, so it can fall behind what it copied. A corpus is
-**stale** when it has. Two rules decide that:
-
-- **By age.** A `git`, `document` or `guidance` source can't change under
-  the corpus, but what it holds can grow old. A corpus with any such source
-  has a maximum age, and past it every query on the corpus is refused until
-  you index again, queries about a local checkout in it included.
-- **By change.** A local checkout moves as you work. Every query makes a
-  quick check: whether its commit or its staged changes moved since the
-  index run. It says so if they did, and still answers. It does not look
-  for edits you haven't staged. A corpus of local checkouts alone is judged
-  only this way.
+**stale** when a local checkout's HEAD is no longer the commit that was
+indexed. Every query checks that, says so and still answers. A corpus
+that isn't stale can still be old: `codecite corpora` shows its age.
 
 ## The pipeline at a glance
 
@@ -196,39 +188,15 @@ A citation names the commit because line numbers only mean something at
 one commit. The short form a search prints is enough to read it back; the
 full one comes back in the header.
 
-**Freshness.** A corpus that holds any source other than a local checkout
-(`git`, `document` or `guidance`) has a maximum age, `max_age_days` in the manifest (30 by default). A query on an
-older one is refused until you index again or pass `--allow-stale`.
-`codecite corpora` also reports `pins_stale` when the manifest now pins a
-commit or document the corpus doesn't hold.
-
-A corpus of local checkouts alone is never refused on age. Instead, every
-query makes a quick check of each checkout: is HEAD still the commit that
-was indexed, and does git's index still stage the same content. When
-either moved, the query prints
+**Freshness.** Every query compares each local checkout's HEAD with the
+commit that was indexed. When it moved, the query prints
 `codecite: stale: <corpus> (<reason>); run codecite index` on stderr and
-still answers.
+still answers. It says nothing of changes you haven't committed, staged or
+not, and no query is refused because its index is old: `codecite corpora`
+shows the age, and `pins_stale` when the manifest now pins a commit or
+document the corpus doesn't hold.
 
-- **What it sees.** HEAD on another commit: a commit, a checkout, a merge,
-  a pull, a rebase, a reset to another commit. And other staged content:
-  `git add`, `git rm`, unstaging with `git reset`, and a stash of changes
-  you had staged.
-- **What it misses.** Anything only the work tree shows: an edit you
-  haven't staged, a new untracked file, a file deleted without `git rm`.
-  Also taking unstaged edits away again: if you index with unstaged edits
-  and then `git stash`, `git restore` or `git reset --hard` them, nothing
-  staged changed, so the query stays quiet while the index still holds the
-  edits. Seeing any of this means looking at every file, and a query never
-  does. `codecite index` and `codecite index --if-stale` do.
-- **What it costs.** The same on every repository: it reads HEAD, and the
-  closing checksum of git's index file. After git rewrites that file without
-  staging anything new, as `git status` can, the check reads the file once
-  per query to confirm nothing staged changed, until the next index run.
-- **Turning it off.** `freshness_check = false` in the manifest, or
-  `--allow-stale` on one query.
-
-`codecite index --if-stale` makes the full check, and the quick one with
-it, so it indexes whenever a query would warn. An index run snapshots
+`codecite index --if-stale` finds every change. An index run snapshots
 each file's size and modification time before it walks, and `--if-stale`
 compares them. A timestamp can't prove a file unchanged when the file was
 modified within 2 s of the snapshot, or after it, so the snapshot records

@@ -16,9 +16,9 @@ use std::sync::Arc;
 use anyhow::{Context as _, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use codecite_core::{
-    Answer, CheckOptions, CiteOptions, CiteResult, Context, ContextQuery, ContextTarget,
-    DEFAULT_MAX_LINES, DEFAULT_SEARCH_LIMIT, Definitions, GrepQuery, GrepResults, MAX_READ_LINES,
-    ReadOptions, ReadResult, Retrieval, Scope, SearchQuery, SearchResults, Store, escape_controls,
+    Answer, CheckOptions, CiteResult, Context, ContextTarget, DEFAULT_MAX_LINES,
+    DEFAULT_SEARCH_LIMIT, Definitions, GrepQuery, GrepResults, MAX_READ_LINES, ReadOptions,
+    ReadResult, Retrieval, Scope, SearchQuery, SearchResults, Store, escape_controls,
     is_corpus_name,
 };
 use codecite_index::{
@@ -134,9 +134,10 @@ enum Command {
         #[arg(long, requires = "corpus")]
         print_hashes: bool,
         /// Index only when the corpus is stale: missing, built from another
-        /// manifest, or with a source changed since its last run. Another
-        /// run holding the lock is not an error: this one asks it to check
-        /// again when it finishes, and exits 0. For git hooks.
+        /// manifest, with a local checkout changed since its last run, or
+        /// over 30 days old with any other kind of source. Another run
+        /// holding the lock is not an error: this one asks it to check again
+        /// when it finishes, and exits 0. For git hooks.
         #[arg(long, conflicts_with = "print_hashes")]
         if_stale: bool,
     },
@@ -213,10 +214,6 @@ Pass a printed citation to `read` for the full text."
         /// and --exclude keep no indexed file.
         #[arg(long)]
         json: bool,
-        /// Search an index older than its manifest's `max_age_days`, and
-        /// don't check a local checkout for changes.
-        #[arg(long)]
-        allow_stale: bool,
     },
     /// Print the lines of a corpus that match a regex or exact text, each
     /// cited, in index order.
@@ -312,10 +309,6 @@ was searched`."
         /// indexed file.
         #[arg(long)]
         json: bool,
-        /// Grep an index older than its manifest's `max_age_days`, and
-        /// don't check a local checkout for changes.
-        #[arg(long)]
-        allow_stale: bool,
     },
     /// Print where a symbol is defined: every definition, cited.
     #[command(
@@ -346,10 +339,6 @@ prints the first definition's body; def itself prints none."
         /// Print the result as JSON, as the MCP `definition` tool returns it.
         #[arg(long)]
         json: bool,
-        /// Look in an index older than its manifest's `max_age_days`, and
-        /// don't check a local checkout for changes.
-        #[arg(long)]
-        allow_stale: bool,
     },
     /// Print the exact text a citation points at, with its pinned citation.
     #[command(
@@ -392,10 +381,6 @@ the bare text and `start_line`, or with --numbered the numbered text and
         /// and a spec section or step has no line numbers.
         #[arg(long)]
         numbered: bool,
-        /// Read an index older than its manifest's `max_age_days`, and
-        /// don't check a local checkout for changes.
-        #[arg(long)]
-        allow_stale: bool,
     },
     /// Check a citation: whether it resolves, what it points at, and, for
     /// a spec, findings for one that doesn't. `cite check` checks every
@@ -424,10 +409,6 @@ the bare text and `start_line`, or with --numbered the numbered text and
         /// Print the result as JSON.
         #[arg(long)]
         json: bool,
-        /// Check against an index older than its manifest's `max_age_days`, and
-        /// don't check a local checkout for changes.
-        #[arg(long)]
-        allow_stale: bool,
     },
     /// Print the rules that govern a file: every guidance rule whose scope
     /// matches its path, language and imports, MUST first, each cited.
@@ -453,10 +434,6 @@ the bare text and `start_line`, or with --numbered the numbered text and
         /// Print the result as JSON, as the MCP `context` tool returns it.
         #[arg(long)]
         json: bool,
-        /// Answer from an index older than its manifest's `max_age_days`, and
-        /// don't check a local checkout for changes.
-        #[arg(long)]
-        allow_stale: bool,
     },
     /// Print what the corpus knows about an agent's own grep or glob call,
     /// or the grep or find in its shell command, that the call's result
@@ -507,10 +484,6 @@ Set CODECITE_ASSIST_DEBUG=1 to see on stderr why nothing was printed.")]
         /// Print the result as JSON, as the MCP `diff` tool returns it.
         #[arg(long)]
         json: bool,
-        /// Diff an index older than its manifest's `max_age_days`, and
-        /// don't check a local checkout for changes.
-        #[arg(long)]
-        allow_stale: bool,
     },
     /// List the normative statements governing a spec section, cited and
     /// grouped by the section that states it: the section's, its
@@ -549,10 +522,6 @@ Set CODECITE_ASSIST_DEBUG=1 to see on stderr why nothing was printed.")]
         /// returns it.
         #[arg(long)]
         json: bool,
-        /// Look in an index older than its manifest's `max_age_days`, and
-        /// don't check a local checkout for changes.
-        #[arg(long)]
-        allow_stale: bool,
     },
     /// List the corpora with their age, size, source count and staleness,
     /// as JSON.
@@ -637,7 +606,7 @@ skipped and counted, and a file named that way is an error. Flags go after
 `check`.
 
 Exit status: 0 when every citation holds up, 1 when any fails, 2 when the
-check can't be made (a stale index, an unknown corpus, a path that can't be
+check can't be made (an unknown corpus, a path that can't be
 read).")]
     Check {
         /// The corpus to check against.
@@ -651,10 +620,6 @@ read).")]
         /// Print the result as JSON.
         #[arg(long)]
         json: bool,
-        /// Check against an index older than its manifest's `max_age_days`, and
-        /// don't check a local checkout for changes.
-        #[arg(long)]
-        allow_stale: bool,
         /// Let a citation of a superseded version pass.
         #[arg(long)]
         allow_superseded: bool,
@@ -695,7 +660,6 @@ fn main() -> anyhow::Result<()> {
             only,
             limit,
             json,
-            allow_stale,
         } => {
             let (corpus, query) = corpus_arg::joined("search", words)?;
             let query = SearchQuery {
@@ -707,7 +671,6 @@ fn main() -> anyhow::Result<()> {
                 only: only.map(Scope::from),
                 // `search` sets it once the corpus is open.
                 limit: DEFAULT_SEARCH_LIMIT,
-                allow_stale,
                 dense: None,
             };
             search(&corpus, &query, limit, json)
@@ -723,7 +686,6 @@ fn main() -> anyhow::Result<()> {
             only,
             limit,
             json,
-            allow_stale,
         } => {
             let (corpus, pattern) = corpus_arg::joined("grep", words)?;
             let query = GrepQuery {
@@ -737,30 +699,21 @@ fn main() -> anyhow::Result<()> {
                 only: only.map(Scope::from),
                 // `grep` sets it once the corpus is open.
                 limit: DEFAULT_SEARCH_LIMIT,
-                allow_stale,
             };
             grep(&corpus, &query, limit, json)
         }
-        Command::Def {
-            words,
-            json,
-            allow_stale,
-        } => {
+        Command::Def { words, json } => {
             let (corpus, symbol) = corpus_arg::one("def", words)?;
-            def(&corpus, &symbol, allow_stale, json)
+            def(&corpus, &symbol, json)
         }
         Command::Read {
             words,
             max_lines,
             json,
             numbered,
-            allow_stale,
         } => {
             let (corpus, citation) = corpus_arg::one("read", words)?;
-            let options = ReadOptions {
-                max_lines,
-                allow_stale,
-            };
+            let options = ReadOptions { max_lines };
             read(&corpus, &citation, &options, numbered, json)
         }
         Command::Cite {
@@ -770,15 +723,11 @@ fn main() -> anyhow::Result<()> {
                     paths,
                     files0_from,
                     json,
-                    allow_stale,
                     allow_superseded,
                 }),
             ..
         } => {
-            let options = CheckOptions {
-                allow_stale,
-                allow_superseded,
-            };
+            let options = CheckOptions { allow_superseded };
             // A citation that fails exits 1 (in `cite_check`); a check that
             // could not be made exits 2, so CI can tell the two apart.
             let checked = match files0_from {
@@ -799,19 +748,17 @@ fn main() -> anyhow::Result<()> {
             corpus: Some(corpus),
             citation: Some(citation),
             json,
-            allow_stale,
             ..
-        } => cite(&corpus, &citation, &CiteOptions { allow_stale }, json),
+        } => cite(&corpus, &citation, json),
         Command::Cite { .. } => bail!("give a corpus and a citation"),
         Command::Context {
             words,
             root,
             stdin,
             json,
-            allow_stale,
         } => {
             let (corpus, path) = corpus_arg::path("context", words)?;
-            context(&corpus, &path, root.as_deref(), stdin, allow_stale, json)
+            context(&corpus, &path, root.as_deref(), stdin, json)
         }
         Command::Assist {
             corpus,
@@ -829,13 +776,11 @@ fn main() -> anyhow::Result<()> {
             from,
             to,
             json,
-            allow_stale,
         } => {
             let options = DiffOptions {
                 section: section.as_deref(),
                 from: from.as_deref(),
                 to: to.as_deref(),
-                allow_stale,
             };
             diff(&corpus, &document, &options, json)
         }
@@ -846,12 +791,8 @@ fn main() -> anyhow::Result<()> {
             document,
             related,
             json,
-            allow_stale,
         } => {
-            let options = RequirementsOptions {
-                allow_stale,
-                related,
-            };
+            let options = RequirementsOptions { related };
             let target = match (citation, topic, document) {
                 (Some(citation), _, _) => Target::Citation(citation),
                 (None, Some(topic), Some(document)) => Target::Topic { topic, document },
@@ -896,7 +837,7 @@ fn index_manifest(
     // Checked before anything runs, so a manifest whose license keys are
     // refused never indexes, and never indexes an excluded source.
     let policy = load_policy(&manifest_path)?;
-    // Where the freshness check reads the pins from later, resolved now,
+    // Where `codecite corpora` reads the pins from later, resolved now,
     // while the file is known to be there.
     let manifest_path = fs::canonicalize(&manifest_path)
         .with_context(|| format!("resolving manifest {}", manifest_path.display()))?;
@@ -947,7 +888,7 @@ fn policy_of(manifest_path: &Path, manifest: &Manifest) -> anyhow::Result<Policy
 
 /// [`codecite_index::manifest_pins`] with the sources the manifest's policy
 /// excludes left out, since no run indexes them: the
-/// [`PinReader`](codecite_core::PinReader) the freshness check uses.
+/// [`PinReader`](codecite_core::PinReader) `codecite corpora` uses.
 fn policy_pins(path: &Path) -> Option<Vec<codecite_core::ManifestPin>> {
     codecite_index::manifest_pins_skipping(path, |text| {
         Policy::from_manifest(text)
@@ -1009,6 +950,9 @@ enum IndexFrom<'a> {
 /// anything runs.
 fn run_index(manifest: &Manifest, from: IndexFrom<'_>, if_stale: bool) -> anyhow::Result<()> {
     let corpus = manifest.name.as_str();
+    for field in &manifest.ignored {
+        eprintln!("codecite: {corpus}: `{field}` does nothing any more; remove it");
+    }
     if !cfg!(feature = "embeddings") && manifest.retrieval.embeds() {
         bail!(no_embeddings(corpus, manifest.retrieval));
     }
@@ -1110,12 +1054,6 @@ fn run_index(manifest: &Manifest, from: IndexFrom<'_>, if_stale: bool) -> anyhow
                      embedded so far are kept for the next run"
                 )
             })?;
-            for source in store.sources_without_an_index_check()? {
-                eprintln!(
-                    "codecite: {source}: git's index file can't be read, so queries check \
-                     HEAD only and miss staged changes"
-                );
-            }
             println!("indexed corpus `{corpus}` into {}", path.display());
             println!("{summary}");
             Ok(())
@@ -1341,8 +1279,8 @@ fn reload(corpus: &str, from: IndexFrom<'_>) -> anyhow::Result<Manifest> {
 
 /// Whether an `--if-stale` run must index the corpus file at `path`: it is
 /// missing or can't be read, holds no published run, was last built from
-/// another manifest (a work tree's is its `.codecite.toml`), or a source
-/// is stale by [`Store::staleness`]. Any error reading it counts as stale,
+/// another manifest (a work tree's is its `.codecite.toml`), or
+/// [`Store::needs_index`] says so. Any error reading it counts as stale,
 /// so the index run that follows reports it. When the manifest's
 /// `retrieval` embeds, a corpus where any current chunk lacks a vector for
 /// the model is stale too.
@@ -1379,8 +1317,7 @@ fn is_stale(store: &Store, manifest: &Manifest) -> bool {
         Ok(Some(hash)) if hash == manifest.sha256 => {}
         _ => return true,
     }
-    // The full check: a hook must find an edit no query looks for.
-    store.full_staleness().map_or(true, |s| s.stale)
+    store.needs_index().unwrap_or(true)
 }
 
 /// Takes the index lock on the corpus file at `path` and opens it. With
@@ -1512,7 +1449,7 @@ fn search(
     let store = open_corpus(dirs.data_dir(), corpus)?;
     let model = query_model(&dirs, ModelAccess::Fetch);
     let limit = store.result_limit(limit)?;
-    let (found, stale) = stale_beside(&store, corpus, query.allow_stale, || {
+    let (found, stale) = stale_beside(&store, corpus, || {
         Ok(store.search_results_at(query, limit, model.as_deref())?)
     })?;
     let given = GivenGlobs::of(query.path, query.exclude);
@@ -1534,9 +1471,7 @@ fn grep(corpus: &str, query: &GrepQuery<'_>, limit: Option<u32>, json: bool) -> 
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
     let limit = store.result_limit(limit)?;
-    let (found, stale) = stale_beside(&store, corpus, query.allow_stale, || {
-        Ok(store.grep_at(query, limit)?)
-    })?;
+    let (found, stale) = stale_beside(&store, corpus, || Ok(store.grep_at(query, limit)?))?;
     let given = GivenGlobs::of(query.path, query.exclude);
     to_stdout(|out| {
         write_matches(
@@ -1551,13 +1486,11 @@ fn grep(corpus: &str, query: &GrepQuery<'_>, limit: Option<u32>, json: bool) -> 
 
 /// `codecite def`: opens the corpus read-only and prints every definition
 /// of the symbol, as JSON or in a short human form.
-fn def(corpus: &str, symbol: &str, allow_stale: bool, json: bool) -> anyhow::Result<()> {
+fn def(corpus: &str, symbol: &str, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let (found, stale) = stale_beside(&store, corpus, allow_stale, || {
-        Ok(store.definition(symbol, allow_stale)?)
-    })?;
-    to_stdout(|out| write_definitions(out, corpus, &found, allow_stale, json, stale.as_deref()))
+    let (found, stale) = stale_beside(&store, corpus, || Ok(store.definition(symbol)?))?;
+    to_stdout(|out| write_definitions(out, corpus, &found, json, stale.as_deref()))
 }
 
 /// `codecite read`: opens the corpus read-only and prints the cited text,
@@ -1573,7 +1506,7 @@ fn read(
 ) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let (result, stale) = stale_beside(&store, corpus, options.allow_stale, || {
+    let (result, stale) = stale_beside(&store, corpus, || {
         let mut result = codecite_spec::read(&store, citation, options)?;
         if numbered {
             result.number();
@@ -1586,11 +1519,11 @@ fn read(
 /// `codecite cite`: opens the corpus read-only and prints what the
 /// citation resolves to, or its findings, as JSON or in its human form. A
 /// citation with findings is still a successful check.
-fn cite(corpus: &str, citation: &str, options: &CiteOptions, json: bool) -> anyhow::Result<()> {
+fn cite(corpus: &str, citation: &str, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let (result, stale) = stale_beside(&store, corpus, options.allow_stale, || {
-        Ok(codecite_spec::cite(&store, citation, options)?)
+    let (result, stale) = stale_beside(&store, corpus, || {
+        Ok(codecite_spec::cite(&store, citation)?)
     })?;
     to_stdout(|out| write_cite(out, &result, json, stale.as_deref()))
 }
@@ -1606,9 +1539,7 @@ fn cite_check(
 ) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let (report, _) = stale_beside(&store, corpus, options.allow_stale, || {
-        check::check(&store, paths, options)
-    })?;
+    let (report, _) = stale_beside(&store, corpus, || check::check(&store, paths, options))?;
     to_stdout(|out| check::write_report(out, &report, json))?;
     if !report.problems.is_empty() {
         std::process::exit(1);
@@ -1623,7 +1554,6 @@ fn context(
     path: &Path,
     root: Option<&Path>,
     stdin: bool,
-    allow_stale: bool,
     json: bool,
 ) -> anyhow::Result<()> {
     let content = if stdin {
@@ -1637,12 +1567,7 @@ fn context(
     let target = ContextTarget::inspect(path, root, content.as_deref())?;
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let (found, stale) = stale_beside(&store, corpus, allow_stale, || {
-        Ok(store.context(&ContextQuery {
-            target: &target,
-            allow_stale,
-        })?)
-    })?;
+    let (found, stale) = stale_beside(&store, corpus, || Ok(store.context(&target)?))?;
     to_stdout(|out| write_context(out, &found, json, stale.as_deref()))
 }
 
@@ -1695,7 +1620,7 @@ fn assist(corpus: &str, tool: assist::Tool, input: &str, max_bytes: usize) {
 fn diff(corpus: &str, document: &str, options: &DiffOptions, json: bool) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let (result, stale) = stale_beside(&store, corpus, options.allow_stale, || {
+    let (result, stale) = stale_beside(&store, corpus, || {
         Ok(codecite_spec::diff(&store, document, options)?)
     })?;
     to_stdout(|out| write_diff(out, &result, json, stale.as_deref()))
@@ -1719,7 +1644,7 @@ fn requirements(
 ) -> anyhow::Result<()> {
     let dirs = project_dirs()?;
     let store = open_corpus(dirs.data_dir(), corpus)?;
-    let (result, stale) = stale_beside(&store, corpus, options.allow_stale, || {
+    let (result, stale) = stale_beside(&store, corpus, || {
         Ok(match target {
             Target::Citation(citation) => codecite_spec::requirements(&store, citation, options)?,
             Target::Topic { topic, document } => {
@@ -1760,29 +1685,23 @@ fn open_corpus(dir: &Path, corpus: &str) -> anyhow::Result<Store> {
 
 /// Runs `query` and says why `corpus` is stale, if it is, on stderr as a
 /// schema warning is, once the query has answered: its `--json` output
-/// carries the reason as `stale_reason`. A local checkout gets the quick
-/// check, HEAD and git's staged changes, unless `allow_stale` (the
-/// query's `--allow-stale`) or the manifest's `freshness_check = false`
-/// turns it off: see [`Store::query_staleness`].
+/// carries the reason as `stale_reason`. See [`Store::stale_reason`].
 ///
 /// A query that fails on a stale corpus says it is stale too, before its
 /// error, so a symbol added since the index run is told from one nothing
-/// defines (#446). Its error still wins over the check's, and an error
-/// that is itself the refusal of a stale index says nothing more.
+/// defines (#446). Its error still wins over the check's.
 pub(crate) fn stale_beside<T>(
     store: &Store,
     corpus: &str,
-    allow_stale: bool,
     query: impl FnOnce() -> anyhow::Result<T>,
 ) -> anyhow::Result<(T, Option<String>)> {
-    let (result, staleness) = store.staleness_after(allow_stale, query);
-    let reason = match (&result, staleness) {
-        (Err(err), _) if is_stale_refusal(err) => None,
-        (Err(_), staleness) => staleness.ok().and_then(|staleness| staleness.reason),
-        (Ok(_), staleness) => staleness?.reason,
+    let result = query();
+    let reason = match (&result, store.stale_reason()) {
+        (Err(_), reason) => reason.ok().flatten(),
+        (Ok(_), reason) => reason?,
     };
     if let Some(reason) = &reason {
-        // The reason can quote a path from the checkout or git's stderr.
+        // The reason names a source, which the manifest can call anything.
         eprintln!(
             "codecite: stale: {} ({}); run codecite index",
             escape_controls(corpus),
@@ -1790,15 +1709,6 @@ pub(crate) fn stale_beside<T>(
         );
     }
     Ok((result?, reason))
-}
-
-/// Whether `err` is a query refusing a stale index, which says so itself.
-fn is_stale_refusal(err: &anyhow::Error) -> bool {
-    err.chain().any(|cause| {
-        cause
-            .downcast_ref::<codecite_core::Error>()
-            .is_some_and(|err| matches!(err, codecite_core::Error::StaleIndex { .. }))
-    })
 }
 
 /// `result` as a query's `--json` prints it: its JSON with
@@ -2163,14 +2073,13 @@ fn write_definitions(
     out: &mut impl std::io::Write,
     corpus: &str,
     found: &Definitions,
-    allow_stale: bool,
     json: bool,
     stale_reason: Option<&str>,
 ) -> std::io::Result<()> {
     if json {
         write_json(out, answer(found, stale_reason)?)?;
     } else {
-        out.write_all(human_definitions(corpus, found, allow_stale).as_bytes())?;
+        out.write_all(human_definitions(corpus, found).as_bytes())?;
     }
     out.flush()
 }
@@ -2182,11 +2091,9 @@ fn write_definitions(
 ///
 /// No line holds a body, so a last line gives the `codecite read` call, in
 /// `corpus`, that prints the first definition's, and says the other
-/// citations read the same way when there are several. The call has
-/// `--allow-stale` when `allow_stale` let this one read a stale index,
-/// which `read` would refuse without it. There is no such line when
+/// citations read the same way when there are several. There is no such line when
 /// escaping changed the citation: the call would not read back.
-fn human_definitions(corpus: &str, found: &Definitions, allow_stale: bool) -> String {
+fn human_definitions(corpus: &str, found: &Definitions) -> String {
     use std::fmt::Write as _;
 
     let mut out = String::new();
@@ -2250,9 +2157,6 @@ fn human_definitions(corpus: &str, found: &Definitions, allow_stale: bool) -> St
             if found.results.len() == 1 { "the" } else { "a" },
             shell_quote(&citation)
         );
-        if allow_stale {
-            out.push_str(" --allow-stale");
-        }
         if found.results.len() > 1 {
             out.push_str(" (any citation above reads the same way)");
         }
@@ -2904,7 +2808,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(runs, 2);
-        assert!(!store.staleness().unwrap().stale);
+        assert_eq!(store.stale_reason().unwrap(), None);
         let hits = store
             .search(&SearchQuery {
                 text: "backoff_jitter",
@@ -2914,7 +2818,6 @@ mod tests {
                 no_tests: false,
                 only: None,
                 limit: 10,
-                allow_stale: false,
                 dense: None,
             })
             .unwrap();
@@ -3049,7 +2952,6 @@ mod tests {
             only,
             limit,
             json,
-            allow_stale,
         } = cli.command
         else {
             panic!("not search");
@@ -3057,7 +2959,7 @@ mod tests {
         assert_eq!(words, ["identity", "validate token"]);
         assert_eq!((language, only, limit), (None, None, None));
         assert!(path.is_empty() && exclude.is_empty());
-        assert!(!json && !allow_stale && !no_tests);
+        assert!(!json && !no_tests);
         let cli = Cli::try_parse_from([
             "codecite",
             "search",
@@ -3079,7 +2981,6 @@ mod tests {
             "--limit",
             "3",
             "--json",
-            "--allow-stale",
         ])
         .unwrap();
         let Command::Search {
@@ -3090,7 +2991,6 @@ mod tests {
             only,
             limit,
             json,
-            allow_stale,
             ..
         } = cli.command
         else {
@@ -3102,7 +3002,7 @@ mod tests {
         assert!(no_tests);
         assert_eq!(only.map(Scope::from), Some(Scope::Spec));
         assert_eq!(limit, Some(3));
-        assert!(json && allow_stale);
+        assert!(json);
         // From 1 up, as the MCP tool takes it: the corpus's cap lowers a
         // larger one once it is open.
         for limit in ["0", "-1", "many", "4294967296"] {
@@ -3126,14 +3026,13 @@ mod tests {
             max_lines,
             json,
             numbered,
-            allow_stale,
         } = cli.command
         else {
             panic!("not read");
         };
         assert_eq!(words, ["identity", "RFC 9449 §4.3"]);
         assert_eq!(max_lines, 80);
-        assert!(!json && !numbered && !allow_stale);
+        assert!(!json && !numbered);
         let cli = Cli::try_parse_from([
             "codecite",
             "read",
@@ -3143,21 +3042,19 @@ mod tests {
             "5",
             "--json",
             "--numbered",
-            "--allow-stale",
         ])
         .unwrap();
         let Command::Read {
             max_lines,
             json,
             numbered,
-            allow_stale,
             ..
         } = cli.command
         else {
             panic!("not read");
         };
         assert_eq!(max_lines, 5);
-        assert!(json && numbered && allow_stale);
+        assert!(json && numbered);
         for lines in ["0", "501"] {
             let args = ["codecite", "read", "identity", "§4.3", "--max-lines", lines];
             assert!(Cli::try_parse_from(args).is_err(), "{lines}");
@@ -3175,7 +3072,6 @@ mod tests {
             corpus,
             citation,
             json,
-            allow_stale,
         } = cli.command
         else {
             panic!("not cite");
@@ -3184,22 +3080,12 @@ mod tests {
             (corpus.as_deref(), citation.as_deref()),
             (Some("identity"), Some("RFC 9449 §4.3"))
         );
-        assert!(!json && !allow_stale);
-        let args = [
-            "codecite",
-            "cite",
-            "identity",
-            "§4.3",
-            "--json",
-            "--allow-stale",
-        ];
-        let Command::Cite {
-            json, allow_stale, ..
-        } = Cli::try_parse_from(args).unwrap().command
-        else {
+        assert!(!json);
+        let args = ["codecite", "cite", "identity", "§4.3", "--json"];
+        let Command::Cite { json, .. } = Cli::try_parse_from(args).unwrap().command else {
             panic!("not cite");
         };
-        assert!(json && allow_stale);
+        assert!(json);
         let lines = ["codecite", "cite", "identity", "§4.3", "--max-lines", "5"];
         assert!(Cli::try_parse_from(lines).is_err());
     }
@@ -3222,7 +3108,6 @@ mod tests {
                     corpus,
                     paths,
                     json,
-                    allow_stale,
                     allow_superseded,
                     ..
                 }),
@@ -3233,7 +3118,7 @@ mod tests {
         };
         assert_eq!(corpus, "identity");
         assert_eq!(paths, [PathBuf::from("src"), PathBuf::from("docs")]);
-        assert!(json && allow_superseded && !allow_stale);
+        assert!(json && allow_superseded);
         // Paths come from the command line or a NUL-separated list, not both.
         let stdin = [
             "codecite",
@@ -3306,14 +3191,13 @@ mod tests {
             document,
             related,
             json,
-            allow_stale,
         } = parse(&["RFC 6749 §2.3"]).unwrap().command
         else {
             panic!("not requirements");
         };
         assert_eq!(corpus, "identity");
         assert_eq!(citation.as_deref(), Some("RFC 6749 §2.3"));
-        assert!(topic.is_none() && document.is_none() && !json && !allow_stale);
+        assert!(topic.is_none() && document.is_none() && !json);
         // The related sections are one line each unless asked for.
         assert!(!related);
         let Command::Requirements { related, .. } =
@@ -3380,31 +3264,16 @@ section · Checking\\u{1b}[2J · MUST · indexed 2026-10-20T06:00:00Z
     fn def_takes_a_corpus_and_a_symbol() {
         assert!(Cli::try_parse_from(["codecite", "def"]).is_err());
         let cli = Cli::try_parse_from(["codecite", "def", "identity", "Client.callback"]).unwrap();
-        let Command::Def {
-            words,
-            json,
-            allow_stale,
-        } = cli.command
-        else {
+        let Command::Def { words, json } = cli.command else {
             panic!("not def");
         };
         assert_eq!(words, ["identity", "Client.callback"]);
-        assert!(!json && !allow_stale);
-        let args = [
-            "codecite",
-            "def",
-            "identity",
-            "x",
-            "--json",
-            "--allow-stale",
-        ];
-        let Command::Def {
-            json, allow_stale, ..
-        } = Cli::try_parse_from(args).unwrap().command
-        else {
+        assert!(!json);
+        let args = ["codecite", "def", "identity", "x", "--json"];
+        let Command::Def { json, .. } = Cli::try_parse_from(args).unwrap().command else {
             panic!("not def");
         };
-        assert!(json && allow_stale);
+        assert!(json);
     }
 
     fn definition(path: &str, role: &'static str) -> codecite_core::Definition {
@@ -3434,7 +3303,7 @@ section · Checking\\u{1b}[2J · MUST · indexed 2026-10-20T06:00:00Z
             results: vec![definition("src/a.rs", "source"), test],
         };
         assert_eq!(
-            human_definitions("demo", &found, false),
+            human_definitions("demo", &found),
             "3 definitions of callback, the first 2 · ambiguous · indexed 2026-10-20T06:00:00Z
 app@0123456789ab:src/a.rs#L1-L5 · method callback · source · pub fn callback(&self) {
 app@0123456789ab:tests/a.rs#L1-L5 · method callback · test · dirty · pub fn callback(&self) {
@@ -3451,7 +3320,6 @@ read a body: codecite read demo 'app@0123456789ab:src/a.rs#L1-L5' (any citation 
                 total: 2,
                 results: vec![definition("src/a.rs", "source"), other],
             },
-            false,
         );
         assert_eq!(
             out,
@@ -3469,7 +3337,7 @@ read a body: codecite read demo 'app@0123456789ab:src/a.rs#L1-L5' (any citation 
             total: 1,
             results: vec![one],
         };
-        let out = human_definitions("demo", &found, false);
+        let out = human_definitions("demo", &found);
         assert!(
             out.starts_with("1 definition of Client.callback\\u{1b} · indexed "),
             "{out}"
@@ -3484,19 +3352,12 @@ read a body: codecite read demo 'app@0123456789ab:src/a.rs#L1-L5' (any citation 
             total: 1,
             results: vec![definition("src/a.rs", "source")],
         };
-        let hinted = human_definitions("demo", &one, false);
+        let hinted = human_definitions("demo", &one);
         assert_eq!(
             hinted.lines().last(),
             Some("read the body: codecite read demo 'app@0123456789ab:src/a.rs#L1-L5'")
         );
         assert_eq!(hinted.lines().count(), 3, "{hinted}");
-        // A def that read a stale index hints a read that may too.
-        assert_eq!(
-            human_definitions("demo", &one, true).lines().last(),
-            Some(
-                "read the body: codecite read demo 'app@0123456789ab:src/a.rs#L1-L5' --allow-stale"
-            )
-        );
         // A quote in a path can't end the shell word early.
         let quoted = human_definitions(
             "demo",
@@ -3506,7 +3367,6 @@ read a body: codecite read demo 'app@0123456789ab:src/a.rs#L1-L5' (any citation 
                 total: 1,
                 results: vec![definition("src/it's.rs", "source")],
             },
-            false,
         );
         assert!(
             quoted.ends_with("codecite read demo 'app@0123456789ab:src/it'\\''s.rs#L1-L5'\n"),
@@ -3515,8 +3375,7 @@ read a body: codecite read demo 'app@0123456789ab:src/a.rs#L1-L5' (any citation 
         assert!(out.contains("src/a\\u{1b}.rs"), "{out}");
         assert!(out.contains("fn x() {} \\u{7}"), "{out}");
         assert!(!out.chars().any(|c| c.is_control() && c != '\n'), "{out}");
-        let err =
-            write_definitions(&mut ClosedPipe, "demo", &found, false, true, None).unwrap_err();
+        let err = write_definitions(&mut ClosedPipe, "demo", &found, true, None).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::BrokenPipe);
     }
 
@@ -3794,13 +3653,12 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
             only,
             limit,
             json,
-            allow_stale,
         } = cli.command
         else {
             panic!("not grep");
         };
         assert_eq!(words, ["identity", r"jti=\w+"]);
-        assert!(!fixed && !ignore_case && !json && !allow_stale && !no_tests);
+        assert!(!fixed && !ignore_case && !json && !no_tests);
         assert!(path.is_empty() && exclude.is_empty());
         assert_eq!((language, only, limit), (None, None, None));
         for args in [["--fixed", "--ignore-case"], ["-F", "-i"]] {
@@ -3836,7 +3694,6 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
             "--limit",
             "50",
             "--json",
-            "--allow-stale",
         ])
         .unwrap();
         let Command::Grep {
@@ -3847,7 +3704,6 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
             only,
             limit,
             json,
-            allow_stale,
             ..
         } = cli.command
         else {
@@ -3859,7 +3715,7 @@ app@0123456789ab:b.rs#L1-L5 · function · indexed 2026-10-21T06:00:00Z
         assert!(no_tests);
         assert_eq!(only.map(Scope::from), Some(Scope::Code));
         assert_eq!(limit, Some(50));
-        assert!(json && allow_stale);
+        assert!(json);
         for limit in ["0", "-1", "many"] {
             let args = ["codecite", "grep", "identity", "jti", "--limit", limit];
             assert!(Cli::try_parse_from(args).is_err(), "{limit}");

@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use codecite_core::{DEFAULT_MAX_AGE_DAYS, Retrieval, RoleGlobs, escape_controls, is_corpus_name};
+use codecite_core::{Retrieval, RoleGlobs, escape_controls, is_corpus_name};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -254,10 +254,13 @@ impl RepoCorpus {
         };
         let manifest = Manifest {
             name: name.clone(),
-            max_age_days: DEFAULT_MAX_AGE_DAYS,
             retrieval: config.retrieval,
             max_results: config.max_results,
-            freshness_check: config.freshness_check,
+            ignored: config
+                .freshness_check
+                .map(|_| "freshness_check")
+                .into_iter()
+                .collect(),
             sources: vec![Source::Local(LocalSource {
                 name: Some(name),
                 path: root.clone(),
@@ -315,7 +318,7 @@ pub enum NamedBy {
 }
 
 /// The settings `.codecite.toml` may hold; every field is optional.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RepoConfig {
     /// The corpus name; the root directory's name when absent.
@@ -349,10 +352,8 @@ pub struct RepoConfig {
         deserialize_with = "crate::manifest::deserialize_max_results"
     )]
     pub max_results: u32,
-    /// Whether a query checks the checkout for a change since the index
-    /// run, as a manifest's `freshness_check`: `true` when left out.
-    #[serde(default = "crate::manifest::default_freshness_check")]
-    pub freshness_check: bool,
+    /// Taken from older configs and ignored, as a manifest's is.
+    freshness_check: Option<serde::de::IgnoredAny>,
 }
 
 fn default_max_results() -> u32 {
@@ -371,7 +372,7 @@ impl Default for RepoConfig {
             max_file_size: None,
             retrieval: Retrieval::default(),
             max_results: default_max_results(),
-            freshness_check: true,
+            freshness_check: None,
         }
     }
 }
@@ -643,17 +644,6 @@ mod tests {
     }
 
     #[test]
-    fn freshness_check_is_read() {
-        assert!(load_text("").unwrap().freshness_check);
-        assert!(
-            !load_text("freshness_check = false\n")
-                .unwrap()
-                .freshness_check
-        );
-        assert!(load_text("freshness_check = \"no\"\n").is_err());
-    }
-
-    #[test]
     fn max_results_is_read_and_checked() {
         assert_eq!(load_text("max_results = 120\n").unwrap().max_results, 120);
         assert_eq!(load_text("max_results = 1\n").unwrap().max_results, 1);
@@ -755,7 +745,6 @@ mod tests {
         assert_eq!(corpus.root, canon(repo.path()));
         assert_eq!(corpus.config_path, None);
         assert_eq!(corpus.manifest.name, name);
-        assert_eq!(corpus.manifest.max_age_days, DEFAULT_MAX_AGE_DAYS);
         assert_eq!(
             corpus.manifest.sha256,
             crate::fetch::hex(&Sha256::digest(""))

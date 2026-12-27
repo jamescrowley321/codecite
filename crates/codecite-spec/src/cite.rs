@@ -3,8 +3,8 @@
 //! and what supersedes a spec version.
 
 use codecite_core::{
-    CiteOptions, CiteResult, Error, Finding, MAX_SNIPPET_LINES, ReadOptions, ReadResult, Result,
-    SpecCitation, Store,
+    CiteResult, Error, Finding, MAX_SNIPPET_LINES, ReadOptions, ReadResult, Result, SpecCitation,
+    Store,
 };
 
 use crate::read::{read, read_reference, spec_aliases};
@@ -20,14 +20,13 @@ use crate::written::SpecReference;
 /// disagree are findings, with `resolved: false`. Anything else `read`
 /// refuses stays an error, a missing anchor in a file or fetched document
 /// among them. A resolved spec version names what supersedes it.
-pub fn cite(store: &Store, citation: &str, options: &CiteOptions) -> Result<CiteResult> {
+pub fn cite(store: &Store, citation: &str) -> Result<CiteResult> {
     let text = citation.trim();
     if let Some((label, url)) = markdown_link(text) {
-        return cite_link(store, label, url, options);
+        return cite_link(store, label, url);
     }
     let read_options = ReadOptions {
         max_lines: snippet_lines(),
-        allow_stale: options.allow_stale,
     };
     match read(store, text, &read_options) {
         Ok(read) => resolved(store, read),
@@ -37,8 +36,8 @@ pub fn cite(store: &Store, citation: &str, options: &CiteOptions) -> Result<Cite
 
 /// Checks a Markdown link: its URL's anchor, then its text, which takes
 /// the URL's document when it names none.
-fn cite_link(store: &Store, label: &str, url: &str, options: &CiteOptions) -> Result<CiteResult> {
-    store.check_fresh(options.allow_stale)?;
+fn cite_link(store: &Store, label: &str, url: &str) -> Result<CiteResult> {
+    store.indexed()?;
     let aliases = spec_aliases(store)?;
     let parse = |text: &str| match SpecReference::parse(text, &aliases) {
         Ok(Some(reference)) => Ok(reference),
@@ -65,10 +64,8 @@ fn cite_link(store: &Store, label: &str, url: &str, options: &CiteOptions) -> Re
     if written.doc().is_none() {
         written = written.in_document(doc);
     }
-    // The freshness check is done, once, above.
     let read_options = ReadOptions {
         max_lines: snippet_lines(),
-        allow_stale: true,
     };
     let anchor = match read_reference(store, url, &at_url, &read_options) {
         Ok(read) => read,
@@ -263,7 +260,7 @@ mod tests {
 
     impl Fixture {
         fn cite(&self, citation: &str) -> Result<CiteResult> {
-            cite(&self.store, citation, &CiteOptions::default())
+            cite(&self.store, citation)
         }
 
         fn ok(&self, citation: &str) -> CiteResult {
@@ -372,7 +369,7 @@ mod tests {
             .into_iter()
             .collect();
         store.set_aliases(aliases.iter()).unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         drop(store);
         Fixture {
             store: Store::open_read_only(&path).unwrap(),
@@ -669,25 +666,6 @@ mod tests {
     }
 
     #[test]
-    fn a_stale_index_is_refused_unless_allowed() {
-        let f = fixture();
-        rusqlite::Connection::open(f.store.path())
-            .unwrap()
-            .execute(
-                "UPDATE meta SET value = '2000-01-01T00:00:00Z' WHERE key = 'indexed_at'",
-                [],
-            )
-            .unwrap();
-        let link = format!("[§3.1.3.7]({CORE_URL}#IDTokenValidation)");
-        for citation in ["RFC 9449 §4.3", link.as_str()] {
-            let err = f.cite(citation).unwrap_err();
-            assert_eq!(err.kind(), "stale_index", "{citation}");
-            let allowed = CiteOptions { allow_stale: true };
-            assert!(cite(&f.store, citation, &allowed).unwrap().resolved);
-        }
-    }
-
-    #[test]
     fn json_and_human_forms() {
         let f = fixture();
         let json = serde_json::to_value(f.ok("§4.3")).unwrap();
@@ -769,8 +747,8 @@ candidates:
             ..section("4.3", "section-4.3", "Checking DPoP Proofs")
         }];
         store.write_document(rfc, &spec("rfc9449", chunks)).unwrap();
-        store.set_indexed_at(30).unwrap();
-        let r = cite(&store, "RFC 9449 §4.3", &CiteOptions::default()).unwrap();
+        store.set_indexed_at().unwrap();
+        let r = cite(&store, "RFC 9449 §4.3").unwrap();
         assert_eq!(r.text.unwrap().lines().count(), MAX_SNIPPET_LINES);
         assert_eq!(r.truncated, Some(true));
     }
@@ -868,7 +846,6 @@ candidates:
         let f = fixture();
         let options = CheckOptions {
             allow_superseded: true,
-            ..CheckOptions::default()
         };
         let text = format!("rfc2616@sha256:261600000000#section-14.9 and {PINNED}#section-9.9\n");
         let (citations, problems) = checked(&f, &options, &text);
@@ -892,27 +869,5 @@ candidates:
         assert_eq!(citations, 2);
         let at: Vec<(usize, usize)> = problems.iter().map(|p| (p.line, p.column)).collect();
         assert_eq!(at, [(2, 1), (2, 28)]);
-    }
-
-    #[test]
-    fn check_refuses_a_stale_index_once_unless_allowed() {
-        let f = fixture();
-        rusqlite::Connection::open(f.store.path())
-            .unwrap()
-            .execute(
-                "UPDATE meta SET value = '2000-01-01T00:00:00Z' WHERE key = 'indexed_at'",
-                [],
-            )
-            .unwrap();
-        assert!(matches!(
-            f.store.citation_checker(&CheckOptions::default(), cite),
-            Err(Error::StaleIndex { .. })
-        ));
-        let options = CheckOptions {
-            allow_stale: true,
-            ..CheckOptions::default()
-        };
-        let (citations, problems) = checked(&f, &options, "app@0123456:src/lib.rs#L1");
-        assert_eq!((citations, problems.len()), (1, 0));
     }
 }

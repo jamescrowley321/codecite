@@ -152,7 +152,7 @@ pub fn cost(
             continue;
         };
         let context = || format!("query `{}`", query.id);
-        let search = ["search", "--allow-stale", "--", corpus, &query.text].map(str::to_owned);
+        let search = ["search", "--", corpus, &query.text].map(str::to_owned);
         // The bench's words can include one codecite drops; then no engine
         // is measured on the query.
         match fastest(|| run_timed(codecite, &search)) {

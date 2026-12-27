@@ -439,7 +439,7 @@ mod tests {
         let run = store.start_run(&RUN).unwrap();
         store.begin_publish().unwrap();
         store.upsert_source(&source("app")).unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         store.fail_run(run, "boom").unwrap();
 
         let sources: i64 = store

@@ -6,7 +6,7 @@
 
 use std::fs;
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 const LOGOUT: &str = "def validate_logout_token(token):\n    \"\"\"Check a back-channel logout token's claims.\"\"\"\n    return token.claims.get(\"events\") is not None\n";
@@ -54,7 +54,7 @@ impl Demo {
         fs::write(
             work.join("corpora/demo.toml"),
             format!(
-                "name = \"demo\"\nmax_age_days = 7\n\n[[source]]\nkind = \"local\"\npath = {:?}\n",
+                "name = \"demo\"\n\n[[source]]\nkind = \"local\"\npath = {:?}\n",
                 repo.to_str().unwrap()
             ),
         )
@@ -109,7 +109,8 @@ impl Demo {
         String::from_utf8(out.stdout).unwrap()
     }
 
-    fn db(&self) -> PathBuf {
+    #[cfg(feature = "embeddings")]
+    fn db(&self) -> std::path::PathBuf {
         self.tmp.path().join("data/codecite/demo.db")
     }
 }
@@ -190,27 +191,6 @@ fn a_missing_corpus_prints_nothing() {
     assert!(out.status.success());
     assert_eq!(out.stdout, b"");
     assert_eq!(stderr(&out), "");
-}
-
-#[test]
-fn a_stale_corpus_prints_nothing() {
-    let demo = Demo::new();
-    // Age refuses only a corpus with a git (or document) source.
-    rusqlite::Connection::open(demo.db())
-        .unwrap()
-        .execute_batch(
-            "UPDATE meta SET value = '2026-01-01T00:00:00Z' WHERE key = 'indexed_at';
-             UPDATE source SET kind = 'git';",
-        )
-        .unwrap();
-    assert_eq!(
-        demo.assist("grep", r#"{"pattern": "validate_logout_token"}"#, ""),
-        ""
-    );
-    assert_eq!(
-        demo.assist("grep", r#"{"pattern": "logout token"}"#, ""),
-        ""
-    );
 }
 
 #[test]

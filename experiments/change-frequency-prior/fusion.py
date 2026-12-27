@@ -38,7 +38,7 @@ def chunks(repo):
 
 
 def codecite_search(repo, text):
-    p = subprocess.run([str(BIN), "search", "--json", "--allow-stale", "--limit", "50", "--",
+    p = subprocess.run([str(BIN), "search", "--json", "--limit", "50", "--",
                         f"history-{repo}", text], capture_output=True, text=True,
                        env={**os.environ, "XDG_DATA_HOME": str(XDG)})
     if p.returncode:

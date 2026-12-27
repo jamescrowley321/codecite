@@ -5,7 +5,7 @@ use std::path::Path;
 
 use anyhow::{Context as _, bail};
 use clap::ValueEnum;
-use codecite_core::{ContextQuery, ContextTarget, Error, SearchQuery, Store};
+use codecite_core::{ContextTarget, Error, SearchQuery, Store};
 use serde_json::Value;
 
 mod shell;
@@ -220,8 +220,8 @@ fn already_matched(output: &str, path: &str) -> bool {
 }
 
 /// Looks the call up in `store` and renders the block; an empty string
-/// when there is nothing the tool's `output` does not already show. A
-/// stale or unreadable corpus is an error, which the caller drops.
+/// when there is nothing the tool's `output` does not already show. An
+/// unreadable corpus is an error, which the caller drops.
 pub fn run(
     store: &Store,
     corpus: &str,
@@ -241,7 +241,7 @@ pub fn run(
     match lookup(tool, input) {
         // A lookup of the hook's own, as `search`'s is, so the corpus's
         // `max_results` does not apply: grep may have named the first ones.
-        Lookup::Symbol(symbol) => match store.definition_internal(&symbol, false) {
+        Lookup::Symbol(symbol) => match store.definition_internal(&symbol) {
             Ok(found) => {
                 // Stops at what is shown, however many there are.
                 hits.extend(
@@ -294,7 +294,6 @@ fn search(
             only: None,
             // More than are shown, so dropping what grep found leaves some.
             limit: 4 * MAX_HITS as u32,
-            allow_stale: false,
             dense: None,
         },
         model,
@@ -320,11 +319,7 @@ fn rules(store: &Store, path: &str) -> Vec<Hit> {
     let Ok(target) = ContextTarget::inspect(Path::new(path), None, None) else {
         return Vec::new();
     };
-    let query = ContextQuery {
-        target: &target,
-        allow_stale: false,
-    };
-    let Ok(found) = store.context(&query) else {
+    let Ok(found) = store.context(&target) else {
         return Vec::new();
     };
     found
@@ -665,7 +660,7 @@ mod tests {
                 )
                 .unwrap();
         }
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         if vectors {
             let chunks = store.chunks_to_embed().unwrap();
             let hashes: Vec<(i64, [u8; 32])> = chunks.iter().map(|(id, h, _)| (*id, *h)).collect();
@@ -805,7 +800,7 @@ mod tests {
                 )
                 .unwrap();
         }
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let input = ToolInput::parse(r#"{"pattern": "callback"}"#).unwrap();
         // The paths the hook shows when grep named the first `grepped`.
         let shown = |grepped: usize| -> Vec<&str> {

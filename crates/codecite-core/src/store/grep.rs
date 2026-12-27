@@ -52,8 +52,6 @@ pub struct GrepQuery<'a> {
     pub only: Option<Scope>,
     /// The most matches to return.
     pub limit: u32,
-    /// Grep an index older than its maximum age instead of refusing it.
-    pub allow_stale: bool,
 }
 
 /// The most text, in bytes, a grep reads past its last returned match to
@@ -238,9 +236,7 @@ impl Store {
     /// valid regular expression is [`Error::BadPattern`], and a `query.path`
     /// or a `query.exclude` glob with `{a,b}` alternatives is
     /// [`Error::BadPath`], as are more than [`MAX_PATH_GLOBS`](super::MAX_PATH_GLOBS) of either.
-    /// An index older than
-    /// its maximum age is [`Error::StaleIndex`] unless `query.allow_stale`
-    /// is set. A `query.limit` above the corpus's [`Store::max_results`]
+    /// A `query.limit` above the corpus's [`Store::max_results`]
     /// is lowered to it, and [`GrepResults::limit_lowered_to`] says so.
     /// When nothing matched, [`GrepResults::path_keeps_no_file`] says
     /// whether `query.path` and `query.exclude` kept any file to scan.
@@ -266,7 +262,7 @@ impl Store {
         let re = pattern(query)?;
         check_paths(query.path)?;
         check_excludes(query.exclude)?;
-        self.check_fresh(query.allow_stale)?;
+        self.indexed()?;
         let only_spec = query.only.map(|scope| scope == Scope::Spec);
         let mut scan = Scan {
             re: &re,
@@ -550,9 +546,10 @@ fn names_newline(pattern: &str, fixed: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
     use crate::{ChunkRecord, Citation, DocumentRecord, Keyword, MAX_PATH_GLOBS, SourceRecord};
-    use std::path::Path;
 
     const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
     const SHA256: &str = "1a2b3c4d5e6f00000000000000000000000000000000000000000000000000ff";
@@ -650,7 +647,6 @@ mod tests {
             no_tests: false,
             only: None,
             limit: 50,
-            allow_stale: false,
         }
     }
 
@@ -716,7 +712,7 @@ mod tests {
         }
         write_spec(&mut store, SHA256, true, "2. The jti MUST be unique.");
         write_spec(&mut store, &"a".repeat(64), false, "2. The old jti text.");
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         drop(store);
         let store = Store::open_read_only(&dir.path().join("demo.db")).unwrap();
         Fixture { store, dir }
@@ -1100,16 +1096,6 @@ mod tests {
             "invalid path glob \"{tests,web}/*\": `{a,b}` alternatives are not supported; \
              give the exclude once per path, or write `[{]` for a literal brace"
         );
-        // Checked before the index's age, as `path` is.
-        backdate(&f.dir.path().join("demo.db"), 31);
-        let err = f
-            .store
-            .grep(&GrepQuery {
-                exclude: &["{a,b}".to_owned()],
-                ..query("jti")
-            })
-            .unwrap_err();
-        assert_eq!(err.kind(), "bad_path");
     }
 
     #[test]
@@ -1239,12 +1225,6 @@ mod tests {
             err.to_string()
                 .starts_with("invalid pattern \"token_type_hint=(\\\\w+\": ")
         );
-        // Checked before the index's age.
-        backdate(&f.dir.path().join("demo.db"), 31);
-        assert!(matches!(
-            f.store.grep(&query("(")),
-            Err(Error::BadPattern { .. })
-        ));
     }
 
     #[test]
@@ -1307,33 +1287,6 @@ mod tests {
         }) {
             assert!(!m.citation.contains("Annex"), "{}", m.citation);
         }
-    }
-
-    #[test]
-    fn a_stale_index_is_refused_unless_allowed() {
-        let f = fixture();
-        backdate(&f.dir.path().join("demo.db"), 31);
-        let err = f.store.grep(&query("jti")).unwrap_err();
-        assert!(matches!(err, Error::StaleIndex { .. }), "{err:?}");
-        let stale = GrepQuery {
-            allow_stale: true,
-            ..query("jti")
-        };
-        assert!(!f.grep(&stale).is_empty());
-        // Staleness is reported whatever the limit.
-        let over = GrepQuery {
-            limit: 51,
-            ..query("jti")
-        };
-        assert_eq!(f.store.grep(&over).unwrap_err().kind(), "stale_index");
-        let over_stale = GrepQuery {
-            allow_stale: true,
-            ..over
-        };
-        assert_eq!(
-            f.store.grep(&over_stale).unwrap().limit_lowered_to,
-            Some(50)
-        );
     }
 
     /// [`Store::grep`] with the count's budget given.
@@ -1499,7 +1452,7 @@ mod tests {
         store
             .write_document(app, &code("tests/jti.rs", "rust", false, TEST))
             .unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         (dir, store)
     }
 
@@ -1707,7 +1660,7 @@ mod tests {
         store
             .write_document(lib, &code("pkg/check.ts", "typescript", false, CHECK))
             .unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let at = |pattern, path| {
             store
                 .grep(&GrepQuery {
@@ -1736,7 +1689,7 @@ mod tests {
         store
             .write_document(app, &code("min.js", "javascript", false, &long))
             .unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         let matches = store.grep(&query("jti")).unwrap().matches;
         let cut = &matches[0];
         assert!(cut.truncated);
@@ -1787,17 +1740,5 @@ mod tests {
             serde_json::to_value(f.results(&query("nothing matches this"))).unwrap(),
             serde_json::json!({"matches": [], "total": 0, "total_is_lower_bound": false})
         );
-    }
-
-    /// Moves the corpus's `indexed_at` back by `days`.
-    fn backdate(path: &Path, days: u32) {
-        rusqlite::Connection::open(path)
-            .unwrap()
-            .execute(
-                "UPDATE meta SET value = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?1)
-                 WHERE key = 'indexed_at'",
-                [format!("-{days} days")],
-            )
-            .unwrap();
     }
 }

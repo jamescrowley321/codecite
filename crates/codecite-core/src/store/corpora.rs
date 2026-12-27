@@ -62,29 +62,18 @@ pub struct CorpusInfo {
     /// Days since that run, to two decimal places.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub age_days: Option<f64>,
-    /// The manifest's `max_age_days` at that run.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_age_days: Option<u32>,
     /// The most results one call on it returns, as the manifest's
     /// `max_results` set it at that run (default 50): `search` and `grep`
     /// lower a larger `limit` to it, and the listings cut there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_results: Option<u32>,
-    /// `false` when the manifest's `freshness_check = false` turned off
-    /// the check of local checkouts at that run, so neither a query nor
-    /// `stale` says when one changed. Left out when the check is on.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub freshness_check: Option<bool>,
-    /// Whether any source is stale by its own rule, as a query reports it:
-    /// a git or document source when the index is older than its maximum
-    /// age, which queries refuse without `allow_stale`; a local source
-    /// when its checkout's HEAD or staged changes moved since the index
-    /// run, which queries only report ([`Store::staleness`]). An edit
-    /// that isn't staged doesn't show here.
+    /// Whether a local source's checkout has moved to another HEAD since the
+    /// index run, as a query reports it ([`Store::stale_reason`]). Queries
+    /// still answer. The index's age, staged changes and edits don't count.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stale: Option<bool>,
-    /// Why the corpus is stale, when it is: the index's age, or the first
-    /// changed local source and its change (`app: staged changes differ`).
+    /// Which local source's HEAD moved, when one did, and from where to
+    /// where.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stale_reason: Option<String>,
     /// Whether the manifest the corpus was last indexed from pins a
@@ -233,9 +222,7 @@ fn describe(dir: &Path, corpus: String, pins: Option<PinReader>) -> Result<Corpu
         size_bytes,
         indexed_at: None,
         age_days: None,
-        max_age_days: None,
         max_results: None,
-        freshness_check: None,
         stale: None,
         stale_reason: None,
         pins_stale: None,
@@ -252,24 +239,21 @@ fn describe(dir: &Path, corpus: String, pins: Option<PinReader>) -> Result<Corpu
             None => None,
         };
         Ok((
-            store.freshness()?,
-            store.staleness()?,
+            store.indexed()?,
+            store.stale_reason()?,
             store.source_count()?,
             stale_pins,
             store.schema_warning().map(str::to_owned),
             store.max_results()?,
-            store.freshness_check()?,
         ))
     });
     match described {
-        Ok((freshness, staleness, sources, stale_pins, warning, max_results, checks)) => {
-            info.freshness_check = (!checks).then_some(false);
-            info.stale = Some(staleness.stale);
-            info.stale_reason = staleness.reason;
-            info.age_days = Some((freshness.age_days * 100.0).round() / 100.0);
-            info.max_age_days = Some(freshness.max_age_days);
+        Ok((indexed, stale_reason, sources, stale_pins, warning, max_results)) => {
+            info.stale = Some(stale_reason.is_some());
+            info.stale_reason = stale_reason;
+            info.age_days = Some((indexed.age_days * 100.0).round() / 100.0);
             info.max_results = Some(max_results);
-            info.indexed_at = Some(freshness.indexed_at);
+            info.indexed_at = Some(indexed.indexed_at);
             info.sources = Some(sources);
             info.pins_stale = stale_pins.as_ref().map(|s| !s.is_empty());
             info.stale_pins = stale_pins.filter(|s| !s.is_empty());
@@ -421,7 +405,7 @@ mod tests {
         for s in sources {
             store.upsert_source(&source(s)).unwrap();
         }
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
     }
 
     #[test]
@@ -442,7 +426,7 @@ mod tests {
             .set_max_results(200)
             .unwrap();
         indexed(dir.path(), "app", &["app", "lib"]);
-        // Indexed 40 days ago, past its maximum age of 30.
+        // Indexed 40 days ago: its age shows, and it isn't stale.
         indexed(dir.path(), "old", &["app"]);
         rusqlite::Connection::open(dir.path().join("old.db"))
             .unwrap()
@@ -464,7 +448,6 @@ mod tests {
         assert_eq!(app.sources, Some(2));
         assert_eq!(app.stale, Some(false));
         assert_eq!(app.age_days, Some(0.0));
-        assert_eq!(app.max_age_days, Some(30));
         // A corpus whose manifest leaves `max_results` out has the default.
         assert_eq!(app.max_results, Some(50));
         assert!(app.indexed_at.as_deref().unwrap().ends_with('Z'));
@@ -476,7 +459,7 @@ mod tests {
         assert_eq!(app.error, None);
 
         let old = &listed[1];
-        assert_eq!(old.stale, Some(true));
+        assert_eq!(old.stale, Some(false));
         assert_eq!(old.age_days, Some(40.0));
         assert_eq!(listed[2].sources, Some(1));
         assert_eq!(listed[2].max_results, Some(200));
@@ -524,9 +507,7 @@ mod tests {
             size_bytes: 21,
             indexed_at: None,
             age_days: None,
-            max_age_days: None,
             max_results: None,
-            freshness_check: None,
             stale: None,
             stale_reason: None,
             pins_stale: None,
@@ -546,9 +527,7 @@ mod tests {
             size_bytes: 4096,
             indexed_at: Some("2026-10-20T06:00:00Z".into()),
             age_days: Some(1.25),
-            max_age_days: Some(30),
             max_results: Some(50),
-            freshness_check: None,
             stale: Some(false),
             stale_reason: None,
             pins_stale: None,
@@ -561,7 +540,7 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_string(&info).unwrap(),
-            r#"{"corpus":"app","size_bytes":4096,"indexed_at":"2026-10-20T06:00:00Z","age_days":1.25,"max_age_days":30,"max_results":50,"stale":false,"sources":2}"#
+            r#"{"corpus":"app","size_bytes":4096,"indexed_at":"2026-10-20T06:00:00Z","age_days":1.25,"max_results":50,"stale":false,"sources":2}"#
         );
     }
 
@@ -733,7 +712,7 @@ mod tests {
                 ..source(name)
             })
             .unwrap();
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
     }
 
     /// `tmp/data` plus corpora `app` and `application` rooted at
