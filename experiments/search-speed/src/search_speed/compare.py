@@ -246,6 +246,12 @@ def too_few(rows):
             for line in summarize(rows) if line['verdict'] == 'too few pairs']
 
 
+def no_pairs(rows):
+    """The lines where no call worked with both binaries, named."""
+    return [f"{line['group']} {line['state']} {line['tool']}"
+            for line in summarize(rows) if line['verdict'] == 'no pairs']
+
+
 def flips(rows):
     """Every call whose share of right answers differs between the arms."""
     rates = {}
@@ -311,6 +317,10 @@ def report(rows, meta):
                   f'{MIN_PAIRS} matched pairs, and these have fewer: '
                   f"{', '.join(few)}. A slowdown there would not show. Run more rounds "
                   '(`--rounds`, `--cold-rounds`) or more repositories.']
+    if broken := no_pairs(rows):
+        lines += ['', f'**No verdict on {len(broken)} line(s): no call worked with both '
+                  f"binaries.** {', '.join(broken)}. Each failed call has its error in "
+                  '`calls.jsonl`.']
     changed = flips(rows)
     lines += ['', '## Correctness', '']
     if not changed:
@@ -407,4 +417,5 @@ def compare(run, base, head, out, repos=None, states=None, rounds=5, cold_rounds
     meta['seconds'] = round(time.monotonic() - start, 1)
     meta['load']['end'] = list(os.getloadavg())
     meta['too_few_pairs'] = too_few(rows)
+    meta['no_pairs'] = no_pairs(rows)
     return write(out, rows, meta)

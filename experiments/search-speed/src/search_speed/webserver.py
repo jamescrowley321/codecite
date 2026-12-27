@@ -33,18 +33,18 @@ class Session:
         stderr = Path(stderr)
         stderr.parent.mkdir(parents=True, exist_ok=True)
         self.stderr = stderr.open('ab')
+        deadline = time.monotonic() + start_timeout  # every attempt's, not each one's
         try:
             for attempt in range(1, self.ATTEMPTS + 1):
                 self.port = free_port()
                 self.proc = subprocess.Popen(argv_for_port(self.port), cwd=cwd, env=env,
                                              stdin=subprocess.DEVNULL, stdout=self.stderr,
                                              stderr=self.stderr)
-                began = time.monotonic()
                 try:
-                    self.wait_ready(start_timeout)
+                    self.wait_ready(start_timeout, deadline)
                     # The probe is part of starting: it waits for what is left of the
                     # start allowance, never the (longer) call timeout.
-                    left = start_timeout - (time.monotonic() - began)
+                    left = deadline - time.monotonic()
                     self.set_timeout(max(0.05, min(self.timeout, left)))
                     try:
                         self.check_api()
@@ -58,10 +58,9 @@ class Session:
             self.close()
             raise
 
-    def wait_ready(self, start_timeout):
+    def wait_ready(self, start_timeout, deadline):
         """Poll /readyz until it answers 200: zoekt-webserver loads its shards in the
         background and says when the first load is done."""
-        deadline = time.monotonic() + start_timeout
         while True:
             if self.proc.poll() is not None:
                 raise McpError(f'zoekt-webserver exited {self.proc.returncode} before it '

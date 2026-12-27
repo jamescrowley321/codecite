@@ -261,11 +261,20 @@ def compare_command(run_dir, base, head, out, repos, states, rounds, cold_rounds
         fail(error)
     click.echo(path.read_text())
     click.echo(f'wrote {path.parent}')
-    few = results.read_json(path.parent / 'metadata.json', {}).get('too_few_pairs')
-    if few:
-        raise click.ClickException(
-            f"no verdict on {len(few)} line(s), too few pairs: {', '.join(few)}; run more "
-            'rounds or more repositories')
+    meta = results.read_json(path.parent / 'metadata.json', {})
+    problems = []
+    if few := meta.get('too_few_pairs'):
+        problems.append(f"no verdict on {len(few)} line(s), too few pairs: {', '.join(few)}; "
+                        'run more rounds or more repositories')
+    if broken := meta.get('no_pairs'):
+        problems.append(f'no verdict on {len(broken)} line(s), no call worked with both '
+                        f"binaries: {', '.join(broken)}; see each error in "
+                        f"{path.parent / 'calls.jsonl'}")
+    if left := meta.get('unmeasured'):
+        problems.append('over budget, not measured: '
+                        + ', '.join(f'{repo} {state}' for repo, state in left))
+    if problems:
+        raise click.ClickException('\n'.join(problems))
 
 
 def detach_process(log_path):

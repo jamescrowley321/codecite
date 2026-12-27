@@ -43,6 +43,7 @@ def test_a_feature_label_sets_tests_docs_and_ci_aside():
     'quarkus/tests/integration/src/main/java/X.java',  # a nested tests/ module
     'js/apps/admin-ui/src/user/User.spec.ts', 'js/apps/admin-ui/src/user/User.test.tsx',
     'js/libs/ui-shared/src/a.test.js', 'operator/src/it/java/OperatorIT.java',
+    'test/a.ts', 'src/test/java/ATest.java', 'src/it/java/AIT.java',  # at the root
 ])
 def test_test_code_in_less_usual_places_is_set_aside_too(path):
     assert work.label('feature', [path, 'src/A.java']) == dict(answers=['src/A.java'],
@@ -119,7 +120,9 @@ def test_labels_come_from_the_files_a_later_commit_changed_that_exist_at_the_pin
     with pytest.raises(bench.BenchError, match='has no HEAD'):
         work.write_labels(empty, nothing)
     for broken, why in [
-            (dict(repo='r', questions=[]), 'no pinned commit'),
+            (dict(repo='r', questions=[]), 'no commit'),
+            (dict(repo='r', commit=pin), 'no questions'),
+            (dict(commit=pin, questions=[]), 'no repo'),
             (dict(repo='r', commit=pin, questions=[dict(id='q9', job='feature')]),
              'q9: no source commit'),
             (dict(repo='r', commit=pin, questions=[dict(id='q9', source=dict(commit=commit))]),
@@ -399,9 +402,10 @@ def test_a_question_goes_through_every_tool_that_is_asked_it():
     assert by['rg-l']['scored'] == 3
     assert by['rg-l']['precision'] == pytest.approx(2 / 3, abs=1e-6)
     assert by['git-grep-l']['score'] == 0
-    assert by['zoekt'] == dict(id='q1', job='refactor', tool='zoekt', files=None, bytes=None,
-                               error='exit 1: bad query', score=None, hits=None, rr=None,
-                               near=None, precision=None, whole=None, cut=None, scored=None)
+    assert by['zoekt'] == dict(id='q1', job='refactor', tool='zoekt', files=None, printed=None,
+                               bytes=None, error='exit 1: bad query', score=None, hits=None,
+                               rr=None, near=None, precision=None, whole=None, cut=None,
+                               scored=None)
 
 
 # The report.
@@ -455,6 +459,7 @@ def test_the_summary_gives_each_job_its_tables_and_names_every_failure():
     assert '| rg -l | 2 | 1 | 0.25 | 25% | 3 | 3 |' in text
     assert '| codecite search | 1 | 0 | 0.50 | 0 | 0.50 | 3 | 1 |' in text
     # codecite search with fewer than ten files to score, by name.
+    assert 'fewer than 10 distinct files in its 50 results on 2 of these questions' in text
     assert '- `q0`: 3 files' in text and '- `q1`: 3 files' in text
     assert '| `q1` | `aaaaaaaaaa` | 1 | 0.50 (3) | — | failed | — | — |' in text
     assert '| `r0` | `aaaaaaaaaa` | 2 | 0.50 (3, cut) | 1.00 (3) | — | — | — |' in text
@@ -465,6 +470,15 @@ def test_the_summary_gives_each_job_its_tables_and_names_every_failure():
     assert '## Implement a feature' not in text
     assert work.summarize(rows, meta, data) == text
     assert work.summarize([], meta, data) == ''
+
+
+def test_a_short_list_says_how_many_results_were_printed():
+    q = question('question', answers=['a'])
+    [row, *_rest] = work.score_question(q, queries()['q1'], CTX, run_with({
+        'codecite-search': (['a', 'b'], 12, 900, None)}))
+    head, _blank, line, _end = work.short_lists([row])
+    assert 'fewer than 10 distinct files on 1 of these' in head
+    assert line == '- `q1`: 2 files from 12 results'
 
 
 def test_a_summary_is_refused_when_the_questions_have_changed(tmp_path):
@@ -517,6 +531,37 @@ def test_the_cap_is_read_from_the_corpus_and_a_different_one_is_refused(monkeypa
         cmd, 1, b'', b'boom'))
     with pytest.raises(bench.BenchError, match='boom'):
         work.corpus_limit(CTX)
+
+
+def test_a_corpus_list_that_hangs_or_is_not_an_object_is_one_error(monkeypatch):
+    def hang(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd, kwargs['timeout'])
+
+    monkeypatch.setattr(work.subprocess, 'run', hang)
+    with pytest.raises(bench.BenchError, match='codecite corpora timed out after 60 s'):
+        work.corpus_limit(CTX)
+    fake(monkeypatch, b'[]')
+    with pytest.raises(bench.BenchError, match='codecite corpora printed no JSON object'):
+        work.corpus_limit(CTX)
+
+
+def test_a_question_file_without_its_fields_is_refused_before_it_is_scored(tmp_path):
+    questions = tmp_path / 'questions.json'
+    questions.write_text('{"questions": []}')
+    with pytest.raises(bench.BenchError, match='questions.json: no repo, commit'):
+        work.score(tmp_path, PROGRAMS, tmp_path / 'out', questions)
+
+
+@pytest.mark.parametrize('text, why', [
+    ('[]', 'not a JSON object'), ('null', 'not a JSON object'),
+    ('{"repo": "r", "commit": "c", "questions": {"id": "q1"}}', 'questions is not a list'),
+    ('{"repo": "r", "commit": "c", "questions": "q1"}', 'questions is not a list'),
+])
+def test_a_question_file_of_the_wrong_shape_is_refused_by_name(tmp_path, text, why):
+    path = tmp_path / 'questions.json'
+    path.write_text(text)
+    with pytest.raises(bench.BenchError, match=f'questions.json: {why}'):
+        work.read(path)
 
 
 def test_two_scoring_runs_write_the_same_bytes_and_no_time(monkeypatch, tmp_path, capsys):
