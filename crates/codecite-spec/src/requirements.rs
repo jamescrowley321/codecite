@@ -1039,6 +1039,24 @@ mod tests {
         assert_eq!(json["sections"][2]["statements"], serde_json::json!([]));
         assert!(json.get("related").is_none(), "{json}");
 
+        // An enclosing section is not a related one: asked about its
+        // subsection, §2.2 keeps its statements.
+        let nested =
+            requirements(&store, "Logout §2.2.1", &RequirementsOptions::default()).unwrap();
+        let enclosing = &nested.sections[1];
+        assert_eq!(enclosing.relation, "enclosing");
+        assert!(!enclosing.statements.is_empty());
+        assert_eq!(enclosing.statement_count, enclosing.statements.len());
+        let human = nested.to_string();
+        assert!(
+            human.contains(&format!(
+                "{PINNED}#section-2.2 · Logout Token Validation (enclosing)\n  [MUST] "
+            )),
+            "{human}"
+        );
+        let related = human.split("Related sections").nth(1).unwrap();
+        assert!(!related.contains("(enclosing)"), "{human}");
+
         // With them asked for, the form is the one it always was.
         let human = full.to_string();
         assert!(!human.contains("Related sections"), "{human}");

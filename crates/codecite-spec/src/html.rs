@@ -221,7 +221,8 @@ fn reference_anchors(html: &Html, layout: Layout) -> Option<HashSet<String>> {
 ///   class='info'>Yergeau, F., “UTF-8, …,” November 2003.</span><span>)</span></a>
 /// ```
 ///
-/// The page reads `[RFC3629]`, so the text does too. The link is one to
+/// The page reads `[RFC3629]`, so the text does too: the `span.info` and
+/// the spans holding its parentheses go, and no other span. The link is one to
 /// the bibliography when its `href` names an entry, or its own text is a
 /// label in brackets, for a page cut off before its references. A link to
 /// a section has the same markup around the section's title, which stays:
@@ -249,7 +250,14 @@ fn is_reference_tooltip(el: ElementRef, references: Option<&HashSet<String>>) ->
         .children()
         .find_map(|child| child.value().as_text().map(|text| text.trim().to_owned()))
         .is_some_and(|text| text.starts_with('[') && text.ends_with(']'));
-    named || label
+    // The entry, and the parentheses the page puts around it. Any other
+    // span in the link is the page's own text.
+    let entry = el
+        .value()
+        .has_class("info", CaseSensitivity::AsciiCaseInsensitive);
+    let text: String = el.text().collect();
+    let parenthesis = matches!(text.trim(), "(" | ")");
+    (named || label) && (entry || parenthesis)
 }
 
 /// How far a spec page's `<dd>` is indented past its `<dt>`, as an older
@@ -938,6 +946,8 @@ mod tests {
         </span><span>)</span></a>, octets of UTF-8 <a class='info' href='#RFC3629'>[RFC3629]\
         <span> (</span><span class='info'>Yergeau, F., &ldquo;UTF-8,&rdquo; 2003.</span>\
         <span>)</span></a> text.</p>\
+        <p>See <a class='info' href='#JWS'><span>the JWS</span> spec<span> (</span>\
+        <span class='info'>Jones, M.</span><span>)</span></a>.</p>\
         <dl><dt>auth_time</dt><dd>Time of authentication. This Claim is REQUIRED.\
         <dl><dt>inner</dt><dd>Nested.<pre>  {\n  }</pre></dd></dl></dd>\
         <dt>nonce</dt><dd>String value.</dd></dl>\
@@ -958,6 +968,8 @@ mod tests {
                 "2. ID Token",
                 "",
                 "Per JWS [JWS] and Section 3 (Validation), octets of UTF-8 [RFC3629] text.",
+                "",
+                "See the JWS spec.",
                 "",
                 "auth_time",
                 "    Time of authentication. This Claim is REQUIRED.",

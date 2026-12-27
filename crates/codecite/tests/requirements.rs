@@ -235,6 +235,28 @@ fn a_related_section_is_one_line_until_asked_for() {
     );
 }
 
+/// An enclosing section is in full without `--related`: RFC 6749 §2.3's
+/// rule on authentication methods governs §2.3.1.
+#[test]
+fn an_enclosing_section_is_in_full_by_default() {
+    let home = indexed();
+    let result = requirements(home.path(), &["RFC 6749 §2.3.1"]);
+    let enclosing = group(&result, "2.3");
+    assert_eq!(enclosing["relation"], "enclosing");
+    assert!(holds(
+        enclosing,
+        "MUST NOT use more than one authentication method"
+    ));
+    assert_eq!(
+        enclosing["statement_count"],
+        enclosing["statements"].as_array().unwrap().len()
+    );
+    // The token endpoint, context, is a counted line.
+    let context = group(&result, "3.2");
+    assert_eq!(context["statements"], serde_json::json!([]));
+    assert!(context["statement_count"].as_u64().unwrap() > 0);
+}
+
 /// A rule from a definition whose text starts with no keyword names its
 /// term, as a `REQUIRED.` row always has: RFC 6749 §5.2's error codes.
 #[test]

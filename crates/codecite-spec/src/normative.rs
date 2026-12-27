@@ -89,7 +89,8 @@ impl NormativeStatement {
 /// `RECOMMENDED.`, `NOT RECOMMENDED.` or `PROHIBITED.`, indented at least
 /// as deep; the value runs on over lines indented as deep as it and deeper
 /// than the term. A definition whose value starts with none of those is
-/// a name-like term line followed by a deeper line: each normative
+/// a name-like term line followed by a deeper line that starts no
+/// definition of its own: each normative
 /// sentence of the value, over its paragraphs up to the next term or
 /// list (an item at the value's indent after a blank line or a sentence's
 /// end), is a
@@ -111,9 +112,13 @@ pub fn normative_statements(text: &str) -> Vec<NormativeStatement> {
             && row_lead(lines[i + 1]).is_some()
             && indent(i + 1) >= indent(i)
     };
-    let starts_definition = |i: usize| {
+    let hangs_a_value = |i: usize| {
         i + 1 < lines.len() && is_name(lines[i]) && !blank(i + 1) && indent(i + 1) > indent(i)
     };
+    // A term whose value opens with a term of its own is a heading over
+    // nested definitions: each of those carries its own term.
+    let starts_definition =
+        |i: usize| hangs_a_value(i) && !starts_row(i + 1) && !hangs_a_value(i + 1);
     let starts_entry = |i: usize| starts_row(i) || starts_definition(i);
     let mut found = Vec::new();
     let mut i = 0;
@@ -628,6 +633,38 @@ Logout Tokens MAY contain other Claims.";
         let found = normative_statements(text);
         assert_eq!(found[1].line, 4);
         assert_eq!(found[1].keywords, [Keyword::Required, Keyword::Optional]);
+    }
+
+    /// A definition whose value is a nested definition list, as
+    /// `<dt>prompt</dt><dd><dl><dt>none</dt><dd>…` renders: each nested
+    /// term has its own rule, and the outer term is in none of them.
+    #[test]
+    fn a_term_over_nested_definitions_is_not_their_term() {
+        let text = "prompt\n    none\n        The Authorization Server MUST NOT display any \
+            pages.\n    login\n        The Authorization Server SHOULD prompt.\n\
+            display\n    page\n        REQUIRED. A full page.\n\n   \
+            outer\n      inner\n         The server MUST answer.\n";
+        assert_eq!(
+            rows(text),
+            [
+                (
+                    StatementKind::Row,
+                    "none: The Authorization Server MUST NOT display any pages.".to_owned()
+                ),
+                (
+                    StatementKind::Row,
+                    "login: The Authorization Server SHOULD prompt.".to_owned()
+                ),
+                (
+                    StatementKind::Row,
+                    "page: REQUIRED. A full page.".to_owned()
+                ),
+                (
+                    StatementKind::Row,
+                    "inner: The server MUST answer.".to_owned()
+                ),
+            ]
+        );
     }
 
     /// RFC 7591 §2 and RFC 6750 §3.1 as the older RFC layout hangs a
