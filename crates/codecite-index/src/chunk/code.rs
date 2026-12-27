@@ -307,8 +307,9 @@ impl CodeChunker {
 }
 
 /// The line spans of a file's test code, from 1 and inclusive, sorted and
-/// apart from one another: a span inside or overlapping another is merged
-/// into it.
+/// apart from one another, with at least one line that is not test code
+/// between two: a span inside, overlapping or directly after another is
+/// merged into it.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(super) struct TestSpans(Vec<(u32, u32)>);
 
@@ -318,7 +319,9 @@ impl TestSpans {
         let mut merged: Vec<(u32, u32)> = Vec::with_capacity(spans.len());
         for (start, end) in spans {
             match merged.last_mut() {
-                Some(last) if start <= last.1 => last.1 = last.1.max(end),
+                // Overlapping, or touching: a span that starts on the line
+                // after the last one ends continues the same test code.
+                Some(last) if start <= last.1.saturating_add(1) => last.1 = last.1.max(end),
                 _ => merged.push((start, end)),
             }
         }
@@ -777,7 +780,12 @@ fn rust_test_spans(
         let state = levels.last_mut().expect("a level for the cursor's depth");
         let row = node.start_position().row;
         let end_row = last_row(node);
-        let attaching = attaches(Language::Rust, node, source);
+        // Only an attribute or a comment can attach, and asking reads the
+        // node's text, which for a module is everything in it.
+        let attaching = matches!(
+            node.kind(),
+            "attribute_item" | "line_comment" | "block_comment"
+        ) && attaches(Language::Rust, node, source);
         // What to do once this child is read: go down into it, or leave
         // its level because everything in it is marked.
         let mut descend = None;

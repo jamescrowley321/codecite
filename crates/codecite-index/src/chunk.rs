@@ -530,6 +530,14 @@ fn numbered(n: u32) {
             test_chunks("src/lib.rs", text),
             spans(&[(2, 3, "t1()."), (7, 8, "t2()."), (10, 12, "t3().")])
         );
+        // Two test items one after the other are one run of test code:
+        // the window that crosses from the first into the second's
+        // opening lines is all test code, and is marked.
+        let touching = "#[cfg(test)]\nuse std::fmt;\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {}\n}\n";
+        assert_eq!(
+            test_chunks("src/lib.rs", touching),
+            spans(&[(1, 4, ""), (5, 6, "t().")])
+        );
         // A test nested in a function that is not one, and a statement
         // under `cfg(test)`, which holds no chunk.
         let nested =
