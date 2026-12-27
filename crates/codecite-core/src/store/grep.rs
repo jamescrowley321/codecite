@@ -82,6 +82,17 @@ pub struct GrepResults {
     /// text past the last line in `matches`, so that the corpus holds
     /// `total` matching lines or more.
     pub total_is_lower_bound: bool,
+    /// The limit the grep ran with, when the one asked for was over the
+    /// corpus's `max_results` and so was lowered to it. Left out when the
+    /// limit was served as asked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit_lowered_to: Option<u32>,
+    /// True when the query's `path` and `exclude` together keep no
+    /// indexed file, so nothing was searched: the globs are wrong for
+    /// this corpus, which is not the same as no match in files that
+    /// exist. Left out otherwise.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub path_keeps_no_file: bool,
 }
 
 /// A grep as it runs: the matches kept, the count, and what counting past
@@ -225,8 +236,10 @@ impl Store {
     /// [`Error::BadPath`], as are more than [`MAX_GREP_EXCLUDES`] excludes.
     /// An index older than
     /// its maximum age is [`Error::StaleIndex`] unless `query.allow_stale`
-    /// is set. Then a `query.limit` above the corpus's
-    /// [`Store::max_results`] is [`Error::LimitTooLarge`].
+    /// is set. A `query.limit` above the corpus's [`Store::max_results`]
+    /// is lowered to it, and [`GrepResults::limit_lowered_to`] says so.
+    /// When nothing matched, [`GrepResults::path_keeps_no_file`] says
+    /// whether `query.path` and `query.exclude` kept any file to scan.
     pub fn grep(&self, query: &GrepQuery<'_>) -> Result<GrepResults> {
         self.grep_within(query, GREP_COUNT_BYTES)
     }
@@ -237,13 +250,13 @@ impl Store {
         let re = pattern(query)?;
         check_path_glob(query.path)?;
         check_excludes(query.exclude)?;
-        // Freshness first: a stale corpus says so whatever the limit.
         self.check_fresh(query.allow_stale)?;
-        self.check_limit(query.limit)?;
+        let lowered = self.lowered_limit(query.limit)?;
+        let limit = lowered.unwrap_or(query.limit);
         let only_spec = query.only.map(|scope| scope == Scope::Spec);
         let mut scan = Scan {
             re: &re,
-            limit: usize::try_from(query.limit).unwrap_or(usize::MAX),
+            limit: usize::try_from(limit).unwrap_or(usize::MAX),
             budget,
             matches: Vec::new(),
             total: 0,
@@ -288,10 +301,17 @@ impl Store {
                 break;
             }
         }
+        drop(rows);
+        // Looked up only when nothing matched, so a grep that finds a line
+        // pays nothing for it.
+        let path_keeps_no_file =
+            scan.total == 0 && self.path_keeps_no_file(query.path, query.exclude)?;
         Ok(GrepResults {
             matches: scan.matches,
             total: scan.total,
             total_is_lower_bound: scan.stopped,
+            limit_lowered_to: lowered,
+            path_keeps_no_file,
         })
     }
 
@@ -1273,7 +1293,7 @@ mod tests {
             ..query("jti")
         };
         assert!(!f.grep(&stale).is_empty());
-        // Staleness is reported before a limit over the cap is.
+        // Staleness is reported whatever the limit.
         let over = GrepQuery {
             limit: 51,
             ..query("jti")
@@ -1283,31 +1303,25 @@ mod tests {
             allow_stale: true,
             ..over
         };
-        let err = f.store.grep(&over_stale).unwrap_err();
-        assert_eq!(err.kind(), "limit_too_large");
+        assert_eq!(
+            f.store.grep(&over_stale).unwrap().limit_lowered_to,
+            Some(50)
+        );
     }
 
     #[test]
-    fn a_limit_over_the_corpus_cap_is_refused() {
+    fn a_limit_over_the_corpus_cap_is_lowered_to_it() {
         let f = fixture();
         let path = f.dir.path().join("demo.db");
         let capped = |limit| GrepQuery {
             limit,
             ..query("jti")
         };
-        assert!(f.store.grep(&capped(50)).is_ok());
-        let err = f.store.grep(&capped(51)).unwrap_err();
-        assert!(
-            matches!(
-                &err,
-                Error::LimitTooLarge {
-                    limit: 51,
-                    max_results: 50,
-                    ..
-                }
-            ),
-            "{err:?}"
-        );
+        let at_cap = f.results(&capped(50));
+        assert_eq!(at_cap.limit_lowered_to, None);
+        let over = f.results(&capped(51));
+        assert_eq!(over.limit_lowered_to, Some(50));
+        assert_eq!(over.matches, at_cap.matches);
         let set_cap = |cap: u32| {
             rusqlite::Connection::open(&path)
                 .unwrap()
@@ -1317,22 +1331,108 @@ mod tests {
                 )
                 .unwrap();
         };
+        // Lowered, the cap serves its own worth of a larger limit: the
+        // matches and the total a limit of exactly the cap returns.
         set_cap(2);
-        assert_eq!(f.grep(&capped(2)).len(), 2);
-        let err = f.store.grep(&capped(3)).unwrap_err();
-        assert!(
-            matches!(
-                &err,
-                Error::LimitTooLarge {
-                    limit: 3,
-                    max_results: 2,
-                    ..
-                }
-            ),
-            "{err:?}"
-        );
+        let two = f.results(&capped(2));
+        assert_eq!((two.matches.len(), two.limit_lowered_to), (2, None));
+        assert!(two.total > 2, "{two:?}");
+        for limit in [3, 500, u32::MAX] {
+            let cut = f.results(&capped(limit));
+            assert_eq!(cut.limit_lowered_to, Some(2), "{limit}");
+            assert_eq!(cut.matches, two.matches, "{limit}");
+            assert_eq!(cut.total, two.total, "{limit}");
+        }
         set_cap(120);
-        assert!(f.store.grep(&capped(120)).is_ok());
+        assert_eq!(f.results(&capped(120)).limit_lowered_to, None);
+        assert_eq!(f.results(&capped(121)).limit_lowered_to, Some(120));
+    }
+
+    #[test]
+    fn a_path_that_keeps_no_file_is_told_from_no_match() {
+        let f = fixture();
+        let globs = |globs: &[&str]| globs.iter().map(|g| (*g).to_owned()).collect::<Vec<_>>();
+        let at = |pattern, path: Option<&str>, exclude: &[&str]| {
+            f.results(&GrepQuery {
+                path,
+                exclude: &globs(exclude),
+                ..query(pattern)
+            })
+        };
+        // No indexed file is under the glob: nothing was searched.
+        let wrong = at("jti", Some("python/src/*"), &[]);
+        assert_eq!((wrong.matches.len(), wrong.total), (0, 0));
+        assert!(wrong.path_keeps_no_file);
+        // A path and an exclude that together keep no file, and an
+        // exclude that leaves out every file on its own.
+        assert!(at("jti", Some("src/*"), &["*.rs"]).path_keeps_no_file);
+        assert!(at("jti", None, &["*"]).path_keeps_no_file);
+        // Files passed the globs and none holds the pattern: a true
+        // absence, whatever the other filters left out.
+        assert!(!at("zzzz", Some("src/*"), &[]).path_keeps_no_file);
+        assert!(!at("zzzz", Some("src/*"), &["tests/*"]).path_keeps_no_file);
+        assert!(!at("zzzz", None, &["tests/*"]).path_keeps_no_file);
+        assert!(!at("zzzz", None, &[]).path_keeps_no_file);
+        let other_language = f.results(&GrepQuery {
+            path: Some("src/*"),
+            language: Some("typescript"),
+            ..query("jti")
+        });
+        assert_eq!(other_language.total, 0);
+        assert!(!other_language.path_keeps_no_file);
+        // A match never sets it.
+        let hit = at("jti", Some("src/*"), &[]);
+        assert!(hit.total > 0);
+        assert!(!hit.path_keeps_no_file);
+        // The JSON leaves both notes out unless they say something.
+        let json = serde_json::to_value(at("zzzz", Some("src/*"), &[])).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"matches": [], "total": 0, "total_is_lower_bound": false})
+        );
+        assert_eq!(
+            serde_json::to_value(&wrong).unwrap()["path_keeps_no_file"],
+            true
+        );
+    }
+
+    #[test]
+    fn a_path_only_a_superseded_source_holds_keeps_no_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+        let old = store
+            .upsert_source(&source("old", "local", HEAD, false))
+            .unwrap();
+        let app = store
+            .upsert_source(&source("app", "local", HEAD, true))
+            .unwrap();
+        let lib = store
+            .upsert_source(&source("lib", "local", HEAD, true))
+            .unwrap();
+        store
+            .write_document(old, &code("legacy/a.rs", "rust", false, LIB))
+            .unwrap();
+        store
+            .write_document(app, &code("src/lib.rs", "rust", false, LIB))
+            .unwrap();
+        store
+            .write_document(lib, &code("pkg/check.ts", "typescript", false, CHECK))
+            .unwrap();
+        store.set_indexed_at(30).unwrap();
+        let at = |pattern, path| {
+            store
+                .grep(&GrepQuery {
+                    path: Some(path),
+                    ..query(pattern)
+                })
+                .unwrap()
+        };
+        // Only a source that is no longer current holds the path.
+        assert!(at("jti", "legacy/*").path_keeps_no_file);
+        // One current source holds the path and another doesn't: a file
+        // was searched, so no match there is a true absence.
+        assert!(!at("zzzz", "pkg/*").path_keeps_no_file);
+        assert!(!at("zzzz", "src/*").path_keeps_no_file);
     }
 
     #[test]

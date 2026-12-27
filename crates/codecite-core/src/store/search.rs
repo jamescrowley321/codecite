@@ -26,13 +26,13 @@ pub const MAX_SNIPPET_BYTES: usize = 4 * 1024;
 pub const DEFAULT_SEARCH_LIMIT: u32 = 5;
 
 /// The most results one call returns when the corpus's manifest doesn't
-/// set `max_results`: `search` and `grep` refuse a larger `limit`, and the
+/// set `max_results`: `search` and `grep` lower a larger `limit` to it and
+/// say so, and the
 /// listings (`def`, `references`, `callers`, `callees`, `context`'s rules,
 /// `diff`'s changes) cut there. See [`Store::max_results`].
 pub const DEFAULT_MAX_RESULTS: u32 = 50;
 
-/// The largest `max_results` a manifest may set, and so the largest
-/// `limit` the CLI and the MCP tools take before a corpus is opened. At
+/// The largest `max_results` a manifest may set. At
 /// the 4 KiB snippet cap, this many results hold at most 2 MiB of
 /// snippets.
 pub const MAX_RESULTS_CEILING: u32 = 500;
@@ -213,7 +213,7 @@ pub(super) fn check_path_glob(path: Option<&str>) -> Result<()> {
 /// The results of a search, best first: what `codecite search --json`
 /// prints and the MCP `search` tool returns, as the same JSON. An MCP
 /// tool's structured result must be an object, so the list is a field.
-#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, JsonSchema)]
 pub struct SearchResults {
     /// The ranked results; none when nothing matched.
     pub results: Vec<SearchResult>,
@@ -223,6 +223,16 @@ pub struct SearchResults {
     /// anything: BM25 matches a chunk holding any word of the query, and
     /// with embeddings every chunk is a candidate.
     pub more: bool,
+    /// The limit the search ran with, when the one asked for was over the
+    /// corpus's `max_results` and so was lowered to it. Left out when the
+    /// limit was served as asked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit_lowered_to: Option<u32>,
+    /// True when the query's `path` matches no indexed file, so nothing
+    /// was searched: the glob is wrong for this corpus, which is not the
+    /// same as no result in files that exist. Left out otherwise.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub path_keeps_no_file: bool,
 }
 
 /// One ranked result, in the shape the CLI prints as JSON and the MCP
@@ -420,8 +430,8 @@ impl Store {
     ///
     /// A query with no letter or digit is [`Error::EmptyQuery`]. An index
     /// older than its maximum age is [`Error::StaleIndex`] unless
-    /// `query.allow_stale` is set. Then a `query.limit` above the corpus's
-    /// [`Store::max_results`] is [`Error::LimitTooLarge`].
+    /// `query.allow_stale` is set. A `query.limit` above the corpus's
+    /// [`Store::max_results`] is lowered to it.
     pub fn search(&self, query: &SearchQuery<'_>) -> Result<Vec<SearchResult>> {
         Ok(self.search_as(query, true)?.results)
     }
@@ -438,13 +448,53 @@ impl Store {
     /// [`Store::search`], holding `query.limit` to the corpus's cap only
     /// when `capped`.
     fn search_as(&self, query: &SearchQuery<'_>, capped: bool) -> Result<SearchResults> {
+        let (query, lowered) = self.within_cap(query, capped)?;
+        let found = self.search_at(&query)?;
+        self.with_notes(found, &query, lowered)
+    }
+
+    /// `query` with its limit lowered to the corpus's
+    /// [`Store::max_results`] when `capped` and it is over that, and the
+    /// limit it was lowered to, if it was.
+    fn within_cap<'a>(
+        &self,
+        query: &SearchQuery<'a>,
+        capped: bool,
+    ) -> Result<(SearchQuery<'a>, Option<u32>)> {
+        let lowered = if capped {
+            self.lowered_limit(query.limit)?
+        } else {
+            None
+        };
+        let query = SearchQuery {
+            limit: lowered.unwrap_or(query.limit),
+            ..query.clone()
+        };
+        Ok((query, lowered))
+    }
+
+    /// `found` with what the caller is told beside the list: the limit
+    /// its own was lowered to, and whether `query.path` keeps no indexed
+    /// file. The second is looked up only for an empty list, so a search
+    /// that finds something pays nothing for it.
+    fn with_notes(
+        &self,
+        mut found: SearchResults,
+        query: &SearchQuery<'_>,
+        lowered: Option<u32>,
+    ) -> Result<SearchResults> {
+        found.limit_lowered_to = lowered;
+        if found.results.is_empty() {
+            found.path_keeps_no_file = self.path_keeps_no_file(query.path, &[])?;
+        }
+        Ok(found)
+    }
+
+    /// [`Store::search`] at `query.limit` as given.
+    fn search_at(&self, query: &SearchQuery<'_>) -> Result<SearchResults> {
         let fts = fts_query(query.text).ok_or(Error::EmptyQuery)?;
         check_path_glob(query.path)?;
-        // Freshness first: a stale corpus says so whatever the limit.
         self.check_fresh(query.allow_stale)?;
-        if capped {
-            self.check_limit(query.limit)?;
-        }
         let names = self.boosted_names(query.text)?;
         let model = match query.dense {
             Some(_) => self.dense_model()?,
@@ -511,33 +561,38 @@ impl Store {
         model: Option<&dyn crate::EmbedQuery>,
         capped: bool,
     ) -> Result<SearchResults> {
+        let (query, lowered) = self.within_cap(query, capped)?;
+        let found = self.search_with_model_at(&query, model)?;
+        self.with_notes(found, &query, lowered)
+    }
+
+    /// [`Store::search_with_model`] at `query.limit` as given.
+    fn search_with_model_at(
+        &self,
+        query: &SearchQuery<'_>,
+        model: Option<&dyn crate::EmbedQuery>,
+    ) -> Result<SearchResults> {
         let mode = self.retrieval()?;
         let Some(model) = model.filter(|_| mode.embeds()) else {
-            return self.search_as(query, capped);
+            return self.search_at(query);
         };
         let id = model.model_id();
         if self.dense_model()?.as_deref() != Some(id) || !self.has_embeddings(id)? {
-            return self.search_as(query, capped);
+            return self.search_at(query);
         }
         // What `search` refuses, it refuses before the model is loaded.
         fts_query(query.text).ok_or(Error::EmptyQuery)?;
         check_path_glob(query.path)?;
         self.check_fresh(query.allow_stale)?;
-        if capped {
-            self.check_limit(query.limit)?;
-        }
         let Ok(vector) = model.embed_query(query.text) else {
-            return self.search_as(query, capped);
+            return self.search_at(query);
         };
         match mode {
             Retrieval::Dense => self.dense_search(query, &vector, id),
-            _ => self.search_as(
-                &SearchQuery {
-                    dense: Some(&vector),
-                    ..*query
-                },
-                capped,
-            ),
+            _ => self.search_at(&SearchQuery {
+                dense: Some(&vector),
+                ..*query
+            }),
         }
     }
 
@@ -565,7 +620,11 @@ impl Store {
             .collect::<Result<Vec<_>>>()?;
         snapshot.finish()?;
         self.add_older_versions(results.iter_mut().filter(|r| r.role == "spec"))?;
-        Ok(SearchResults { results, more })
+        Ok(SearchResults {
+            results,
+            more,
+            ..SearchResults::default()
+        })
     }
 
     /// How search ranks the corpus, as `meta`'s `retrieval` records it: set
@@ -628,10 +687,10 @@ impl Store {
     }
 
     /// The limit for a `search` or `grep` whose caller may have left it
-    /// out: `limit` as asked, which the query then checks against
-    /// [`Store::max_results`], or else [`DEFAULT_SEARCH_LIMIT`], lowered to
-    /// the corpus's cap when that is less. So only a limit the caller set
-    /// is ever refused.
+    /// out: `limit` as asked, which the query then lowers to
+    /// [`Store::max_results`] when it is over that, or else
+    /// [`DEFAULT_SEARCH_LIMIT`], lowered to the corpus's cap when that is
+    /// less. So only a limit the caller set is ever reported as lowered.
     pub fn limit_or_default(&self, limit: Option<u32>) -> Result<u32> {
         match limit {
             Some(limit) => Ok(limit),
@@ -644,18 +703,47 @@ impl Store {
         Ok(usize::try_from(self.max_results()?).unwrap_or(usize::MAX))
     }
 
-    /// Refuses a `limit` above the corpus's [`Store::max_results`] with
-    /// [`Error::LimitTooLarge`].
-    pub(super) fn check_limit(&self, limit: u32) -> Result<()> {
+    /// The corpus's [`Store::max_results`] when `limit` is over it, which
+    /// is what the query then runs with; none when `limit` stands. A
+    /// caller that asks for more than one call returns wants as many as
+    /// it can have, so it gets those and is told, not an error that costs
+    /// it a second call.
+    pub(super) fn lowered_limit(&self, limit: u32) -> Result<Option<u32>> {
         let max_results = self.max_results()?;
-        if limit > max_results {
-            return Err(Error::LimitTooLarge {
-                limit,
-                corpus: self.corpus_name(),
-                max_results,
-            });
+        Ok((limit > max_results).then_some(max_results))
+    }
+
+    /// Whether `path`, less the `exclude` globs, keeps no indexed file of
+    /// any current source, whatever its language or role: a query through
+    /// them searched nothing. False with neither, without a look. A call
+    /// makes this one indexed lookup only when it found nothing, to tell a
+    /// wrong path from a true absence.
+    pub(super) fn path_keeps_no_file(
+        &self,
+        path: Option<&str>,
+        exclude: &[String],
+    ) -> Result<bool> {
+        use std::fmt::Write as _;
+
+        if path.is_none() && exclude.is_empty() {
+            return Ok(false);
         }
-        Ok(())
+        let mut sql = String::from(
+            "SELECT NOT EXISTS (
+               SELECT 1 FROM document d JOIN source s ON s.id = d.source_id
+               WHERE s.is_current AND (?1 IS NULL OR d.path GLOB ?1)",
+        );
+        for n in 0..exclude.len() {
+            // `write!` to a `String` can't fail.
+            let _ = write!(sql, " AND d.path NOT GLOB ?{}", n + 2);
+        }
+        sql.push(')');
+        let mut values: Vec<&dyn rusqlite::ToSql> = vec![&path];
+        values.extend(exclude.iter().map(|glob| glob as &dyn rusqlite::ToSql));
+        Ok(self
+            .conn
+            .prepare_cached(&sql)?
+            .query_row(&values[..], |row| row.get(0))?)
     }
 
     /// The model whose vectors the dense ranking reads: the one the corpus
@@ -715,6 +803,7 @@ impl Store {
         Ok(SearchResults {
             results: results?,
             more,
+            ..SearchResults::default()
         })
     }
 
@@ -812,6 +901,7 @@ impl Store {
         Ok(SearchResults {
             results: results?,
             more,
+            ..SearchResults::default()
         })
     }
 
@@ -3519,57 +3609,84 @@ mod tests {
     }
 
     #[test]
-    fn a_limit_over_the_corpus_cap_is_refused() {
+    fn a_limit_over_the_corpus_cap_is_lowered_to_it() {
         let f = fixture();
         let over = |limit| SearchQuery {
             limit,
             ..query("validate")
         };
-        // The default cap: 50 is taken, 51 is refused.
-        assert!(f.store.search(&over(50)).is_ok());
-        let err = f.store.search(&over(51)).unwrap_err();
-        assert!(
-            matches!(
-                &err,
-                Error::LimitTooLarge { limit: 51, corpus, max_results: 50 } if corpus == "demo"
-            ),
-            "{err:?}"
-        );
-        // Lowered, the cap refuses what the default took.
+        let found = |limit| f.store.search_results(&over(limit), None).unwrap();
+        // The default cap: 50 is served as asked, 51 at 50.
+        let at_cap = found(50);
+        assert_eq!(at_cap.limit_lowered_to, None);
+        assert!(!at_cap.results.is_empty());
+        let lowered = found(51);
+        assert_eq!(lowered.limit_lowered_to, Some(50));
+        assert_eq!(lowered.results, at_cap.results);
+        assert_eq!(lowered.more, at_cap.more);
+        // Lowered, the cap cuts what the default took: the list is the
+        // one a limit of exactly the cap returns.
+        set_cap(&f.path(), "1");
+        let one = found(1);
+        assert_eq!((one.results.len(), one.limit_lowered_to), (1, None));
+        for limit in [2, 500, u32::MAX] {
+            let cut = found(limit);
+            assert_eq!(cut.limit_lowered_to, Some(1), "{limit}");
+            assert_eq!(cut.results, one.results, "{limit}");
+            assert_eq!(cut.more, one.more, "{limit}");
+        }
+        assert_eq!(f.store.search(&over(2)).unwrap(), one.results);
+        // A limit the caller left out is the default, lowered to the cap,
+        // and is never reported as lowered.
         set_cap(&f.path(), "3");
-        assert!(f.store.search(&over(3)).is_ok());
-        let err = f.store.search(&over(4)).unwrap_err();
-        assert!(
-            matches!(
-                &err,
-                Error::LimitTooLarge {
-                    limit: 4,
-                    max_results: 3,
-                    ..
-                }
-            ),
-            "{err:?}"
-        );
-        // The same refusal comes before the model is loaded.
-        let err = f.store.search_with_model(&over(4), None).unwrap_err();
-        assert_eq!(err.kind(), "limit_too_large");
-        // A limit the caller left out is the default, lowered to the cap.
         assert_eq!(f.store.limit_or_default(None).unwrap(), 3);
         assert_eq!(f.store.limit_or_default(Some(4)).unwrap(), 4);
+        assert_eq!(found(3).limit_lowered_to, None);
         // A lookup codecite makes on its own is not held to the cap.
-        assert!(f.store.search_internal(&over(4)).is_ok());
-        assert!(f.store.search_with_model_internal(&over(4), None).is_ok());
+        set_cap(&f.path(), "1");
+        let all = f.store.search_internal(&over(50)).unwrap();
+        assert!(all.len() > 1, "{all:?}");
+        let all = f.store.search_with_model_internal(&over(50), None).unwrap();
+        assert!(all.len() > 1, "{all:?}");
         // Raised, it takes more than the default did.
         set_cap(&f.path(), "200");
         assert_eq!(
             f.store.limit_or_default(None).unwrap(),
             DEFAULT_SEARCH_LIMIT
         );
-        assert!(f.store.search(&over(200)).is_ok());
-        assert_eq!(
-            f.store.search(&over(201)).unwrap_err().kind(),
-            "limit_too_large"
-        );
+        assert_eq!(found(200).limit_lowered_to, None);
+        assert_eq!(found(201).limit_lowered_to, Some(200));
+    }
+
+    #[test]
+    fn a_path_that_keeps_no_file_is_told_from_no_result() {
+        let f = fixture();
+        let at = |text, path| {
+            let q = SearchQuery {
+                path: Some(path),
+                ..query(text)
+            };
+            f.store.search_results(&q, None).unwrap()
+        };
+        // No indexed file is under the glob: nothing was searched.
+        let wrong = at("validate", "python/src/*");
+        assert!(wrong.results.is_empty());
+        assert!(wrong.path_keeps_no_file);
+        // Files are under it and none holds the word: a true absence.
+        let absent = at("zzzz", "*");
+        assert!(absent.results.is_empty());
+        assert!(!absent.path_keeps_no_file);
+        // A result, or no path at all, never sets it.
+        let hit = at("validate", "*");
+        assert!(!hit.results.is_empty());
+        assert!(!hit.path_keeps_no_file);
+        let none = f.store.search_results(&query("zzzz"), None).unwrap();
+        assert!(!none.path_keeps_no_file);
+        // The JSON leaves both notes out unless they say something.
+        let json = serde_json::to_value(&absent).unwrap();
+        assert_eq!(json, serde_json::json!({"results": [], "more": false}));
+        let json = serde_json::to_value(&wrong).unwrap();
+        assert_eq!(json["path_keeps_no_file"], true);
     }
 
     #[test]
@@ -3590,7 +3707,7 @@ mod tests {
         };
         let results = f.store.search(&stale).unwrap();
         assert!(!results.is_empty());
-        // Staleness is reported before a limit over the cap is.
+        // Staleness is reported whatever the limit.
         let over = SearchQuery {
             limit: 51,
             ..query("validate")
@@ -3604,8 +3721,7 @@ mod tests {
             allow_stale: true,
             ..over
         };
-        let err = f.store.search(&over_stale).unwrap_err();
-        assert_eq!(err.kind(), "limit_too_large");
+        assert!(f.store.search(&over_stale).is_ok());
 
         backdate(&f.path(), 29);
         assert!(f.store.search(&query("validate")).is_ok());
