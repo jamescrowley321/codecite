@@ -10,8 +10,8 @@ The reciprocal rank of a question is 1 over the place of the first labelled answ
 
 | tool | questions | failed | mean reciprocal rank | answer in first 10 | median files returned | median bytes |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| codecite search | 71 | 0 | 0.66 | 79% | 7 | 1,478 |
-| codecite def | 40 | 0 | 1.00 | 100% | 1 | 255.5 |
+| codecite search | 71 | 0 | 0.66 | 80% | 7 | 1,524 |
+| codecite def | 40 | 0 | 1.00 | 100% | 1 | 395 |
 | rg -l | 71 | 0 | 0.30 | 45% | 64 | 2,459 |
 | git grep -l | 71 | 0 | 0.32 | 49% | 67 | 2,544 |
 | zoekt | 71 | 0 | 0.38 | 59% | 71 | 2,783 |
@@ -20,8 +20,8 @@ The reciprocal rank of a question is 1 over the place of the first labelled answ
 
 | tool | questions | failed | mean reciprocal rank | answer in first 10 | median files returned | median bytes |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| codecite search | 32 | 0 | 0.93 | 97% | 5.5 | 1,532 |
-| codecite def | 32 | 0 | 1.00 | 100% | 1 | 241 |
+| codecite search | 32 | 0 | 0.93 | 97% | 6 | 1,605.5 |
+| codecite def | 32 | 0 | 1.00 | 100% | 1 | 355.5 |
 | rg -l | 32 | 0 | 0.47 | 75% | 5.5 | 249.5 |
 | git grep -l | 32 | 0 | 0.46 | 75% | 5.5 | 249.5 |
 | zoekt | 32 | 0 | 0.58 | 84% | 6.5 | 249.5 |
@@ -30,8 +30,8 @@ The reciprocal rank of a question is 1 over the place of the first labelled answ
 
 | tool | questions | failed | mean reciprocal rank | answer in first 10 | median files returned | median bytes |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| codecite search | 8 | 0 | 0.75 | 88% | 3.5 | 1,499.5 |
-| codecite def | 8 | 0 | 1.00 | 100% | 2 | 431 |
+| codecite search | 8 | 0 | 0.75 | 88% | 3.5 | 1,578.5 |
+| codecite def | 8 | 0 | 1.00 | 100% | 2 | 599 |
 | rg -l | 8 | 0 | 0.63 | 62% | 17.5 | 804.5 |
 | git grep -l | 8 | 0 | 0.75 | 75% | 17.5 | 804.5 |
 | zoekt | 8 | 0 | 0.48 | 75% | 17.5 | 804.5 |
@@ -40,7 +40,7 @@ The reciprocal rank of a question is 1 over the place of the first labelled answ
 
 | tool | questions | failed | mean reciprocal rank | answer in first 10 | median files returned | median bytes |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| codecite search | 31 | 0 | 0.36 | 58% | 8 | 1,387 |
+| codecite search | 31 | 0 | 0.36 | 61% | 8 | 1,437 |
 | rg -l | 31 | 0 | 0.04 | 10% | 102 | 4,045 |
 | git grep -l | 31 | 0 | 0.06 | 16% | 109 | 4,133 |
 | zoekt | 31 | 0 | 0.16 | 29% | 145 | 6,063 |
@@ -53,7 +53,7 @@ Their labels are `git grep -l -w -F`'s own output (every file holding the token 
 
 | tool | questions | failed | mean reciprocal rank | answer in first 10 | median files returned | median bytes |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| codecite search | 8 | 0 | 0.85 | 100% | 4 | 1,174.5 |
+| codecite search | 8 | 0 | 0.85 | 100% | 4 | 1,195.5 |
 | rg -l | 8 | 0 | 1.00 | 100% | 3.5 | 160.5 |
 | git grep -l | 8 | 0 | 1.00 | 100% | 3.5 | 160.5 |
 | zoekt | 8 | 0 | 1.00 | 100% | 3.5 | 160.5 |
@@ -62,7 +62,7 @@ Their labels are `git grep -l -w -F`'s own output (every file holding the token 
 
 | tool | questions | failed | mean reciprocal rank | answer in first 10 | median files returned | median bytes |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| codecite search | 8 | 0 | 0.94 | 100% | 6 | 1,553.5 |
+| codecite search | 8 | 0 | 0.94 | 100% | 6 | 1,603.5 |
 | rg -l | 8 | 0 | 1.00 | 100% | 191.5 | 7,562 |
 | git grep -l | 8 | 0 | 1.00 | 100% | 194.5 | 7,667.5 |
 | zoekt | 8 | 0 | 0.53 | 75% | 200.5 | 7,929 |

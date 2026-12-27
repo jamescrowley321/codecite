@@ -63,14 +63,15 @@ Keycloak and Linux:
 
 The times are from the 2026-12-12 run. A later run, compared question by
 question, is in [Speed per lookup](docs/comparison.md#speed-per-lookup);
-there `codecite search` takes 50 ms warm on Linux.
+there `codecite search` takes 34 ms warm on Linux.
 
 **Where it loses, and where it only ties:** Semble finds more on
 plain-English questions, though it is far slower per call. Cold on a small
 repository `rg -l` and `git grep -l` beat `codecite search` (17 ms and 12 ms
-against 26 ms), and as a running server, zoekt beats it there (0.8 ms
-against 1.5 ms). Warm on Linux it ties zoekt and `rg -l`: 50 ms against
-55 ms and 94 ms, no difference question by question.
+against 28 ms), and as a running server, zoekt beats it there (1.2 ms
+against 1.7 ms). Warm there it is no faster than either grep. Cold on
+Linux it ties zoekt: its median is higher (253 ms against 206 ms), but
+question by question neither is clearly faster.
 `rg` also wins for a literal string you already know.
 [Every loss, with the full comparison and transcripts →](docs/comparison.md)
 

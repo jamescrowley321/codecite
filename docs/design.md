@@ -209,7 +209,7 @@ Models learn from every version of a spec, and code follows whichever version it
 
 ### Speed targets
 
-The targets are to index 100k lines of code in under 60 seconds without SCIP, and to answer queries in under 100 ms at p95 over 1 million chunks. The first is met. The second is met on corpora up to a few hundred thousand chunks and missed on Linux (1.37 million chunks: 536 ms p95 for exact-symbol searches, warm). Cost grows with the number of matches: FTS5 walks every match, and scores every one unless the query has a rarer term to rank by (Ranking). The measurements, cold and warm, against `rg` and `git grep`, are in [How it works](how-it-works.md) and `experiments/`.
+The targets are to index 100k lines of code in under 60 seconds without SCIP, and to answer queries in under 100 ms at p95 over 1 million chunks. The first is met. The second is met on corpora up to a few hundred thousand chunks and missed on Linux (1.76 million chunks in the index timed: warm p95 is 170 ms for exact-symbol searches and 484 ms for plain-English ones). Cost grows with the number of matches: FTS5 walks every match, and scores every one unless the query has a rarer term to rank by (Ranking). The measurements, cold and warm, against `rg` and `git grep`, are in [How it works](how-it-works.md) and `experiments/`.
 
 ## Corpus manifests
 
