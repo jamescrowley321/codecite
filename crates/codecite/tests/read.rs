@@ -166,15 +166,21 @@ fn the_human_form_and_the_line_cap() {
         &lines[2..],
         [
             "",
-            "pub fn validate(token: &str) -> bool {",
-            "    !token.is_empty()",
-            "}",
+            "1: pub fn validate(token: &str) -> bool {",
+            "2:     !token.is_empty()",
+            "3: }",
             format!("… (truncated: 3 of 5 lines; --max-lines prints up to {MAX_READ_LINES})")
                 .as_str()
         ]
     );
-    // JSON carries the same numbers.
+    // JSON carries the same numbers, the first line's among them, and
+    // the text without any.
     let read = demo.json(&["read", "demo", &short, "--max-lines", "3", "--json"]);
+    assert_eq!(read["start_line"], 1);
+    assert_eq!(
+        read["text"],
+        "pub fn validate(token: &str) -> bool {\n    !token.is_empty()\n}"
+    );
     assert_eq!(read["truncated"], true);
     assert_eq!(read["lines"], 3);
     assert_eq!(read["total_lines"], 5);
@@ -186,6 +192,43 @@ fn the_human_form_and_the_line_cap() {
     for key in ["lines", "total_lines", "max_lines_ceiling", "next"] {
         assert!(read.get(key).is_none(), "{key}: {read}");
     }
+}
+
+#[test]
+fn a_citation_with_no_commit_reads_the_indexed_commit() {
+    let demo = Demo::new();
+    let results = demo.json(&["search", "demo", "validate", "--json"]);
+    let pinned = results["results"][0]["citation"].as_str().unwrap();
+    let file = pinned.split_once('#').unwrap().0;
+
+    let output = demo.run(&["read", "demo", "app:src/lib.rs#L4-L5"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = String::from_utf8(output.stdout).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    // The header pins the answer to the commit that was read.
+    assert_eq!(lines[0], format!("{file}#L4-L5"));
+    assert_eq!(&lines[2..], ["", "4:", "5: pub fn check() {}"]);
+    let read = demo.json(&["read", "demo", "app:src/lib.rs#L5", "--json"]);
+    assert_eq!(read["citation"], format!("{file}#L5"));
+    assert_eq!(read["start_line"], 5);
+    assert_eq!(read["text"], "pub fn check() {}");
+
+    // A source the corpus lacks is refused as it was.
+    let output = demo.run(&["read", "demo", "other:src/lib.rs#L4-L5"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let pinned_form = demo.run(&["read", "demo", "src/lib.rs#L4-L5"]);
+    assert_eq!(
+        stderr(&output).replace("other:src/lib.rs", "src/lib.rs"),
+        stderr(&pinned_form)
+    );
+    // A file the source lacks is the pinned citation's error.
+    let output = demo.run(&["read", "demo", "app:src/nope.rs#L1"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("src/nope.rs"),
+        "{}",
+        stderr(&output)
+    );
 }
 
 #[test]
