@@ -10,8 +10,9 @@ use std::collections::HashMap;
 use codecite_core::{CitationError, SectionNumber, SpecTarget, is_doc_name, parse_number};
 
 /// The names people write for spec documents, such as `OIDC Core` for
-/// `openid-connect-core-1_0`. The manifest supplies them. Lookups ignore
-/// ASCII case and treat any run of whitespace as one space.
+/// `openid-connect-core-1_0`. The manifest supplies them, and a query adds
+/// each document's own name. Lookups ignore ASCII case and treat any run
+/// of whitespace as one space.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SpecAliases(HashMap<String, String>);
 

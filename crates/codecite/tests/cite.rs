@@ -251,6 +251,25 @@ fn findings_are_a_successful_check() {
 }
 
 #[test]
+fn a_document_resolves_by_its_own_name() {
+    let home = data_home();
+    for (written, target) in [
+        ("openid-connect-core-1_0 §3.1.3.7 step 13", "/step-13"),
+        ("openid-connect-core-1_0 Section 3.1.3.7", ""),
+        ("OpenID-Connect-Core-1_0 3.1.3.7(13)", "/step-13"),
+    ] {
+        let r = cite(home.path(), written);
+        assert_eq!(r["resolved"], true, "{written}");
+        assert_eq!(
+            r["citation"],
+            format!("{CORE_PINNED}#section-3.1.3.7{target}"),
+            "{written}"
+        );
+        assert_eq!(r["findings"], json!([]), "{written}");
+    }
+}
+
+#[test]
 fn a_bare_section_in_one_document_resolves() {
     let home = data_home();
     let r = cite(home.path(), "§3.1.3.7 step 13");

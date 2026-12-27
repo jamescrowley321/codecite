@@ -42,12 +42,22 @@ pub fn read(store: &Store, citation: &str, options: &ReadOptions) -> Result<Read
     }
 }
 
-/// The stored aliases, to resolve the spec citations people write.
+/// The names a written spec citation may give a document of the corpus:
+/// the stored aliases and each document's own name, as canonical
+/// citations print it (`openid-connect-core-1_0`). Like an alias, a name
+/// ignores ASCII case. An alias spelled as another document's name keeps
+/// its meaning.
 pub(crate) fn spec_aliases(store: &Store) -> Result<SpecAliases> {
+    let names = store.document_names()?;
     let pairs = store.aliases()?;
-    Ok(pairs
+    Ok(names
         .iter()
-        .map(|(alias, name)| (alias.as_str(), name.as_str()))
+        .map(|name| (name.as_str(), name.as_str()))
+        .chain(
+            pairs
+                .iter()
+                .map(|(alias, name)| (alias.as_str(), name.as_str())),
+        )
         .collect())
 }
 
@@ -646,6 +656,109 @@ pub fn validate() {{
         // `Appendix 4.3` names no appendix, so it is not §4.3.
         let err = f.read("RFC 9449 Appendix 4.3").unwrap_err();
         assert!(matches!(err, Error::BadCitation { .. }), "{err:?}");
+    }
+
+    /// A corpus whose one document, `openid-connect-core-1_0`, is indexed at
+    /// two versions, the current one with a §2 and an Appendix A, with the
+    /// aliases `OIDC Core` and `Core` or with none.
+    fn corpus_of_core_at_two_versions(aliases: bool) -> Fixture {
+        const NAME: &str = "openid-connect-core-1_0";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("demo.db");
+        let mut store = Store::open_read_write(&path).unwrap();
+        let current = store
+            .upsert_source(&source(NAME, "document", CORE, true))
+            .unwrap();
+        store
+            .write_document(
+                current,
+                &spec(
+                    NAME,
+                    vec![
+                        section("2", "IDToken", "ID Token", "2.  ID Token"),
+                        step("1", 0, "1. The Client MUST validate the ID Token."),
+                        section("A", "appendix-A", "Examples", "Appendix A.  Examples"),
+                    ],
+                ),
+            )
+            .unwrap();
+        let old = "b".repeat(64);
+        let older = store
+            .upsert_source(&source(NAME, "document", &old, false))
+            .unwrap();
+        store
+            .write_document(
+                older,
+                &spec(
+                    NAME,
+                    vec![section("2", "IDToken", "ID Token", "the old text")],
+                ),
+            )
+            .unwrap();
+        if aliases {
+            store
+                .set_aliases([("oidc core", NAME), ("core", NAME)])
+                .unwrap();
+        }
+        store.set_indexed_at(30).unwrap();
+        drop(store);
+        Fixture {
+            store: Store::open_read_only(&path).unwrap(),
+            _dir: dir,
+        }
+    }
+
+    #[test]
+    fn a_document_reads_by_its_own_name_with_or_without_aliases() {
+        let pinned = "openid-connect-core-1_0@sha256:c0de00000000";
+        for aliases in [true, false] {
+            let f = corpus_of_core_at_two_versions(aliases);
+            for (written, target) in [
+                ("openid-connect-core-1_0 §2", "#section-2"),
+                ("openid-connect-core-1_0 § 2", "#section-2"),
+                ("openid-connect-core-1_0 Section 2", "#section-2"),
+                (
+                    "openid-connect-core-1_0 section 2 step 1",
+                    "#section-2/step-1",
+                ),
+                ("openid-connect-core-1_0 2(1)", "#section-2/step-1"),
+                ("openid-connect-core-1_0 Appendix A", "#section-A"),
+                ("openid-connect-core-1_0 §A", "#section-A"),
+                // As aliases do, a name ignores ASCII case.
+                ("OpenID-Connect-Core-1_0 §2", "#section-2"),
+            ] {
+                let r = f
+                    .read(written)
+                    .unwrap_or_else(|e| panic!("aliases {aliases}: {written}: {e}"));
+                assert_eq!(r.citation, format!("{pinned}{target}"), "{written}");
+            }
+            // The current version, which names the older one.
+            let r = f.ok("openid-connect-core-1_0 §2");
+            assert_eq!(r.text, "2.  ID Token");
+            assert_eq!(
+                r.older_versions.as_deref(),
+                Some(&["openid-connect-core-1_0@sha256:bbbbbbbbbbbb".to_owned()][..])
+            );
+            // A name the corpus lacks, however close, is still refused.
+            for unknown in ["openid-connect-core-1_1 §2", "openid-connect-core §2"] {
+                let err = f.read(unknown).unwrap_err();
+                assert!(
+                    matches!(&err, Error::UnknownSource { known, .. }
+                        if known == &["openid-connect-core-1_0"]),
+                    "aliases {aliases}: {unknown}: {err:?}"
+                );
+            }
+            assert_eq!(
+                f.read("openid-connect-core-1_1 §2")
+                    .unwrap_err()
+                    .to_string(),
+                "the corpus has no source or document `openid-connect-core-1_1`; \
+                 known: openid-connect-core-1_0"
+            );
+        }
+        // An alias still names its document.
+        let f = corpus_of_core_at_two_versions(true);
+        assert_eq!(f.ok("OIDC Core §2").citation, format!("{pinned}#section-2"));
     }
 
     #[test]

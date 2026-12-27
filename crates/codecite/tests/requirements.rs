@@ -121,6 +121,23 @@ fn holds(group: &Value, words: &str) -> bool {
         .any(|s| s["text"].as_str().unwrap().contains(words))
 }
 
+/// A document's own name, as citations print it, asks as its alias does.
+#[test]
+fn a_document_is_asked_about_by_its_own_name() {
+    let home = indexed();
+    let by_alias = requirements(home.path(), &["Back-Channel Logout §2.6"]);
+    for written in [
+        "openid-connect-backchannel-1_0 §2.6",
+        "openid-connect-backchannel-1_0 Section 2.6",
+    ] {
+        assert_eq!(requirements(home.path(), &[written]), by_alias, "{written}");
+    }
+    assert_eq!(
+        by_alias["citation"],
+        "openid-connect-backchannel-1_0@sha256:3b5c933d5269#section-2.6"
+    );
+}
+
 #[test]
 fn back_channel_logout_2_6_lays_out_its_rules() {
     let home = indexed();
