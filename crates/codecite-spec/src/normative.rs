@@ -84,14 +84,15 @@ impl NormativeStatement {
 /// lines are one wrapped paragraph, as in the older RFC layout; an
 /// unindented line is a paragraph of its own, as in the OpenID and xml2rfc
 /// v3 layouts, which render a paragraph per line; so is each of two list
-/// items (`- `, `3. `) at one indent. A row is a one-word term
+/// items (`- `, `3. `, `a. ` then `b. `) at one indent. A row is a one-word term
 /// line followed by a line starting `REQUIRED.`, `OPTIONAL.`,
 /// `RECOMMENDED.`, `NOT RECOMMENDED.` or `PROHIBITED.`, indented at least
 /// as deep; the value runs on over lines indented as deep as it and deeper
 /// than the term. A definition whose value starts with none of those is
 /// a name-like term line followed by a deeper line: each normative
 /// sentence of the value, over its paragraphs up to the next term or
-/// list item, is a
+/// list (an item at the value's indent after a blank line or a sentence's
+/// end), is a
 /// row `term: sentence`. So is each of a table row (`term | cell | cell`),
 /// or the whole row when a cell starts with one of those words. A
 /// sentence ends at `.`, `?` or `!` before whitespace and
@@ -128,12 +129,20 @@ pub fn normative_statements(text: &str) -> Vec<NormativeStatement> {
             let mut paragraphs = vec![vec![lines[i + 1]]];
             i += 2;
             loop {
+                // A list under the definition ends it: an item at the
+                // value's indent, after a blank line or a sentence's end.
+                // A wrapped line that starts `7. ` or `- ` goes on.
+                let starts_list = |i: usize| {
+                    indent(i) == value_indent
+                        && starts_a_list(lines[i])
+                        && (blank(i - 1) || lines[i - 1].trim_end().ends_with(['.', ':', '?', '!']))
+                };
                 let inside = |i: usize| {
                     i < lines.len()
                         && !blank(i)
                         && indent(i) >= value_indent
                         && !starts_entry(i)
-                        && !is_item(lines[i])
+                        && !starts_list(i)
                 };
                 if inside(i) {
                     paragraphs
@@ -300,19 +309,57 @@ fn is_term(line: &str) -> bool {
     !term.is_empty() && term.len() <= 80 && !term.contains(char::is_whitespace)
 }
 
-/// Whether `line` is the list item after the one `first` starts: both
-/// start with a label, `- ` or `3. `, at one indent. A wrapped item's
-/// other lines are indented past its label.
-fn next_item(first: &str, line: &str) -> bool {
-    let indent = |l: &str| l.len() - l.trim_start().len();
-    indent(first) == indent(line) && is_item(first) && is_item(line)
+/// A list item's label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Label {
+    /// `- `.
+    Dash,
+    /// `3. `.
+    Number,
+    /// `a. ` or `A. `, as an `<ol type="a">` numbers its items.
+    Letter(u8),
 }
 
-/// Whether `line` starts with a list item's label: `- ` or `3. `.
-fn is_item(line: &str) -> bool {
+/// The label `line` starts with, if any.
+fn label(line: &str) -> Option<Label> {
     let line = line.trim_start();
     let digits = line.bytes().take_while(u8::is_ascii_digit).count();
-    line.starts_with("- ") || (digits > 0 && line[digits..].starts_with(". "))
+    if line.starts_with("- ") {
+        Some(Label::Dash)
+    } else if digits > 0 && line[digits..].starts_with(". ") {
+        Some(Label::Number)
+    } else {
+        match line.as_bytes() {
+            [letter, b'.', b' ', ..] if letter.is_ascii_alphabetic() => {
+                Some(Label::Letter(*letter))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Whether `line` is the list item after the one `first` starts: both
+/// start with a label, `- `, `3. ` or `b. `, at one indent. A wrapped
+/// item's other lines are indented past its label. A lettered item
+/// follows the letter before it, so an initial that starts a line (`J.
+/// Smith`) is no item.
+fn next_item(first: &str, line: &str) -> bool {
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    let follows = match (label(first), label(line)) {
+        (Some(Label::Dash), Some(Label::Dash)) | (Some(Label::Number), Some(Label::Number)) => true,
+        (Some(Label::Letter(a)), Some(Label::Letter(b))) => a + 1 == b,
+        _ => false,
+    };
+    indent(first) == indent(line) && follows
+}
+
+/// Whether `line` can be a list's first item: `- `, a number, or the
+/// letter a list starts at, `a. ` or `A. `.
+fn starts_a_list(line: &str) -> bool {
+    matches!(
+        label(line),
+        Some(Label::Dash | Label::Number | Label::Letter(b'a' | b'A'))
+    )
 }
 
 /// Whether `line` can be the term of a definition whose value doesn't
@@ -340,10 +387,11 @@ fn table_row(line: &str) -> Option<(&str, Vec<&str>)> {
     if line.starts_with(['|', '+']) {
         return None;
     }
+    let line = line.strip_suffix(" |").unwrap_or(line);
     let mut cells = line.split(" | ");
     let term = cells.next()?;
     let rest: Vec<&str> = cells.collect();
-    (is_name(term) && !rest.is_empty()).then_some((term, rest))
+    (is_name(term) && !rest.is_empty()).then_some((term_of(term), rest))
 }
 
 /// `text` with each run of whitespace one space, and none at the ends.
@@ -627,6 +675,8 @@ Logout Tokens MAY contain other Claims.";
             profile | string | URL of the End-User's profile page. The contents of this Web \
             page SHOULD be about the End-User.\n\
             client_id | REQUIRED | The client identifier.\n\
+            alg: | It MUST NOT be none. |\n\
+            | string | It MUST stay a sentence too.\n\
             Two words | string | It MUST stay a sentence.\n\n   \
             | drawn | MUST |\n";
         assert_eq!(
@@ -640,6 +690,11 @@ Logout Tokens MAY contain other Claims.";
                 (
                     StatementKind::Row,
                     "client_id: REQUIRED | The client identifier.".to_owned()
+                ),
+                (StatementKind::Row, "alg: It MUST NOT be none.".to_owned()),
+                (
+                    StatementKind::Sentence,
+                    "| string | It MUST stay a sentence too.".to_owned()
                 ),
                 (
                     StatementKind::Sentence,
@@ -664,6 +719,54 @@ Logout Tokens MAY contain other Claims.";
                 "Metadata: The parameters MUST be:",
                 "- mode: REQUIRED.",
                 "- endpoint: REQUIRED if the mode is ping."
+            ]
+        );
+    }
+
+    /// An `<ol type=\"a\">` inside a definition, and a lettered list of
+    /// an older RFC: each item is a paragraph, and the definition ends
+    /// at the list. A label is a sentence of its own with no keyword, so
+    /// the statements start after it.
+    #[test]
+    fn lettered_items_are_not_one_paragraph() {
+        let text = "Checks\n    The server MUST check:\n\n    \
+            a. The proof MUST be signed.\n    \
+            b. The key SHOULD be fresh.\n    \
+            c. The nonce MUST match.\n\n   \
+            a.  The client MUST send it, per\n       \
+            J. Smith SHOULD agree.\n   \
+            b.  The server MUST answer.\n";
+        assert_eq!(
+            texts(&normative_statements(text)),
+            [
+                "Checks: The server MUST check:",
+                "The proof MUST be signed.",
+                "The key SHOULD be fresh.",
+                "The nonce MUST match.",
+                "The client MUST send it, per J. Smith SHOULD agree.",
+                "The server MUST answer.",
+            ]
+        );
+        // An initial at a line's start is no item after `a.`'s.
+        assert!(!next_item("   a.  One", "   J. Smith"));
+        assert!(next_item("   A. One", "   B. Two"));
+    }
+
+    /// A hanging definition of an older RFC whose wrapped lines start
+    /// like list items: they go on with the sentence, and the term with
+    /// them. A list after the sentence's end does end the definition.
+    #[test]
+    fn a_wrapped_line_that_starts_like_an_item_stays_in_its_definition() {
+        let text = "   max_age\n      The age allowed, as described in Section\n      \
+            7.  The client MUST NOT send a value below\n      \
+            - 1 here.  It SHOULD send one.\n      \
+            1.  The first step MUST come.\n";
+        assert_eq!(
+            texts(&normative_statements(text)),
+            [
+                "max_age: The client MUST NOT send a value below - 1 here.",
+                "max_age: It SHOULD send one.",
+                "The first step MUST come.",
             ]
         );
     }

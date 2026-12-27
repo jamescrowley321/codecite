@@ -256,6 +256,10 @@ fn is_reference_tooltip(el: ElementRef, references: Option<&HashSet<String>>) ->
 /// RFC hangs a definition under its term.
 const DEFINITION_INDENT: usize = 4;
 
+/// How many open `<dd>`s indent a line. Deeper ones stay at this depth, so
+/// a page of nested definitions renders to text in proportion to its size.
+const MAX_DEFINITION_DEPTH: usize = 8;
+
 /// A list being written, for numbering its items.
 enum List {
     /// `<ol>`: the next item's number and whether it is written as a letter.
@@ -333,18 +337,29 @@ fn open(
             }
         }
         "br" => out.break_line(pre_depth),
-        "dt" | "tr" => out.end_line(),
+        "dt" => out.end_line(),
+        "tr" => {
+            out.end_line();
+            out.cells = 0;
+        }
         // A spec page's definition hangs under its term, so the two can
-        // be told apart in the text.
+        // be told apart in the text: on the next line, even when the
+        // definition starts with a `<p>`.
         "dd" => {
             out.end_line();
             if spec {
-                out.indent += DEFINITION_INDENT;
+                out.definitions += 1;
+                out.hanging = out.term_end == Some(out.next_line());
             }
         }
-        // A spec page's table row keeps its cells apart: `sub | string |
-        // Subject`. The first cell of a row has nothing before it.
-        "td" | "th" if spec && !out.line.trim().is_empty() => out.text(" | "),
+        // A spec page's table row keeps its cells apart by position: `sub
+        // | string | Subject`, and `a |  | c` around an empty cell.
+        "td" | "th" if spec => {
+            if out.cells > 0 {
+                out.cell_separator();
+            }
+            out.cells += 1;
+        }
         "td" | "th" => out.text(" "),
         name if is_block(name) => out.end_paragraph(),
         _ => {}
@@ -383,11 +398,17 @@ fn close(
                 });
             }
         }
-        "dt" | "tr" => out.end_line(),
+        "tr" => out.end_line(),
+        "dt" => {
+            let wrote = !out.line.trim().is_empty();
+            out.end_line();
+            out.term_end = wrote.then(|| out.next_line());
+        }
         "dd" => {
             out.end_line();
             if spec {
-                out.indent = out.indent.saturating_sub(DEFINITION_INDENT);
+                out.definitions = out.definitions.saturating_sub(1);
+                out.hanging = false;
             }
         }
         name if is_block(name) => out.end_paragraph(),
@@ -705,8 +726,18 @@ struct Writer {
     /// so it stays on that text's line when a `<p>` inside the item starts
     /// a new paragraph.
     label: Option<String>,
-    /// How many spaces start each line: the open `<dd>`s of a spec page.
-    indent: usize,
+    /// How many `<dd>`s of a spec page are open: each indents a line, up
+    /// to [`MAX_DEFINITION_DEPTH`].
+    definitions: usize,
+    /// The line after the latest `<dt>` that wrote a term: where its
+    /// definition starts.
+    term_end: Option<usize>,
+    /// Whether a `<dd>` opened right after its term and wrote nothing
+    /// yet: no blank line goes between a term and its definition. A
+    /// `<dd>` after an empty `<dt>` is a paragraph of its own.
+    hanging: bool,
+    /// How many cells of a spec page's table row have opened.
+    cells: usize,
 }
 
 impl Writer {
@@ -726,10 +757,30 @@ impl Writer {
         }
     }
 
-    /// Starts an empty line at the indent.
+    /// Starts an empty line at the indent. A definition has its first
+    /// text now.
     fn write_indent(&mut self) {
+        self.hanging = false;
         if self.line.is_empty() {
-            self.line.extend(std::iter::repeat_n(' ', self.indent));
+            let depth = self.definitions.min(MAX_DEFINITION_DEPTH);
+            self.line
+                .extend(std::iter::repeat_n(' ', depth * DEFINITION_INDENT));
+        }
+    }
+
+    /// Ends a table cell that is not its row's last: ` | ` after text, and
+    /// `| ` where the line has none, so an empty first cell leaves the row
+    /// starting with `|` and an empty cell between two leaves `a |  | c`.
+    fn cell_separator(&mut self) {
+        self.write_indent();
+        self.write_label();
+        if self.line.trim().is_empty() {
+            self.line.push_str("| ");
+        } else {
+            if !self.line.ends_with("| ") {
+                self.line.truncate(self.line.trim_end().len());
+            }
+            self.line.push_str(" | ");
         }
     }
 
@@ -794,7 +845,7 @@ impl Writer {
     fn push_line(&mut self) {
         let line = std::mem::take(&mut self.line);
         let line = line.trim_end();
-        if line.is_empty() && self.lines.last().is_none_or(String::is_empty) {
+        if line.is_empty() && (self.hanging || self.lines.last().is_none_or(String::is_empty)) {
             return;
         }
         self.lines.push(line.to_owned());
@@ -922,11 +973,80 @@ mod tests {
                 "",
                 "Member | Type | Description",
                 "profile | string | URL of the page.",
-                "second",
+                "| second",
                 "",
                 "[JWS] | Jones, M.",
             ]
         );
+    }
+
+    /// An xml2rfc v3 page often puts a definition's text in `<p>`s: the
+    /// first still hangs on the line after its term.
+    #[test]
+    fn a_definition_that_starts_with_a_paragraph_hangs_under_its_term() {
+        let html = Html::parse_document(
+            "<dl><dt>alg:</dt><dd><p>An identifier.</p><p>It MUST NOT be none.</p></dd>\
+             <dt>empty:</dt><dd></dd>\
+             <dt></dt><dd><ul><li>An item.</li></ul></dd>\
+             <dt>jwk:</dt><dd><pre>{\n}</pre><p>The key.</p></dd></dl><p>After.</p>",
+        );
+        let rendered = render(&html, Layout::Spec(SpecFormat::RfcV3));
+        assert_eq!(
+            rendered.lines,
+            [
+                "alg:",
+                "    An identifier.",
+                "",
+                "    It MUST NOT be none.",
+                "",
+                "empty:",
+                "",
+                "    - An item.",
+                "",
+                "jwk:",
+                "    {",
+                "    }",
+                "",
+                "    The key.",
+                "",
+                "After.",
+            ]
+        );
+    }
+
+    /// Cells keep their place in a row: an empty one leaves its
+    /// separators, and a row whose first cell is empty starts with `|`.
+    #[test]
+    fn an_empty_cell_keeps_its_place_in_the_row() {
+        let html = Html::parse_document(
+            "<table><tr><td>a</td><td></td><td>c</td></tr>\
+             <tr><td></td><td>second</td><td>third</td></tr>\
+             <tr><td>x </td><td> y</td><td></td></tr></table>",
+        );
+        let rendered = render(&html, Layout::Spec(SpecFormat::OpenId));
+        assert_eq!(rendered.lines, ["a |  | c", "| second | third", "x | y |"]);
+    }
+
+    /// Each open `<dd>` indents a line only up to a depth, so nesting
+    /// can't square the size of the text.
+    #[test]
+    fn deeply_nested_definitions_render_to_text_of_linear_size() {
+        let depth = 3000;
+        let page = format!(
+            "{}{}",
+            "<dl><dd>x".repeat(depth),
+            "</dd></dl>".repeat(depth)
+        );
+        let html = Html::parse_document(&page);
+        let rendered = render(&html, Layout::Spec(SpecFormat::OpenId));
+        let widest = rendered.lines.iter().map(String::len).max().unwrap();
+        assert_eq!(widest, MAX_DEFINITION_DEPTH * DEFINITION_INDENT + 1);
+        let bytes: usize = rendered.lines.iter().map(|l| l.len() + 1).sum();
+        assert!(bytes < page.len() * 4, "{bytes} for {}", page.len());
+        // Text after the definitions is back at the margin.
+        let html = Html::parse_document("<dl><dd>a<dl><dd>b</dd></dl></dd></dl><p>c</p>");
+        let rendered = render(&html, Layout::Spec(SpecFormat::OpenId));
+        assert_eq!(rendered.lines.last().map(String::as_str), Some("c"));
     }
 
     /// A page that is no spec keeps its text as it was: nothing indented,
