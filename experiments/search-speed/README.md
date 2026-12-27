@@ -361,7 +361,8 @@ uv run search-speed compare --base ../../../base/target/release/codecite \
   rounds after an untimed one. `--repo` and `--state` pick others.
 - **Bounded.** `--budget` (default 900 s) stops the comparison between two
   steps once it has gone over, and the report names what wasn't measured.
-  `--call-timeout` kills a stuck call and records it as failed.
+  `compare` then exits 1. `--call-timeout` kills a stuck call and records it
+  as failed.
 - **What it reports.** For the small repositories pooled and each large one,
   per state and command: both p50s over matched pairs, the change, how many
   pairs got faster and slower, and a two-sided sign test. A line is
@@ -369,8 +370,9 @@ uv run search-speed compare --base ../../../base/target/release/codecite \
   line with under 30 pairs gets no verdict (`too few pairs`): pairs made in
   the same round share the machine's state, and a handful can all lean one
   way by chance. The report names those lines and `compare` exits 1: a
-  slowdown there would not show, so run more rounds or more repositories.
-  Every
+  slowdown there would not show, so run more rounds or more repositories. It
+  also names each line where no call worked with both binaries (`no pairs`)
+  and exits 1: read the errors in `calls.jsonl`. Every
   question whose share of right answers differs between the arms is listed.
   `report.md`, `calls.jsonl` and `metadata.json` go to
   `RUN_DIR/compare/results/<time>/` (`--out` picks another).

@@ -87,6 +87,8 @@ class Session:
             if not line.strip():
                 continue
             message = json.loads(line)
+            if not isinstance(message, dict):
+                raise McpError(f'reply is not a JSON object: {message!r:.100}')
             if message.get('id') == wanted and 'method' not in message:
                 return message, len(line), (done - start) * 1000
             if 'method' in message and 'id' in message:

@@ -764,10 +764,12 @@ def measure_step(repo, state, rounds, questions, ctx, run, order, emit, limit,
         tool = next(tool for tool, (owner, _name) in SERVER_TOOLS.items() if owner == server
                     and server_request(tool, PROBE, ctx) is not None)
         try:
-            server_call(sessions[server], tool, PROBE, ctx, allowed(where))
+            error = server_call(sessions[server], tool, PROBE, ctx, allowed(where))['error']
         except SERVER_FAILURES as failure:
             limit.left(where)
             raise BenchError(f'{where}: {failure!r}') from failure
+        if error:
+            raise BenchError(f'{where}: {error}')
 
     try:
         if state == 'server':
