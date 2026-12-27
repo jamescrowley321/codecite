@@ -3805,7 +3805,7 @@ mod tests {
         for &(path, text, symbol) in more {
             write(path, text, symbol);
         }
-        store.set_indexed_at(30).unwrap();
+        store.set_indexed_at().unwrap();
         store
     }
 
@@ -3891,7 +3891,7 @@ mod tests {
                     .write_document(app, &file(&path, "rust", false, vec![c]))
                     .unwrap();
             }
-            store.set_indexed_at(30).unwrap();
+            store.set_indexed_at().unwrap();
             for _ in 0..100 {
                 let words: Vec<String> = (0..2 + rng.below(4)).map(|_| word(&mut rng)).collect();
                 let text = words.join(" ");
