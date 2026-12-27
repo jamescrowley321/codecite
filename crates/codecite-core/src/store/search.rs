@@ -67,6 +67,32 @@ const PRECUT_FACTOR: u32 = 20;
 /// every match instead, as it did before the pre-cut.
 const MAX_PRECUT_NAMES: usize = 8;
 
+/// More than one term can add to a chunk's BM25 score, as a multiple of the
+/// term's IDF: FTS5's `f * (k1 + 1) / (f + k1 * (...))` with its fixed `k1`
+/// of 1.2, whose bracket is positive, so the quotient stays under `k1 + 1`
+/// however often the term occurs.
+const MAX_TERM_FACTOR: f64 = 2.2;
+
+/// The least IDF FTS5's `bm25()` gives a term, however common.
+const MIN_IDF: f64 = 1e-6;
+
+/// [`Store::rank_rare`] runs only when its candidates are at most one in
+/// this many of the query's matches. Reading a candidate's chunk and
+/// document rows costs several times what scoring a match does, so with
+/// more of them the pre-cut is the cheaper way.
+const RARE_SHARE: u64 = 4;
+
+/// The most terms a query can have for [`Store::rank_rare`]. It walks each
+/// term's matches once more to count them, which on a question of a dozen
+/// words costs more than the scoring it saves.
+const MAX_RARE_TERMS: usize = 8;
+
+/// The most of the query's whole bound that the terms [`Store::rank_rare`]
+/// first leaves out may hold. With more left out, the last result seldom
+/// beats them, and the first try is wasted. It decides only how often the
+/// try pays, never the answer.
+const RARE_REST: f64 = 0.6;
+
 /// How many of BM25's results, in its final order, go into the fusion.
 const FUSE_BM25: u32 = 50;
 
@@ -93,6 +119,9 @@ enum Phase1 {
     Complete,
     /// The pre-cut left matches out, and none of them could rank.
     Proved,
+    /// Only chunks holding one of the query's rarer terms were scored, and
+    /// no chunk without one could rank.
+    Rare,
 }
 
 /// The most definitions a name can have and still be boosted. A name that
@@ -1073,6 +1102,10 @@ impl Store {
     /// than [`MAX_PRECUT_NAMES`] boosted names, and when the candidates hold
     /// no row past the limit while matches were left out: one of those
     /// might be the next result, and only the full statement knows.
+    ///
+    /// Before the pre-cut, a query of several terms tries to leave the
+    /// chunks that hold only its common ones unscored
+    /// ([`Store::rank_rare`]).
     fn rank(
         &self,
         fts: &str,
@@ -1107,14 +1140,131 @@ impl Store {
                 (RANK_LEGACY, RANK_LEGACY_CUT, joined, keys)
             }
         };
-        if let Some(n) = precut
-            && let Some(ranked) = self.rank_cut(cut, fts, &bound_names, &keys, query, n)?
-        {
-            return Ok(ranked);
+        if let Some(n) = precut {
+            if let Some((ranked, more)) = self.rank_rare(cut, fts, &bound_names, &keys, query, n)? {
+                return Ok((ranked, Phase1::Rare, more));
+            }
+            if let Some(ranked) = self.rank_cut(cut, fts, &bound_names, &keys, query, n)? {
+                return Ok(ranked);
+            }
         }
         let mut ranked = self.rank_rows(full, fts, &bound_names, query, None)?;
         let more = cut_to_limit(&mut ranked, query.limit);
         Ok((ranked, Phase1::Full, more))
+    }
+
+    /// The `_CUT` statement `sql` over the chunks holding one of the query's
+    /// rarer terms and the chunks the boost `keys` name, or `None` when that
+    /// can't be shown to be the full statement's answer or would not be
+    /// cheaper than a pre-cut of `n`.
+    ///
+    /// `bm25()` is most of a search's time, and most matches hold only a
+    /// common term: `TokenEndpoint` matches every chunk with `token` in it.
+    /// The `_CUT` statement walks every match but scores its candidates
+    /// alone, so this skips `bm25()` for the rest. It is exact: a chunk left
+    /// out holds only the other terms, so each adds less than
+    /// [`MAX_TERM_FACTOR`] times its IDF, and it is not boosted. Their sum
+    /// times [`MAX_ROLE_WEIGHT`] is more than it can score, and the answer
+    /// stands when the last of `query.limit` results scores strictly more.
+    ///
+    /// It starts from the rarest terms that more than `query.limit` chunks
+    /// may hold, and enough of them that the rest hold at most [`RARE_REST`]
+    /// of the bound. When the rest could still reach the last result, enough
+    /// of them join the candidates that they no longer can, since more
+    /// candidates never lower the last score.
+    fn rank_rare(
+        &self,
+        sql: &str,
+        fts: &str,
+        bound_names: &str,
+        keys: &[String],
+        query: &SearchQuery<'_>,
+        n: u32,
+    ) -> Result<Option<(Ranked, bool)>> {
+        let terms = query_terms(query.text);
+        if !(2..=MAX_RARE_TERMS).contains(&terms.len()) {
+            return Ok(None);
+        }
+        let mut count = self.conn.prepare_cached(TERM_MATCHES)?;
+        let mut terms = terms
+            .iter()
+            .map(|term| {
+                let term = join_terms(std::slice::from_ref(term), "");
+                let matches = count.query_row([&term], |row| row.get::<_, u32>(0))?;
+                Ok((matches, term))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        terms.retain(|&(matches, _)| matches > 0);
+        terms.sort_unstable();
+        let matches = |terms: &[(u32, String)]| -> u64 {
+            terms.iter().map(|&(matches, _)| u64::from(matches)).sum()
+        };
+        let total = matches(&terms);
+        // The pre-cut would hold every match, and that is cheaper still.
+        if total < u64::from(n) {
+            return Ok(None);
+        }
+        // The largest chunk ID is at least the number of rows, and an IDF
+        // grows with that number, so none here is below FTS5's own.
+        let rows: u32 = self
+            .conn
+            .prepare_cached("SELECT coalesce(max(id), 0) FROM chunk")?
+            .query_row([], |row| row.get(0))?;
+        let bound = |terms: &[(u32, String)]| -> f64 {
+            let idfs: f64 = terms
+                .iter()
+                .map(|&(matches, _)| idf(rows, matches).max(MIN_IDF))
+                .sum();
+            // The margin covers rounding here and in FTS5's own sum.
+            idfs * MAX_TERM_FACTOR * MAX_ROLE_WEIGHT * (1.0 + 1e-9)
+        };
+        let mut rare = 0;
+        while rare < terms.len()
+            && (matches(&terms[..rare]) <= u64::from(query.limit)
+                || bound(&terms[rare..]) > RARE_REST * bound(&terms))
+        {
+            rare += 1;
+        }
+        loop {
+            let (held, rest) = terms.split_at(rare);
+            if rest.is_empty() || matches(held) * RARE_SHARE > total {
+                return Ok(None);
+            }
+            let any: Vec<&str> = held.iter().map(|(_, term)| term.as_str()).collect();
+            let mut stmt = self.conn.prepare_cached(MATCHES)?;
+            let mut candidates: Vec<i64> = stmt
+                .query_map([any.join(" OR ")], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            self.add_boosted_chunks(keys, &mut candidates)?;
+            let candidates = serde_json::to_string(&candidates).expect("IDs serialize to JSON");
+            let mut ranked = self.rank_rows(sql, fts, bound_names, query, Some(&candidates))?;
+            // With no row past the limit, a chunk left out might be next.
+            if !cut_to_limit(&mut ranked, query.limit) {
+                return Ok(None);
+            }
+            let Some(&(_, last)) = ranked.last() else {
+                return Ok(None);
+            };
+            if last > bound(rest) {
+                return Ok(Some((ranked, true)));
+            }
+            while rare < terms.len() && last <= bound(&terms[rare..]) {
+                rare += 1;
+            }
+        }
+    }
+
+    /// Adds to `candidates` every chunk the boost `keys` name.
+    fn add_boosted_chunks(&self, keys: &[String], candidates: &mut Vec<i64>) -> Result<()> {
+        if keys.is_empty() {
+            return Ok(());
+        }
+        let mut stmt = self.conn.prepare_cached(BOOSTED_CHUNKS)?;
+        let keys = serde_json::to_string(keys).expect("strings serialize to JSON");
+        for id in stmt.query_map([keys], |row| row.get(0))? {
+            candidates.push(id?);
+        }
+        Ok(())
     }
 
     /// The `_CUT` statement `sql` over the pre-cut of `n` and the chunks the
@@ -1145,12 +1295,8 @@ impl Store {
         let mut candidates: Vec<i64> = precut.iter().map(|&(id, _)| id).collect();
         // A complete pre-cut already holds every chunk a boost could lift
         // into the results, since a result must match.
-        if !complete && !keys.is_empty() {
-            let mut stmt = self.conn.prepare_cached(BOOSTED_CHUNKS)?;
-            let keys = serde_json::to_string(keys).expect("strings serialize to JSON");
-            for id in stmt.query_map([keys], |row| row.get(0))? {
-                candidates.push(id?);
-            }
+        if !complete {
+            self.add_boosted_chunks(keys, &mut candidates)?;
         }
         let candidates = serde_json::to_string(&candidates).expect("IDs serialize to JSON");
         let mut ranked = self.rank_rows(sql, fts, bound_names, query, Some(&candidates))?;
@@ -1600,6 +1746,19 @@ const PRECUT: &str = "SELECT rowid, -bm25(chunk_fts, ?2, ?3, ?4) AS raw
      WHERE chunk_fts MATCH ?1
      ORDER BY raw DESC
      LIMIT ?5";
+
+/// How many chunks match the full-text query `?1`.
+const TERM_MATCHES: &str = "SELECT count(*) FROM chunk_fts WHERE chunk_fts MATCH ?1";
+
+/// The chunks that match the full-text query `?1`, unscored.
+const MATCHES: &str = "SELECT rowid FROM chunk_fts WHERE chunk_fts MATCH ?1";
+
+/// FTS5's IDF of a term that `matches` of `rows` chunks hold, before it
+/// raises one that isn't positive to [`MIN_IDF`].
+fn idf(rows: u32, matches: u32) -> f64 {
+    let (rows, matches) = (f64::from(rows), f64::from(matches));
+    ((rows - matches + 0.5) / (matches + 0.5)).ln()
+}
 
 /// Cuts phase 1's rows, asked for with one more than `limit`
 /// ([`Store::rank_rows`]), to `limit`, and says whether there was a row to
@@ -3677,13 +3836,146 @@ mod tests {
                     match how {
                         Phase1::Proved => proved += 1,
                         Phase1::Full => fell_back += 1,
-                        Phase1::Complete | Phase1::Empty => {}
+                        Phase1::Complete | Phase1::Empty | Phase1::Rare => {}
                     }
                 }
             }
         }
         // Both answers are exercised.
         assert!(proved > 50 && fell_back > 50, "{proved} {fell_back}");
+    }
+
+    /// A corpus in `src/` of 800 chunks of other words, 200 that hold
+    /// `common` and five that also hold `scarce`, and what the test writes
+    /// after them.
+    fn common_and_scarce(dir: &Path, more: &[(&str, &str, Option<&str>)]) -> Store {
+        let mut store = Store::open_read_write(&dir.join("demo.db")).unwrap();
+        let app = store.upsert_source(&code_source("app")).unwrap();
+        let other = (1..=800)
+            .map(|line| chunk("function", (line, line), "other words here", None))
+            .collect();
+        store
+            .write_document(app, &file("src/other.rs", "rust", false, other))
+            .unwrap();
+        let mut write = |path: &str, text: &str, symbol: Option<&str>| {
+            let c = chunk("function", (1, 1), text, symbol);
+            store
+                .write_document(app, &file(path, "rust", false, vec![c]))
+                .unwrap();
+        };
+        for i in 0..200 {
+            write(&format!("src/c{i}.rs"), "common words here", None);
+        }
+        for i in 0..5 {
+            write(&format!("src/s{i}.rs"), "common scarce words", None);
+        }
+        for &(path, text, symbol) in more {
+            write(path, text, symbol);
+        }
+        store.set_indexed_at(30).unwrap();
+        store
+    }
+
+    #[test]
+    fn matches_of_a_common_term_alone_go_unscored() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = common_and_scarce(dir.path(), &[]);
+        let q = |text, limit| SearchQuery {
+            limit,
+            ..query(text)
+        };
+        for limit in 1..=4 {
+            let how = assert_precut_ranks_as_full(&store, &q("common scarce", limit), 20);
+            assert_eq!(how, Phase1::Rare, "limit {limit}");
+        }
+        // The rarer term's chunks don't fill the list, one term has no
+        // rarer one beside it, and a pre-cut that holds every match is
+        // cheaper.
+        for (text, limit, precut, expected) in [
+            ("common scarce", 5, 20, Phase1::Proved),
+            ("scarce", 1, 2, Phase1::Full),
+            ("common", 1, 20, Phase1::Full),
+            ("common absent", 1, 20, Phase1::Full),
+            ("common scarce", 1, 500, Phase1::Complete),
+            ("common scarce a b c d e f g", 1, 20, Phase1::Proved),
+        ] {
+            let how = assert_precut_ranks_as_full(&store, &q(text, limit), precut);
+            assert_eq!(how, expected, "{text}, limit {limit}, pre-cut {precut}");
+        }
+    }
+
+    #[test]
+    fn a_boosted_chunk_without_the_rarer_term_still_wins() {
+        let dir = tempfile::tempdir().unwrap();
+        // `common` names this definition, which holds no `scarce`. Its
+        // role is source; the chunks with `scarce` are tests.
+        let mut more = vec![("src/def.rs", "common common common", Some("common"))];
+        let tests: Vec<String> = (0..5).map(|i| format!("tests/t{i}.rs")).collect();
+        more.extend(tests.iter().map(|path| (path.as_str(), "scarce", None)));
+        let store = common_and_scarce(dir.path(), &more);
+        let q = SearchQuery {
+            limit: 6,
+            ..query("common scarce")
+        };
+        assert_eq!(store.boosted_names(q.text).unwrap(), ["common"]);
+        let how = assert_precut_ranks_as_full(&store, &q, 20);
+        assert_eq!(how, Phase1::Rare);
+        let cited: Vec<String> = store
+            .search(&q)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.citation)
+            .collect();
+        assert!(cited.iter().any(|c| c.contains("src/def.rs")), "{cited:?}");
+    }
+
+    #[test]
+    fn random_corpora_with_common_and_rare_words_rank_as_the_full_query() {
+        const DIRS: [&str; 5] = ["src", "tests", "examples", "docs", "lib"];
+        let mut rng = Lcg(490);
+        // Word `w` is in about one chunk of `w + 1`: a few common words and
+        // a long tail of rare ones, as in code.
+        let word = |rng: &mut Lcg| format!("w{}", 60 / (1 + rng.below(60)) - 1);
+        let (mut rare, mut other) = (0, 0);
+        for _ in 0..4 {
+            let dir = tempfile::tempdir().unwrap();
+            let mut store = Store::open_read_write(&dir.path().join("demo.db")).unwrap();
+            let app = store.upsert_source(&code_source("app")).unwrap();
+            for i in 0..500 {
+                let words: Vec<String> = (0..1 + rng.below(12)).map(|_| word(&mut rng)).collect();
+                let symbol = (rng.below(3) == 0).then(|| word(&mut rng));
+                // Some paths repeat, so chunk IDs outrun the rows.
+                let path = format!("{}/f{}.rs", DIRS[rng.below(DIRS.len())], rng.below(400));
+                let mut c = chunk("function", (1, 2), "", None);
+                let text = words.join(" ");
+                c.text = &text;
+                c.symbol = symbol.as_deref().map(|name| SymbolRecord {
+                    id: format!("codecite . app . f{i}/{name}()."),
+                    display_name: name,
+                    kind: "function",
+                });
+                store
+                    .write_document(app, &file(&path, "rust", false, vec![c]))
+                    .unwrap();
+            }
+            store.set_indexed_at(30).unwrap();
+            for _ in 0..100 {
+                let words: Vec<String> = (0..2 + rng.below(4)).map(|_| word(&mut rng)).collect();
+                let text = words.join(" ");
+                for limit in [1, 3, 10] {
+                    let q = SearchQuery {
+                        limit,
+                        ..query(&text)
+                    };
+                    match assert_precut_ranks_as_full(&store, &q, 20) {
+                        Phase1::Rare => rare += 1,
+                        _ => other += 1,
+                    }
+                }
+            }
+        }
+        // Both answers are exercised.
+        assert!(rare > 100 && other > 100, "{rare} {other}");
     }
 
     #[test]
