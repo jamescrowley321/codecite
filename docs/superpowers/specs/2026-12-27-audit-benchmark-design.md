@@ -27,14 +27,21 @@ Each has a recommended pick. The reasoning is in the section named.
    -R` where it applies and by hand from the fix commit where it does not; no checkout of the
    fix's parent. One pin keeps every audit on the same tree, so findings compare across
    runs. (Seeded gaps)
-3. **What the agent's tree holds.** Recommended: one language's source, the specs as text,
-   and nothing else: no tests, no `spec/`, no docs, no changelogs, no `.git`, no network.
+3. **What the agent's tree holds.** Recommended: one language's source, the specs as text
+   under `spec-text/`, and nothing else: none of the library's tests, its own `spec/`
+   directory (capability matrix, contract files, vectors), docs or changelogs, no `.git`, no
+   network.
    Tests, vectors and the contract files name the answers. The cost is that the agent can no
    longer say "the project already knows this". (Keeping the answer out of reach)
 4. **Who writes the rule list.** Recommended: frozen per section in the worklist and given to
    both arms; an agent may add rows. In the trials three agents turned one section into 27,
    31 and 25 rows, which cannot be diffed. The cost: `codecite requirements` is no longer
    what produces the list. (The verdict table)
+   - **Proposed amendment, from the coordinator:** keep the frozen list for scoring, and at
+     prep also record what `codecite requirements` returns for each section and diff it
+     against the frozen list: rules it misses, rules it splits or merges, rows it adds. The
+     diff is reported and never scored, so the benchmark still exercises that command.
+     (The verdict table)
 5. **Two arms on every audit.** Recommended: yes, codecite plus `rg` and file reads against
    `rg` and file reads alone. No trial had a second arm, so nothing yet says codecite
    helped. (The two arms)
@@ -122,12 +129,13 @@ changes nothing today.
 | | Baseline | codecite |
 | --- | --- | --- |
 | Tools | `rg`, file reads, a shell | The same, plus the `codecite` CLI and a corpus of this tree and the specs |
-| Specs | Text files under `specs/` in the tree | The same files, and indexed |
+| Specs | Text files under `spec-text/` in the tree | The same files, and indexed |
 | Prompt | The audit instructions | The same, plus the tool paragraph: the agent snippet from `docs/usage.md` |
 | Model, tree, seeds, time limit | Same | Same |
 
 An audit in the codecite arm that never calls codecite is `not measured`, as in the agent
-eval.
+eval. Its whole pair is dropped from every comparison, the baseline side included, and the
+summary lists the dropped pairs.
 
 Compared per arm, paired by section, language and repeat:
 
@@ -151,18 +159,55 @@ output is a list of codecite bugs, which the trials already give for free.
   the seeded tree and passes at the pin. That check is mechanical and proves the gap is
   live.
 - Up to three seeds per tree, each in the section under audit.
+- Each seed records the frozen rule, or rules, its fix enforces.
 - The agent is never told a tree is seeded, or how many seeds it holds.
+- A tree with no admitted seed is still audited. It is reported for live findings and false
+  alarms only, adds nothing to recall and forms no pair for the sign test (Seeded gaps, below).
 
 **Reproduction (false alarms).** A finding counts only with `repro/<finding>/run.sh`, which
-exits 0 when the gap shows, runs offline and finishes in 60 seconds. The harness, after the
-agent exits, runs it on the audited tree and on the pin:
+runs offline and finishes in 60 seconds. A run has three outcomes:
+
+| Exit | Outcome |
+| --- | --- |
+| 0 | The gap shows |
+| 1 | The gap does not show |
+| Anything else, a timeout, or a build that fails | An error |
+
+The harness, after the agent exits, runs the script on the audited tree and on the pin:
 
 | On the audited tree | On the pin | The finding is |
 | --- | --- | --- |
-| Shows | Does not show | A seed caught. The two trees differ by the seeds alone, so no reading of the prose is needed. A run on each one-seed tree says which |
+| Shows | Does not show | A seed candidate (below) |
 | Shows | Shows | A gap live at the pin: goes to the sample |
 | Does not show | | A false alarm |
+| Error on either tree | | A reproduction error: counted apart per arm, never a seed caught and never a false alarm |
 | No reproduction | | Read only: counted apart, scores nothing |
+
+A seed candidate becomes a seed caught in two steps:
+
+- **Which seed.** The script runs on each one-seed tree. The seed is the one whose tree
+  shows the gap. A script that shows on several one-seed trees, or on none, goes to the
+  sample. A finding is credited with at most one seed, and a seed counts once per audit
+  however many findings catch it.
+- **The rule must match.** The finding's cited rules must include one of the seed's rules,
+  or a rule in the same spec section. Reversing a fix can change behaviour beyond the one
+  check, so a finding that differs between the trees but cites another rule is not a catch:
+  it goes to the sample.
+
+**Where the scripts run.** A model wrote each script after reading source and spec text it
+does not control, so no script and no admission test runs on the operator's machine or
+inside the harness's own environment. Each run gets a fresh throwaway sandbox, built from
+the audit image:
+
+- no network at all;
+- no host credentials, keys or environment;
+- no harness state mounted: no seed ids, no results, no fix tests of other seeds, no `.git`;
+- the tree mounted read-only, with a scratch directory that is thrown away;
+- CPU and memory limits, and a hard 60 s kill.
+
+The harness reads back only the exit status. The plan includes a test that hostile scripts
+fail: one that reaches for the network, one that reads outside its mount, one that writes
+to the tree, one that never exits.
 
 Against the reproduction rule: some rules are proofs of absence. The PKCE report says of the
 no-downgrade rule, "an absence claim from reading and grep, not a reproduction". Those stay
@@ -180,8 +225,12 @@ codecite found them.
 
 **Calling a difference.** The unit is the seed, paired across arms. The test is the exact
 sign test over seeds one arm caught and the other missed, as the bench gate and #498 use.
-Five of five one way is the least that reaches p < 0.05 one-sided. The pilot reports its
-numbers and calls nothing unless they clear that.
+Five of five one way is the least that reaches p < 0.05 one-sided.
+
+Repeats run on the same seeded trees, so a seed's two repeats are not independent pairs and
+are never pooled. Each repeat is tested on its own, and the summary shows both. A seed
+enters a repeat's test once. The pilot reports its numbers and calls nothing unless one
+repeat clears the test and the other points the same way.
 
 ### Seeded gaps: how many exist
 
@@ -197,7 +246,8 @@ Counted on `release/v5` at `b64cef15`, read-only, from the day Go and Rust arriv
 | Of those, cite a spec in the subject or body | 92 |
 | Of the 176, source changes reverse cleanly at the pin (`git apply -R --check`) | 33 |
 
-- **By language**, of the 176: Python 133, Go 27, Rust 19 (two commits touch more than one). Of
+- **By language**, of the 176: Python 133, Go 27, Rust 19. That sums to 179: one commit
+  touches all three languages and one touches Go and Rust, so 174 touch one language. Of
   the 33 that reverse cleanly: Python 21, Go 10, Rust 2.
 - **By capability**, of the 176, sorted by words in the subject and paths, so rough: ID
   Token 30, JWT validation 23, discovery 18, DPoP 15, JWKS 11, Authorization Code + PKCE 8,
@@ -227,6 +277,35 @@ What the counts say:
 - A pilot of 15 trees needs 15 to 45 seeds. The five recommended sections are the ones where
   Go and Rust history has them.
 
+Candidates for the pilot's five sections, out of the 176, with those that reverse cleanly at
+the pin in parentheses. The split is by words in the subject and paths, so a commit can sit
+in a neighbouring row: several key-selection fixes land under JWT validation, not JWKS.
+
+| Section | Python | Go | Rust |
+| --- | ---: | ---: | ---: |
+| ID Token Validation | 13 (2) | 8 (1) | 9 (1) |
+| JWT Validation | 13 (0) | 5 (3) | 5 (0) |
+| JWKS | 8 (0) | 4 (1) | 1 (0) |
+| Client Credentials | 2 (1) | 1 (1) | 1 (1) |
+| Token Exchange | 1 (1) | 1 (0) | 1 (0) |
+
+The next rows by supply: Discovery 14 (1), 4 (2), 1 (0); Authorization Code + PKCE 6 (2),
+2 (1), 0; UserInfo 4 (1), 2 (1), 0. Introspection and DPoP have almost none outside Python,
+and Token Revocation has none.
+
+What follows for the pilot:
+
+- Every one of the 15 trees has at least one candidate, but Client Credentials and Token
+  Exchange have one or two per language, and a candidate is not a seed until it passes the
+  admission check and the leak check.
+- A tree whose candidates all fail runs with no seed, as said under Scoring. Its recall has
+  no denominator and is shown as "no seed", never as 0.
+- A section with fewer than two seeded languages after prep is swapped for the next row by
+  supply, Discovery first, before the batch runs. The swap is recorded in the summary.
+- With the two thin sections the pilot may hold under 20 seeds. Five seeds caught by one
+  arm alone is the least the sign test can call, so the pilot may end with numbers and no
+  call.
+
 ### Keeping the answer out of reach
 
 The fix, its issue and its test all name the answer. So:
@@ -240,7 +319,10 @@ The fix, its issue and its test all name the answer. So:
   the error names the fix added; a hit drops the seed.
 - **One sandbox per audit.** No shared scratch directory, no sight of another audit's
   report or of the other arm.
-- **Seed ids stay with the harness.** They reach the results only after the agent exits.
+- **Seed ids stay with the harness.** They reach the results only after the agent exits,
+  and never reach a sandbox that replays a reproduction.
+- **Two directories with distinct names.** The library's own `spec/` is removed. The spec
+  documents are added as text under `spec-text/`.
 
 ### The verdict table
 
@@ -249,33 +331,53 @@ One JSON line per rule per audit, in `verdicts.jsonl`, so two runs diff with a p
 | Field | Holds |
 | --- | --- |
 | `section` | The worklist row's id, such as `id-token-validation` |
-| `rule` | The frozen rule's id: document, section and ordinal, such as `oidc-core-3.1.3.7#3` |
+| `rule` | The frozen rule's id: document, section and ordinal, such as `oidc-core-3.1.3.7#3`. A row the agent adds takes `added:<document>-<section>#<n>`, numbered within the audit, such as `added:rfc7519-4.1.4#1` |
 | `citation` | The rule's citation as codecite writes it |
 | `language` | `py`, `go` or `rust` |
 | `arm`, `repeat`, `run` | `baseline` or `codecite`; the repeat number; the batch's id |
 | `verdict` | `met`, `not_met`, `partly`, `not_applicable` or `cant_tell` |
 | `evidence` | A list of `path:line` or `path:line-line`, relative to the tree |
 | `finding` | The finding's id, or null |
-| `added` | True for a row the agent added to the frozen list |
+| `added` | True for a row the agent added to the frozen list; its `rule` then starts `added:` |
 
 The key is `section`, `rule`, `language`, `arm`, `repeat`. A diff of two runs is the rows
 whose `verdict` differs.
+
+- **Duplicate keys are refused.** A file with two rows for one key is not scored until it
+  has one.
+- **Added rows are reported apart.** Their ids are the agent's own and mean nothing in
+  another audit, so they are left out of the join and of every verdict count, and listed
+  per audit by citation. The `added:` prefix keeps them from colliding with a frozen id.
 
 Two more files per batch:
 
 - `findings.jsonl`: id, section, language, arm, repeat, rules, one-line summary, input,
   reproduction path, evidence, confidence, and the harness's outcome (`seed:<id>`, `live`,
-  `false_alarm`, `read_only`) with the judgment when sampled.
+  `false_alarm`, `repro_error`, `read_only`) with the judgment when sampled.
 - `runs.jsonl`: one line per audit: model, arm, pin, codecite version, wall seconds, tool
   calls by tool, codecite calls by command, tokens, whether it hit the time limit.
 
-The agent writes the table as JSON. The harness refuses a file with a missing rule or a
-verdict outside the five. The tool log stays prose, in the audit's report.
+The agent writes the table as JSON. The tool log stays prose, in the audit's report. What
+the harness does with a faulty file:
+
+| Fault | The harness |
+| --- | --- |
+| A verdict outside the five, or a duplicate key | Refuses the file |
+| A frozen rule missing, in an audit that finished in time | Refuses the file |
+| A frozen rule missing, in an audit that ran over time | Fills the row as `cant_tell` with no evidence and marks it `filled`, so a slow audit is scored on what it left, in either arm |
+
+**`codecite requirements` against the frozen list** (the amendment under decision 4). At
+prep, once per section, the harness runs `codecite requirements` on the section's citations
+and writes `requirements-diff.json`: frozen rules the command does not list, rules it
+splits or merges, and rows it lists that the frozen list lacks. No agent takes part, both
+arms still get the frozen list, and the diff scores nothing. It is reported per section
+and diffed between codecite versions.
 
 ### Budget
 
 - **One audit:** at most 10 minutes, the agent eval's own 600 s limit. Past it, what the
-  agent left is scored and the audit is marked as over time.
+  agent left is scored, missing rules filled as `cant_tell` (The verdict table), and the
+  audit is marked as over time.
 - **One batch:** at most 30 minutes of wall clock.
 
 The pilot, one repeat:
@@ -304,7 +406,9 @@ Limits that bear on it:
 
 - `README.md`: what it measures, how to run it, the latest summary.
 - `worklist.json`: the 11 rows, their sections and the frozen rule lists.
-- `seeds/`: per seed, the fix commit, the reversing patch and the test that admits it.
+- `requirements-diff.json`: what `codecite requirements` returns against the frozen lists.
+- `seeds/`: per seed, the fix commit, the rules it enforces, the reversing patch and the
+  test that admits it.
 - `prompt.md` and the tool paragraph.
 - A `uv` project with Click commands for prep, run and score.
 - `results/<run>/`: `verdicts.jsonl`, `findings.jsonl`, `runs.jsonl`, each audit's report
@@ -345,7 +449,10 @@ It never gates and does not run in CI.
   difference between arms means something, and the arithmetic above scales by the repeat
   count.
 - **A reproduction that proves nothing,** such as a script that always exits 0. On a seed it
-  cannot pass, since it must differ between two trees. Elsewhere the sample catches it.
+  cannot pass, since it must differ between two trees; a crash on the pin is an error, not
+  a difference. Elsewhere the sample catches it.
+- **A reproduction that attacks the harness.** It runs in a throwaway sandbox with nothing
+  of the harness in reach (Scoring, Where the scripts run).
 - **The evidence so far has one arm.** Nothing in the trials says codecite beats `rg` at
   this job. The pilot may show no difference, and that is a result.
 
