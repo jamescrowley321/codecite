@@ -156,21 +156,25 @@ def transcripts_command(out, ids):
 
 
 @main.command('docs', help='Write the side-by-side section of docs/comparison.md from the '
-              'results, between its side-by-side markers.')
+              'results, between its side-by-side markers; with --readme, the README\'s '
+              'comparison table instead.')
 @OUT
-@click.option('--page', type=click.Path(dir_okay=False, path_type=Path),
-              default=qs.REPO_ROOT / 'docs' / 'comparison.md',
-              show_default='docs/comparison.md')
+@click.option('--readme', is_flag=True, help='Write the README\'s comparison table instead.')
+@click.option('--page', type=click.Path(dir_okay=False, path_type=Path), default=None,
+              show_default='docs/comparison.md, or README.md with --readme')
 @click.option('--check', is_flag=True, help='Write nothing; fail if the page is out of date.')
-def docs_command(out, page, check):
+def docs_command(out, readme, page, check):
+    page = page or qs.REPO_ROOT / ('README.md' if readme else 'docs/comparison.md')
     try:
         old = page.read_text(encoding='utf-8')
-        new = docs.splice(old, docs.section(out))
+        new = docs.splice(old, docs.readme(out), docs.README_BEGIN, docs.README_END) \
+            if readme else docs.splice(old, docs.section(out))
     except (docs.DocsError, OSError) as error:
         raise click.ClickException(str(error)) from error
     if check:
         if new != old:
-            raise click.ClickException(f'{page} is out of date; run `uv run side-by-side docs`')
+            command = 'uv run side-by-side docs' + (' --readme' if readme else '')
+            raise click.ClickException(f'{page} is out of date; run `{command}`')
         click.echo(f'{page} is up to date')
         return
     page.write_text(new, encoding='utf-8')

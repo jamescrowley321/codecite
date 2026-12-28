@@ -152,6 +152,9 @@ rfc9449@sha256:2d8657f07291#section-4.3/step-2 · step · Check that the jti has
   (`function`, `class`, `variable`, `type_alias`, `section`, `step` or
   `window`) and symbol, or a heading's title, then the first line of its
   text.
+- **`· dirty`** marks a result from a file that differed from `HEAD` when it
+  was indexed, so its commit alone doesn't hold that text. The JSON says
+  `"dirty": true`. `grep`, `read`, `def` and `refs` mark theirs too.
 - **`--json`** prints `{"results", "more"}`. Each result adds its score,
   and a heading section's `title` and `anchor`, which `read` takes in place
   of the lines. `more` is `true` when the limit cut the list, as the header

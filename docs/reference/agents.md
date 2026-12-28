@@ -26,8 +26,8 @@ when it isn't simply "left out".
 | Tool | CLI command | Arguments beyond `corpus?` |
 | --- | --- | --- |
 | `corpora` | `corpora` | (none; takes no `corpus`) |
-| `search` | `search` | `query`, `language?`, `path?` (a glob), `only?` (`spec` or `code`), `limit?` (1 or more; over the corpus's `max_results` it is lowered to that cap; default 5, or that cap when it is less) |
-| `grep` | `grep` | `pattern`, `fixed?`, `ignore_case?`, `language?`, `path?` (a glob), `exclude?` (a list of at most 32 globs to leave out), `only?` (`spec` or `code`), `limit?` (1 or more; over the corpus's `max_results` it is lowered to that cap; default 5, or that cap when it is less) |
+| `search` | `search` | `query`, `language?`, `path?` (a glob, or a list of at most 32), `exclude?` (a list of at most 32 globs to leave out), `no_tests?`, `only?` (`spec` or `code`), `limit?` (1 or more; over the corpus's `max_results` it is lowered to that cap; default 5, or that cap when it is less) |
+| `grep` | `grep` | `pattern`, `fixed?`, `ignore_case?`, `language?`, `path?` (a glob, or a list of at most 32), `exclude?` (a list of at most 32 globs to leave out), `no_tests?`, `only?` (`spec` or `code`), `limit?` (1 or more; over the corpus's `max_results` it is lowered to that cap; default 5, or that cap when it is less) |
 | `definition` | `def` | `symbol` |
 | `read` | `read` | `citation`, `max_lines?` (1 to 500, default 80), `numbered?` |
 | `context` | `context` | `path`, `content?` (the text about to be written, in place of `--stdin`), `root?` |
