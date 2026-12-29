@@ -1,4 +1,5 @@
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -411,7 +412,7 @@ def test_the_demo_repository_commits_the_same_every_build(tmp_path):
 
 
 def test_an_example_must_end_with_its_exit_code(tmp_path, monkeypatch):
-    monkeypatch.setattr(de, 'BINARY', Path('/bin/false'))
+    monkeypatch.setattr(de, 'BINARY', Path(shutil.which('false')))
     ex = de.Example('x', 'linux', ['def', 'linux', 'x'])
     with pytest.raises(click.ClickException, match=r'x failed \(1\)'):
         de.run_example(ex, tmp_path, tmp_path, tmp_path, {})

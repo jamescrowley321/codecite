@@ -505,7 +505,7 @@ def measure(run_dir: Path, linux: Path) -> dict:
         'linux_db_bytes': db.stat().st_size,
     }
     conn.close()
-    # No search time here: the docs and the landing page take theirs from
+    # No search time here: the docs take theirs from
     # experiments/search-speed (`uv run search-speed docs`).
     rg = subprocess.run([find_tool('rg'), '-n', 'vfs_read'], cwd=linux, env=env_for(run_dir),
                         stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True)
