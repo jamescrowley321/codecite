@@ -35,6 +35,7 @@ SITE_JSON = REPO / 'website' / 'src' / 'data' / 'examples.json'
 BINARY = REPO / 'target' / 'release' / 'codecite'
 DEFAULT_RUN = Path.home() / '.cache' / 'codecite-docs-examples'
 DEFAULT_LINUX = Path.home() / 'repos' / 'linux'
+DEFAULT_KEYCLOAK = Path.home() / 'repos' / 'keycloak'
 
 # #255's pin, so the examples line up with experiments/fts-tuning and
 # experiments/retrieval-generalization.
@@ -43,10 +44,14 @@ RIPGREP_URL = 'https://github.com/BurntSushi/ripgrep'
 RIPGREP_PIN = '669cb4c755db20b26c3af3d923c042ae224c7496'  # tag 16.0.0
 # The commit the README's quick start indexes: codecite's own source.
 CODECITE_PIN = '18975fee4cced56cfe447d0e17db9e29f17baa4f'
+# The Keycloak checkout whose CodeGraph index the `codegraph` examples read in place.
+KEYCLOAK_PIN = 'd0284ffeb094f3b1e8b2c5a528d2d1c6314a33b1'
+# A few files that show house rules and `cite check`.
+SHOP = HERE / 'shop'
 
 # The only corpora an output may name. The default data directory holds others,
 # which must never reach a doc.
-CORPORA = ('linux', 'ripgrep', 'codecite')
+CORPORA = ('linux', 'ripgrep', 'codecite', 'shop', 'keycloak')
 TOOLS = ('codecite', 'rg')
 LEAKS = ('/home/', '/Users/', '/tmp/', '/private/var/', '.cache/codecite-docs-examples')
 MARKER = re.compile(r'^<!-- example: ([a-z0-9-]+) -->$')
@@ -65,6 +70,7 @@ class Example:
     tool: str = 'codecite'
     max_lines: int | None = None
     source: str | None = None  # `from`: "<example>:first_citation"
+    exit: int = 0  # the exit code the command must end with
 
 
 # Paths in the run directory.
@@ -165,6 +171,15 @@ def first_citation(stdout: str) -> str:
 
 # examples.toml.
 
+def named_corpus(argv: list[str]) -> str | None:
+    """The corpus a codecite command names. `graph callers` and `cite check` name it after
+    their subcommand; `codegraph` names none and always reads Keycloak's index."""
+    if argv[0] == 'codegraph':
+        return 'keycloak'
+    at = 2 if argv[0] == 'graph' or argv[:2] == ['cite', 'check'] else 1
+    return argv[at] if len(argv) > at else None
+
+
 def load_examples(path: Path) -> list[Example]:
     raw = tomllib.loads(path.read_text())
     examples: list[Example] = []
@@ -183,14 +198,13 @@ def load_examples(path: Path) -> list[Example]:
         argv = entry.get('argv')
         if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
             raise click.ClickException(f'{name}: argv must be a non-empty list of strings')
-        if tool == 'codecite' and len(argv) < (3 if argv[0] == 'graph' else 2):
+        if tool == 'codecite' and named_corpus(argv) is None:
             raise click.ClickException(f'{name}: argv {argv!r} names no corpus')
         max_lines = entry.get('max_lines')
         if max_lines is not None and (type(max_lines) is not int or max_lines <= 0):
             raise click.ClickException(f'{name}: max_lines must be a positive integer')
         if tool == 'codecite':
-            # `graph callers <corpus>`: the corpus follows the direction.
-            named = argv[2] if argv[0] == 'graph' else argv[1]
+            named = named_corpus(argv)
             if named != corpus:
                 raise click.ClickException(f'{name}: runs on {named!r}, not its corpus {corpus!r}')
         source = entry.get('from')
@@ -201,7 +215,10 @@ def load_examples(path: Path) -> list[Example]:
                     f'{name}: from {source!r} must name an earlier example and first_citation')
             if '{citation}' not in argv:
                 raise click.ClickException(f'{name}: a `from` example needs {{citation}} in argv')
-        examples.append(Example(name, corpus, argv, tool, max_lines, source))
+        code = entry.get('exit', 0)
+        if type(code) is not int:
+            raise click.ClickException(f'{name}: exit must be an integer')
+        examples.append(Example(name, corpus, argv, tool, max_lines, source, code))
         seen.add(name)
     return examples
 
@@ -323,6 +340,37 @@ def prepare_codecite(run_dir: Path) -> None:
     clone_at(str(REPO), run_dir / 'codecite', CODECITE_PIN)
 
 
+def prepare_shop(run_dir: Path) -> None:
+    """The demo repository, committed with a fixed author and date so its commit, and so
+    every citation into it, is the same on every build. `notes.md`, which git ignores
+    because it names that commit, cites one file that exists and one that doesn't."""
+    shop = run_dir / 'shop'
+    shutil.rmtree(shop, ignore_errors=True)
+    shutil.copytree(SHOP, shop)
+    who = {f'GIT_{role}_{key}': value for role in ('AUTHOR', 'COMMITTER') for key, value in
+           (('NAME', 'codecite'), ('EMAIL', 'codecite@example.com'),
+            ('DATE', '2026-01-01T00:00:00Z'))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')} | who | {
+        'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'}
+
+    def git(*args: str) -> str:
+        return subprocess.run(['git', '-C', str(shop), *args], env=env, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    git('init', '--quiet', '--initial-branch=main')
+    git('add', '.')
+    git('commit', '--quiet', '--message', 'shop')
+    commit = git('rev-parse', '--short=12', 'HEAD')
+    (shop / '.git' / 'info' / 'exclude').write_text('notes.md\n')
+    (shop / 'notes.md').write_text(
+        f'The sync is in `shop@{commit}:app/api/handlers/partner.py#L4-L5`.\n'
+        f'The old one was `shop@{commit}:app/gone.py#L1-L4`.\n')
+    (run_dir / 'corpora').mkdir(exist_ok=True)
+    (run_dir / 'corpora' / 'shop.toml').write_text(
+        manifest('shop', shop) + '\n[[source]]\nkind = "guidance"\nname = "house-rules"\n'
+        f'path = {json.dumps(str(shop / "house-rules.md"))}\naliases = ["House Rules"]\n')
+
+
 def rust_analyzer(cwd: Path) -> list[str]:
     """rust-analyzer as it runs in `cwd`. A repository's rust-toolchain.toml can select a
     toolchain without it, so fall back to the stable toolchain's."""
@@ -397,6 +445,7 @@ def build_all(run_dir: Path, linux: Path) -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
     prepare_ripgrep(run_dir)
     prepare_codecite(run_dir)
+    prepare_shop(run_dir)
     scip = ripgrep_scip(run_dir)
     corpora = run_dir / 'corpora'
     corpora.mkdir(exist_ok=True)
@@ -407,7 +456,7 @@ def build_all(run_dir: Path, linux: Path) -> None:
     (corpora / 'codecite.toml').write_text(
         manifest('codecite', run_dir / 'codecite'))
     timings = {}
-    for corpus in ('codecite', 'ripgrep', 'linux'):
+    for corpus in ('shop', 'codecite', 'ripgrep', 'linux'):
         click.echo(f'indexing {corpus}', err=True)
         timings[corpus] = index(run_dir, corpus)
     (run_dir / 'build.json').write_text(
@@ -416,7 +465,8 @@ def build_all(run_dir: Path, linux: Path) -> None:
 
 # run.
 
-def run_example(ex: Example, run_dir: Path, linux: Path, raw: dict[str, str]) -> tuple[str, str]:
+def run_example(ex: Example, run_dir: Path, linux: Path, keycloak: Path,
+                raw: dict[str, str]) -> tuple[str, str]:
     """The example's output as the docs show it, and its stdout unchanged."""
     argv = list(ex.argv)
     if ex.source:
@@ -429,9 +479,13 @@ def run_example(ex: Example, run_dir: Path, linux: Path, raw: dict[str, str]) ->
         if ex.tool == 'rg':
             cmd, cwd = [find_tool('rg'), *argv], linux if ex.corpus == 'linux' else run_dir / ex.corpus
         else:
-            cmd, cwd = [str(BINARY), *argv], run_dir
-        done = subprocess.run(cmd, cwd=cwd, env=env_for(run_dir), capture_output=True, text=True)
-        if done.returncode != 0:
+            cmd = [str(BINARY), *argv]
+            # `context` reads the file's imports, so the demo's commands run inside it.
+            cwd = {'keycloak': keycloak, 'shop': run_dir / 'shop'}.get(ex.corpus, run_dir)
+        # rg given no path reads an open stdin instead of the directory, so it gets none.
+        done = subprocess.run(cmd, cwd=cwd, env=env_for(run_dir), stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True)
+        if done.returncode != ex.exit:
             raise click.ClickException(f'{ex.name} failed ({done.returncode}): {done.stderr}')
         stdout = done.stdout
     text = shown(ex.tool, argv) + '\n' + cut(stdout.rstrip('\n'), ex.max_lines)
@@ -451,22 +505,24 @@ def measure(run_dir: Path, linux: Path) -> dict:
         'linux_db_bytes': db.stat().st_size,
     }
     conn.close()
-    # No search time here: the docs and the landing page take theirs from
+    # No search time here: the docs take theirs from
     # experiments/search-speed (`uv run search-speed docs`).
     rg = subprocess.run([find_tool('rg'), '-n', 'vfs_read'], cwd=linux, env=env_for(run_dir),
-                        capture_output=True, text=True, check=True)
+                        stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True)
     numbers['rg_vfs_read_lines'] = len(rg.stdout.splitlines())
     return numbers
 
 
-def run_all(run_dir: Path, examples: list[Example]) -> None:
+def run_all(run_dir: Path, examples: list[Example], keycloak: Path) -> None:
     linux = Path(json.loads((run_dir / 'build.json').read_text())['linux'])
     check_linux(linux, LINUX_PIN)
+    if any(ex.corpus == 'keycloak' for ex in examples):
+        check_checkout(keycloak, KEYCLOAK_PIN, 'Keycloak')
     texts, raw = {}, {}
     for ex in examples:
         click.echo(f'running {ex.name}', err=True)
-        text, raw[ex.name] = run_example(ex, run_dir, linux, raw)
-        texts[ex.name] = sanitise(text, run_dir, extra=[linux])
+        text, raw[ex.name] = run_example(ex, run_dir, linux, keycloak, raw)
+        texts[ex.name] = sanitise(text, run_dir, extra=[linux, keycloak])
     numbers = measure(run_dir, linux)
     # Every output is sanitised before any is written.
     OUTPUT.mkdir(exist_ok=True)
@@ -496,15 +552,19 @@ run_dir_option = click.option('--run-dir', type=click.Path(path_type=Path), defa
               show_default=True, help=f'A clean Linux checkout at {LINUX_PIN[:12]}.')
 def build(run_dir: Path, linux: Path) -> None:
     """Build the binary, clone ripgrep and codecite, make ripgrep's SCIP index and index
-    all three corpora from scratch."""
+    every corpus from scratch."""
     build_all(run_dir.expanduser().resolve(), linux.expanduser().resolve())
 
 
 @cli.command()
 @run_dir_option
-def run(run_dir: Path) -> None:
+@click.option('--keycloak', type=click.Path(path_type=Path), default=DEFAULT_KEYCLOAK,
+              show_default=True,
+              help=f'A clean Keycloak checkout at {KEYCLOAK_PIN[:12]} with a CodeGraph index.')
+def run(run_dir: Path, keycloak: Path) -> None:
     """Run every example in examples.toml and write output/ and the site's data."""
-    run_all(run_dir.expanduser().resolve(), load_examples(EXAMPLES))
+    run_all(run_dir.expanduser().resolve(), load_examples(EXAMPLES),
+            keycloak.expanduser().resolve())
 
 
 @cli.command()

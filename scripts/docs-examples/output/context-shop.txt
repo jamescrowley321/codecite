@@ -1,0 +1,17 @@
+$ codecite context shop app/api/handlers/partner.py
+2 rules for app/api/handlers/partner.py · python
+
+1. house-rules@sha256:c5b449c0cf52#section-3 · MUST · Settings
+   ## 3 Settings
+   
+   <!-- codecite-scope languages = ["python"] -->
+   Code MUST read settings through `get_settings()`, never `os.environ`.
+
+2. house-rules@sha256:c5b449c0cf52#section-4 · MUST NOT · Partner calls
+   ## 4 Partner calls
+   
+   <!-- codecite-scope
+   paths = ["app/**/handlers/*.py"]
+   imports = ["requests", "httpx"]
+   -->
+   Handlers MUST NOT call a partner with a raw HTTP client; use `partner_client`.

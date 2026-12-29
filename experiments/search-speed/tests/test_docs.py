@@ -1,6 +1,5 @@
 """The docs section: generated from the results, spliced between markers, checked for drift."""
 
-import json
 import math
 from pathlib import Path
 
@@ -220,25 +219,6 @@ def test_splice_refuses_markers_in_reverse_order():
         docs.splice(f'{docs.END}\nx\n{docs.BEGIN}\n', 'y\n')
 
 
-def test_the_site_numbers_are_each_tools_median_and_questions_warm_and_cold(tmp_path):
-    data = json.loads(docs.site(write_results(tmp_path / 'results')))
-    assert set(data) == {'linux'} and set(data['linux']) == {'warm', 'cold'}  # no server
-    assert data['linux']['warm']['codecite-search'] == dict(median_ms=20.0, questions=7)
-    assert data['linux']['warm']['codecite-def'] == dict(median_ms=4.0, questions=6)
-    assert data['linux']['cold']['zoekt'] == dict(median_ms=90.0, questions=7)
-
-
-def test_the_site_numbers_need_a_full_run(tmp_path):
-    with pytest.raises(docs.DocsError, match='run --full'):
-        docs.site(tmp_path)
-
-
-def test_the_committed_site_numbers_match_the_committed_results():
-    # The landing page reads this file; a rerun without `search-speed docs` fails here.
-    assert (ROOT / 'website/src/data/search-speed.json').read_text() == docs.site(RESULTS), (
-        'run `uv run search-speed docs` in experiments/search-speed')
-
-
 def quoted_figures():
     """The committed 30-minute run's numbers that prose outside the generated block quotes:
     each tool's median ms per repository and state, its questions, and codecite search's
@@ -249,7 +229,7 @@ def quoted_figures():
         return paired.tool_line(results.timed(rows, repo, state), tool)
 
     def ms(repo, state, tool, digits=0):
-        # From the published one-decimal median, half up, as the landing page rounds it.
+        # From the published one-decimal median, half up.
         shown = round(line(repo, state, tool)['median_ms'], 1)
         return f'{shown:.1f}' if digits else str(math.floor(shown + 0.5))
 

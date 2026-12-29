@@ -1,4 +1,5 @@
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -157,7 +158,7 @@ def test_binary_is_built_first(tmp_path, monkeypatch):
 
     monkeypatch.setattr(de.subprocess, 'run', fake_run)
     monkeypatch.setattr(de.subprocess, 'Popen', FakePopen)
-    for helper in ('check_linux', 'prepare_ripgrep', 'prepare_codecite'):
+    for helper in ('check_linux', 'prepare_ripgrep', 'prepare_codecite', 'prepare_shop'):
         monkeypatch.setattr(de, helper, lambda *a, **k: None)
     monkeypatch.setattr(de, 'ripgrep_scip', lambda *a, **k: (tmp_path / 'x.scip', 'a' * 64))
 
@@ -389,3 +390,31 @@ def test_sanitise_root_home_with_default_run_dir_allows_quoted_root(monkeypatch)
 def test_manifest_rejects_control_characters(tmp_path):
     with pytest.raises(click.ClickException, match='control'):
         de.manifest('linux', tmp_path / 'a\x7fb')
+
+
+@pytest.mark.parametrize('argv, corpus', [
+    (['search', 'linux', 'x'], 'linux'), (['graph', 'callers', 'ripgrep', 'f'], 'ripgrep'),
+    (['cite', 'check', 'shop', 'notes.md'], 'shop'), (['cite', 'shop', 'x'], 'shop'),
+    (['codegraph', 'callers', 'f'], 'keycloak'), (['graph', 'callers'], None)])
+def test_the_corpus_a_command_names(argv, corpus):
+    assert de.named_corpus(argv) == corpus
+
+
+def test_the_demo_repository_commits_the_same_every_build(tmp_path):
+    notes = []
+    for name in ('a', 'b'):
+        (tmp_path / name).mkdir()
+        de.prepare_shop(tmp_path / name)
+        shop = tmp_path / name / 'shop'
+        assert git(shop, 'status', '--porcelain') == ''
+        notes.append((shop / 'notes.md').read_text())
+    assert notes[0] == notes[1] and git(shop, 'rev-parse', '--short=12', 'HEAD') in notes[0]
+
+
+def test_an_example_must_end_with_its_exit_code(tmp_path, monkeypatch):
+    monkeypatch.setattr(de, 'BINARY', Path(shutil.which('false')))
+    ex = de.Example('x', 'linux', ['def', 'linux', 'x'])
+    with pytest.raises(click.ClickException, match=r'x failed \(1\)'):
+        de.run_example(ex, tmp_path, tmp_path, tmp_path, {})
+    ok = de.Example('x', 'linux', ['def', 'linux', 'x'], exit=1)
+    assert de.run_example(ok, tmp_path, tmp_path, tmp_path, {})[1] == ''

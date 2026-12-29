@@ -1,0 +1,6 @@
+$ codecite codegraph callers formatTokenType
+4 callers of method org.keycloak.protocol.oidc::TokenManager::formatTokenType (services/src/main/java/org/keycloak/protocol/oidc/TokenManager.java:1594-1602)
+services/src/main/java/org/keycloak/protocol/oidc/TokenManager.java:1134-1175 · method org.keycloak.protocol.oidc::TokenManager::initToken · calls at L1141 (0.90)
+services/src/main/java/org/keycloak/protocol/oidc/TokenManager.java:1265-1275 · method org.keycloak.protocol.oidc::TokenManager::AccessTokenResponseBuilder::AccessTokenResponseBuilder · calls at L1273 (0.90)
+services/src/main/java/org/keycloak/protocol/oidc/TokenManager.java:1303-1307 · method org.keycloak.protocol.oidc::TokenManager::AccessTokenResponseBuilder::accessToken · calls at L1305 (0.90)
+services/src/main/java/org/keycloak/protocol/oidc/TokenManager.java:1324-1329 · method org.keycloak.protocol.oidc::TokenManager::AccessTokenResponseBuilder::generateAccessToken · calls at L1327 (0.90)

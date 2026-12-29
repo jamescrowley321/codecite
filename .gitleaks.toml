@@ -27,6 +27,15 @@ paths = ['''^experiments/side-by-side/results/metadata\.json$''']
 regexTarget = "secret"
 regexes = ['''^keycloak-[a-z0-9]+(-[a-z0-9]+)*$''']
 
+# Keycloak's public commit, which the docs examples pin as KEYCLOAK_PIN and
+# generic-api-key reads as a key. The exact value, so a new pin needs its own.
+[[rules.allowlists]]
+description = "Keycloak's pinned commit in the docs examples"
+condition = "AND"
+paths = ['''^scripts/docs-examples/docs_examples\.py$''']
+regexTarget = "secret"
+regexes = ['''^d0284ffeb094f3b1e8b2c5a528d2d1c6314a33b1$''']
+
 # RFC 6749's published example credentials (`client_secret=7Fjfp0ZBr1KtDRbnfVdmIw`,
 # `"access_token":"2YotnFZFEjr1zCsicMWpAA"`) in its pinned page, kept unmodified
 # as a test fixture. A path, not commit fingerprints, so it holds after the squash

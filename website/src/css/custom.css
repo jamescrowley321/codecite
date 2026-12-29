@@ -27,7 +27,9 @@
   --cc-wash: #e8e9fb;
   --cc-term-bg: #17182c;
   --cc-term-fg: #d8daf2;
-  --cc-term-dim: #8b8dae;
+  --cc-term-dim: #9a9cbd;
+  --cc-term-rule: #2f3152;
+  --cc-term-active: #2b2e63;
   --cc-term-cite: #b4b8ff;
   --cc-term-kind: #8fd6c4;
 
