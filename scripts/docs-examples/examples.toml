@@ -80,3 +80,23 @@ argv = ["graph", "callers", "ripgrep", "walk_builder"]
 name = "refs-ripgrep"
 corpus = "ripgrep"
 argv = ["refs", "ripgrep", "walk_builder"]
+
+# The landing page's house rules and `cite check`, on the demo repository in shop/.
+
+[[example]]
+name = "context-shop"
+corpus = "shop"
+argv = ["context", "shop", "app/api/handlers/partner.py"]
+
+[[example]]
+name = "cite-check-shop"
+corpus = "shop"
+argv = ["cite", "check", "shop", "notes.md"]
+exit = 1
+
+# Keycloak's CodeGraph index, read in place.
+
+[[example]]
+name = "codegraph-callers-keycloak"
+corpus = "keycloak"
+argv = ["codegraph", "callers", "formatTokenType"]
