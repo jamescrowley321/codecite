@@ -375,7 +375,7 @@ dependencies = [
 
 [[package]]
 name = "codecite"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -395,7 +395,7 @@ dependencies = [
 
 [[package]]
 name = "codecite-bench"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -409,7 +409,7 @@ dependencies = [
 
 [[package]]
 name = "codecite-core"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "globset",
  "libc",
@@ -425,7 +425,7 @@ dependencies = [
 
 [[package]]
 name = "codecite-embed"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "candle-core",
  "candle-nn",
@@ -441,7 +441,7 @@ dependencies = [
 
 [[package]]
 name = "codecite-index"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "codecite-core",
  "codecite-spec",
@@ -471,7 +471,7 @@ dependencies = [
 
 [[package]]
 name = "codecite-lsp"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "codecite-core",
  "proptest",
@@ -482,7 +482,7 @@ dependencies = [
 
 [[package]]
 name = "codecite-mcp"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "codecite-core",
  "codecite-spec",
@@ -499,7 +499,7 @@ dependencies = [
 
 [[package]]
 name = "codecite-policy"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "serde",
  "spdx",
@@ -509,7 +509,7 @@ dependencies = [
 
 [[package]]
 name = "codecite-spec"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "codecite-core",
  "ego-tree",

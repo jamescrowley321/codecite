@@ -7,7 +7,8 @@
 #
 # A re-run after the release was created, say when an upload failed,
 # finishes it instead of failing on the existing release:
-# - a draft has every asset replaced;
+# - a draft, which is how release-please makes every release, has every asset
+#   replaced and is then published (a fork's stays a draft);
 # - a published release never has an asset changed. Its existing assets are
 #   downloaded and compared byte for byte with this run's files, SHA256SUMS
 #   included, and the missing ones go up only when all of them match. That
@@ -63,6 +64,9 @@ fi
 if [[ "$(jq -r '.isDraft' <<<"$existing")" == true ]]; then
   echo "Release $TAG exists as a draft; replacing its assets"
   gh release upload "$TAG" "${files[@]}" "${repo[@]}" --clobber
+  if [[ "$GITHUB_REPOSITORY" == jamescrowley321/codecite ]]; then
+    gh release edit "$TAG" "${repo[@]}" --draft=false
+  fi
   exit 0
 fi
 

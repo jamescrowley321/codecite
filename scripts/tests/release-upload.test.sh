@@ -2,7 +2,7 @@
 # Tests for scripts/release-upload.sh with a stub `gh` on PATH. The stub
 # serves a release from a fixture directory instead of GitHub: `view` lists
 # its files, `download` copies one, and `create`, `upload` and `delete-asset`
-# log their arguments.
+# log their arguments, as does `edit`.
 # Each case's checks are a single-quoted string that `expect` evals after the
 # run, so they expand late (SC2016) and call the helpers indirectly (SC2329).
 # shellcheck disable=SC2016,SC2329
@@ -48,7 +48,7 @@ case "$2" in
     done
     cp "$RELEASE/$pattern" "$dir/"
     ;;
-  upload | create | delete-asset) ;;
+  upload | create | delete-asset | edit) ;;
   *) exit 2 ;;
 esac
 STUB
@@ -126,8 +126,14 @@ expect "no release on a fork, rc: draft prerelease" eval '[[ $status == 0 ]] &&
 setup draft
 echo "rebuilt" >"$case_dir/dist/$archive"
 run 1.0.0
-expect "draft: replace every asset" eval '[[ $status == 0 ]] &&
-  all_files upload && has "--clobber" && lacks "^release create"'
+expect "draft: replace every asset, then publish it" eval '[[ $status == 0 ]] &&
+  all_files upload && has "--clobber" && lacks "^release create" &&
+  [[ "$(tail -n 1 <<<"$calls")" == "release edit v1.0.0 "*"--draft=false"* ]]'
+
+setup draft
+run 1.0.0 someone/codecite
+expect "draft on a fork: stays a draft" eval '[[ $status == 0 ]] &&
+  all_files upload && lacks "^release edit"'
 
 setup published
 run 1.0.0
