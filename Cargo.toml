@@ -22,8 +22,8 @@ dbg_macro = "warn"
 todo = "warn"
 
 [workspace.dependencies]
-# The internal crates' versions must match `workspace.package.version`: for
-# 0.0.x, Cargo treats "0.0.1" as exactly =0.0.1, so a bump changes all six.
+# release-please keeps these versions equal to `workspace.package.version`
+# (release-please-config.json); a new internal crate needs an entry there.
 codecite-core = { path = "crates/codecite-core", version = "0.0.1" }
 codecite-index = { path = "crates/codecite-index", version = "0.0.1" }
 codecite-lsp = { path = "crates/codecite-lsp", version = "0.0.1" }

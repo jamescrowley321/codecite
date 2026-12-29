@@ -33,9 +33,8 @@ Please include as much of the following as you can:
 
 ## Supported versions
 
-Security fixes go into the `main` branch. codecite has no releases yet; once
-it publishes to crates.io (#110), fixes also go into the latest release, and
-older releases are not patched.
+Security fixes go into the `main` branch and the next release. Older releases
+are not patched.
 
 ## Scope
 

@@ -45,12 +45,21 @@ code · indexed 2026-12-05T06:26:53Z
 
 ## Install
 
-You need Rust 1.99.1 or newer, a C compiler and `git`. There is no packaged
-release yet, so this builds it from source:
+Download the archive for your machine from the
+[latest release](https://github.com/jamescrowley321/codecite/releases/latest), unpack it and put `codecite` on your
+`PATH`. There are builds for Linux (x86_64 and ARM, glibc 2.35 or newer) and
+Apple Silicon Macs. You also need `git`.
+
+Or build it with Rust 1.99.1 or newer and a C compiler:
 
 ```sh
-cargo install --git https://github.com/jamescrowley321/codecite codecite --locked
+cargo install codecite --locked
 ```
+
+That leaves out the optional [embedding model](docs/reference/indexing.md#embed-the-chunks),
+which the downloads include.
+
+[Check a download before you run it →](docs/reference/releases.md)
 
 ## Try it on your repository
 

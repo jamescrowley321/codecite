@@ -79,7 +79,7 @@ The MCP server runs on a single-threaded `tokio` runtime and does its SQLite wor
 
 ### Releases
 
-The seven published crates share one version, `workspace.package.version`, and are released together. Pushing a `vX.Y.Z` tag on a commit on `main` runs `.github/workflows/release.yml`. The workflow:
+The eight published crates share one version, `workspace.package.version`, and are released together. Pushing a `vX.Y.Z` tag on a commit on `main` runs `.github/workflows/release.yml`. The workflow:
 
 1. Checks that the tag matches every crate's version and that `Cargo.lock` needs no change.
 2. Builds the binary for x86_64 and aarch64 Linux and aarch64 macOS with `cargo auditable`.
@@ -88,7 +88,9 @@ The seven published crates share one version, `workspace.package.version`, and a
 
 Re-running a failed release finishes it without changing anything already shipped. A crate already on crates.io is skipped only when its checksum matches the one packaged from the tag. A published release asset is never replaced, and the job fails if a rebuilt asset differs. On a fork nothing is published.
 
-To cut a release, bump `workspace.package.version` and the internal crates' versions in `[workspace.dependencies]`, run `cargo update --workspace`, merge that through a PR, then tag the merged commit: `git tag vX.Y.Z origin/main && git push origin vX.Y.Z`.
+Versions and tags are automatic. On every push to `main`, `.github/workflows/release-please.yml` reads the commit titles since the last release. A `feat`, `fix`, `perf` or breaking change opens or updates a release PR that sets the version everywhere and writes `CHANGELOG.md`. The PR merges itself when its checks pass, and the merge makes the tag and a draft GitHub Release, which the release workflow fills and publishes. Before 1.0 a breaking change raises the minor version. To hold releases back, disable the Release Please workflow.
+
+The release PR is made by the owner's release GitHub App (`RELEASE_APP_ID`, and `RELEASE_APP_PRIVATE_KEY` in the `release-please` environment, which only `main` can use), because nothing GitHub's own workflow token makes starts another workflow. A new published crate needs its version entries in `release-please-config.json`, one upload by hand and a trusted publisher on crates.io.
 
 ## Data model
 
@@ -311,7 +313,7 @@ codecite has no network listener and makes no outbound calls beyond fetching pin
 - **Supply chain.**
   - Actions are pinned by commit SHA. Dependabot updates actions, cargo and npm after a 7-day cooldown.
   - PRs to `main` must pass `cargo-deny`, zizmor, gitleaks, OSV-Scanner, dependency review and CodeQL.
-  - Releases publish through crates.io Trusted Publishing, so the repository holds no registry token. A tag ruleset and the `release` environment, both managed in oss-admin, let only the owner release.
+  - Releases publish through crates.io Trusted Publishing, so the repository holds no registry token. Tag rulesets and the `release` environment, managed in oss-admin, let only the owner and the release App release.
   - Release binaries embed their dependency list (`cargo auditable`) and ship with an SBOM and a Sigstore attestation that `gh attestation verify` checks.
   - The documentation site installs with `npm ci --ignore-scripts` and deploys through OIDC with no secret.
   - Vulnerabilities are reported privately (`SECURITY.md`).
