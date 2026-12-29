@@ -90,7 +90,7 @@ Re-running a failed release finishes it without changing anything already shippe
 
 Versions and tags are automatic. On every push to `main`, `.github/workflows/release-please.yml` reads the commit titles since the last release. A `feat`, `fix`, `perf` or breaking change opens or updates a release PR that sets the version everywhere and writes `CHANGELOG.md`. The PR merges itself when its checks pass, and the merge makes the tag and a draft GitHub Release, which the release workflow fills and publishes. Before 1.0 a breaking change raises the minor version. To hold releases back, disable the Release Please workflow.
 
-The release PR is made by the owner's release GitHub App (`RELEASE_APP_ID`, `RELEASE_APP_PRIVATE_KEY`), because nothing GitHub's own workflow token makes starts another workflow. A new published crate needs its version entries in `release-please-config.json`, one upload by hand and a trusted publisher on crates.io.
+The release PR is made by the owner's release GitHub App (`RELEASE_APP_ID`, and `RELEASE_APP_PRIVATE_KEY` in the `release-please` environment, which only `main` can use), because nothing GitHub's own workflow token makes starts another workflow. A new published crate needs its version entries in `release-please-config.json`, one upload by hand and a trusted publisher on crates.io.
 
 ## Data model
 
@@ -313,7 +313,7 @@ codecite has no network listener and makes no outbound calls beyond fetching pin
 - **Supply chain.**
   - Actions are pinned by commit SHA. Dependabot updates actions, cargo and npm after a 7-day cooldown.
   - PRs to `main` must pass `cargo-deny`, zizmor, gitleaks, OSV-Scanner, dependency review and CodeQL.
-  - Releases publish through crates.io Trusted Publishing, so the repository holds no registry token. A tag ruleset and the `release` environment, both managed in oss-admin, let only the owner and the release App release.
+  - Releases publish through crates.io Trusted Publishing, so the repository holds no registry token. Tag rulesets and the `release` environment, managed in oss-admin, let only the owner and the release App release.
   - Release binaries embed their dependency list (`cargo auditable`) and ship with an SBOM and a Sigstore attestation that `gh attestation verify` checks.
   - The documentation site installs with `npm ci --ignore-scripts` and deploys through OIDC with no secret.
   - Vulnerabilities are reported privately (`SECURITY.md`).

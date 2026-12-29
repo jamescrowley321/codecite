@@ -26,6 +26,9 @@ jobs:
     name: release-please
     if: github.repository == 'jamescrowley321/codecite'
     runs-on: ubuntu-latest
+    # Holds the App's private key, for runs on main only (oss-admin). As a
+    # repository secret, any branch's workflow could tag and publish with it.
+    environment: release-please
     steps:
       - name: Mint a release token
         id: token

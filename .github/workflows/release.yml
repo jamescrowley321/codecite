@@ -18,8 +18,8 @@ name: Release
 #
 # A tag runs the copy of this file at the tagged commit, so no check in it can
 # stop a tag on unreviewed code: such a commit can carry a release.yml without
-# the check. The controls are in oss-admin: a tag ruleset that lets only the
-# owner and the release App create, move or delete `v*` tags, and the `release` environment, which
+# the check. The controls are in oss-admin: tag rulesets that let only the
+# owner and the release App create a `v*` tag and only the owner move one, and the `release` environment, which
 # admits only `v*` tags and which the publish and release jobs both deploy to.
 # The checks in `verify` catch mistakes, not attacks.
 on:
