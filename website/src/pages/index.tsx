@@ -152,8 +152,13 @@ function Demo(): ReactNode {
 const STEPS: {title: string; body: ReactNode; code: string}[] = [
   {
     title: 'Install it',
-    body: 'Needs Rust 1.99.1 or newer, a C compiler and git.',
-    code: `cargo install --git ${GITHUB} codecite --locked`,
+    body: (
+      <>
+        <a href={`${GITHUB}/releases/latest`}>Download it</a> for Linux or an Apple Silicon Mac, or build it with Rust
+        1.99.1 or newer and a C compiler. It also needs git.
+      </>
+    ),
+    code: 'cargo install codecite --locked',
   },
   {
     title: 'Index and search',

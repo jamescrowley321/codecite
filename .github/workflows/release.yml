@@ -98,10 +98,12 @@ jobs:
       fail-fast: true
       matrix:
         include:
+          # The oldest Ubuntu runner: a binary needs at least the glibc of
+          # the machine that built it, 2.35 here (README.md, Install).
           - target: x86_64-unknown-linux-gnu
-            os: ubuntu-24.04
+            os: ubuntu-22.04
           - target: aarch64-unknown-linux-gnu
-            os: ubuntu-24.04-arm
+            os: ubuntu-22.04-arm
           - target: aarch64-apple-darwin
             os: macos-15
     steps:

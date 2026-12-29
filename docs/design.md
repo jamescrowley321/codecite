@@ -79,7 +79,7 @@ The MCP server runs on a single-threaded `tokio` runtime and does its SQLite wor
 
 ### Releases
 
-The seven published crates share one version, `workspace.package.version`, and are released together. Pushing a `vX.Y.Z` tag on a commit on `main` runs `.github/workflows/release.yml`. The workflow:
+The eight published crates share one version, `workspace.package.version`, and are released together. Pushing a `vX.Y.Z` tag on a commit on `main` runs `.github/workflows/release.yml`. The workflow:
 
 1. Checks that the tag matches every crate's version and that `Cargo.lock` needs no change.
 2. Builds the binary for x86_64 and aarch64 Linux and aarch64 macOS with `cargo auditable`.

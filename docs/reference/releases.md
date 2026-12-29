@@ -31,5 +31,5 @@ from any other ref fails the check.
 ## crates.io
 
 A release also publishes the crates, so `cargo install codecite --locked`
-builds the same version from crates.io. No version is published yet; until
-one is, install from git as the [README](../../README.md#install) says.
+builds the same version from crates.io. That build leaves out the embedding
+model; add `--features embeddings` to include it.
