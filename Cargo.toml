@@ -5,7 +5,7 @@ members = ["crates/*"]
 exclude = ["experiments/codegraph-kernel"]
 
 [workspace.package]
-version = "0.0.1"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.99.1"
 license = "Apache-2.0"
@@ -24,13 +24,13 @@ todo = "warn"
 [workspace.dependencies]
 # release-please keeps these versions equal to `workspace.package.version`
 # (release-please-config.json); a new internal crate needs an entry there.
-codecite-core = { path = "crates/codecite-core", version = "0.0.1" }
-codecite-index = { path = "crates/codecite-index", version = "0.0.1" }
-codecite-lsp = { path = "crates/codecite-lsp", version = "0.0.1" }
-codecite-mcp = { path = "crates/codecite-mcp", version = "0.0.1" }
-codecite-spec = { path = "crates/codecite-spec", version = "0.0.1" }
-codecite-policy = { path = "crates/codecite-policy", version = "0.0.1" }
-codecite-embed = { path = "crates/codecite-embed", version = "0.0.1" }
+codecite-core = { path = "crates/codecite-core", version = "0.1.0" }
+codecite-index = { path = "crates/codecite-index", version = "0.1.0" }
+codecite-lsp = { path = "crates/codecite-lsp", version = "0.1.0" }
+codecite-mcp = { path = "crates/codecite-mcp", version = "0.1.0" }
+codecite-spec = { path = "crates/codecite-spec", version = "0.1.0" }
+codecite-policy = { path = "crates/codecite-policy", version = "0.1.0" }
+codecite-embed = { path = "crates/codecite-embed", version = "0.1.0" }
 clap = { version = "4", features = ["derive"] }
 thiserror = "2"
 anyhow = "1"
