@@ -65,7 +65,11 @@ if [[ "$(jq -r '.isDraft' <<<"$existing")" == true ]]; then
   echo "Release $TAG exists as a draft; replacing its assets"
   gh release upload "$TAG" "${files[@]}" "${repo[@]}" --clobber
   if [[ "$GITHUB_REPOSITORY" == jamescrowley321/codecite ]]; then
-    gh release edit "$TAG" "${repo[@]}" --draft=false
+    flags=(--draft=false)
+    if [[ "$VERSION" == *-* ]]; then
+      flags+=(--prerelease)
+    fi
+    gh release edit "$TAG" "${repo[@]}" "${flags[@]}"
   fi
   exit 0
 fi

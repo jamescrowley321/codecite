@@ -56,6 +56,9 @@ Or build it with Rust 1.99.1 or newer and a C compiler:
 cargo install codecite --locked
 ```
 
+That leaves out the optional [embedding model](docs/reference/indexing.md#embed-the-chunks),
+which the downloads include.
+
 [Check a download before you run it →](docs/reference/releases.md)
 
 ## Try it on your repository

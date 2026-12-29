@@ -131,6 +131,11 @@ expect "draft: replace every asset, then publish it" eval '[[ $status == 0 ]] &&
   [[ "$(tail -n 1 <<<"$calls")" == "release edit v1.0.0 "*"--draft=false"* ]]'
 
 setup draft
+run 1.0.0-rc.1
+expect "draft, rc: publish it as a prerelease" eval '[[ $status == 0 ]] &&
+  has "^release edit v1.0.0-rc.1 .*--draft=false.*--prerelease"'
+
+setup draft
 run 1.0.0 someone/codecite
 expect "draft on a fork: stays a draft" eval '[[ $status == 0 ]] &&
   all_files upload && lacks "^release edit"'
