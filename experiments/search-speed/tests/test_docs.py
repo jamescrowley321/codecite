@@ -274,7 +274,7 @@ def prose():
     assert (line('linux', 'cold', 'codecite-search')['median_ms']
             > line('linux', 'cold', 'zoekt')['median_ms']), (
         "codecite search's cold Linux median is no longer above zoekt's: reword \"Cold on Linux "
-        'it ties zoekt: its median is higher" in README.md and docs/why.md')
+        'it ties zoekt: its median is higher" in docs/why.md')
     cold_zoekt = (f"ties zoekt: its median is higher ({cold} ms against "
                   f"{ms('linux', 'cold', 'zoekt')} ms), but question by question neither is "
                   'clearly faster.')
@@ -283,13 +283,6 @@ def prose():
                   f"{ms('codecite', 'cold', 'codecite-search')} ms)")
     cold_s = f"{line('linux', 'cold', 'codecite-search')['median_ms'] / 1000:.1f}"
     sentences = {
-        'README.md': [
-            f'there `codecite search` takes {warm} ms warm on Linux.',
-            f'`rg -l` and `git grep -l` beat `codecite search` {small_cold}',
-            f"as a running server, zoekt beats it there ({ms('codecite', 'server', 'zoekt', 1)} "
-            f"ms against {ms('codecite', 'server', 'codecite-search', 1)} ms).",
-            f'Warm there it is no faster than either grep. Cold on Linux it {cold_zoekt}',
-        ],
         'docs/why.md': [
             f'Cold on Linux, `codecite search` {cold_zoekt}',
             f'`rg` and `git grep` beat it {small_cold}.',
@@ -321,8 +314,8 @@ def prose():
     return sentences, {key: (verdict(*key), want) for key, want in verdicts.items()}
 
 
-@pytest.mark.parametrize('doc', ['README.md', 'docs/why.md', 'docs/how-it-works.md',
-                                 'docs/roadmap.md', 'docs/design.md'])
+@pytest.mark.parametrize('doc', ['docs/why.md', 'docs/how-it-works.md', 'docs/roadmap.md',
+                                 'docs/design.md'])
 def test_prose_that_quotes_a_figure_agrees_with_the_committed_results(doc):
     # A rerun that moves a figure fails here until the sentence is updated by hand.
     text = ' '.join((ROOT / doc).read_text().split())
