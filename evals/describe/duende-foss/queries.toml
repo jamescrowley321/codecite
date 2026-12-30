@@ -1,0 +1,167 @@
+# Describe benchmark queries for DuendeSoftware/foss, a C# repository: questions a developer new to
+# it would ask, mostly by symptom, naming nothing in their answers. Written and committed before any
+# search was run on them. Check with `python -m codecite_evals.describe check <clone-root>`.
+
+corpus = "history-duende-foss"
+
+[[query]]
+id = "duende-foss-d01"
+class = "describe"
+text = "If we can't get credentials from the provider, does an outgoing API call still get sent, or is it blocked?"
+answers = ["access-token-management/src/AccessTokenManagement/AccessTokenRequestHandler.cs"]
+
+[[query]]
+id = "duende-foss-d02"
+class = "describe"
+text = "An API answers 401 even though our credentials looked fine. Do we fetch new ones and call it a second time, and how many times?"
+answers = ["access-token-management/src/AccessTokenManagement/Internal/Resiliency.cs"]
+
+[[query]]
+id = "duende-foss-d03"
+class = "describe"
+text = "Two requests for one signed-in person arrive together and both need renewing. What stops us from asking the provider twice?"
+answers = ["access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/UserTokenRequestConcurrencyControl.cs"]
+
+[[query]]
+id = "duende-foss-d04"
+class = "describe"
+text = "How far ahead of running out do we renew a signed-in person's credentials, and can I change that?"
+answers = ["access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/UserAccessTokenManagementService.cs", "access-token-management/src/AccessTokenManagement.OpenIdConnect/UserTokenManagementOptions.cs"]
+
+[[query]]
+id = "duende-foss-d05"
+class = "describe"
+text = "What happens to calls between our own services when Redis is unreachable?"
+answers = ["access-token-management/src/AccessTokenManagement/Internal/ClientCredentialsTokenManager.cs"]
+
+[[query]]
+id = "duende-foss-d06"
+class = "describe"
+text = "The provider briefly refused a background service. Do we remember that refusal, or ask again on the next call?"
+answers = ["access-token-management/src/AccessTokenManagement/Internal/ClientCredentialsTokenManager.cs"]
+
+[[query]]
+id = "duende-foss-d07"
+class = "describe"
+text = "How do we learn how long to keep credentials when the provider hands out shorter-lived ones than we assumed?"
+answers = ["access-token-management/src/AccessTokenManagement/Internal/ClientCredentialsCacheDurationStore.cs"]
+
+[[query]]
+id = "duende-foss-d08"
+class = "describe"
+text = "One person uses three different APIs. How are the credentials for each kept apart inside the sign-in cookie?"
+answers = ["access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/StoreTokensInAuthenticationProperties.cs"]
+
+[[query]]
+id = "duende-foss-d09"
+class = "describe"
+text = "Dropping one API's credentials must not break the others. How do we decide when the shared long-lived one can go too?"
+answers = ["access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/StoreTokensInAuthenticationProperties.cs"]
+
+[[query]]
+id = "duende-foss-d10"
+class = "describe"
+text = "During web sign-in the provider answers 400 and wants a fresh one-time number in the signed proof. Where do we try again?"
+answers = ["access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/AuthorizationServerDPoPHandler.cs"]
+
+[[query]]
+id = "duende-foss-d11"
+class = "describe"
+text = "In a desktop or mobile app, what happens when an API says our login is no longer valid?"
+answers = ["identity-model-oidc-client/src/IdentityModel.OidcClient/RefreshTokenDelegatingHandler.cs"]
+
+[[query]]
+id = "duende-foss-d12"
+class = "describe"
+text = "Sign-in in a native app starts failing right after the provider rotates its keys. Do we download the new keys and check again?"
+answers = ["identity-model-oidc-client/src/IdentityModel.OidcClient/ResponseProcessor.cs"]
+
+[[query]]
+id = "duende-foss-d13"
+class = "describe"
+text = "How does a native app notice that a login reply was forged, or belongs to a different login than the one it started?"
+answers = ["identity-model-oidc-client/src/IdentityModel.OidcClient/ResponseProcessor.cs"]
+
+[[query]]
+id = "duende-foss-d14"
+class = "describe"
+text = "Where do we check that the API credential and the ID we were handed belong together, by comparing half of a digest?"
+answers = ["identity-model-oidc-client/src/IdentityModel.OidcClient/CryptoHelper.cs", "identity-model-oidc-client/src/IdentityModel.OidcClient/ResponseProcessor.cs"]
+
+[[query]]
+id = "duende-foss-d15"
+class = "describe"
+text = "Can login details go straight to the provider instead of through the browser's address bar, and how do I switch that off?"
+answers = ["identity-model-oidc-client/src/IdentityModel.OidcClient/AuthorizeClient.cs", "identity-model-oidc-client/src/IdentityModel.OidcClient/OidcClientOptions.cs"]
+
+[[query]]
+id = "duende-foss-d16"
+class = "describe"
+text = "Can I use a provider without TLS on my own machine while developing, and what counts as my own machine?"
+answers = ["identity-model/src/IdentityModel/Client/DiscoveryEndpoint.cs", "identity-model/src/IdentityModel/Client/DiscoveryPolicy.cs"]
+
+[[query]]
+id = "duende-foss-d17"
+class = "describe"
+text = "The provider's metadata points at a URL on somebody else's domain. Do we refuse it?"
+answers = ["identity-model/src/IdentityModel/Client/AuthorityUrlValidationStrategy.cs", "identity-model/src/IdentityModel/Client/StringComparisonAuthorityValidationStrategy.cs", "identity-model/src/IdentityModel/Client/Messages/DiscoveryDocumentResponse.cs"]
+
+[[query]]
+id = "duende-foss-d18"
+class = "describe"
+text = "How often is the provider's metadata downloaded again, and what do we do after a failed download?"
+answers = ["identity-model/src/IdentityModel/Client/DiscoveryCache.cs"]
+
+[[query]]
+id = "duende-foss-d19"
+class = "describe"
+text = "Fifty calls hit our API at once with one opaque credential. Do we ask the provider about it fifty times?"
+answers = ["introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionHandler.cs"]
+
+[[query]]
+id = "duende-foss-d20"
+class = "describe"
+text = "Somebody's access is withdrawn at the provider. For how many minutes can our API go on accepting them?"
+answers = ["introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionOptions.cs", "introspection/src/AspNetCore.Authentication.OAuth2Introspection/Infrastructure/CacheExtensions.cs", "introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionHandler.cs"]
+
+[[query]]
+id = "duende-foss-d21"
+class = "describe"
+text = "One API has to accept both JWTs and opaque credentials. How do we leave the JWTs for another handler to deal with?"
+answers = ["introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionHandler.cs", "introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionOptions.cs"]
+
+[[query]]
+id = "duende-foss-d22"
+class = "describe"
+text = "Can callers put their credential in the URL instead of a header?"
+answers = ["introspection/src/AspNetCore.Authentication.OAuth2Introspection/Infrastructure/TokenRetrieval.cs"]
+
+[[query]]
+id = "duende-foss-d23"
+class = "describe"
+text = "I only configured the provider's base address. How does our API find out where to ask whether a credential is good?"
+answers = ["introspection/src/AspNetCore.Authentication.OAuth2Introspection/PostConfigureOAuth2IntrospectionOptions.cs"]
+
+[[query]]
+id = "duende-foss-d24"
+class = "describe"
+text = "Where do we compare two secrets so an attacker can't learn from the response time how many characters were right?"
+answers = ["identity-model/src/IdentityModel/TimeConstantComparer.cs"]
+
+[[query]]
+id = "duende-foss-d25"
+class = "describe"
+text = "Our client ID contains a space and a plus sign and the provider rejects it. How do we escape it in the login header?"
+answers = ["identity-model/src/IdentityModel/Client/BasicAuthenticationOAuthHeaderValue.cs"]
+
+[[query]]
+id = "duende-foss-d26"
+class = "describe"
+text = "How can a test move the clock forward so cached entries run out without waiting?"
+answers = ["memory-cache/src/Extensions.Caching.Memory/TimeProviderMemoryCache.cs"]
+
+[[query]]
+id = "duende-foss-d27"
+class = "describe"
+text = "When a native app repeats a call after being told to use a new one-time number, how does it avoid sending its old signed identity a second time?"
+answers = ["identity-model-oidc-client/src/IdentityModel.OidcClient.Extensions/DPoP/ProofTokenMessageHandler.cs"]
