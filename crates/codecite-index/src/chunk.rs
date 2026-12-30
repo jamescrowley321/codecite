@@ -1417,6 +1417,45 @@ public class Checks
                 ("function", 18, 19, "Runs#Last()."),
             ])
         );
+        let gap = "public class Gap\n\
+                   {\n\
+                   \x20   /// Detached.\n\
+                   \n\
+                   \x20   /// Attached.\n\
+                   \x20   public void Method() {}\n\
+                   }\n";
+        assert_eq!(
+            outline("src/Gap.cs", gap),
+            expect(&[("class", 1, 7, "Gap#"), ("function", 5, 6, "Gap#Method()."),])
+        );
+    }
+
+    #[test]
+    fn csharp_reads_only_the_first_branch_of_an_if() {
+        // A limit of the grammar that docs/how-it-works.md states: change the
+        // page when this changes.
+        let text = "public class Both\n\
+                    {\n\
+                    #if NETFRAMEWORK\n\
+                    \x20   public void Framework() {}\n\
+                    #else\n\
+                    \x20   public void Modern() {}\n\
+                    #endif\n\
+                    \x20   public int Split() =>\n\
+                    #if NETFRAMEWORK\n\
+                    \x20       1;\n\
+                    #else\n\
+                    \x20       2;\n\
+                    #endif\n\
+                    }\n";
+        assert_eq!(
+            outline("src/Both.cs", text),
+            expect(&[
+                ("class", 1, 14, "Both#"),
+                ("function", 4, 4, "Both#Framework()."),
+                ("function", 8, 10, "Both#Split()."),
+            ])
+        );
     }
 
     #[test]
