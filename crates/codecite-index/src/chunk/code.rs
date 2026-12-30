@@ -999,6 +999,11 @@ fn documented_start(language: Language, node: Node<'_>, source: &[u8]) -> usize 
         }
         above = sibling.prev_sibling();
         if above.is_some_and(|a| last_row(a) == row && !attaches(language, a, source)) {
+            // C# reads a run of `///` lines as one node: only its first line
+            // belongs to the code, and the rest is the definition's.
+            if sibling.kind() == "documentation_comment" {
+                start = start.min(row + 1);
+            }
             break;
         }
         start = start.min(row);
@@ -1024,7 +1029,8 @@ fn attaches(language: Language, node: Node<'_>, source: &[u8]) -> bool {
         (Language::C | Language::Go, "comment") => true,
         (Language::TypeScript | Language::Tsx | Language::JavaScript, "decorator") => true,
         (Language::TypeScript | Language::Tsx | Language::JavaScript, "comment") => doc_block,
-        (Language::CSharp, "comment") => doc_line || doc_block,
+        (Language::CSharp, "documentation_comment") => true,
+        (Language::CSharp, "comment") => doc_block,
         (Language::Java, "block_comment") => doc_block,
         _ => false,
     }

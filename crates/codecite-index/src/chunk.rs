@@ -22,8 +22,9 @@ pub(crate) use text::{Heading, Lines, markdown_headings, sections, sections_at};
 /// a table row's cells are apart by ` | `, and an OpenID page's link to a
 /// bibliography entry no longer carries the entry; 12 marks the chunks that
 /// are test code inside a source file ([`Chunk::test`]), which splits no
-/// file differently but stores a role with those chunks.
-pub const CHUNKER_VERSION: u32 = 12;
+/// file differently but stores a role with those chunks; 13 parses C# with
+/// tree-sitter-c-sharp 0.25, which reads only the first branch of an `#if`.
+pub const CHUNKER_VERSION: u32 = 13;
 
 /// The longest window, in lines.
 pub const WINDOW_LINES: u32 = 60;
@@ -1379,6 +1380,41 @@ public class Checks
                 ("class", 1, 10, "Client#"),
                 ("function", 4, 6, "Client#Validate()."),
                 ("function", 9, 9, "Client#Plain()."),
+            ])
+        );
+        // The parser reads a run of `///` lines as one node. A blank line
+        // still parts it from what is below, `////` is a plain comment, and
+        // a run that starts at the end of a line of code still documents
+        // the definition below it.
+        let runs = "public class Runs\n\
+                    {\n\
+                    \x20   /// <summary>One.</summary>\n\
+                    \x20   /// <returns>Nothing.</returns>\n\
+                    \x20   public void Joined() {}\n\
+                    \n\
+                    \x20   /// Detached.\n\
+                    \n\
+                    \x20   public void Apart() {}\n\
+                    \n\
+                    \x20   //// Not documentation.\n\
+                    \x20   public void Slashes() {}\n\
+                    \n\
+                    \x20   public int X; /// Trails X.\n\
+                    \x20   public void Below() {}\n\
+                    \n\
+                    \x20   public int Y; /// Trails Y.\n\
+                    \x20   /// Documents Last.\n\
+                    \x20   public void Last() {}\n\
+                    }\n";
+        assert_eq!(
+            outline("src/Runs.cs", runs),
+            expect(&[
+                ("class", 1, 20, "Runs#"),
+                ("function", 3, 5, "Runs#Joined()."),
+                ("function", 9, 9, "Runs#Apart()."),
+                ("function", 12, 12, "Runs#Slashes()."),
+                ("function", 15, 15, "Runs#Below()."),
+                ("function", 18, 19, "Runs#Last()."),
             ])
         );
     }

@@ -170,6 +170,9 @@ read the body: codecite read linux 'linux@7d0a66e4bb90:fs/read_write.c#L552-L581
 **Where it stops.** `def` matches the name exactly, and knows only the
 languages codecite parses. When several things share a name it lists them
 all and says the answer is ambiguous; it never picks one.
+In C#, only the first branch of an `#if` is parsed, so `def` misses a
+definition that exists only under `#elif` or `#else`; `search` and `grep`
+still find its text.
 
 ### The call graph
 
