@@ -35,12 +35,12 @@ trap 'rm -rf "$XDG_DATA_HOME" "$checkout"' EXIT
 if [ "$#" -eq 0 ]; then
   # A directory with only a manifest is a corpus of the describe benchmark.
   set -- $(cd "$here" && ls */queries.toml | cut -d/ -f1)
-  # A full run drops the results of a repository whose directory is gone,
+  # A full run drops the results of a repository whose queries are gone,
   # so the bench gate sees it missing instead of comparing a stale copy.
   for report in "$results"/*-codecite.json; do
     [ -e "$report" ] || continue
     repo="$(basename "$report" -codecite.json)"
-    [ -d "$here/$repo" ] && continue
+    [ -f "$here/$repo/queries.toml" ] && continue
     for kind in codecite.json grep.json popular.json bm25files.json zoekt.json semble.json codanna.json probe.json ck.json cost.json index.txt failed.txt; do
       rm -f "$results/$repo-$kind"
     done

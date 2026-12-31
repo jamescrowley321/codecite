@@ -37,7 +37,9 @@ repositories and loses on identity-model.
 27 questions on [DuendeSoftware/foss](https://github.com/DuendeSoftware/foss),
 each asked twice: here, naming nothing in the code, and in
 [`../describe-terms/`](../describe-terms/), in the project's usual terms
-("refresh token", "discovery document"), with the same answers.
+("refresh token", "discovery document"), with the same answers. The pooled
+figures above and in [`results/`](results/) leave it out; a run over
+`evals/describe`, as in CI, pools all six repositories.
 
 | Questions | Search | R@1 | R@10 | MRR |
 | --- | --- | ---: | ---: | ---: |
@@ -55,7 +57,7 @@ each asked twice: here, naming nothing in the code, and in
 - **The second set is an upper estimate.** It was reworded after the first
   set was scored, by an author who had read the code. The first set was
   committed before any search was run on it.
-- Per-question outcomes: [`results/duende-foss.json`](results/duende-foss.json)
+- Per-question outcomes: [`duende-foss/results/`](duende-foss/results/)
   and [`../describe-terms/results/`](../describe-terms/results/).
 
 ### Ship rule
