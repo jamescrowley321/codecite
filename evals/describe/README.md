@@ -206,6 +206,22 @@ chunks, 361.1 s, 3.0 GiB (load 7). Extrapolating linearly, **not run**:
   capitalised word as a root file, and that repository was rerun (same build).
 
 
+## Regenerate the results
+
+Each set of committed results has its own directory, so Duende stays out of
+the pooled figures. Add `--embedded <dir>` to keep the vectors for a later run.
+
+```sh
+codecite-bench --describe evals/describe --repo blind-peer-review --repo codecite \
+  --repo identity-model --repo identity-stack --repo terraform-provider-descope
+codecite-bench --describe evals/describe --repo duende-foss \
+  --results evals/describe/duende-foss/results
+codecite-bench --describe evals/describe-terms
+```
+
+After a history manifest changes or is added, dispatch `describe-warm` on
+`main`, or CI skips dense and hybrid.
+
 ## In CI
 
 The `bench` job builds with `--features codecite/embeddings` and runs
