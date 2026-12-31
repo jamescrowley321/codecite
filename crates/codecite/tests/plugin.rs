@@ -121,6 +121,13 @@ fn every_hook_has_a_short_timeout() {
 }
 
 #[test]
+fn skill_says_to_search_in_the_projects_terms_and_to_retry() {
+    let s = text("plugins/codecite/skills/codecite/SKILL.md");
+    assert!(s.contains("not the asker's words"), "{s}");
+    assert!(s.contains("search again with other terms"), "{s}");
+}
+
+#[test]
 fn skill_is_short_and_named() {
     let s = text("plugins/codecite/skills/codecite/SKILL.md");
     assert!(s.starts_with("---\nname: codecite\ndescription: "));

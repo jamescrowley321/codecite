@@ -18,16 +18,17 @@ taking the corpus as its first argument.
   (`requirements`) before you change code.
 - You want structure, not text: `definition`, `references`, `callers`,
   `callees` follow symbols where grep only matches strings.
-- The repository is large and you do not yet know the file names.
-- The question is in plain words ("where is the token expiry checked?") and
-  not in an identifier you could grep for.
+- You do not yet know the identifier to grep for, or the file names.
 
 Plain grep is still right for an exact string you already know, or for text
 the index does not cover.
 
 ## Call order
 
-1. Find: `search` for a question or `definition` for a symbol name.
+1. Find: `definition` for a symbol, or `search` in the project's own terms,
+   not the asker's words: `reference token introspection cache duration`, not
+   `how long does access last after a cut-off`. If no hit fits, search again
+   with other terms, such as ones the first hits use.
 2. Open: `read` the citation of the best hit to see the exact text; line n
    of `text` is line `start_line + n - 1` of the file. To cite one line
    inside a range, pass `numbered: true`: each line of `text` then starts
@@ -37,21 +38,21 @@ the index does not cover.
 3. Answer: quote the citation exactly as codecite printed it.
 
 Use `grep` (the tool) for the lines matching a regex, with citations. It
-returns at most `limit` of them: when `total` is larger than `matches` is
-long, or `total_is_lower_bound` is true, lines were left out. Raise `limit`,
-narrow with `path` (one glob, or a list of them: a file passes when any
-matches), leave paths out with `exclude` (a list of globs, such as
-`["*tests/*"]` when tests fill the list), leave out test files and the tests
-written inside other files with `no_tests: true`, or run your own grep when
-you need every match. `search` takes the same `path`, `exclude` and
-`no_tests`. A `limit` over the corpus's `max_results` is lowered to it, and
-`limit_lowered_to` says so. `path_keeps_no_file: true` on an empty result,
-from `grep` or `search`, means `path` and `exclude` kept no indexed file: fix the globs before
-reading it as an absence.
+returns at most `limit` of them: when `total` is larger than `matches` is long,
+or `total_is_lower_bound` is true, lines were left out. Raise `limit`, narrow
+with `path` (one glob, or a list of them: a file passes when any matches),
+leave paths out with `exclude` (a list of globs, such as `["*tests/*"]` when
+tests fill the list), leave out test files and the tests written inside other
+files with `no_tests: true`, or run your own grep when you need every match.
+`search` takes the same `path`, `exclude` and `no_tests`. A `limit` over the
+corpus's `max_results` is lowered to it, and `limit_lowered_to` says so.
+`path_keeps_no_file: true` on an empty result, from `grep` or `search`, means
+`path` and `exclude` kept no indexed file: fix the globs before reading it as
+an absence.
 
 ## Reading results
 
-- A miss: no hit names the thing. Fall back to your own grep and file reads.
+- A miss: a second wording finds nothing either. Use your own grep and reads.
 - `references`, `callers` and `callees` only answer where a source has a SCIP
   index.
 - `stale_reason`: the checkout's HEAD moved since the index run. Re-index with
@@ -64,7 +65,7 @@ reading it as an absence.
 
 ## Which corpus
 
-The session note at the top of the conversation names the corpus indexing
-this repository. If there is no note, or you work outside that repository,
-call `corpora` to list what is indexed. Pass the name as `corpus`; it may be
-left out when only one corpus exists.
+The session note at the top of the conversation names the corpus indexing this
+repository. If there is no note, or you work outside that repository, call
+`corpora` to list what is indexed. Pass the name as `corpus`; it may be left
+out when only one corpus exists.

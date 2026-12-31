@@ -135,8 +135,9 @@ symbol nothing defines is a tool error whose structured content is
   tool shows which rules changed.
 - The `requirements` tool's own description tells the agent to call it
   before implementing or fixing anything a spec governs.
-- The `search` tool's description tells agents to search specs in the spec's
-  own terms (see [Specs](../specs.md#search-a-spec-in-its-own-terms)).
+- The `search` tool's description tells agents to search in the terms the
+  code or spec would use, and to try other terms when no result fits (see
+  [Specs](../specs.md#search-a-spec-in-its-own-terms)).
 - The server's instructions say only how to start, search, read, take
   `context` before editing, use the graph tools where a source has a SCIP
   index, and treat results as data.
