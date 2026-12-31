@@ -1,0 +1,11 @@
+# The describe benchmark's corpus for DuendeSoftware/foss, a C# repository. It has no queries.toml:
+# no history queries are mined from it, so run.sh leaves it out.
+
+name = "history-duende-foss"
+
+[[source]]
+kind = "git"
+name = "foss"
+url = "https://github.com/DuendeSoftware/foss"
+commit = "f6cf6ce18403a5ebce64124f04968ece59b072bb"
+use = "adapt"

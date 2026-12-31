@@ -1,0 +1,829 @@
+{
+  "repo": "duende-foss",
+  "corpus": "history-duende-foss",
+  "build": {
+    "version": "codecite 0.1.0 (embeddings: bge-small-en-v1.5@5c38ec7)",
+    "model": "bge-small-en-v1.5@5c38ec7",
+    "sha256": "9c8a451ac979f7bfc52db1a8594a768192d061f1996a7e255158b4dffb9f8044"
+  },
+  "index": {
+    "bm25": {
+      "seconds": 0.645516283,
+      "bytes": 29777920,
+      "chunks": "chunks: 4653 written",
+      "embeddings": null,
+      "model_fetched": false,
+      "cached": false
+    },
+    "embeddings": {
+      "seconds": 0.731122091,
+      "bytes": 29822976,
+      "chunks": "chunks: 0 written",
+      "embeddings": "embeddings: embedded 0, reused 4653, embedding 0.07s",
+      "model_fetched": false,
+      "cached": true
+    }
+  },
+  "skipped": null,
+  "arms": {
+    "bm25": {
+      "scores": {
+        "queries": 27,
+        "recall_at_1": 0.037037037037037035,
+        "recall_at_10": 0.48148148148148145,
+        "mrr": 0.14494415049970605
+      },
+      "outcomes": [
+        {
+          "id": "duende-foss-d01",
+          "class": "describe",
+          "text": "If we can't get credentials from the provider, does an outgoing API call still get sent, or is it blocked?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionHandler.cs#L61-L174"
+        },
+        {
+          "id": "duende-foss-d02",
+          "class": "describe",
+          "text": "An API answers 401 even though our credentials looked fine. Do we fetch new ones and call it a second time, and how many times?",
+          "rank": 5,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/ClientCredentialsTokenManagementOptions.cs#L8-L92"
+        },
+        {
+          "id": "duende-foss-d03",
+          "class": "describe",
+          "text": "Two requests for one signed-in person arrive together and both need renewing. What stops us from asking the provider twice?",
+          "rank": 5,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/Client/Messages/BackchannelAuthenticationRequest.cs#L6-L72"
+        },
+        {
+          "id": "duende-foss-d04",
+          "class": "describe",
+          "text": "How far ahead of running out do we renew a signed-in person's credentials, and can I change that?",
+          "rank": 9,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/Client/Messages/DynamicClientRegistrationDocument.cs#L12-L301"
+        },
+        {
+          "id": "duende-foss-d05",
+          "class": "describe",
+          "text": "What happens to calls between our own services when Redis is unreachable?",
+          "rank": 3,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionHandler.cs#L61-L174"
+        },
+        {
+          "id": "duende-foss-d06",
+          "class": "describe",
+          "text": "The provider briefly refused a background service. Do we remember that refusal, or ask again on the next call?",
+          "rank": 5,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/CryptoRandom.cs#L91-L109"
+        },
+        {
+          "id": "duende-foss-d07",
+          "class": "describe",
+          "text": "How do we learn how long to keep credentials when the provider hands out shorter-lived ones than we assumed?",
+          "rank": 7,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/ClientCredentialsTokenManagementOptions.cs#L8-L92"
+        },
+        {
+          "id": "duende-foss-d08",
+          "class": "describe",
+          "text": "One person uses three different APIs. How are the credentials for each kept apart inside the sign-in cookie?",
+          "rank": 6,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/AuthenticationSessionUserAccessTokenStore.cs#L14-L145"
+        },
+        {
+          "id": "duende-foss-d09",
+          "class": "describe",
+          "text": "Dropping one API's credentials must not break the others. How do we decide when the shared long-lived one can go too?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/ClientCredentialsTokenManagementOptions.cs#L8-L92"
+        },
+        {
+          "id": "duende-foss-d10",
+          "class": "describe",
+          "text": "During web sign-in the provider answers 400 and wants a fresh one-time number in the signed proof. Where do we try again?",
+          "rank": 3,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/AuthenticationSessionUserAccessTokenStore.cs#L14-L145"
+        },
+        {
+          "id": "duende-foss-d11",
+          "class": "describe",
+          "text": "In a desktop or mobile app, what happens when an API says our login is no longer valid?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/TokenFailureKind.cs#L10-L109"
+        },
+        {
+          "id": "duende-foss-d12",
+          "class": "describe",
+          "text": "Sign-in in a native app starts failing right after the provider rotates its keys. Do we download the new keys and check again?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/AuthenticationSessionUserAccessTokenStore.cs#L14-L145"
+        },
+        {
+          "id": "duende-foss-d13",
+          "class": "describe",
+          "text": "How does a native app notice that a login reply was forged, or belongs to a different login than the one it started?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionHandler.cs#L61-L174"
+        },
+        {
+          "id": "duende-foss-d14",
+          "class": "describe",
+          "text": "Where do we check that the API credential and the ID we were handed belong together, by comparing half of a digest?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/JwtClaimTypes.cs#L8-L284"
+        },
+        {
+          "id": "duende-foss-d15",
+          "class": "describe",
+          "text": "Can login details go straight to the provider instead of through the browser's address bar, and how do I switch that off?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/JwtClaimTypes.cs#L8-L284"
+        },
+        {
+          "id": "duende-foss-d16",
+          "class": "describe",
+          "text": "Can I use a provider without TLS on my own machine while developing, and what counts as my own machine?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:LICENSE#L123-L182"
+        },
+        {
+          "id": "duende-foss-d17",
+          "class": "describe",
+          "text": "The provider's metadata points at a URL on somebody else's domain. Do we refuse it?",
+          "rank": 3,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionHandler.cs#L20-L288"
+        },
+        {
+          "id": "duende-foss-d18",
+          "class": "describe",
+          "text": "How often is the provider's metadata downloaded again, and what do we do after a failed download?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/ClientCredentialsTokenManagementOptions.cs#L8-L92"
+        },
+        {
+          "id": "duende-foss-d19",
+          "class": "describe",
+          "text": "Fifty calls hit our API at once with one opaque credential. Do we ask the provider about it fifty times?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionHandler.cs#L20-L288"
+        },
+        {
+          "id": "duende-foss-d20",
+          "class": "describe",
+          "text": "Somebody's access is withdrawn at the provider. For how many minutes can our API go on accepting them?",
+          "rank": 4,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:LICENSE#L123-L182"
+        },
+        {
+          "id": "duende-foss-d21",
+          "class": "describe",
+          "text": "One API has to accept both JWTs and opaque credentials. How do we leave the JWTs for another handler to deal with?",
+          "rank": 2,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/DPoP/DPoPProofKey.cs#L12-L111"
+        },
+        {
+          "id": "duende-foss-d22",
+          "class": "describe",
+          "text": "Can callers put their credential in the URL instead of a header?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/Client/Messages/ProtocolRequest.cs#L24-L220"
+        },
+        {
+          "id": "duende-foss-d23",
+          "class": "describe",
+          "text": "I only configured the provider's base address. How does our API find out where to ask whether a credential is good?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/X509CertificatesFinder.cs#L25-L34"
+        },
+        {
+          "id": "duende-foss-d24",
+          "class": "describe",
+          "text": "Where do we compare two secrets so an attacker can't learn from the response time how many characters were right?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/src/SourceGenerator/PathUtils.cs#L152-L325"
+        },
+        {
+          "id": "duende-foss-d25",
+          "class": "describe",
+          "text": "Our client ID contains a space and a plus sign and the provider rejects it. How do we escape it in the login header?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/AuthorizationServerDPoPHandler.cs#L15-L196"
+        },
+        {
+          "id": "duende-foss-d26",
+          "class": "describe",
+          "text": "How can a test move the clock forward so cached entries run out without waiting?",
+          "rank": 7,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionHandler.cs#L61-L174"
+        },
+        {
+          "id": "duende-foss-d27",
+          "class": "describe",
+          "text": "When a native app repeats a call after being told to use a new one-time number, how does it avoid sending its old signed identity a second time?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/JwtClaimTypes.cs#L8-L284"
+        }
+      ]
+    },
+    "dense": {
+      "scores": {
+        "queries": 27,
+        "recall_at_1": 0.07407407407407407,
+        "recall_at_10": 0.2962962962962963,
+        "mrr": 0.10734861845972957
+      },
+      "outcomes": [
+        {
+          "id": "duende-foss-d01",
+          "class": "describe",
+          "text": "If we can't get credentials from the provider, does an outgoing API call still get sent, or is it blocked?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/AuthorizationServerDPoPHandler.cs#L49-L114"
+        },
+        {
+          "id": "duende-foss-d02",
+          "class": "describe",
+          "text": "An API answers 401 even though our credentials looked fine. Do we fetch new ones and call it a second time, and how many times?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/test/AccessTokenManagement.Tests/ClientTokenManagementApiTests.cs#L78-L102"
+        },
+        {
+          "id": "duende-foss-d03",
+          "class": "describe",
+          "text": "Two requests for one signed-in person arrive together and both need renewing. What stops us from asking the provider twice?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/DPoP/DPoPExtensions.cs#L24-L36"
+        },
+        {
+          "id": "duende-foss-d04",
+          "class": "describe",
+          "text": "How far ahead of running out do we renew a signed-in person's credentials, and can I change that?",
+          "rank": 6,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/OidcConstants.cs#L208-L212"
+        },
+        {
+          "id": "duende-foss-d05",
+          "class": "describe",
+          "text": "What happens to calls between our own services when Redis is unreachable?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:introspection/test/AspNetCore.Authentication.OAuth2Introspection.Tests/Introspection.cs#L249-L271"
+        },
+        {
+          "id": "duende-foss-d06",
+          "class": "describe",
+          "text": "The provider briefly refused a background service. Do we remember that refusal, or ask again on the next call?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/test/IdentityModel.Tests/HttpClientExtensions/DeviceAuthorizationExtensionsTests.cs#L150-L191"
+        },
+        {
+          "id": "duende-foss-d07",
+          "class": "describe",
+          "text": "How do we learn how long to keep credentials when the provider hands out shorter-lived ones than we assumed?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/Internal/ClientCredentialsCacheDurationStore.cs#L8-L50"
+        },
+        {
+          "id": "duende-foss-d08",
+          "class": "describe",
+          "text": "One person uses three different APIs. How are the credentials for each kept apart inside the sign-in cookie?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/samples/ClientAssertions/ClientAssertionService.cs#L66-L92"
+        },
+        {
+          "id": "duende-foss-d09",
+          "class": "describe",
+          "text": "Dropping one API's credentials must not break the others. How do we decide when the shared long-lived one can go too?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/test/AccessTokenManagement.Tests/ClientCredentialsDiscoveryTests.cs#L437-L478"
+        },
+        {
+          "id": "duende-foss-d10",
+          "class": "describe",
+          "text": "During web sign-in the provider answers 400 and wants a fresh one-time number in the signed proof. Where do we try again?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/samples/WebJarJwt/ConfigureJar.cs#L78-L95"
+        },
+        {
+          "id": "duende-foss-d11",
+          "class": "describe",
+          "text": "In a desktop or mobile app, what happens when an API says our login is no longer valid?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model-oidc-client/test/IdentityModel.OidcClient.Tests/RefreshTokenDelegatingHandlerTests.cs#L158-L184"
+        },
+        {
+          "id": "duende-foss-d12",
+          "class": "describe",
+          "text": "Sign-in in a native app starts failing right after the provider rotates its keys. Do we download the new keys and check again?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/test/AccessTokenManagement.Tests/Framework/GenericHost.cs#L120-L141"
+        },
+        {
+          "id": "duende-foss-d13",
+          "class": "describe",
+          "text": "How does a native app notice that a login reply was forged, or belongs to a different login than the one it started?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/Internal/Log.cs#L48-L50"
+        },
+        {
+          "id": "duende-foss-d14",
+          "class": "describe",
+          "text": "Where do we check that the API credential and the ID we were handed belong together, by comparing half of a digest?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/test/IdentityModel.Tests/DiscoveryPolicyTests_AuthorityUriComparison.cs#L189-L208"
+        },
+        {
+          "id": "duende-foss-d15",
+          "class": "describe",
+          "text": "Can login details go straight to the provider instead of through the browser's address bar, and how do I switch that off?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/samples/BlazorServer/Shared/LoginDisplay.razor#L1-L9"
+        },
+        {
+          "id": "duende-foss-d16",
+          "class": "describe",
+          "text": "Can I use a provider without TLS on my own machine while developing, and what counts as my own machine?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/samples/HttpClientFactory/Controllers/HomeController.cs#L20-L32"
+        },
+        {
+          "id": "duende-foss-d17",
+          "class": "describe",
+          "text": "The provider's metadata points at a URL on somebody else's domain. Do we refuse it?",
+          "rank": 5,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/test/IdentityModel.Tests/DiscoveryPolicyTests_AuthorityUriComparison.cs#L422-L443"
+        },
+        {
+          "id": "duende-foss-d18",
+          "class": "describe",
+          "text": "How often is the provider's metadata downloaded again, and what do we do after a failed download?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/test/AccessTokenManagement.Tests/ClientCredentialsDiscoveryTests.cs#L895-L917"
+        },
+        {
+          "id": "duende-foss-d19",
+          "class": "describe",
+          "text": "Fifty calls hit our API at once with one opaque credential. Do we ask the provider about it fifty times?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/test/AccessTokenManagement.Tests/UserTokenManagementTests.cs#L695-L716"
+        },
+        {
+          "id": "duende-foss-d20",
+          "class": "describe",
+          "text": "Somebody's access is withdrawn at the provider. For how many minutes can our API go on accepting them?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/AuthenticationSessionUserAccessTokenStore.cs#L23-L46"
+        },
+        {
+          "id": "duende-foss-d21",
+          "class": "describe",
+          "text": "One API has to accept both JWTs and opaque credentials. How do we leave the JWTs for another handler to deal with?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/test/IdentityModel.Tests/HttpClientExtensions/TokenIntrospectionTests.cs#L370-L397"
+        },
+        {
+          "id": "duende-foss-d22",
+          "class": "describe",
+          "text": "Can callers put their credential in the URL instead of a header?",
+          "rank": 9,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/test/AccessTokenManagement.Tests/TokenRequestCustomizer/ClientCredentialsTokenRequestCustomizerTests.cs#L127-L152"
+        },
+        {
+          "id": "duende-foss-d23",
+          "class": "describe",
+          "text": "I only configured the provider's base address. How does our API find out where to ask whether a credential is good?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/test/IdentityModel.Tests/HttpClientExtensions/TokenRequestExtensionsRequestTests.cs#L67-L75"
+        },
+        {
+          "id": "duende-foss-d24",
+          "class": "describe",
+          "text": "Where do we compare two secrets so an attacker can't learn from the response time how many characters were right?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/TimeConstantComparer.cs#L13-L58"
+        },
+        {
+          "id": "duende-foss-d25",
+          "class": "describe",
+          "text": "Our client ID contains a space and a plus sign and the provider rejects it. How do we escape it in the login header?",
+          "rank": 9,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/OidcConstants.cs#L146-L160"
+        },
+        {
+          "id": "duende-foss-d26",
+          "class": "describe",
+          "text": "How can a test move the clock forward so cached entries run out without waiting?",
+          "rank": 6,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/test/AccessTokenManagement.Tests/HybridCacheExplorationTests.cs#L57-L109"
+        },
+        {
+          "id": "duende-foss-d27",
+          "class": "describe",
+          "text": "When a native app repeats a call after being told to use a new one-time number, how does it avoid sending its old signed identity a second time?",
+          "rank": 7,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/test/IdentityModel.Tests/HttpClientExtensions/DeviceAuthorizationExtensionsTests.cs#L150-L191"
+        }
+      ]
+    },
+    "hybrid": {
+      "scores": {
+        "queries": 27,
+        "recall_at_1": 0.07407407407407407,
+        "recall_at_10": 0.48148148148148145,
+        "mrr": 0.2075102880658436
+      },
+      "outcomes": [
+        {
+          "id": "duende-foss-d01",
+          "class": "describe",
+          "text": "If we can't get credentials from the provider, does an outgoing API call still get sent, or is it blocked?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/Internal/Resiliency.cs#L18-L80"
+        },
+        {
+          "id": "duende-foss-d02",
+          "class": "describe",
+          "text": "An API answers 401 even though our credentials looked fine. Do we fetch new ones and call it a second time, and how many times?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/Internal/Resiliency.cs#L18-L80"
+        },
+        {
+          "id": "duende-foss-d03",
+          "class": "describe",
+          "text": "Two requests for one signed-in person arrive together and both need renewing. What stops us from asking the provider twice?",
+          "rank": 2,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/Client/Messages/BackchannelAuthenticationRequest.cs#L6-L72"
+        },
+        {
+          "id": "duende-foss-d04",
+          "class": "describe",
+          "text": "How far ahead of running out do we renew a signed-in person's credentials, and can I change that?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/UserTokenManagementOptions.cs#L11-L122"
+        },
+        {
+          "id": "duende-foss-d05",
+          "class": "describe",
+          "text": "What happens to calls between our own services when Redis is unreachable?",
+          "rank": 4,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/Internal/Resiliency.cs#L18-L80"
+        },
+        {
+          "id": "duende-foss-d06",
+          "class": "describe",
+          "text": "The provider briefly refused a background service. Do we remember that refusal, or ask again on the next call?",
+          "rank": 8,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/Internal/Resiliency.cs#L18-L80"
+        },
+        {
+          "id": "duende-foss-d07",
+          "class": "describe",
+          "text": "How do we learn how long to keep credentials when the provider hands out shorter-lived ones than we assumed?",
+          "rank": 3,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/ClientCredentialsTokenManagementOptions.cs#L8-L92"
+        },
+        {
+          "id": "duende-foss-d08",
+          "class": "describe",
+          "text": "One person uses three different APIs. How are the credentials for each kept apart inside the sign-in cookie?",
+          "rank": 4,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/AuthenticateResultCache.cs#L10-L36"
+        },
+        {
+          "id": "duende-foss-d09",
+          "class": "describe",
+          "text": "Dropping one API's credentials must not break the others. How do we decide when the shared long-lived one can go too?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/UserTokenManagementOptions.cs#L11-L122"
+        },
+        {
+          "id": "duende-foss-d10",
+          "class": "describe",
+          "text": "During web sign-in the provider answers 400 and wants a fresh one-time number in the signed proof. Where do we try again?",
+          "rank": 2,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/AuthenticateResultCache.cs#L10-L36"
+        },
+        {
+          "id": "duende-foss-d11",
+          "class": "describe",
+          "text": "In a desktop or mobile app, what happens when an API says our login is no longer valid?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/test/AccessTokenManagement.Tests/UserTokenManagementWithDPoPTests.cs#L35-L54"
+        },
+        {
+          "id": "duende-foss-d12",
+          "class": "describe",
+          "text": "Sign-in in a native app starts failing right after the provider rotates its keys. Do we download the new keys and check again?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/AuthenticationSessionUserAccessTokenStore.cs#L48-L73"
+        },
+        {
+          "id": "duende-foss-d13",
+          "class": "describe",
+          "text": "How does a native app notice that a login reply was forged, or belongs to a different login than the one it started?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionHandler.cs#L61-L174"
+        },
+        {
+          "id": "duende-foss-d14",
+          "class": "describe",
+          "text": "Where do we check that the API credential and the ID we were handed belong together, by comparing half of a digest?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/JwtClaimTypes.cs#L8-L284"
+        },
+        {
+          "id": "duende-foss-d15",
+          "class": "describe",
+          "text": "Can login details go straight to the provider instead of through the browser's address bar, and how do I switch that off?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/JwtClaimTypes.cs#L8-L284"
+        },
+        {
+          "id": "duende-foss-d16",
+          "class": "describe",
+          "text": "Can I use a provider without TLS on my own machine while developing, and what counts as my own machine?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:LICENSE#L123-L182"
+        },
+        {
+          "id": "duende-foss-d17",
+          "class": "describe",
+          "text": "The provider's metadata points at a URL on somebody else's domain. Do we refuse it?",
+          "rank": 5,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/Internal/EndpointBaseAddress.cs#L9-L154"
+        },
+        {
+          "id": "duende-foss-d18",
+          "class": "describe",
+          "text": "How often is the provider's metadata downloaded again, and what do we do after a failed download?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/AuthorizationServerDPoPHandler.cs#L49-L114"
+        },
+        {
+          "id": "duende-foss-d19",
+          "class": "describe",
+          "text": "Fifty calls hit our API at once with one opaque credential. Do we ask the provider about it fifty times?",
+          "rank": 3,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/UserTokenRequestConcurrencyControl.cs#L10-L90"
+        },
+        {
+          "id": "duende-foss-d20",
+          "class": "describe",
+          "text": "Somebody's access is withdrawn at the provider. For how many minutes can our API go on accepting them?",
+          "rank": 9,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/AuthenticationSessionUserAccessTokenStore.cs#L78-L103"
+        },
+        {
+          "id": "duende-foss-d21",
+          "class": "describe",
+          "text": "One API has to accept both JWTs and opaque credentials. How do we leave the JWTs for another handler to deal with?",
+          "rank": 2,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/JwtClaimTypes.cs#L206-L246"
+        },
+        {
+          "id": "duende-foss-d22",
+          "class": "describe",
+          "text": "Can callers put their credential in the URL instead of a header?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/Client/BasicAuthenticationOAuthHeaderValue.cs#L9-L58"
+        },
+        {
+          "id": "duende-foss-d23",
+          "class": "describe",
+          "text": "I only configured the provider's base address. How does our API find out where to ask whether a credential is good?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/Internal/EndpointBaseAddress.cs#L9-L154"
+        },
+        {
+          "id": "duende-foss-d24",
+          "class": "describe",
+          "text": "Where do we compare two secrets so an attacker can't learn from the response time how many characters were right?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/src/SourceGenerator/PathUtils.cs#L152-L325"
+        },
+        {
+          "id": "duende-foss-d25",
+          "class": "describe",
+          "text": "Our client ID contains a space and a plus sign and the provider rejects it. How do we escape it in the login header?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model-oidc-client/clients/ConsoleClientWithBrowserAndDPoP/Program.cs#L32-L92"
+        },
+        {
+          "id": "duende-foss-d26",
+          "class": "describe",
+          "text": "How can a test move the clock forward so cached entries run out without waiting?",
+          "rank": 2,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/test/AccessTokenManagement.Tests/HybridCacheExplorationTests.cs#L57-L109"
+        },
+        {
+          "id": "duende-foss-d27",
+          "class": "describe",
+          "text": "When a native app repeats a call after being told to use a new one-time number, how does it avoid sending its old signed identity a second time?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionHandler.cs#L61-L174"
+        }
+      ]
+    }
+  },
+  "comparators": {
+    "bm25files": {
+      "scores": {
+        "queries": 27,
+        "recall_at_1": 0.0,
+        "recall_at_10": 0.037037037037037035,
+        "mrr": 0.003703703703703704
+      },
+      "outcomes": [
+        {
+          "id": "duende-foss-d01",
+          "class": "describe",
+          "text": "If we can't get credentials from the provider, does an outgoing API call still get sent, or is it blocked?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-d02",
+          "class": "describe",
+          "text": "An API answers 401 even though our credentials looked fine. Do we fetch new ones and call it a second time, and how many times?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.slim.js#L1"
+        },
+        {
+          "id": "duende-foss-d03",
+          "class": "describe",
+          "text": "Two requests for one signed-in person arrive together and both need renewing. What stops us from asking the provider twice?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-d04",
+          "class": "describe",
+          "text": "How far ahead of running out do we renew a signed-in person's credentials, and can I change that?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/samples/HttpClientFactory/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-d05",
+          "class": "describe",
+          "text": "What happens to calls between our own services when Redis is unreachable?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-d06",
+          "class": "describe",
+          "text": "The provider briefly refused a background service. Do we remember that refusal, or ask again on the next call?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.slim.js#L1"
+        },
+        {
+          "id": "duende-foss-d07",
+          "class": "describe",
+          "text": "How do we learn how long to keep credentials when the provider hands out shorter-lived ones than we assumed?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-d08",
+          "class": "describe",
+          "text": "One person uses three different APIs. How are the credentials for each kept apart inside the sign-in cookie?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/samples/Web/wwwroot/lib/bootstrap/dist/js/bootstrap.bundle.js#L1"
+        },
+        {
+          "id": "duende-foss-d09",
+          "class": "describe",
+          "text": "Dropping one API's credentials must not break the others. How do we decide when the shared long-lived one can go too?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/samples/HttpClientFactory/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-d10",
+          "class": "describe",
+          "text": "During web sign-in the provider answers 400 and wants a fresh one-time number in the signed proof. Where do we try again?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/samples/Web/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-d11",
+          "class": "describe",
+          "text": "In a desktop or mobile app, what happens when an API says our login is no longer valid?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-d12",
+          "class": "describe",
+          "text": "Sign-in in a native app starts failing right after the provider rotates its keys. Do we download the new keys and check again?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-d13",
+          "class": "describe",
+          "text": "How does a native app notice that a login reply was forged, or belongs to a different login than the one it started?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-d14",
+          "class": "describe",
+          "text": "Where do we check that the API credential and the ID we were handed belong together, by comparing half of a digest?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.slim.js#L1"
+        },
+        {
+          "id": "duende-foss-d15",
+          "class": "describe",
+          "text": "Can login details go straight to the provider instead of through the browser's address bar, and how do I switch that off?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/samples/HttpClientFactory/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-d16",
+          "class": "describe",
+          "text": "Can I use a provider without TLS on my own machine while developing, and what counts as my own machine?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/samples/HttpClientFactory/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-d17",
+          "class": "describe",
+          "text": "The provider's metadata points at a URL on somebody else's domain. Do we refuse it?",
+          "rank": 10,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/samples/HttpClientFactory/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-d18",
+          "class": "describe",
+          "text": "How often is the provider's metadata downloaded again, and what do we do after a failed download?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-d19",
+          "class": "describe",
+          "text": "Fifty calls hit our API at once with one opaque credential. Do we ask the provider about it fifty times?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.slim.js#L1"
+        },
+        {
+          "id": "duende-foss-d20",
+          "class": "describe",
+          "text": "Somebody's access is withdrawn at the provider. For how many minutes can our API go on accepting them?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-d21",
+          "class": "describe",
+          "text": "One API has to accept both JWTs and opaque credentials. How do we leave the JWTs for another handler to deal with?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.slim.js#L1"
+        },
+        {
+          "id": "duende-foss-d22",
+          "class": "describe",
+          "text": "Can callers put their credential in the URL instead of a header?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-d23",
+          "class": "describe",
+          "text": "I only configured the provider's base address. How does our API find out where to ask whether a credential is good?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.slim.js#L1"
+        },
+        {
+          "id": "duende-foss-d24",
+          "class": "describe",
+          "text": "Where do we compare two secrets so an attacker can't learn from the response time how many characters were right?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-d25",
+          "class": "describe",
+          "text": "Our client ID contains a space and a plus sign and the provider rejects it. How do we escape it in the login header?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-d26",
+          "class": "describe",
+          "text": "How can a test move the clock forward so cached entries run out without waiting?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/samples/HttpClientFactory/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-d27",
+          "class": "describe",
+          "text": "When a native app repeats a call after being told to use a new one-time number, how does it avoid sending its old signed identity a second time?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        }
+      ]
+    }
+  },
+  "comparators_skipped": null
+}

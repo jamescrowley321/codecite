@@ -33,7 +33,8 @@ checkout="$(mktemp -d)"
 trap 'rm -rf "$XDG_DATA_HOME" "$checkout"' EXIT
 
 if [ "$#" -eq 0 ]; then
-  set -- $(cd "$here" && ls -d */ | tr -d / | grep -v '^results$')
+  # A directory with only a manifest is a corpus of the describe benchmark.
+  set -- $(cd "$here" && ls */queries.toml | cut -d/ -f1)
   # A full run drops the results of a repository whose directory is gone,
   # so the bench gate sees it missing instead of comparing a stale copy.
   for report in "$results"/*-codecite.json; do

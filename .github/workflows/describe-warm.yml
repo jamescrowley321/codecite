@@ -2,7 +2,7 @@ name: describe-warm
 
 # Fills the cache the CI bench job's describe benchmark restores: the
 # pinned embedding model and each describe repository's corpus indexed with
-# embeddings, keyed by scripts/describe-cache-key.sh. Embedding the five
+# embeddings, keyed by scripts/describe-cache-key.sh. Embedding the
 # corpora takes hours, which is why the bench job never does it. Dispatch it
 # on main, whose caches every pull request can read, after a change to
 # anything scripts/describe-cache-key.sh hashes (the embedding code, the

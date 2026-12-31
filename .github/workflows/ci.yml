@@ -234,7 +234,7 @@ jobs:
             echo "The history scorecard failed to build; see the log." >"$RUNNER_TEMP/summary/2-history.md"
           exit "$status"
       # The describe benchmark (evals/describe): BM25, dense and hybrid.
-      # Embedding its five corpora from scratch takes hours, so this job only
+      # Embedding its corpora from scratch takes hours, so this job only
       # restores them, with the pinned model, from the cache that the
       # describe-warm workflow saves (dispatch it on main after a change to
       # anything scripts/describe-cache-key.sh hashes: the embedding code,
@@ -268,11 +268,16 @@ jobs:
             echo "The describe cache missed, so dense and hybrid are skipped; dispatch the describe-warm workflow to fill it." >>"$part"
           fi
           status=0
-          target/release/codecite-bench --describe evals/describe \
-            --results "$RUNNER_TEMP/describe" \
-            --embedded "$HOME/.cache/codecite-describe" --cached-only || status=$?
-          cat "$RUNNER_TEMP/describe/scorecard.md" >>"$part" ||
-            echo "The describe scorecard failed to build; see the log." >>"$part"
+          # describe-terms asks some of the questions again in the project's
+          # usual terms, over the same corpora.
+          for set in describe describe-terms; do
+            target/release/codecite-bench --describe "evals/$set" \
+              --results "$RUNNER_TEMP/$set" \
+              --embedded "$HOME/.cache/codecite-describe" --cached-only || status=$?
+            printf "\n**Questions: \`evals/%s\`**\n\n" "$set" >>"$part"
+            cat "$RUNNER_TEMP/$set/scorecard.md" >>"$part" ||
+              echo "The $set scorecard failed to build; see the log." >>"$part"
+          done
           exit "$status"
       # The gate: each comparison lists the queries whose Recall@10 hit
       # flipped and fails only on a loss a one-sided sign test calls
