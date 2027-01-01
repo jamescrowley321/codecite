@@ -137,7 +137,7 @@ file's one field is read.
 
 ## Order
 
-1. Record real answers from Serena 2.1.0. Done 2027-01-01, see below.
+1. Try Serena 2.1.0 on real repositories (see What the trial showed).
 2. Part 1 as one PR.
 3. Part 2 as one PR.
 
