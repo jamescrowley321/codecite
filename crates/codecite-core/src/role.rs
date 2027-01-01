@@ -31,6 +31,10 @@ pub enum Role {
 /// conformance suite tests the code it drives.
 const TEST_DIRS: [&str; 5] = ["test", "tests", "__tests__", "testdata", "conformance"];
 
+/// What a test project's directory ends in: `Acme.Tests` in C#, `AppTests`
+/// in Swift. Compared with its case, which keeps `contests` out.
+const TEST_DIR_SUFFIX: &str = "Tests";
+
 /// Directories whose files are examples, compared case-insensitively.
 const EXAMPLE_DIRS: [&str; 6] = ["example", "examples", "sample", "samples", "demo", "demos"];
 
@@ -106,7 +110,11 @@ impl Role {
             set.as_ref()
                 .map_or_else(convention, |set| set.is_match(path))
         };
-        if matches(&rules.test, &|| in_dir(&TEST_DIRS) || is_test_file(file)) {
+        if matches(&rules.test, &|| {
+            in_dir(&TEST_DIRS)
+                || dirs.iter().any(|d| d.ends_with(TEST_DIR_SUFFIX))
+                || is_test_file(file)
+        }) {
             Role::Test
         } else if matches(&rules.example, &|| in_dir(&EXAMPLE_DIRS)) {
             Role::Example
@@ -237,12 +245,14 @@ fn compile(globs: Option<&[String]>) -> Result<Option<GlobSet>> {
 }
 
 /// Whether a file name is a test by convention: `test_x.py`, `x_test.py`,
-/// `x_test.go`, `x.test.ts`, `x.spec.js`, `conftest.py`, `XTest.java` or
-/// `XTests.cs`.
+/// `x_test.go`, `x.test.ts`, `x.spec.js`, `x_spec.rb`, `conftest.py`,
+/// `XTest.java` or `XTests.cs`.
 fn is_test_file(file: &str) -> bool {
     let (stem, ext) = file.rsplit_once('.').unwrap_or((file, ""));
     let lower = stem.to_ascii_lowercase();
     (ext == "py" && (lower.starts_with("test_") || lower == "conftest"))
+        // RSpec's; `api_spec.py` may be about a specification.
+        || (ext == "rb" && lower.ends_with("_spec"))
         || lower.ends_with("_test")
         || lower.ends_with(".test")
         || lower.ends_with(".spec")
@@ -275,6 +285,10 @@ mod tests {
             "src/ClientTests.cs",
             "src/main/java/ClientTest.java",
             "Tests/Client.cs",
+            "spec/models/user_spec.rb",
+            "src/Acme.Tests/Fixtures/Client.cs",
+            "AppTests/Helpers.swift",
+            "AppUITests/Support/Launch.swift",
             "conformance/app_fastapi.py",
         ] {
             assert_eq!(role(path), "test", "{path}");
@@ -305,6 +319,11 @@ mod tests {
             "src/contest.py",
             "src/attestation.go",
             "testing/helpers.go",
+            "contests/entry.py",
+            "Contests/Entry.cs",
+            "app/contests/models/entry.rb",
+            "app/models/api_spec.py",
+            "lib/spec.rb",
             "Makefile",
         ] {
             assert_eq!(role(path), "source", "{path}");

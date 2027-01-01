@@ -22,8 +22,11 @@ pub(crate) use text::{Heading, Lines, markdown_headings, sections, sections_at};
 /// a table row's cells are apart by ` | `, and an OpenID page's link to a
 /// bibliography entry no longer carries the entry; 12 marks the chunks that
 /// are test code inside a source file ([`Chunk::test`]), which splits no
-/// file differently but stores a role with those chunks.
-pub const CHUNKER_VERSION: u32 = 12;
+/// file differently but stores a role with those chunks; 16 gives RSpec's
+/// `_spec.rb` files and files under a directory named `...Tests` the role
+/// test, which also splits no file differently but is stored with the
+/// document. 13 to 15 are set aside for other changes.
+pub const CHUNKER_VERSION: u32 = 16;
 
 /// The longest window, in lines.
 pub const WINDOW_LINES: u32 = 60;

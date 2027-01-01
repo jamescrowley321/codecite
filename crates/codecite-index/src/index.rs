@@ -2708,9 +2708,9 @@ mod tests {
     #[test]
     fn a_sources_role_globs_set_its_roles_until_they_are_removed() {
         let repo = fixture();
-        repo.write("spec/token_spec.rb", "it validates the token\n");
+        repo.write("spec/token.rb", "it validates the token\n");
         repo.write("tests/token.rb", "it checks the token\n");
-        repo.commit_all(&["spec/token_spec.rb", "tests/token.rb"]);
+        repo.commit_all(&["spec/token.rb", "tests/token.rb"]);
         let corpus = Corpus::new();
         let roles = |corpus: &Corpus| -> Vec<(String, &'static str)> {
             let store = Store::open_read_only(&corpus.path()).unwrap();
@@ -2745,7 +2745,7 @@ mod tests {
         assert_eq!(
             roles(&corpus),
             [
-                ("spec/token_spec.rb".to_owned(), "test"),
+                ("spec/token.rb".to_owned(), "test"),
                 ("tests/token.rb".to_owned(), "source"),
             ]
         );
@@ -2757,10 +2757,41 @@ mod tests {
         assert_eq!(
             roles(&corpus),
             [
-                ("spec/token_spec.rb".to_owned(), "source"),
+                ("spec/token.rb".to_owned(), "source"),
                 ("tests/token.rb".to_owned(), "test"),
             ]
         );
+    }
+
+    #[test]
+    fn a_corpus_from_before_a_test_convention_gets_its_roles_on_reindex() {
+        let repo = Repo::new();
+        let paths = ["app/token_spec.rb", "src/App.Tests/Token.cs"];
+        repo.write(paths[0], "it validates the token\n");
+        repo.write(paths[1], "class Token {}\n");
+        repo.commit_all(&paths);
+        let corpus = Corpus::new();
+        let manifest = manifest(vec![local(&repo, Some("app"))]);
+        corpus.index(&manifest);
+        // As chunker version 12, the last before these conventions, left
+        // them.
+        corpus
+            .sql()
+            .execute_batch(
+                "UPDATE document SET role = 'source', role_weight = 1.0, chunker_version = 12",
+            )
+            .unwrap();
+        let summary = corpus.index(&manifest);
+        assert_eq!((summary.written, summary.unchanged), (2, 0));
+        let tests: i64 = corpus
+            .sql()
+            .query_row(
+                "SELECT count(*) FROM document WHERE role = 'test' AND role_weight = ?1",
+                [codecite_core::Role::Test.weight()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(tests, 2);
     }
 
     #[test]
