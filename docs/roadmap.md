@@ -91,10 +91,6 @@ above, in no fixed order.
   Indexing many repositories and searching across their per-repo corpora,
   by sending one query to each corpus and merging the results by rank.
   Comes forward once Per-repo CLI and Search speed land.
-- **[LSP live provider](https://github.com/jamescrowley321/codecite/milestone/7).**
-  Definition, references and call hierarchy against the working tree from a
-  language server. Comes forward if edges from tree-sitter, SCIP during
-  index and change-based freshness still leave a need for it.
 - **[Spec adapter](https://github.com/jamescrowley321/codecite/milestone/11).**
   Spec features beyond the move into their own crate, starting with an
   ingestion format for specs that aren't RFCs or OpenID pages and don't mark
@@ -129,6 +125,12 @@ The 2026-11-28 replan closed these milestones:
 - **[M10 Remote MCP with OIDC](https://github.com/jamescrowley321/codecite/milestone/10).**
   A hosted, multi-user server is out of scope. codecite stays a local
   binary, and its MCP server runs over stdio.
+
+Dropped on 2027-01-01:
+
+- **[LSP live provider](https://github.com/jamescrowley321/codecite/milestone/7).**
+  The language-server client was never wired into a command. Agents can
+  already use language servers through other tools.
 
 M1 to M4 (the skeleton and CI, index and search, the MCP server and the
 evaluation harness) and the General purpose milestone came before this

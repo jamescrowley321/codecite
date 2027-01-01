@@ -60,7 +60,7 @@ flowchart LR
   Q --> MCP[MCP server, stdio]
 ```
 
-The workspace has eight crates:
+The workspace has seven crates:
 
 | Crate | Holds |
 | --- | --- |
@@ -68,7 +68,6 @@ The workspace has eight crates:
 | `codecite-spec` | The spec adapter: HTML rendering, RFC and OpenID parsers, BCP 14 keywords, written citation forms, `requirements`, `diff` |
 | `codecite-index` | The pipeline: manifest, fetch, clone, walk, chunk, guidance, SCIP |
 | `codecite-mcp` | The `rmcp` server on stdio |
-| `codecite-lsp` | A language-server client, for the live provider (not wired in yet) |
 | `codecite-policy` | The opt-in license policy: SPDX detection, `use` classes, index-time skips |
 | `codecite` | The binary, tying the others together |
 | `codecite-bench` | Benchmarks (`publish = false`) |
@@ -159,12 +158,10 @@ pub trait Provider: Send + Sync {
 | --- | --- | --- | --- |
 | tree-sitter | Chunks, symbols, approximate calls and imports | Extracted for definitions, inferred for calls | Always |
 | SCIP | Precise definitions, references and symbol IDs, read from a `.scip` file | Exact | A source names a `.scip` file |
-| LSP (later) | Definitions, references and call hierarchy for the working tree | Exact | A language server is running; results are never stored |
 
 - **Confidence ladder:** exact (3), extracted (2), inferred (1), ambiguous (0). Graph tools take `min_confidence`.
 - **codecite reads outside tools' outputs and never links their code.** A SCIP file is read, decoded with `prost` and checked against its optional `scip_sha256` pin. codecite doesn't run the indexer, because indexers run project code. Running one for a repository the user opts in is #236.
 - **SCIP replaces tree-sitter, never duplicates it.** A SCIP definition takes over the tree-sitter symbol of the same name whose lines hold it, keeping its chunk. The old ID is kept in `local_id`, so each run can undo the SCIP layer and apply it again, and a reindex matches a fresh index. Each reference inside a definition becomes an exact edge: `imports` for an import, `calls` when an argument list follows the name, and `references` otherwise.
-- **The LSP client** (`codecite-lsp`) is a blocking client with one reader thread and one writer thread. It sets a deadline on every request, gives a server that never readies a startup timeout, and kills the server when the handle drops. How it plugs into queries is open in #233 and #229.
 
 ## Indexing and retrieval
 
@@ -371,6 +368,7 @@ The order of the work and the reasons for it are in the [roadmap](roadmap.md). P
 | `.codecite.toml` | Optional, at the work tree's root; committing it is recommended | Settings travel with the repository, and nobody is forced to add a file | Per-user settings need to override a committed file |
 | Symbol IDs | SCIP symbol strings | An open standard that precise indexers share | SCIP stops being maintained |
 | Tree-sitter and SCIP | A SCIP definition takes over the matching tree-sitter symbol, and the layer is reapplied every run | One ID per definition; a reindex matches a fresh index | Indexers and tree-sitter disagree on names or lines too often |
+| Language servers | codecite has no language-server client | The one it had was never wired into a command, and agents already reach language servers through other tools | Never for a client of its own; an outside tool could supply the answers |
 | Integrations | Read a provider's output files; never link its code | No dependency or license entanglement | A provider offers a stable library API |
 | CodeGraph | `codecite codegraph` reads `.codegraph/codegraph.db` read-only at query time, pinned to the schema versions it knows (9) and refusing others; nothing is imported into a corpus or merged into ranking | `experiments/graph-reuse/` advised against an importer: CodeGraph's stored callers are precise but its callees and references are not, and its schema is its own and changes. A reader shows the data with its caveats and freshness, and a schema change costs one refusal, not a wrong corpus | CodeGraph's callees reach the precision bars, or its schema is published as stable |
 | SCIP indexers | Run only for repositories the user opts in through per-user config (#236) | Indexers run build scripts, and a cloned repository must not turn that on | Opt-in proves too much friction |
@@ -388,4 +386,3 @@ The order of the work and the reasons for it are in the [roadmap](roadmap.md). P
 **Open questions**
 
 - Windows support, or macOS and Linux only?
-- The LSP live provider's transport and how its results merge with the index's (#233, #229).

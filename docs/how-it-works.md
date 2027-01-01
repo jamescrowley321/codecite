@@ -220,8 +220,8 @@ These are documents split by their own structure and indexed as sections, so
 - [Embeddings](reference/indexing.md#embed-the-chunks) rank by meaning. They
   are opt-in and experimental; whether they become the default is an open
   decision ([#95](https://github.com/jamescrowley321/codecite/issues/95)).
-- There is no live language-server provider; it is parked
-  ([LSP live provider](https://github.com/jamescrowley321/codecite/milestone/7)).
+- codecite does not talk to language servers, so it cannot answer definition or
+  reference questions about edits you have not indexed.
 
 ## Where each section lives
 

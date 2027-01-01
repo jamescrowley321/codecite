@@ -382,7 +382,6 @@ dependencies = [
  "codecite-core",
  "codecite-embed",
  "codecite-index",
- "codecite-lsp",
  "codecite-mcp",
  "codecite-policy",
  "codecite-spec",
@@ -467,17 +466,6 @@ dependencies = [
  "tree-sitter-rust",
  "tree-sitter-typescript",
  "ureq",
-]
-
-[[package]]
-name = "codecite-lsp"
-version = "0.2.0"
-dependencies = [
- "codecite-core",
- "proptest",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
 ]
 
 [[package]]
