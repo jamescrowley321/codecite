@@ -32,6 +32,34 @@ identity-model (+2) and blind-peer-review (+1); codecite and
 terraform-provider-descope are unchanged. Dense alone beats BM25 on three
 repositories and loses on identity-model.
 
+### Duende: one C# repository, asked two ways
+
+27 questions on [DuendeSoftware/foss](https://github.com/DuendeSoftware/foss),
+each asked twice: here, naming nothing in the code, and in
+[`../describe-terms/`](../describe-terms/), in the project's usual terms
+("refresh token", "discovery document"), with the same answers. The pooled
+figures above and in [`results/`](results/) leave it out; a run over
+`evals/describe`, as in CI, pools all six repositories.
+
+| Questions | Search | R@1 | R@10 | MRR |
+| --- | --- | ---: | ---: | ---: |
+| `describe/`: named nothing | BM25 | 0.04 | 0.48 | 0.14 |
+| `describe/`: named nothing | Dense | 0.07 | 0.30 | 0.11 |
+| `describe/`: named nothing | Hybrid | 0.07 | 0.48 | 0.21 |
+| `describe-terms/`: usual terms | BM25 | 0.37 | 0.85 | 0.51 |
+| `describe-terms/`: usual terms | Dense | 0.41 | 0.74 | 0.50 |
+| `describe-terms/`: usual terms | Hybrid | 0.56 | 0.93 | 0.66 |
+
+- **Wording decides most of it.** The same questions in the project's terms
+  find their file in the top 10 far more often, under every kind of search.
+- **Hybrid helps once the terms are there.** Without them it adds nothing to
+  Recall@10.
+- **The second set is an upper estimate.** It was reworded after the first
+  set was scored, by an author who had read the code. The first set was
+  committed before any search was run on it.
+- Per-question outcomes: [`duende-foss/results/`](duende-foss/results/)
+  and [`../describe-terms/results/`](../describe-terms/results/).
+
 ### Ship rule
 
 | Clause | Result |
@@ -178,11 +206,28 @@ chunks, 361.1 s, 3.0 GiB (load 7). Extrapolating linearly, **not run**:
   capitalised word as a root file, and that repository was rerun (same build).
 
 
+## Regenerate the results
+
+Each set of committed results has its own directory, so Duende stays out of
+the pooled figures. Add `--embedded <dir>` to keep the vectors for a later run.
+
+```sh
+codecite-bench --describe evals/describe --repo blind-peer-review --repo codecite \
+  --repo identity-model --repo identity-stack --repo terraform-provider-descope
+codecite-bench --describe evals/describe --repo duende-foss \
+  --results evals/describe/duende-foss/results
+codecite-bench --describe evals/describe-terms
+```
+
+After a history manifest changes or is added, dispatch `describe-warm` on
+`main`, or CI skips dense and hybrid.
+
 ## In CI
 
 The `bench` job builds with `--features codecite/embeddings` and runs
 `codecite-bench --describe evals/describe --embedded ~/.cache/codecite-describe
---cached-only`. Embedding the five corpora takes hours, so the job never does:
+--cached-only`, then the same for
+`evals/describe-terms`. Embedding the corpora takes hours, so the job never does:
 it restores the pinned model and each repository's embedded corpus from an
 Actions cache keyed by `scripts/describe-cache-key.sh` (the embedding crate,
 the embed-text builder, the model libraries' locked versions and the history
@@ -208,7 +253,8 @@ benchmark's.
 - Format: the history benchmark's `queries.toml` (`[[query]]` with `id`,
   `class = "describe"`, `text`, `answers`), one directory per repo.
 - Corpus and pinned commit: each repo's `evals/history/<repo>/manifest.toml`,
-  reused as is, not copied. The `corpus` line of a describe `queries.toml` is
+  reused as is, not copied (`duende-foss` has a manifest there and no history
+  queries). The `corpus` line of a describe `queries.toml` is
   that manifest's `name`. Clones live in `~/.cache/codecite/history/<repo>`.
 - Name check: `uv run python -m codecite_evals.describe check ~/.cache/codecite/history`
   reads every answer file at the pinned commit and exits non-zero, listing each

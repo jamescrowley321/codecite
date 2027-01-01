@@ -142,3 +142,14 @@ def test_a_malformed_version_line_is_a_problem_not_a_crash(tmp_path):
     repo, base = history_repo(tmp_path)
     (repo / "evals/history/r/queries.toml").write_text("# version: two\ncorpus = \"history-r\"\n")
     assert problems(repo / "evals", base) == ["history r: evals/history/r/queries.toml has a `# version:` line that isn't a number"]
+
+
+def test_moving_a_manifest_with_no_mined_queries_fails(tmp_path):
+    repo, _ = history_repo(tmp_path)
+    manifest = repo / "evals/history/d/manifest.toml"
+    manifest.parent.mkdir()
+    manifest.write_text("name = \"history-d\"\n")
+    base = commit(repo, "add a describe corpus")
+    assert problems(repo / "evals", base) == []
+    manifest.write_text("name = \"history-d\"\n# moved\n")
+    assert problems(repo / "evals", base) == ["history d: evals/history/d/manifest.toml changed, and describe answers are labelled against it"]

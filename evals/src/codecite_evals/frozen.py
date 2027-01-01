@@ -98,6 +98,12 @@ def history_problems(root, evals_dir, base):
         rel = f"{rel_history}/{name}"
         was = show(root, base, f"{rel}/queries.toml")
         if was is None:
+            # A describe benchmark corpus with no mined queries: its pin is
+            # what the describe answers are labelled against.
+            pinned = show(root, base, f"{rel}/manifest.toml")
+            path = mined / "manifest.toml"
+            if pinned is not None and (path.read_text() if path.exists() else None) != pinned:
+                found.append(f"history {name}: {rel}/manifest.toml changed, and describe answers are labelled against it")
             continue
         if not mined.is_dir():
             found.append(f"history {name}: {rel} was mined at the base and is gone")

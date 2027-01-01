@@ -117,13 +117,15 @@ evals/history/run.sh [repo ...]
 
 ## Describe benchmark
 
-- **What:** 200 queries over the history repositories that describe a
-  behaviour without naming it, in `describe/`.
+- **What:** 227 queries that describe a behaviour without naming it, in
+  `describe/`: 200 over the history repositories and 27 over a C# one. The 27
+  are also asked in the project's usual terms, in `describe-terms/`.
 - **Scored** for BM25, dense and hybrid search.
 - **In CI:** on every PR, with dense and hybrid only when the embedding
   cache is warm.
 - **Gates:** no; the bench gate leaves it out.
-- **Run** with `codecite-bench --describe evals/describe`. Details are in
+- **Run** with `codecite-bench --describe evals/describe` (or
+  `evals/describe-terms`). Details are in
   `describe/README.md`.
 
 ## Comparators

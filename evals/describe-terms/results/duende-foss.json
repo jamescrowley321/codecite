@@ -1,0 +1,829 @@
+{
+  "repo": "duende-foss",
+  "corpus": "history-duende-foss",
+  "build": {
+    "version": "codecite 0.1.0 (embeddings: bge-small-en-v1.5@5c38ec7)",
+    "model": "bge-small-en-v1.5@5c38ec7",
+    "sha256": "9c8a451ac979f7bfc52db1a8594a768192d061f1996a7e255158b4dffb9f8044"
+  },
+  "index": {
+    "bm25": {
+      "seconds": 0.64517095,
+      "bytes": 29777920,
+      "chunks": "chunks: 4653 written",
+      "embeddings": null,
+      "model_fetched": false,
+      "cached": false
+    },
+    "embeddings": {
+      "seconds": 0.548462691,
+      "bytes": 29822976,
+      "chunks": "chunks: 0 written",
+      "embeddings": "embeddings: embedded 0, reused 4653, embedding 0.03s",
+      "model_fetched": false,
+      "cached": true
+    }
+  },
+  "skipped": null,
+  "arms": {
+    "bm25": {
+      "scores": {
+        "queries": 27,
+        "recall_at_1": 0.37037037037037035,
+        "recall_at_10": 0.8518518518518519,
+        "mrr": 0.511522633744856
+      },
+      "outcomes": [
+        {
+          "id": "duende-foss-t01",
+          "class": "describe",
+          "text": "If we can't get an access token, does the outgoing HTTP request still get sent, or is it blocked?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionHandler.cs#L61-L174"
+        },
+        {
+          "id": "duende-foss-t02",
+          "class": "describe",
+          "text": "An API returns 401 even though our access token looked fine. Do we get a new token and retry the request, and how many times?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/Internal/Resiliency.cs#L18-L80"
+        },
+        {
+          "id": "duende-foss-t03",
+          "class": "describe",
+          "text": "Two concurrent requests for the same user both need to refresh the token. What stops us from calling the token endpoint twice?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/UserTokenRequestConcurrencyControl.cs#L10-L90"
+        },
+        {
+          "id": "duende-foss-t04",
+          "class": "describe",
+          "text": "How long before expiration do we refresh a user's access token, and can I change that?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/UserTokenManagementOptions.cs#L11-L122"
+        },
+        {
+          "id": "duende-foss-t05",
+          "class": "describe",
+          "text": "What happens to client credentials token requests when the distributed cache is unreachable?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/Internal/ClientCredentialsTokenManager.cs#L12-L165"
+        },
+        {
+          "id": "duende-foss-t06",
+          "class": "describe",
+          "text": "A client credentials token request failed. Is the failure cached, or do we request a token again on the next call?",
+          "rank": 3,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/TokenResult.cs#L13-L20"
+        },
+        {
+          "id": "duende-foss-t07",
+          "class": "describe",
+          "text": "How do we work out how long to cache a client credentials token when the provider issues shorter-lived tokens?",
+          "rank": 8,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/ClientCredentialsTokenManagementOptions.cs#L8-L92"
+        },
+        {
+          "id": "duende-foss-t08",
+          "class": "describe",
+          "text": "A user has access tokens for three different resources. How are they kept apart in the authentication cookie?",
+          "rank": 2,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/IUserTokenRequestConcurrencyControl.cs#L8-L51"
+        },
+        {
+          "id": "duende-foss-t09",
+          "class": "describe",
+          "text": "Removing the token for one resource must not break the others. When do we remove the shared refresh token too?",
+          "rank": 2,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/Resource.cs#L10-L59"
+        },
+        {
+          "id": "duende-foss-t10",
+          "class": "describe",
+          "text": "During the authorization code exchange the server returns 400 with a new DPoP nonce. Where do we retry?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/AuthorizationServerDPoPHandler.cs#L49-L114"
+        },
+        {
+          "id": "duende-foss-t11",
+          "class": "describe",
+          "text": "In a desktop or mobile app, what happens when an API returns 401 because the access token expired?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/Internal/Resiliency.cs#L18-L80"
+        },
+        {
+          "id": "duende-foss-t12",
+          "class": "describe",
+          "text": "Login in a native app fails after the provider rotates its signing keys. Do we reload the keys and validate the identity token again?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/ClientCredentialsTokenManagementOptions.cs#L8-L92"
+        },
+        {
+          "id": "duende-foss-t13",
+          "class": "describe",
+          "text": "How does a native app reject an authorize response with the wrong state?",
+          "rank": 4,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/Client/Messages/AuthorizeResponse.cs#L9-L202"
+        },
+        {
+          "id": "duende-foss-t14",
+          "class": "describe",
+          "text": "Where do we validate the access token hash in the identity token?",
+          "rank": 5,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/Internal/Log.cs#L94-L109"
+        },
+        {
+          "id": "duende-foss-t15",
+          "class": "describe",
+          "text": "Can authorize parameters be pushed to the provider instead of sent in the browser URL, and how do I disable that?",
+          "rank": 2,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/Client/Messages/Parameters.cs#L10-L204"
+        },
+        {
+          "id": "duende-foss-t16",
+          "class": "describe",
+          "text": "Can I use an http authority on localhost during development, and which hosts count as loopback?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/Client/DiscoveryPolicy.cs#L6-L68"
+        },
+        {
+          "id": "duende-foss-t17",
+          "class": "describe",
+          "text": "The discovery document has an endpoint on a different domain than the authority. Do we reject it?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/Client/Messages/DiscoveryDocumentResponse.cs#L763-L859"
+        },
+        {
+          "id": "duende-foss-t18",
+          "class": "describe",
+          "text": "How often is the discovery document reloaded, and what happens after an error?",
+          "rank": 9,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/Client/Messages/DiscoveryDocumentResponse.cs#L11-L898"
+        },
+        {
+          "id": "duende-foss-t19",
+          "class": "describe",
+          "text": "Fifty requests arrive at once with the same reference token. Do we call the introspection endpoint fifty times?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionHandler.cs#L61-L174"
+        },
+        {
+          "id": "duende-foss-t20",
+          "class": "describe",
+          "text": "A token is revoked at the provider. How long can our API keep accepting it from the introspection cache?",
+          "rank": 2,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/ClientCredentialsClientCacheOptions.cs#L6-L54"
+        },
+        {
+          "id": "duende-foss-t21",
+          "class": "describe",
+          "text": "One API accepts both JWTs and reference tokens. How do we skip introspection for the JWTs?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionHandler.cs#L61-L174"
+        },
+        {
+          "id": "duende-foss-t22",
+          "class": "describe",
+          "text": "Can the access token be read from the query string instead of the authorization header?",
+          "rank": 6,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/UserTokenManagementOptions.cs#L11-L122"
+        },
+        {
+          "id": "duende-foss-t23",
+          "class": "describe",
+          "text": "I only configured the authority. How do we find the introspection endpoint?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/X509CertificatesFinder.cs#L25-L34"
+        },
+        {
+          "id": "duende-foss-t24",
+          "class": "describe",
+          "text": "Where do we compare two strings in constant time to prevent timing attacks?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/TimeConstantComparer.cs#L8-L59"
+        },
+        {
+          "id": "duende-foss-t25",
+          "class": "describe",
+          "text": "Our client ID contains a space and a plus sign and the provider rejects it. How is it URL encoded in the basic authentication header?",
+          "rank": 8,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/JwtClaimTypes.cs#L8-L284"
+        },
+        {
+          "id": "duende-foss-t26",
+          "class": "describe",
+          "text": "How can a test control the time so memory cache entries expire without waiting?",
+          "rank": 3,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/ClientCredentialsTokenManagementOptions.cs#L8-L92"
+        },
+        {
+          "id": "duende-foss-t27",
+          "class": "describe",
+          "text": "When a native app retries with a new DPoP nonce, how does it avoid sending the same client assertion again?",
+          "rank": 6,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/AuthorizationServerDPoPHandler.cs#L15-L196"
+        }
+      ]
+    },
+    "dense": {
+      "scores": {
+        "queries": 27,
+        "recall_at_1": 0.4074074074074074,
+        "recall_at_10": 0.7407407407407407,
+        "mrr": 0.4962962962962962
+      },
+      "outcomes": [
+        {
+          "id": "duende-foss-t01",
+          "class": "describe",
+          "text": "If we can't get an access token, does the outgoing HTTP request still get sent, or is it blocked?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/AccessTokenRequestHandler.cs#L29-L69"
+        },
+        {
+          "id": "duende-foss-t02",
+          "class": "describe",
+          "text": "An API returns 401 even though our access token looked fine. Do we get a new token and retry the request, and how many times?",
+          "rank": 2,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/test/AccessTokenManagement.Tests/ClientTokenManagementApiTests.cs#L78-L102"
+        },
+        {
+          "id": "duende-foss-t03",
+          "class": "describe",
+          "text": "Two concurrent requests for the same user both need to refresh the token. What stops us from calling the token endpoint twice?",
+          "rank": 2,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/test/AccessTokenManagement.Tests/UserTokenRequestConcurrencyTests.cs#L38-L55"
+        },
+        {
+          "id": "duende-foss-t04",
+          "class": "describe",
+          "text": "How long before expiration do we refresh a user's access token, and can I change that?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/Internal/Log.cs#L155-L157"
+        },
+        {
+          "id": "duende-foss-t05",
+          "class": "describe",
+          "text": "What happens to client credentials token requests when the distributed cache is unreachable?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/Internal/ClientCredentialsTokenManager.cs#L119-L150"
+        },
+        {
+          "id": "duende-foss-t06",
+          "class": "describe",
+          "text": "A client credentials token request failed. Is the failure cached, or do we request a token again on the next call?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/Internal/ClientCredentialsTokenManager.cs#L119-L150"
+        },
+        {
+          "id": "duende-foss-t07",
+          "class": "describe",
+          "text": "How do we work out how long to cache a client credentials token when the provider issues shorter-lived tokens?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/Internal/ClientCredentialsCacheDurationStore.cs#L8-L50"
+        },
+        {
+          "id": "duende-foss-t08",
+          "class": "describe",
+          "text": "A user has access tokens for three different resources. How are they kept apart in the authentication cookie?",
+          "rank": 4,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/test/AccessTokenManagement.Tests/StoreTokensInAuthenticationPropertiesTests.cs#L103-L137"
+        },
+        {
+          "id": "duende-foss-t09",
+          "class": "describe",
+          "text": "Removing the token for one resource must not break the others. When do we remove the shared refresh token too?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/StoreTokensInAuthenticationProperties.cs#L214-L248"
+        },
+        {
+          "id": "duende-foss-t10",
+          "class": "describe",
+          "text": "During the authorization code exchange the server returns 400 with a new DPoP nonce. Where do we retry?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/AuthorizationServerDPoPHandler.cs#L49-L114"
+        },
+        {
+          "id": "duende-foss-t11",
+          "class": "describe",
+          "text": "In a desktop or mobile app, what happens when an API returns 401 because the access token expired?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/IUserTokenManager.cs#L14-L24"
+        },
+        {
+          "id": "duende-foss-t12",
+          "class": "describe",
+          "text": "Login in a native app fails after the provider rotates its signing keys. Do we reload the keys and validate the identity token again?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/test/AccessTokenManagement.Tests/Framework/GenericHost.cs#L120-L141"
+        },
+        {
+          "id": "duende-foss-t13",
+          "class": "describe",
+          "text": "How does a native app reject an authorize response with the wrong state?",
+          "rank": 3,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/test/IdentityModel.Tests/HttpClientExtensions/DeviceAuthorizationExtensionsTests.cs#L124-L148"
+        },
+        {
+          "id": "duende-foss-t14",
+          "class": "describe",
+          "text": "Where do we validate the access token hash in the identity token?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model-oidc-client/src/IdentityModel.OidcClient/CryptoHelper.cs#L45-L73"
+        },
+        {
+          "id": "duende-foss-t15",
+          "class": "describe",
+          "text": "Can authorize parameters be pushed to the provider instead of sent in the browser URL, and how do I disable that?",
+          "rank": 5,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/Client/HttpClientPushedAuthorizationExtensions.cs#L13-L65"
+        },
+        {
+          "id": "duende-foss-t16",
+          "class": "describe",
+          "text": "Can I use an http authority on localhost during development, and which hosts count as loopback?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/test/IdentityModel.Tests/DiscoveryPolicyTests_AuthorityUriComparison.cs#L94-L114"
+        },
+        {
+          "id": "duende-foss-t17",
+          "class": "describe",
+          "text": "The discovery document has an endpoint on a different domain than the authority. Do we reject it?",
+          "rank": 10,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/test/IdentityModel.Tests/DiscoveryPolicyTests_AuthorityUriComparison.cs#L313-L341"
+        },
+        {
+          "id": "duende-foss-t18",
+          "class": "describe",
+          "text": "How often is the discovery document reloaded, and what happens after an error?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/Client/DiscoveryCache.cs#L76-L79"
+        },
+        {
+          "id": "duende-foss-t19",
+          "class": "describe",
+          "text": "Fifty requests arrive at once with the same reference token. Do we call the introspection endpoint fifty times?",
+          "rank": 10,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:introspection/test/AspNetCore.Authentication.OAuth2Introspection.Tests/IntrospectionAnswerIsolation.cs#L24-L40"
+        },
+        {
+          "id": "duende-foss-t20",
+          "class": "describe",
+          "text": "A token is revoked at the provider. How long can our API keep accepting it from the introspection cache?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:introspection/test/AspNetCore.Authentication.OAuth2Introspection.Tests/Introspection.cs#L722-L752"
+        },
+        {
+          "id": "duende-foss-t21",
+          "class": "describe",
+          "text": "One API accepts both JWTs and reference tokens. How do we skip introspection for the JWTs?",
+          "rank": 6,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/Client/Messages/TokenIntrospectionRequest.cs#L8-L42"
+        },
+        {
+          "id": "duende-foss-t22",
+          "class": "describe",
+          "text": "Can the access token be read from the query string instead of the authorization header?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:introspection/src/AspNetCore.Authentication.OAuth2Introspection/Infrastructure/TokenRetrieval.cs#L41-L53"
+        },
+        {
+          "id": "duende-foss-t23",
+          "class": "describe",
+          "text": "I only configured the authority. How do we find the introspection endpoint?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:introspection/test/AspNetCore.Authentication.OAuth2Introspection.Tests/Configuration.cs#L67-L86"
+        },
+        {
+          "id": "duende-foss-t24",
+          "class": "describe",
+          "text": "Where do we compare two strings in constant time to prevent timing attacks?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/TimeConstantComparer.cs#L13-L58"
+        },
+        {
+          "id": "duende-foss-t25",
+          "class": "describe",
+          "text": "Our client ID contains a space and a plus sign and the provider rejects it. How is it URL encoded in the basic authentication header?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/Client/BasicAuthenticationOAuthHeaderValue.cs#L49-L57"
+        },
+        {
+          "id": "duende-foss-t26",
+          "class": "describe",
+          "text": "How can a test control the time so memory cache entries expire without waiting?",
+          "rank": 4,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:memory-cache/test/Extensions.Caching.Memory.Tests/TimeProviderMemoryCacheTests.cs#L88-L104"
+        },
+        {
+          "id": "duende-foss-t27",
+          "class": "describe",
+          "text": "When a native app retries with a new DPoP nonce, how does it avoid sending the same client assertion again?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/test/AccessTokenManagement.Tests/ClientTokenManagementTests.cs#L1037-L1105"
+        }
+      ]
+    },
+    "hybrid": {
+      "scores": {
+        "queries": 27,
+        "recall_at_1": 0.5555555555555556,
+        "recall_at_10": 0.9259259259259259,
+        "mrr": 0.65679012345679
+      },
+      "outcomes": [
+        {
+          "id": "duende-foss-t01",
+          "class": "describe",
+          "text": "If we can't get an access token, does the outgoing HTTP request still get sent, or is it blocked?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/Internal/Resiliency.cs#L18-L80"
+        },
+        {
+          "id": "duende-foss-t02",
+          "class": "describe",
+          "text": "An API returns 401 even though our access token looked fine. Do we get a new token and retry the request, and how many times?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/Internal/Resiliency.cs#L18-L80"
+        },
+        {
+          "id": "duende-foss-t03",
+          "class": "describe",
+          "text": "Two concurrent requests for the same user both need to refresh the token. What stops us from calling the token endpoint twice?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/UserTokenRequestConcurrencyControl.cs#L10-L90"
+        },
+        {
+          "id": "duende-foss-t04",
+          "class": "describe",
+          "text": "How long before expiration do we refresh a user's access token, and can I change that?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/UserTokenManagementOptions.cs#L11-L122"
+        },
+        {
+          "id": "duende-foss-t05",
+          "class": "describe",
+          "text": "What happens to client credentials token requests when the distributed cache is unreachable?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/Internal/ClientCredentialsTokenManager.cs#L12-L165"
+        },
+        {
+          "id": "duende-foss-t06",
+          "class": "describe",
+          "text": "A client credentials token request failed. Is the failure cached, or do we request a token again on the next call?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/Internal/ClientCredentialsTokenManager.cs#L119-L150"
+        },
+        {
+          "id": "duende-foss-t07",
+          "class": "describe",
+          "text": "How do we work out how long to cache a client credentials token when the provider issues shorter-lived tokens?",
+          "rank": 3,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/ClientCredentialsTokenManagementOptions.cs#L8-L92"
+        },
+        {
+          "id": "duende-foss-t08",
+          "class": "describe",
+          "text": "A user has access tokens for three different resources. How are they kept apart in the authentication cookie?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/StoreTokensInAuthenticationProperties.cs#L16-L289"
+        },
+        {
+          "id": "duende-foss-t09",
+          "class": "describe",
+          "text": "Removing the token for one resource must not break the others. When do we remove the shared refresh token too?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/StoreTokensInAuthenticationProperties.cs#L214-L248"
+        },
+        {
+          "id": "duende-foss-t10",
+          "class": "describe",
+          "text": "During the authorization code exchange the server returns 400 with a new DPoP nonce. Where do we retry?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/AuthorizationServerDPoPHandler.cs#L49-L114"
+        },
+        {
+          "id": "duende-foss-t11",
+          "class": "describe",
+          "text": "In a desktop or mobile app, what happens when an API returns 401 because the access token expired?",
+          "rank": 6,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/Internal/Resiliency.cs#L18-L80"
+        },
+        {
+          "id": "duende-foss-t12",
+          "class": "describe",
+          "text": "Login in a native app fails after the provider rotates its signing keys. Do we reload the keys and validate the identity token again?",
+          "rank": null,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/AuthenticationSessionUserAccessTokenStore.cs#L105-L139"
+        },
+        {
+          "id": "duende-foss-t13",
+          "class": "describe",
+          "text": "How does a native app reject an authorize response with the wrong state?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model-oidc-client/src/IdentityModel.OidcClient/ResponseProcessor.cs#L28-L56"
+        },
+        {
+          "id": "duende-foss-t14",
+          "class": "describe",
+          "text": "Where do we validate the access token hash in the identity token?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model-oidc-client/src/IdentityModel.OidcClient/CryptoHelper.cs#L45-L73"
+        },
+        {
+          "id": "duende-foss-t15",
+          "class": "describe",
+          "text": "Can authorize parameters be pushed to the provider instead of sent in the browser URL, and how do I disable that?",
+          "rank": 2,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/Client/HttpClientPushedAuthorizationExtensions.cs#L8-L97"
+        },
+        {
+          "id": "duende-foss-t16",
+          "class": "describe",
+          "text": "Can I use an http authority on localhost during development, and which hosts count as loopback?",
+          "rank": 5,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model-oidc-client/clients/ConsoleClientWithBrowserAndDPoP/SystemBrowser.cs#L100-L180"
+        },
+        {
+          "id": "duende-foss-t17",
+          "class": "describe",
+          "text": "The discovery document has an endpoint on a different domain than the authority. Do we reject it?",
+          "rank": 3,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/Client/DiscoveryEndpoint.cs#L8-L148"
+        },
+        {
+          "id": "duende-foss-t18",
+          "class": "describe",
+          "text": "How often is the discovery document reloaded, and what happens after an error?",
+          "rank": 3,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/Client/Messages/DiscoveryDocumentResponse.cs#L11-L898"
+        },
+        {
+          "id": "duende-foss-t19",
+          "class": "describe",
+          "text": "Fifty requests arrive at once with the same reference token. Do we call the introspection endpoint fifty times?",
+          "rank": 4,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/IUserTokenRequestConcurrencyControl.cs#L8-L51"
+        },
+        {
+          "id": "duende-foss-t20",
+          "class": "describe",
+          "text": "A token is revoked at the provider. How long can our API keep accepting it from the introspection cache?",
+          "rank": 6,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/Internal/ClientCredentialsCacheDurationStore.cs#L8-L50"
+        },
+        {
+          "id": "duende-foss-t21",
+          "class": "describe",
+          "text": "One API accepts both JWTs and reference tokens. How do we skip introspection for the JWTs?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionHandler.cs#L61-L174"
+        },
+        {
+          "id": "duende-foss-t22",
+          "class": "describe",
+          "text": "Can the access token be read from the query string instead of the authorization header?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:introspection/src/AspNetCore.Authentication.OAuth2Introspection/Infrastructure/TokenRetrieval.cs#L9-L54"
+        },
+        {
+          "id": "duende-foss-t23",
+          "class": "describe",
+          "text": "I only configured the authority. How do we find the introspection endpoint?",
+          "rank": 4,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionOptions.cs#L13-L155"
+        },
+        {
+          "id": "duende-foss-t24",
+          "class": "describe",
+          "text": "Where do we compare two strings in constant time to prevent timing attacks?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/TimeConstantComparer.cs#L8-L59"
+        },
+        {
+          "id": "duende-foss-t25",
+          "class": "describe",
+          "text": "Our client ID contains a space and a plus sign and the provider rejects it. How is it URL encoded in the basic authentication header?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/src/IdentityModel/Client/BasicAuthenticationOAuthHeaderValue.cs#L9-L58"
+        },
+        {
+          "id": "duende-foss-t26",
+          "class": "describe",
+          "text": "How can a test control the time so memory cache entries expire without waiting?",
+          "rank": 1,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:memory-cache/src/Extensions.Caching.Memory/TimeProviderMemoryCache.cs#L18-L35"
+        },
+        {
+          "id": "duende-foss-t27",
+          "class": "describe",
+          "text": "When a native app retries with a new DPoP nonce, how does it avoid sending the same client assertion again?",
+          "rank": 5,
+          "top": "foss@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement/Internal/Resiliency.cs#L18-L80"
+        }
+      ]
+    }
+  },
+  "comparators": {
+    "bm25files": {
+      "scores": {
+        "queries": 27,
+        "recall_at_1": 0.07407407407407407,
+        "recall_at_10": 0.25925925925925924,
+        "mrr": 0.11121399176954733
+      },
+      "outcomes": [
+        {
+          "id": "duende-foss-t01",
+          "class": "describe",
+          "text": "If we can't get an access token, does the outgoing HTTP request still get sent, or is it blocked?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-t02",
+          "class": "describe",
+          "text": "An API returns 401 even though our access token looked fine. Do we get a new token and retry the request, and how many times?",
+          "rank": 10,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-t03",
+          "class": "describe",
+          "text": "Two concurrent requests for the same user both need to refresh the token. What stops us from calling the token endpoint twice?",
+          "rank": 9,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-t04",
+          "class": "describe",
+          "text": "How long before expiration do we refresh a user's access token, and can I change that?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/samples/Web/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-t05",
+          "class": "describe",
+          "text": "What happens to client credentials token requests when the distributed cache is unreachable?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionHandler.cs#L1"
+        },
+        {
+          "id": "duende-foss-t06",
+          "class": "describe",
+          "text": "A client credentials token request failed. Is the failure cached, or do we request a token again on the next call?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-t07",
+          "class": "describe",
+          "text": "How do we work out how long to cache a client credentials token when the provider issues shorter-lived tokens?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-t08",
+          "class": "describe",
+          "text": "A user has access tokens for three different resources. How are they kept apart in the authentication cookie?",
+          "rank": 1,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/StoreTokensInAuthenticationProperties.cs#L1"
+        },
+        {
+          "id": "duende-foss-t09",
+          "class": "describe",
+          "text": "Removing the token for one resource must not break the others. When do we remove the shared refresh token too?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/samples/Web/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-t10",
+          "class": "describe",
+          "text": "During the authorization code exchange the server returns 400 with a new DPoP nonce. Where do we retry?",
+          "rank": 2,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/test/AccessTokenManagement.Tests/UserTokenManagementWithDPoPTests.cs#L1"
+        },
+        {
+          "id": "duende-foss-t11",
+          "class": "describe",
+          "text": "In a desktop or mobile app, what happens when an API returns 401 because the access token expired?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/test/AccessTokenManagement.Tests/UserTokenManagementTests.cs#L1"
+        },
+        {
+          "id": "duende-foss-t12",
+          "class": "describe",
+          "text": "Login in a native app fails after the provider rotates its signing keys. Do we reload the keys and validate the identity token again?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-t13",
+          "class": "describe",
+          "text": "How does a native app reject an authorize response with the wrong state?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-t14",
+          "class": "describe",
+          "text": "Where do we validate the access token hash in the identity token?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model-oidc-client/test/IdentityModel.OidcClient.Tests/DPoP/Framework/DPoP/DPoPProofValidator.cs#L1"
+        },
+        {
+          "id": "duende-foss-t15",
+          "class": "describe",
+          "text": "Can authorize parameters be pushed to the provider instead of sent in the browser URL, and how do I disable that?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-t16",
+          "class": "describe",
+          "text": "Can I use an http authority on localhost during development, and which hosts count as loopback?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:access-token-management/test/AccessTokenManagement.Tests/ClientCredentialsDiscoveryTests.cs#L1"
+        },
+        {
+          "id": "duende-foss-t17",
+          "class": "describe",
+          "text": "The discovery document has an endpoint on a different domain than the authority. Do we reject it?",
+          "rank": 6,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-t18",
+          "class": "describe",
+          "text": "How often is the discovery document reloaded, and what happens after an error?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/samples/HttpClientFactory/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-t19",
+          "class": "describe",
+          "text": "Fifty requests arrive at once with the same reference token. Do we call the introspection endpoint fifty times?",
+          "rank": 1,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionHandler.cs#L1"
+        },
+        {
+          "id": "duende-foss-t20",
+          "class": "describe",
+          "text": "A token is revoked at the provider. How long can our API keep accepting it from the introspection cache?",
+          "rank": 8,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-t21",
+          "class": "describe",
+          "text": "One API accepts both JWTs and reference tokens. How do we skip introspection for the JWTs?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-t22",
+          "class": "describe",
+          "text": "Can the access token be read from the query string instead of the authorization header?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-t23",
+          "class": "describe",
+          "text": "I only configured the authority. How do we find the introspection endpoint?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/samples/HttpClientFactory/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-t24",
+          "class": "describe",
+          "text": "Where do we compare two strings in constant time to prevent timing attacks?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.slim.js#L1"
+        },
+        {
+          "id": "duende-foss-t25",
+          "class": "describe",
+          "text": "Our client ID contains a space and a plus sign and the provider rejects it. How is it URL encoded in the basic authentication header?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.js#L1"
+        },
+        {
+          "id": "duende-foss-t26",
+          "class": "describe",
+          "text": "How can a test control the time so memory cache entries expire without waiting?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:razor-slices/samples/WebApp/wwwroot/lib/jquery/dist/jquery.slim.js#L1"
+        },
+        {
+          "id": "duende-foss-t27",
+          "class": "describe",
+          "text": "When a native app retries with a new DPoP nonce, how does it avoid sending the same client assertion again?",
+          "rank": null,
+          "top": "bm25files@f6cf6ce18403a5ebce64124f04968ece59b072bb:identity-model/samples/ClientAssertions/Program.cs#L1"
+        }
+      ]
+    }
+  },
+  "comparators_skipped": null
+}

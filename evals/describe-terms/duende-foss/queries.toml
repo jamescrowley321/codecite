@@ -1,0 +1,168 @@
+# The questions of evals/describe/duende-foss, in the same order and with the same answers, asked in
+# the project's usual terms ("refresh token", "discovery document"). They were reworded after the first
+# set was scored, by an author who had read the code, so read their scores as an upper estimate. They
+# may say words the code uses, so the describe name check does not cover them.
+
+corpus = "history-duende-foss"
+
+[[query]]
+id = "duende-foss-t01"
+class = "describe"
+text = "If we can't get an access token, does the outgoing HTTP request still get sent, or is it blocked?"
+answers = ["access-token-management/src/AccessTokenManagement/AccessTokenRequestHandler.cs"]
+
+[[query]]
+id = "duende-foss-t02"
+class = "describe"
+text = "An API returns 401 even though our access token looked fine. Do we get a new token and retry the request, and how many times?"
+answers = ["access-token-management/src/AccessTokenManagement/Internal/Resiliency.cs"]
+
+[[query]]
+id = "duende-foss-t03"
+class = "describe"
+text = "Two concurrent requests for the same user both need to refresh the token. What stops us from calling the token endpoint twice?"
+answers = ["access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/UserTokenRequestConcurrencyControl.cs"]
+
+[[query]]
+id = "duende-foss-t04"
+class = "describe"
+text = "How long before expiration do we refresh a user's access token, and can I change that?"
+answers = ["access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/UserAccessTokenManagementService.cs", "access-token-management/src/AccessTokenManagement.OpenIdConnect/UserTokenManagementOptions.cs"]
+
+[[query]]
+id = "duende-foss-t05"
+class = "describe"
+text = "What happens to client credentials token requests when the distributed cache is unreachable?"
+answers = ["access-token-management/src/AccessTokenManagement/Internal/ClientCredentialsTokenManager.cs"]
+
+[[query]]
+id = "duende-foss-t06"
+class = "describe"
+text = "A client credentials token request failed. Is the failure cached, or do we request a token again on the next call?"
+answers = ["access-token-management/src/AccessTokenManagement/Internal/ClientCredentialsTokenManager.cs"]
+
+[[query]]
+id = "duende-foss-t07"
+class = "describe"
+text = "How do we work out how long to cache a client credentials token when the provider issues shorter-lived tokens?"
+answers = ["access-token-management/src/AccessTokenManagement/Internal/ClientCredentialsCacheDurationStore.cs"]
+
+[[query]]
+id = "duende-foss-t08"
+class = "describe"
+text = "A user has access tokens for three different resources. How are they kept apart in the authentication cookie?"
+answers = ["access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/StoreTokensInAuthenticationProperties.cs"]
+
+[[query]]
+id = "duende-foss-t09"
+class = "describe"
+text = "Removing the token for one resource must not break the others. When do we remove the shared refresh token too?"
+answers = ["access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/StoreTokensInAuthenticationProperties.cs"]
+
+[[query]]
+id = "duende-foss-t10"
+class = "describe"
+text = "During the authorization code exchange the server returns 400 with a new DPoP nonce. Where do we retry?"
+answers = ["access-token-management/src/AccessTokenManagement.OpenIdConnect/Internal/AuthorizationServerDPoPHandler.cs"]
+
+[[query]]
+id = "duende-foss-t11"
+class = "describe"
+text = "In a desktop or mobile app, what happens when an API returns 401 because the access token expired?"
+answers = ["identity-model-oidc-client/src/IdentityModel.OidcClient/RefreshTokenDelegatingHandler.cs"]
+
+[[query]]
+id = "duende-foss-t12"
+class = "describe"
+text = "Login in a native app fails after the provider rotates its signing keys. Do we reload the keys and validate the identity token again?"
+answers = ["identity-model-oidc-client/src/IdentityModel.OidcClient/ResponseProcessor.cs"]
+
+[[query]]
+id = "duende-foss-t13"
+class = "describe"
+text = "How does a native app reject an authorize response with the wrong state?"
+answers = ["identity-model-oidc-client/src/IdentityModel.OidcClient/ResponseProcessor.cs"]
+
+[[query]]
+id = "duende-foss-t14"
+class = "describe"
+text = "Where do we validate the access token hash in the identity token?"
+answers = ["identity-model-oidc-client/src/IdentityModel.OidcClient/CryptoHelper.cs", "identity-model-oidc-client/src/IdentityModel.OidcClient/ResponseProcessor.cs"]
+
+[[query]]
+id = "duende-foss-t15"
+class = "describe"
+text = "Can authorize parameters be pushed to the provider instead of sent in the browser URL, and how do I disable that?"
+answers = ["identity-model-oidc-client/src/IdentityModel.OidcClient/AuthorizeClient.cs", "identity-model-oidc-client/src/IdentityModel.OidcClient/OidcClientOptions.cs"]
+
+[[query]]
+id = "duende-foss-t16"
+class = "describe"
+text = "Can I use an http authority on localhost during development, and which hosts count as loopback?"
+answers = ["identity-model/src/IdentityModel/Client/DiscoveryEndpoint.cs", "identity-model/src/IdentityModel/Client/DiscoveryPolicy.cs"]
+
+[[query]]
+id = "duende-foss-t17"
+class = "describe"
+text = "The discovery document has an endpoint on a different domain than the authority. Do we reject it?"
+answers = ["identity-model/src/IdentityModel/Client/AuthorityUrlValidationStrategy.cs", "identity-model/src/IdentityModel/Client/StringComparisonAuthorityValidationStrategy.cs", "identity-model/src/IdentityModel/Client/Messages/DiscoveryDocumentResponse.cs"]
+
+[[query]]
+id = "duende-foss-t18"
+class = "describe"
+text = "How often is the discovery document reloaded, and what happens after an error?"
+answers = ["identity-model/src/IdentityModel/Client/DiscoveryCache.cs"]
+
+[[query]]
+id = "duende-foss-t19"
+class = "describe"
+text = "Fifty requests arrive at once with the same reference token. Do we call the introspection endpoint fifty times?"
+answers = ["introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionHandler.cs"]
+
+[[query]]
+id = "duende-foss-t20"
+class = "describe"
+text = "A token is revoked at the provider. How long can our API keep accepting it from the introspection cache?"
+answers = ["introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionOptions.cs", "introspection/src/AspNetCore.Authentication.OAuth2Introspection/Infrastructure/CacheExtensions.cs", "introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionHandler.cs"]
+
+[[query]]
+id = "duende-foss-t21"
+class = "describe"
+text = "One API accepts both JWTs and reference tokens. How do we skip introspection for the JWTs?"
+answers = ["introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionHandler.cs", "introspection/src/AspNetCore.Authentication.OAuth2Introspection/OAuth2IntrospectionOptions.cs"]
+
+[[query]]
+id = "duende-foss-t22"
+class = "describe"
+text = "Can the access token be read from the query string instead of the authorization header?"
+answers = ["introspection/src/AspNetCore.Authentication.OAuth2Introspection/Infrastructure/TokenRetrieval.cs"]
+
+[[query]]
+id = "duende-foss-t23"
+class = "describe"
+text = "I only configured the authority. How do we find the introspection endpoint?"
+answers = ["introspection/src/AspNetCore.Authentication.OAuth2Introspection/PostConfigureOAuth2IntrospectionOptions.cs"]
+
+[[query]]
+id = "duende-foss-t24"
+class = "describe"
+text = "Where do we compare two strings in constant time to prevent timing attacks?"
+answers = ["identity-model/src/IdentityModel/TimeConstantComparer.cs"]
+
+[[query]]
+id = "duende-foss-t25"
+class = "describe"
+text = "Our client ID contains a space and a plus sign and the provider rejects it. How is it URL encoded in the basic authentication header?"
+answers = ["identity-model/src/IdentityModel/Client/BasicAuthenticationOAuthHeaderValue.cs"]
+
+[[query]]
+id = "duende-foss-t26"
+class = "describe"
+text = "How can a test control the time so memory cache entries expire without waiting?"
+answers = ["memory-cache/src/Extensions.Caching.Memory/TimeProviderMemoryCache.cs"]
+
+[[query]]
+id = "duende-foss-t27"
+class = "describe"
+text = "When a native app retries with a new DPoP nonce, how does it avoid sending the same client assertion again?"
+answers = ["identity-model-oidc-client/src/IdentityModel.OidcClient.Extensions/DPoP/ProofTokenMessageHandler.cs"]
