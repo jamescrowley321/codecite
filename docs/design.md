@@ -60,7 +60,7 @@ flowchart LR
   Q --> MCP[MCP server, stdio]
 ```
 
-The workspace has seven crates:
+The workspace has eight crates:
 
 | Crate | Holds |
 | --- | --- |
@@ -68,6 +68,7 @@ The workspace has seven crates:
 | `codecite-spec` | The spec adapter: HTML rendering, RFC and OpenID parsers, BCP 14 keywords, written citation forms, `requirements`, `diff` |
 | `codecite-index` | The pipeline: manifest, fetch, clone, walk, chunk, guidance, SCIP |
 | `codecite-mcp` | The `rmcp` server on stdio |
+| `codecite-embed` | The opt-in embedding model, behind the `embeddings` cargo feature |
 | `codecite-policy` | The opt-in license policy: SPDX detection, `use` classes, index-time skips |
 | `codecite` | The binary, tying the others together |
 | `codecite-bench` | Benchmarks (`publish = false`) |
@@ -78,7 +79,7 @@ The MCP server runs on a single-threaded `tokio` runtime and does its SQLite wor
 
 ### Releases
 
-The eight published crates share one version, `workspace.package.version`, and are released together. Pushing a `vX.Y.Z` tag on a commit on `main` runs `.github/workflows/release.yml`. The workflow:
+The seven published crates share one version, `workspace.package.version`, and are released together. Pushing a `vX.Y.Z` tag on a commit on `main` runs `.github/workflows/release.yml`. The workflow:
 
 1. Checks that the tag matches every crate's version and that `Cargo.lock` needs no change.
 2. Builds the binary for x86_64 and aarch64 Linux and aarch64 macOS with `cargo auditable`.
