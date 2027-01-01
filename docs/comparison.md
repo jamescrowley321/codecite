@@ -12,7 +12,8 @@ instead, each through its own command line at the repository root:
 
 A tool scores when the file that answers the question is among the first
 ten it prints. The questions are labels other benchmarks already froze, so
-nobody tuned them toward codecite:
+nobody tuned them toward codecite. The reverse isn't true: codecite's ranking
+was tuned on the history questions.
 
 - **history**: PR titles and issues, answered by the files the PR changed;
 - **describe**: plain-English questions about behaviour;
@@ -28,10 +29,12 @@ loses. The harness, the keyword rule and every table are in
 
 ## Verdict
 
-- **history (PR titles and issues):** codecite 0.70 (`codecite-search`), the most of any tool; next `semble` 0.69.
+Recall@10 compared as printed: a gap of 0.05 or less is a tie, since one question moves the smallest set by that much.
+
+- **history (PR titles and issues):** a tie: codecite 0.70 (`codecite-search`), `semble` 0.69. codecite's prose and symbol-name ranking weights were chosen on these questions (blind-peer-review, codecite, identity-model, identity-stack, terraform-provider-descope; `experiments/one-ranking/`), so its figure here may flatter it.
 - **describe (plain English):** `semble` finds more, 0.82 against codecite's 0.71.
-- **generic, symbols:** codecite 0.98 (`codecite-def`), the most of any tool; next `zoekt` 0.94.
-- **generic, plain English:** codecite 0.81 (`codecite-search`), level with `semble` 0.81.
+- **generic, symbols:** a tie: codecite 0.98 (`codecite-def`), `zoekt` 0.94, `codegraph-query` 0.94, `codegraph-explore` 0.94.
+- **generic, plain English:** a tie: codecite 0.81 (`codecite-search`), `semble` 0.81, `codanna` 0.76.
 - **Warm time per call**, smallest and largest repository: `codecite-search` 10.5 ms (five small) and 93.0 ms (linux); `rg-l` 8.2 ms (five small) and 91.4 ms (linux).
 - **First index on linux:** 5.1 min, 169 MB RSS.
 

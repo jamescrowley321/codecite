@@ -133,10 +133,12 @@ This is how often each tool put a right file in its first ten results:
 | Tool | Change questions (206 PR titles and issues) | Symbol lookups (50) | Plain-English questions (200) |
 | --- | ---: | ---: | ---: |
 | **`codecite search`** | **0.70** | **0.96** | 0.71 |
-| Semble | 0.69 | 0.92 | **0.82** |
-| zoekt | 0.55 | 0.94 | 0.40 |
-| CodeGraph (`query`) | 0.34 | 0.94 | 0.36 |
+| Semble | **0.69** | **0.92** | **0.82** |
+| zoekt | 0.55 | **0.94** | 0.40 |
+| CodeGraph (`query`) | 0.34 | **0.94** | 0.36 |
 | `rg -l` (agent's keywords) | 0.28 | 0.74 | 0.15 |
+
+Bold marks the best figure and any tie with it, a gap of 0.05 or less. codecite's ranking was tuned on the change questions, so its figure there may flatter it.
 
 <!-- side-by-side-table:end -->
 
