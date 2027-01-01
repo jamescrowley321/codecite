@@ -6,7 +6,7 @@
 
 use codecite_core::Keyword::*;
 use codecite_index::{Adapter, DocumentSource, Fetcher};
-use codecite_spec::{SpecDocument, SpecFormat, SpecRelations, split_spec};
+use codecite_spec::{SpecDocument, SpecFormat, split_spec};
 
 /// Every section's and step's text is its own line range of the
 /// document text, and a step's lines are inside its section's.
@@ -82,7 +82,6 @@ fn real_rfc9449() {
     assert_eq!(s.steps.len(), 12);
     assert!(s.step(12).unwrap().text.starts_with("12. If presented"));
     assert_eq!(s.strength, [Must, Should]);
-    assert_eq!(doc.relations, SpecRelations::default());
     report("RFC 9449", &doc);
 }
 
@@ -106,13 +105,6 @@ fn real_rfc6749() {
     assert!(!doc.text.contains("[Page "), "page footers are dropped");
     assert!(doc.section("12").is_none(), "References");
     assert!(!doc.sections.last().unwrap().text.contains("Hardt (editor)"));
-    assert_eq!(
-        doc.relations,
-        SpecRelations {
-            obsoletes: vec!["rfc5849".into()],
-            ..SpecRelations::default()
-        }
-    );
     report("RFC 6749", &doc);
 }
 
@@ -145,7 +137,6 @@ fn real_openid_connect_core() {
     assert!(step.text.contains("auth_time"), "{}", step.text);
     assert_eq!(step.strength, [Should]);
     assert!(s.steps[..12].iter().all(|s| !s.text.contains("auth_time")));
-    assert_eq!(doc.relations, SpecRelations::default());
     report("Core", &doc);
 }
 
@@ -191,13 +182,6 @@ fn real_rfc8252() {
     assert_eq!(s.steps.len(), 5);
     assert!(s.step(5).unwrap().text.contains("Support PKCE [RFC7636]."));
     assert!(s.step(5).unwrap().text.ends_with("See Section 8.1"));
-    assert_eq!(
-        doc.relations,
-        SpecRelations {
-            updates: vec!["rfc6749".into()],
-            ..SpecRelations::default()
-        }
-    );
     report("RFC 8252", &doc);
 }
 
@@ -212,13 +196,6 @@ fn real_rfc9700() {
     let doc = split_spec(&html).unwrap();
     assert_eq!(doc.format, SpecFormat::RfcV3);
     assert_ranges_match(&doc);
-    assert_eq!(
-        doc.relations,
-        SpecRelations {
-            updates: vec!["rfc6749".into(), "rfc6750".into(), "rfc6819".into()],
-            ..SpecRelations::default()
-        }
-    );
     report("RFC 9700", &doc);
 }
 
@@ -235,8 +212,7 @@ fn report(name: &str, doc: &SpecDocument) {
     most.sort_by(|a, b| b.cmp(a));
     most.truncate(5);
     println!(
-        "{name}: {} sections, {steps} steps; most steps: {most:?}; relations: {:?}",
-        doc.sections.len(),
-        doc.relations
+        "{name}: {} sections, {steps} steps; most steps: {most:?}",
+        doc.sections.len()
     );
 }

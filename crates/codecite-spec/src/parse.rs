@@ -1,10 +1,7 @@
 //! Spec documents: splits RFC and OpenID HTML into numbered sections and
-//! the numbered steps inside them, over a plain-text rendering of the page,
-//! and reads an RFC's relations to other RFCs from its header. This module
-//! only parses: the caller fetches the bytes (`codecite-index` has the
-//! fetcher) and passes the HTML in.
-
-mod relations;
+//! the numbered steps inside them, over a plain-text rendering of the page.
+//! This module only parses: the caller fetches the bytes (`codecite-index` has
+//! the fetcher) and passes the HTML in.
 
 use std::collections::HashSet;
 
@@ -83,36 +80,6 @@ pub struct SpecStep {
     pub strength: Vec<Keyword>,
 }
 
-/// How a document relates to other documents, by name: `rfc6749`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SpecRelations {
-    /// The documents this one replaces.
-    pub obsoletes: Vec<String>,
-    /// The documents this one amends.
-    pub updates: Vec<String>,
-    /// The documents that replace this one.
-    pub obsoleted_by: Vec<String>,
-    /// The documents that amend this one.
-    pub updated_by: Vec<String>,
-}
-
-impl SpecRelations {
-    /// These relations with the manifest's hand-written ones in place of
-    /// what the document says: a document published before its successor
-    /// can't name it, and the manifest names documents as the corpus does.
-    /// `obsoleted_by` and `updated_by` are the manifest's keys of the same
-    /// names; `None` keeps what the document says.
-    pub fn with_manifest(mut self, obsoleted_by: Option<&str>, updated_by: Option<&str>) -> Self {
-        if let Some(name) = obsoleted_by {
-            self.obsoleted_by = vec![name.to_owned()];
-        }
-        if let Some(name) = updated_by {
-            self.updated_by = vec![name.to_owned()];
-        }
-        self
-    }
-}
-
 /// A spec page split into sections.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpecDocument {
@@ -124,10 +91,6 @@ pub struct SpecDocument {
     /// Every numbered section in document order. Front matter, the table
     /// of contents, unnumbered sections and the references are not here.
     pub sections: Vec<SpecSection>,
-    /// The relations the page's header lists: the "Obsoletes", "Updates",
-    /// "Obsoleted by" and "Updated by" fields of an RFC. Empty for an
-    /// OpenID spec. See [`SpecRelations::with_manifest`].
-    pub relations: SpecRelations,
 }
 
 impl SpecDocument {
@@ -146,8 +109,7 @@ pub enum SpecError {
     UnknownFormat,
 }
 
-/// Splits a spec page's HTML into its numbered sections and steps, and
-/// reads its relations.
+/// Splits a spec page's HTML into its numbered sections and steps.
 ///
 /// Parsing never fails on malformed HTML: `html5ever` repairs it the way a
 /// browser does. The only error is a page in none of the [`SpecFormat`]s.
@@ -155,9 +117,7 @@ pub fn split_spec(html: &str) -> Result<SpecDocument, SpecError> {
     let html = Html::parse_document(html);
     let format = render::detect(&html).ok_or(SpecError::UnknownFormat)?;
     let rendered = render::render(&html, render::Layout::Spec(format));
-    let mut doc = split(format, rendered);
-    doc.relations = relations::relations(&html, format);
-    Ok(doc)
+    Ok(split(format, rendered))
 }
 
 /// Section titles that start the references, which are not sections.
@@ -234,7 +194,6 @@ fn split(format: SpecFormat, rendered: render::Rendered) -> SpecDocument {
         format,
         text,
         sections,
-        relations: SpecRelations::default(),
     }
 }
 
@@ -962,30 +921,6 @@ mod tests {
         assert_eq!(line("   .  x"), None);
         assert_eq!(line("   4.3.  x"), None);
         assert_eq!(line("   99999999999999999999999.  x"), None);
-    }
-
-    #[test]
-    fn relations_from_the_header_and_the_manifest() {
-        let doc = split_spec(include_str!("../tests/fixtures/spec/rfc-text.html")).unwrap();
-        let header = SpecRelations {
-            obsoletes: vec!["rfc5849".into()],
-            ..SpecRelations::default()
-        };
-        assert_eq!(doc.relations, header);
-        assert_eq!(doc.relations.clone().with_manifest(None, None), header);
-        assert_eq!(
-            doc.relations
-                .clone()
-                .with_manifest(Some("rfc9999"), Some("rfc8252")),
-            SpecRelations {
-                obsoletes: vec!["rfc5849".into()],
-                updates: Vec::new(),
-                obsoleted_by: vec!["rfc9999".into()],
-                updated_by: vec!["rfc8252".into()],
-            }
-        );
-        let openid = split_spec(include_str!("../tests/fixtures/spec/openid.html")).unwrap();
-        assert_eq!(openid.relations, SpecRelations::default());
     }
 
     #[test]
