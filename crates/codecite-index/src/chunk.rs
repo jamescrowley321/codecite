@@ -1383,9 +1383,7 @@ public class Checks
             ])
         );
         // The parser reads a run of `///` lines as one node. A blank line
-        // still parts it from what is below, `////` is a plain comment, and
-        // a run that starts at the end of a line of code still documents
-        // the definition below it.
+        // still parts it from what is below, and `////` is a plain comment.
         let runs = "public class Runs\n\
                     {\n\
                     \x20   /// <summary>One.</summary>\n\
@@ -1398,23 +1396,14 @@ public class Checks
                     \n\
                     \x20   //// Not documentation.\n\
                     \x20   public void Slashes() {}\n\
-                    \n\
-                    \x20   public int X; /// Trails X.\n\
-                    \x20   public void Below() {}\n\
-                    \n\
-                    \x20   public int Y; /// Trails Y.\n\
-                    \x20   /// Documents Last.\n\
-                    \x20   public void Last() {}\n\
                     }\n";
         assert_eq!(
             outline("src/Runs.cs", runs),
             expect(&[
-                ("class", 1, 20, "Runs#"),
+                ("class", 1, 13, "Runs#"),
                 ("function", 3, 5, "Runs#Joined()."),
                 ("function", 9, 9, "Runs#Apart()."),
                 ("function", 12, 12, "Runs#Slashes()."),
-                ("function", 15, 15, "Runs#Below()."),
-                ("function", 18, 19, "Runs#Last()."),
             ])
         );
         let gap = "public class Gap\n\

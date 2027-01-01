@@ -999,11 +999,6 @@ fn documented_start(language: Language, node: Node<'_>, source: &[u8]) -> usize 
         }
         above = sibling.prev_sibling();
         if above.is_some_and(|a| last_row(a) == row && !attaches(language, a, source)) {
-            // C# reads a run of `///` lines as one node: only its first line
-            // belongs to the code, and the rest is the definition's.
-            if sibling.kind() == "documentation_comment" {
-                start = start.min(row + 1);
-            }
             break;
         }
         start = start.min(row);
