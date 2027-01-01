@@ -187,8 +187,10 @@ How a bash command is read:
   and path.
 - Quotes, escapes, pipes, `&&`, `;` and wrappers (`xargs`, `timeout`,
   `sudo`, `env`) are understood.
-- An inverted `grep -v`, a `find` with no name test and any other command
-  look up nothing.
+- An inverted `grep -v`, a `grep` or `rg` that only filters another command's
+  output (`make | grep error`), a `find` with no name test and any other
+  command look up nothing. After a pipe, a search still counts when it names
+  a path, runs through `xargs`, or is `grep -r` or `git grep`.
 - `assist` only reads the command, never runs it.
 
 ### What it prints
