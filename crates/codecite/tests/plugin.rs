@@ -127,6 +127,18 @@ fn skill_says_to_search_in_the_projects_terms_and_to_retry() {
     assert!(s.contains("search again with other terms"), "{s}");
 }
 
+/// Serena's default interface is one `serena_repl` tool; its other one is a
+/// tool per lookup, so the skill names both.
+#[test]
+fn skill_says_when_to_use_serena() {
+    let s = text("plugins/codecite/skills/codecite/SKILL.md");
+    assert!(
+        s.contains("If Serena's tools are present (`serena_repl`, or `find_symbol`"),
+        "{s}"
+    );
+    assert!(s.contains("Serena counts lines from 0"), "{s}");
+}
+
 #[test]
 fn skill_is_short_and_named() {
     let s = text("plugins/codecite/skills/codecite/SKILL.md");

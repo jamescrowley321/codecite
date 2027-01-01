@@ -23,6 +23,7 @@ const DOC_SLUGS: Record<string, string> = {
   'docs/reference/house-rules.md': '/reference/house-rules',
   'docs/reference/agents.md': '/reference/agents',
   'docs/reference/citations.md': '/reference/citations',
+  'docs/reference/serena.md': '/reference/serena',
   'docs/reference/releases.md': '/reference/releases',
   'docs/specs.md': '/specs',
   'docs/roadmap.md': '/roadmap',

@@ -11,6 +11,7 @@ handling is on [its own page](specs.md).
 | [House rules](reference/house-rules.md) | Writing guidance documents, `codecite context`, and hooks that push the rules on every edit. |
 | [Agents](reference/agents.md) | The MCP server's tools and limits, `codecite assist` and its hook recipes, and the Claude Code plugin. |
 | [Check citations](reference/citations.md) | `codecite cite` for one citation and `codecite cite check` for every citation in CI. |
+| [Serena](reference/serena.md) | Running Serena beside codecite for exact definitions, references and implementations, and which tool to use when. |
 | [Releases](reference/releases.md) | Verifying a release binary and installing from crates.io. |
 
 ## Where each section lives

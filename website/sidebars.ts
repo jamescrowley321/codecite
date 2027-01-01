@@ -13,6 +13,7 @@ const referenceItems = [
   {type: 'doc', id: 'docs/reference/house-rules', label: 'House rules'},
   {type: 'doc', id: 'docs/reference/agents', label: 'Agents'},
   {type: 'doc', id: 'docs/reference/citations', label: 'Check citations'},
+  {type: 'doc', id: 'docs/reference/serena', label: 'Serena'},
   {type: 'doc', id: 'docs/reference/releases', label: 'Releases'},
 ] as const;
 
