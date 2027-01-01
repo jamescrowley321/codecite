@@ -1,9 +1,9 @@
 //! The spec adapter for codecite. A fetched page is a generic document by
 //! default; a document source with `adapter = "spec"` in the manifest goes
 //! through this crate instead. It holds what only specs have: the HTML
-//! renderer and the RFC and OpenID parsers with their relations and step
-//! splitting, BCP 14 requirement detection, the spec citation forms people
-//! write (`RFC 6749 §4.1`, aliases, Markdown links to spec sections),
+//! renderer and the RFC and OpenID parsers with their step splitting,
+//! BCP 14 requirement detection, the spec citation forms people write
+//! (`RFC 6749 §4.1`, aliases, Markdown links to spec sections),
 //! superseded-by, `requirements` and `diff`.
 //!
 //! Numbered sections themselves, which specs and guidance share, stay in
@@ -15,8 +15,7 @@ pub mod html;
 
 mod parse;
 pub use parse::{
-    SpecDocument, SpecError, SpecFormat, SpecRelations, SpecSection, SpecStep, line_number,
-    split_spec,
+    SpecDocument, SpecError, SpecFormat, SpecSection, SpecStep, line_number, split_spec,
 };
 
 mod keyword;
