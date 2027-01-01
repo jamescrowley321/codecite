@@ -21,7 +21,7 @@ which was never wired into a command.
 - No Serena results in `search`, `def`, `refs` or the MCP server.
 - No editing through Serena. No bundled, copied or linked Serena code: it is
   GPL-3.0-or-later, so codecite only runs it as a separate program.
-- No installing Serena, and no registering a repository with it.
+- No installing Serena.
 
 ## Approaches considered
 
@@ -65,6 +65,7 @@ src/hook.rs:97 · in function post_tool_use · uncommitted
 | `def <symbol>` | Where it is defined |
 | `references <symbol>` | Every use |
 | `implementations <symbol>` | What implements it |
+| `add` | Lets Serena open this repository, after saying what that allows |
 | `status` | Whether Serena is installed, its version, whether the server runs, and whether this repository is registered |
 | `stop` | Stops a server codecite started |
 
@@ -79,8 +80,8 @@ fails and lists them; `--file` or a longer name (`Client/validate`) picks one.
 counts lines from 0; codecite prints from 1.
 
 **Starting once.**
-- A lookup first asks the server on `127.0.0.1` whether it is alive, and uses
-  it if so, whoever started it.
+- A lookup first asks codecite's server on `127.0.0.1` whether it is alive, and
+  uses it if so.
 - If nothing answers, codecite starts one in the background, records its
   process ID, waits until it answers, and says so on stderr. It stays running
   after the command ends.
@@ -88,18 +89,35 @@ counts lines from 0; codecite prints from 1.
 - It runs until `codecite serena stop` or a restart. `status` shows its memory
   use, because language servers can be large.
 - `stop` checks that the recorded process is still that server before ending
-  it, and never stops one codecite did not start.
+  it, and never stops any other Serena.
 
-**Trust.** Language servers can run a repository's own build code. So codecite
-never registers a repository with Serena. An unregistered one is refused, with
-the Serena command to run. This matches the rule for SCIP indexers.
+**Its own Serena settings.** codecite's server uses a separate `SERENA_HOME`
+under codecite's data directory. Serena 2.1 starts in REPL mode, where the
+project server answers "not active" to every lookup; codecite needs the
+`tools` interface. Setting that in the user's own config would change how
+Serena works in their agent. So codecite uses only the server it started, on
+its own port.
 
-**Secret.** Serena's secret is read from its config file (`SERENA_HOME`, else
-`~/.serena`). It is sent only to the local server and never printed or logged.
+**Trust.** Language servers can run a repository's own build code, and Serena
+can install one (it ran `rustup component add rust-analyzer` in the trial). So
+a repository is opened only after the user runs `codecite serena add` in it. A
+lookup anywhere else is refused, naming that command. `add` also writes
+Serena's `.serena/` folder into the repository, and restarts the server if it
+is running, because Serena reads its list of repositories only at start.
+
+**Secret.** Serena's secret is read from that separate config. It is sent only
+to the local server and never printed or logged.
 
 **Versions.** codecite accepts the Serena versions it has been tested with,
 starting at 2.1, and refuses others by name, as `codegraph` does for schema
 versions. An answer it can't parse is an error, never an empty result.
+
+Serena reports some failures as plain text with HTTP 200 and others as a bare
+500, so codecite checks what it can itself before asking.
+
+**Limits to state.** References cover the files the language server is set up
+to read: a project's own Pyright `include` can leave its tests out. Some
+servers lack a lookup (Pyright has no implementations); the command says so.
 
 **Errors.** Not installed, not registered, failed to start and timed out each
 say what to run next. A first lookup in a repository can be slow while its
@@ -119,7 +137,19 @@ file's one field is read.
 
 ## Order
 
-1. Record real answers from Serena 2.1.0 on a public repository. If they can't
-   supply file and line reliably, stop and report before building part 2.
+1. Record real answers from Serena 2.1.0. Done 2027-01-01, see below.
 2. Part 1 as one PR.
 3. Part 2 as one PR.
+
+## What the trial showed
+
+Serena 2.1.0's project server, on `click` (Python) and codecite (Rust):
+
+- Every result carried a file and 0-based lines. Uncommitted edits were seen.
+- codecite's `is_minified`: all 16 uses. `click`'s `resolve_color_default`: all
+  8. `strip_ansi`: 8, and its test uses too once `click`'s Pyright `include`
+  was removed.
+- Server start 0.6 s. Python lookups 0.1 to 2.5 s. The first Rust lookups took
+  about 20 s together.
+- Memory: about 350 MB with Python; about 3 GB while Rust was still building,
+  compilers included.
