@@ -26,7 +26,6 @@ todo = "warn"
 # (release-please-config.json); a new internal crate needs an entry there.
 codecite-core = { path = "crates/codecite-core", version = "0.2.0" }
 codecite-index = { path = "crates/codecite-index", version = "0.2.0" }
-codecite-lsp = { path = "crates/codecite-lsp", version = "0.2.0" }
 codecite-mcp = { path = "crates/codecite-mcp", version = "0.2.0" }
 codecite-spec = { path = "crates/codecite-spec", version = "0.2.0" }
 codecite-policy = { path = "crates/codecite-policy", version = "0.2.0" }
