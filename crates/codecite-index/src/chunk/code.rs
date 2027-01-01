@@ -1024,7 +1024,8 @@ fn attaches(language: Language, node: Node<'_>, source: &[u8]) -> bool {
         (Language::C | Language::Go, "comment") => true,
         (Language::TypeScript | Language::Tsx | Language::JavaScript, "decorator") => true,
         (Language::TypeScript | Language::Tsx | Language::JavaScript, "comment") => doc_block,
-        (Language::CSharp, "comment") => doc_line || doc_block,
+        (Language::CSharp, "documentation_comment") => true,
+        (Language::CSharp, "comment") => doc_block,
         (Language::Java, "block_comment") => doc_block,
         _ => false,
     }

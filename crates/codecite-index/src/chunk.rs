@@ -22,8 +22,9 @@ pub(crate) use text::{Heading, Lines, markdown_headings, sections, sections_at};
 /// a table row's cells are apart by ` | `, and an OpenID page's link to a
 /// bibliography entry no longer carries the entry; 12 marks the chunks that
 /// are test code inside a source file ([`Chunk::test`]), which splits no
-/// file differently but stores a role with those chunks.
-pub const CHUNKER_VERSION: u32 = 12;
+/// file differently but stores a role with those chunks; 13 parses C# with
+/// tree-sitter-c-sharp 0.25, which reads only the first branch of an `#if`.
+pub const CHUNKER_VERSION: u32 = 13;
 
 /// The longest window, in lines.
 pub const WINDOW_LINES: u32 = 60;
@@ -1379,6 +1380,69 @@ public class Checks
                 ("class", 1, 10, "Client#"),
                 ("function", 4, 6, "Client#Validate()."),
                 ("function", 9, 9, "Client#Plain()."),
+            ])
+        );
+        // The parser reads a run of `///` lines as one node. A blank line
+        // still parts it from what is below, and `////` is a plain comment.
+        let runs = "public class Runs\n\
+                    {\n\
+                    \x20   /// <summary>One.</summary>\n\
+                    \x20   /// <returns>Nothing.</returns>\n\
+                    \x20   public void Joined() {}\n\
+                    \n\
+                    \x20   /// Detached.\n\
+                    \n\
+                    \x20   public void Apart() {}\n\
+                    \n\
+                    \x20   //// Not documentation.\n\
+                    \x20   public void Slashes() {}\n\
+                    }\n";
+        assert_eq!(
+            outline("src/Runs.cs", runs),
+            expect(&[
+                ("class", 1, 13, "Runs#"),
+                ("function", 3, 5, "Runs#Joined()."),
+                ("function", 9, 9, "Runs#Apart()."),
+                ("function", 12, 12, "Runs#Slashes()."),
+            ])
+        );
+        let gap = "public class Gap\n\
+                   {\n\
+                   \x20   /// Detached.\n\
+                   \n\
+                   \x20   /// Attached.\n\
+                   \x20   public void Method() {}\n\
+                   }\n";
+        assert_eq!(
+            outline("src/Gap.cs", gap),
+            expect(&[("class", 1, 7, "Gap#"), ("function", 5, 6, "Gap#Method()."),])
+        );
+    }
+
+    #[test]
+    fn csharp_reads_only_the_first_branch_of_an_if() {
+        // A limit of the grammar that docs/how-it-works.md states: change the
+        // page when this changes.
+        let text = "public class Both\n\
+                    {\n\
+                    #if NETFRAMEWORK\n\
+                    \x20   public void Framework() {}\n\
+                    #else\n\
+                    \x20   public void Modern() {}\n\
+                    #endif\n\
+                    \x20   public int Split() =>\n\
+                    #if NETFRAMEWORK\n\
+                    \x20       1;\n\
+                    #else\n\
+                    \x20       2;\n\
+                    #endif\n\
+                    }\n";
+        assert_eq!(
+            outline("src/Both.cs", text),
+            expect(&[
+                ("class", 1, 14, "Both#"),
+                ("function", 4, 4, "Both#Framework()."),
+                ("function", 8, 10, "Both#Split()."),
             ])
         );
     }
