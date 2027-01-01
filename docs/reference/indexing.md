@@ -84,7 +84,7 @@ Skipped files are never indexed.
 | Oversized | Always: files over 1 GB, or the source's `max_file_size` |
 | Lockfiles | By default: `Cargo.lock`, `package-lock.json`, `go.sum` and others, by exact name |
 | Generated, vendored | By default: files `.gitattributes` marks `linguist-generated` or `linguist-vendored` |
-| Minified | By default: a line over 4 KiB, or a mean line over 300 bytes in a file over 1 KiB, unless that text reads as prose (one byte in ten a space). Markdown, reStructuredText, AsciiDoc, LaTeX, Org, MDX and `.txt` never count |
+| Minified | By default: a mean line over 300 bytes in a file over 1 KiB, unless the text reads as prose (one byte in ten a space). One long line in a file of ordinary lines doesn't count. Markdown, reStructuredText, AsciiDoc, LaTeX, Org, MDX and `.txt` never count |
 
 A large file costs memory while it is indexed. A 300 MB text file took 16 s
 and peaked at 0.9 GB, about three times its size, so a file near 1 GB needs
