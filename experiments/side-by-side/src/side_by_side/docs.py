@@ -85,6 +85,32 @@ def shown(recall):
     return round(recall, 2)
 
 
+# A gap this small, as printed, is a tie: one question on the smallest set moves a figure
+# by as much (21 questions).
+TIE = 0.05
+TIE_RULE = (f'Recall@10 compared as printed: a gap of {TIE:.2f} or less is a tie, since one '
+            'question moves the smallest set by that much.')
+
+
+def tied(a, b):
+    """Whether two Recall@10 figures are too close to call. Rounded again, as 0.81 - 0.76 is
+    a little over 0.05 in floating point."""
+    return round(abs(shown(a) - shown(b)), 2) <= TIE
+
+
+def finds_more(a, b):
+    """Whether `a` beats `b` by more than a tie."""
+    return a > b and not tied(a, b)
+
+
+def tuned_note(rows):
+    """What a reader must know about codecite's history figure: where its weights came from."""
+    repos = sorted({r['repo'] for r in rows if r['set'] == 'history'})
+    return (f"codecite's prose and symbol-name ranking weights were chosen on these questions "
+            f"({', '.join(repos)}; `experiments/one-ranking/`), so its figure here may flatter "
+            'it.')
+
+
 NUMBERS = ('no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten')
 
 
@@ -109,31 +135,31 @@ def verdict_lines(rows, questions, card, index):
     """One bullet per question set, then speed and index cost: what the tables below say."""
     sets = [s for s in qs.SETS if any(r['set'] == s for r in card)]
     cell = {(r['set'], r['tool']): r for r in card}
-    lines = ['## Verdict', '']
+    lines = ['## Verdict', '', TIE_RULE, '']
     for s in sets:
         mine, by = best_codecite_tool(cell, s)
         if mine is None:
             continue
-        # Compared as printed, so a tie on the page reads as one; ties keep the table order.
         mine = shown(mine)
+        # Best first; equal figures keep the table order.
         others = sorted(((shown(cell[(s, t)]['r10']), t) for t in score.ORDER
                          if not t.startswith('codecite') and (s, t) in cell),
                         key=lambda g: (-g[0], score.ORDER.index(g[1])))
-        ahead = [(r, t) for r, t in others if r > mine]
-        if ahead:
-            r, t = ahead[0]
-            lines.append(f"- **{SET_NAMES[s]}:** `{t}` finds more, {r:.2f} against "
-                         f"codecite's {mine:.2f}.")
-        elif others and others[0][0] == mine:
-            level = ', '.join(f'`{t}`' for r, t in others if r == mine)
-            lines.append(f'- **{SET_NAMES[s]}:** codecite {mine:.2f} (`{by}`), level with '
-                         f'{level} {mine:.2f}.')
+        level = [f'`{t}` {r:.2f}' for r, t in others if tied(r, mine)]
+        if others and finds_more(others[0][0], mine):
+            r, t = others[0]
+            line = f"`{t}` finds more, {r:.2f} against codecite's {mine:.2f}."
+        elif level:
+            line = f"a tie: codecite {mine:.2f} (`{by}`), {', '.join(level)}."
         elif others:
             r, t = others[0]
-            lines.append(f'- **{SET_NAMES[s]}:** codecite {mine:.2f} (`{by}`), the most of any '
-                         f'tool; next `{t}` {r:.2f}.')
+            line = (f'codecite {mine:.2f} (`{by}`), the most of any tool; '
+                    f'next `{t}` {r:.2f}.')
         else:
-            lines.append(f'- **{SET_NAMES[s]}:** codecite {mine:.2f} (`{by}`).')
+            line = f'codecite {mine:.2f} (`{by}`).'
+        if s == 'history':
+            line += f' {tuned_note(rows)}'
+        lines.append(f'- **{SET_NAMES[s]}:** {line}')
     sized_rows = score.by_size(rows, questions)
     sized = {(r['group'], r['tool']): r for r in sized_rows}
     speed = []
@@ -192,13 +218,12 @@ def summary(out):
 
 
 def readme(out):
-    """The README's comparison table: Recall@10 per question type, the best of each column in
-    bold. Times are on the comparison page."""
+    """The README's comparison table: Recall@10 per question type, the best of each column and
+    any tie with it in bold. Times are on the comparison page."""
     _out, _rows, _meta, _questions, card = load(out)
     cell = {(r['set'], r['tool']): r for r in card}
     sets = [c for c in README_SETS if any(r['set'] == c[0] for r in card)]
     tools_ = [t for t in README_TOOLS if any(r['tool'] == t[0] for r in card)]
-    # Best as printed, so a tie on the page is bold in both rows.
     best = {s: max((shown(cell[(s, t)]['r10']) for t, _name in tools_ if (s, t) in cell),
                    default=None) for s, *_ in sets}
 
@@ -206,7 +231,7 @@ def readme(out):
         if (s, t) not in cell:
             return '—'
         value = shown(cell[(s, t)]['r10'])
-        return f'**{value:.2f}**' if value == best[s] else f'{value:.2f}'
+        return f'**{value:.2f}**' if tied(value, best[s]) else f'{value:.2f}'
 
     heads = [f"{name} ({max(r['n'] for r in card if r['set'] == s)}{what})"
              for s, name, what in sets]
@@ -215,6 +240,10 @@ def readme(out):
     for t, name in tools_:
         cells = [recall(s, t) for s, *_ in sets]
         lines.append(f'| {name} | ' + ' | '.join(cells) + ' |')
+    lines += ['', f'Bold marks the best figure and any tie with it, a gap of {TIE:.2f} or less.']
+    if any(s == 'history' for s, *_ in sets):
+        lines[-1] += (" codecite's ranking was tuned on the change questions, so its figure "
+                      'there may flatter it.')
     return '\n'.join(lines) + '\n'
 
 
@@ -281,7 +310,7 @@ def section(out):
             continue
         ahead = [f"`{t}` {cell[(s, t)]['r10']:.2f}" for t in tools_
                  if not t.startswith('codecite') and (s, t) in cell
-                 and shown(cell[(s, t)]['r10']) > shown(mine)]
+                 and finds_more(cell[(s, t)]['r10'], mine)]
         if ahead:
             losses.append(f"{SET_NAMES[s]}: codecite's best {mine:.2f} against "
                           + ', '.join(ahead))

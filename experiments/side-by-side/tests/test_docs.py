@@ -28,7 +28,7 @@ def test_verdict_names_the_tool_that_finds_more_per_question_set(tmp_path, monke
     verdict = docs.summary(results(tmp_path, monkeypatch)).split('## Summary')[0]
     assert "- **describe (plain English):** `zoekt` finds more, 1.00 against codecite's 0.50." \
         in verdict
-    assert '- **generic, symbols:** codecite 1.00' in verdict
+    assert '- **generic, symbols:** a tie: codecite 1.00' in verdict
     assert 'pooled' not in verdict.lower() and 'all questions' not in verdict
 
 
@@ -56,9 +56,9 @@ def test_verdict_calls_a_tie_level_and_names_codecites_best_tool(tmp_path, monke
     monkeypatch.setattr(score, 'answers_by_id', lambda: QS)
     tie = [row('d1', 'zoekt', ['a.py']), row('d2', 'zoekt', ['z.py'])]  # 0.50, as codecite
     verdict = docs.summary(write_results(tmp_path / 'results', extra=tie)).split('## Summary')[0]
-    assert "- **describe (plain English):** codecite 0.50 (`codecite-search`), level with " \
-        "`rg-l`, `zoekt`, `semble` 0.50." in verdict
-    assert '- **generic, symbols:** codecite 1.00 (`codecite-search`)' in verdict
+    assert "- **describe (plain English):** a tie: codecite 0.50 (`codecite-search`), " \
+        "`rg-l` 0.50, `zoekt` 0.50, `semble` 0.50." in verdict
+    assert '- **generic, symbols:** a tie: codecite 1.00 (`codecite-search`)' in verdict
 
 
 def test_transcripts_intro_counts_the_questions_shown(tmp_path, monkeypatch):
@@ -75,12 +75,38 @@ def test_transcripts_intro_counts_the_questions_shown(tmp_path, monkeypatch):
     assert 'printed, on one question;' in docs.section(out)
 
 
-def test_verdict_compares_recall_as_printed():
-    card = [dict(set='describe', tool='codecite-search', r10=0.5001),
-            dict(set='describe', tool='zoekt', r10=0.4999)]
-    lines = docs.verdict_lines([], {}, card, {})
-    assert "- **describe (plain English):** codecite 0.50 (`codecite-search`), level with " \
-        "`zoekt` 0.50." in lines
+def verdict(set_, mine, **others):
+    card = [dict(set=set_, tool='codecite-search', r10=mine)]
+    card += [dict(set=set_, tool=t, r10=r) for t, r in others.items()]
+    rows = [dict(set=set_, repo=repo, id='q', tool='codecite-search', round=1, ms=1.0)
+            for repo in ('two', 'one')] if set_ == 'history' else []
+    return rows, card
+
+
+@pytest.mark.parametrize('mine, other, says', [
+    (0.5001, 0.4999, 'a tie: codecite 0.50 (`codecite-search`), `zoekt` 0.50.'),
+    (0.70, 0.69, 'a tie: codecite 0.70 (`codecite-search`), `zoekt` 0.69.'),
+    (0.69, 0.70, 'a tie: codecite 0.69 (`codecite-search`), `zoekt` 0.70.'),
+    (0.81, 0.76, 'a tie: codecite 0.81 (`codecite-search`), `zoekt` 0.76.'),
+    (0.76, 0.81, 'a tie: codecite 0.76 (`codecite-search`), `zoekt` 0.81.'),
+    (0.82, 0.76, 'codecite 0.82 (`codecite-search`), the most of any tool; next `zoekt` 0.76.'),
+    (0.76, 0.82, "`zoekt` finds more, 0.82 against codecite's 0.76."),
+])
+def test_verdict_calls_a_gap_of_five_hundredths_or_less_a_tie(mine, other, says):
+    lines = docs.verdict_lines([], {}, verdict('describe', mine, zoekt=other)[1], {})
+    assert f'- **describe (plain English):** {says}' in lines
+    assert docs.TIE_RULE in lines
+
+
+def test_only_the_history_verdict_says_codecite_was_tuned_on_its_questions(monkeypatch):
+    monkeypatch.setattr(score, 'by_size', lambda *a: [])
+    monkeypatch.setattr(score, 'usable', lambda *a: ([], []))
+    rows, card = verdict('history', 0.70, semble=0.69)
+    line = next(x for x in docs.verdict_lines(rows, {}, card, {}) if x.startswith('- **history'))
+    assert 'a tie: codecite 0.70' in line
+    assert '(one, two; `experiments/one-ranking/`), so its figure here may flatter it.' in line
+    rows, card = verdict('describe', 0.70, semble=0.69)
+    assert 'flatter' not in '\n'.join(docs.verdict_lines(rows, {}, card, {}))
 
 
 ROOT = Path(__file__).resolve().parents[3]
