@@ -589,6 +589,89 @@ mod tests {
         assert_eq!(doc.section("2").unwrap().text, "2.  Two");
     }
 
+    /// RFC 1035 §2.1 and the start of §2.2 as published: their text starts in
+    /// the first column and stays in its section.
+    #[test]
+    fn unindented_text_stays_in_its_section() {
+        let doc = split_spec(include_str!(
+            "../tests/fixtures/spec/rfc1035-unindented.html"
+        ))
+        .unwrap();
+        assert_eq!(doc.format, SpecFormat::RfcText);
+        assert_ranges_match(&doc);
+        let text = |number: &str| doc.section(number).unwrap().text.as_str();
+        assert!(
+            text("2.1").starts_with("2.1. Overview\n\nThe goal of domain names is"),
+            "{}",
+            text("2.1")
+        );
+        assert!(text("2.1").ends_with("name servers."), "{}", text("2.1"));
+        assert!(text("2.2").contains("\n                 Local Host"));
+        // Every line from the first heading on is in a section.
+        let covered: u32 = doc
+            .sections
+            .iter()
+            .map(|s| s.end_line - s.start_line + 1)
+            .sum();
+        let blank_between = doc.sections.len() - 1;
+        let first = doc.sections[0].start_line as usize;
+        assert_eq!(
+            covered as usize + blank_between,
+            doc.text.lines().count() - first + 1
+        );
+    }
+
+    /// `line` between the end of §1's text and more text of its own.
+    fn section_before(line: &str) -> String {
+        let html = format!(
+            "<pre><span class=\"h2\"><a class=\"selflink\" id=\"section-1\">1</a>.  One</span>\n\
+             \n   Text.\n\n{line}\n"
+        );
+        split_spec(&html)
+            .unwrap()
+            .section("1")
+            .unwrap()
+            .text
+            .clone()
+    }
+
+    #[test]
+    fn unnumbered_headings_end_the_section_before_them() {
+        for heading in [
+            "Author's Address",
+            "References",
+            "REFERENCES",
+            "Acknowledgements",
+            "Full Copyright Statement",
+            "Changes from the Last Version",
+            "APPENDIX A - Reference Implementation",
+            "Appendix -- Sample Code",
+            "APPENDIX A:  Examples & Scenarios",
+            "APPENDIX I -  PAGE STRUCTURE",
+        ] {
+            let text = section_before(&format!("{heading}\n\n   Its own text."));
+            assert_eq!(text, "1.  One\n\n   Text.", "{heading}");
+        }
+    }
+
+    #[test]
+    fn unindented_lines_that_are_no_heading_keep_the_section_going() {
+        for body in [
+            "where:\n\n   NAME is a name.",
+            "NOTES:\n\n   Two of them.",
+            "Messages are carried by datagrams\n\n   or by streams.",
+            "TYPE            Two Octets\n\n   More.",
+            "<digit> ::= any one of the ten digits\n\n   More.",
+            "BEGIN\n\nVersion ::= INTEGER\n\nEND",
+            "Jon Postel\nInformation Sciences Institute\n\n   More.",
+            "The Protocol\n\n   Page one.\n\nThe Protocol\n\n   Page two.",
+            "Last Line",
+        ] {
+            let text = section_before(&body.replace('<', "&lt;"));
+            assert_eq!(text, format!("1.  One\n\n   Text.\n\n{body}"));
+        }
+    }
+
     #[test]
     fn a_heading_may_wrap_more_than_once() {
         let html = "<pre><span class=\"h2\"><a class=\"selflink\" id=\"section-1\">1</a>.  A Title</span>\n\

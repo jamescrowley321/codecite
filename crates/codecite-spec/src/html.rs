@@ -2,7 +2,7 @@
 //! in one walk over the HTML tree: a spec page by its layout's section
 //! markup, any other page at its `<h1>` to `<h6>` tags.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use ego_tree::NodeId;
 use ego_tree::iter::Edge;
@@ -727,9 +727,14 @@ fn is_page_footer(line: &str) -> bool {
     unindented && page.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// In an older RFC an unnumbered heading is a line that starts in the
-/// first column, as "Author's Address" does; body text is indented. Each
-/// such line after the first section heading ends the section before it.
+/// Adds an older RFC's unnumbered headings, such as "Author's Address",
+/// after its first section heading; each ends the section before it.
+///
+/// The page doesn't mark them, and some RFCs write body text and diagrams
+/// in the first column too. So a heading is a line there that reads as a
+/// title ([`is_title`]), stands alone between blank lines and has indented
+/// text under it. A line that comes more than once is a running page header.
+/// Any other line stays in the section it is in.
 fn add_plain_headings(lines: &[String], headings: &mut Vec<Heading>) {
     let Some(first) = headings
         .iter()
@@ -738,18 +743,49 @@ fn add_plain_headings(lines: &[String], headings: &mut Vec<Heading>) {
     else {
         return;
     };
-    let mut known: Vec<usize> = headings.iter().map(|h| h.line).collect();
+    let known: HashSet<usize> = headings.iter().map(|h| h.line).collect();
+    let mut titles: Vec<usize> = Vec::new();
+    let mut count: HashMap<&str, usize> = HashMap::new();
     for (n, line) in lines.iter().enumerate().skip(first + 1) {
-        let starts_unindented = line.chars().next().is_some_and(|c| !c.is_whitespace());
-        if starts_unindented && !known.contains(&n) {
-            headings.push(Heading {
-                line: n,
-                numbered: None,
-            });
-            known.push(n);
+        if known.contains(&n) || !is_title(line) {
+            continue;
+        }
+        *count.entry(line).or_default() += 1;
+        // Two blank lines never follow each other.
+        let alone = lines[n - 1].is_empty() && lines.get(n + 1).is_some_and(String::is_empty);
+        let text_below = lines
+            .get(n + 2)
+            .is_some_and(|l| l.starts_with(char::is_whitespace));
+        if alone && text_below {
+            titles.push(n);
         }
     }
+    titles.retain(|&n| count[lines[n].as_str()] == 1);
+    headings.extend(titles.into_iter().map(|line| Heading {
+        line,
+        numbered: None,
+    }));
     headings.sort_by_key(|h| h.line);
+}
+
+/// Whether an unindented line reads as a title: words and no other text,
+/// each capitalised unless it is as short as "from", with no punctuation at
+/// the end and no run of spaces except after a label, as in
+/// `APPENDIX A:  Examples`. `where:`, a sentence, a table row and a line of
+/// grammar don't.
+fn is_title(line: &str) -> bool {
+    let words_only = line
+        .chars()
+        .all(|c| c.is_alphabetic() || " '\u{2019}-:,/&()".contains(c));
+    line.starts_with(char::is_uppercase)
+        && line.ends_with(|c: char| c.is_alphabetic() || c == ')')
+        && words_only
+        && line
+            .match_indices("  ")
+            .all(|(at, _)| line[..at].trim_end().ends_with([':', '-']))
+        && line
+            .split(' ')
+            .all(|word| !word.starts_with(char::is_lowercase) || word.chars().count() <= 4)
 }
 
 /// Builds the lines: collapses whitespace outside `<pre>`, keeps it inside,
