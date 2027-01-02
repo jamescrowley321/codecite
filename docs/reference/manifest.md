@@ -173,7 +173,7 @@ Every file has a role: `source`, `test`, `example` or `docs`. Results,
 | `source` | 1 | Anything else |
 | `docs` | 0.8 | Markdown, reStructuredText, AsciiDoc and plain text |
 | `example` | 0.6 | Files under an `example`, `examples`, `sample`, `samples`, `demo` or `demos` directory |
-| `test` | 0.4 | Files under a `test`, `tests`, `__tests__`, `testdata` or `conformance` directory, and names such as `test_x.py`, `x_test.go`, `x.spec.ts` and `XTests.cs` |
+| `test` | 0.4 | Files under a `test`, `tests`, `__tests__`, `testdata` or `conformance` directory, or one whose name ends in `Tests` (with that case), such as `App.Tests`; and names such as `test_x.py`, `x_test.go`, `x.spec.ts`, `x_spec.rb` and `XTests.cs` |
 
 A page split as a spec has the role `spec`, which weighs 1; any other fetched
 document is `docs`.
@@ -202,13 +202,13 @@ url = "https://github.com/acme/app.git"
 commit = "<40-character SHA>"
 
 [source.roles]
-test = ["spec/**", "**/*_spec.rb"]
+test = ["spec/**", "qa/**"]
 example = ["playground/**"]
 docs = []
 ```
 
 - A list that is given replaces that role's convention for this source:
-  here `spec/` and `*_spec.rb` files are tests, and `tests/` no longer is.
+  here files under `spec/` and `qa/` are tests, and `tests/` no longer is.
 - An empty list means no file has the role: here a README ranks as source.
 - A role left out keeps its convention.
 - A test wins over an example, and both over docs; everything else is
