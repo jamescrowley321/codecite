@@ -2706,6 +2706,52 @@ mod tests {
     }
 
     #[test]
+    fn a_file_with_one_long_data_line_is_indexed_and_its_snippet_is_bounded() {
+        let repo = fixture();
+        let code = format!(
+            "class Pass {{\n{}  areaTexture() {{\n    return 'data:image/png;base64,{}';\n  }}\n}}\n",
+            "  step() {}\n".repeat(230),
+            "iVBORw0KGgo".repeat(4000)
+        );
+        repo.write("src/pass.js", code.as_str());
+        repo.commit_all(&["src/pass.js"]);
+        let corpus = Corpus::new();
+        let summary = corpus.index(&manifest(vec![local(&repo, Some("app"))]));
+        assert!(
+            !summary.skipped.contains_key(&SkipReason::Minified),
+            "{summary:?}"
+        );
+        let store = Store::open_read_only(&corpus.path()).unwrap();
+        let hits = store
+            .search(&codecite_core::SearchQuery {
+                text: "areaTexture",
+                language: None,
+                path: &[],
+                exclude: &[],
+                no_tests: false,
+                only: None,
+                limit: 20,
+                dense: None,
+            })
+            .unwrap();
+        // One is cut before the line limit, so the long line reached the
+        // byte cap.
+        assert!(
+            hits.iter().any(|h| h.citation.contains("src/pass.js")
+                && h.snippet_truncated
+                && h.snippet.lines().count() < codecite_core::MAX_SNIPPET_LINES),
+            "{hits:?}"
+        );
+        for hit in &hits {
+            assert!(
+                hit.snippet.len() <= codecite_core::MAX_SNIPPET_BYTES,
+                "{}",
+                hit.snippet.len()
+            );
+        }
+    }
+
+    #[test]
     fn a_sources_role_globs_set_its_roles_until_they_are_removed() {
         let repo = fixture();
         repo.write("spec/token_spec.rb", "it validates the token\n");

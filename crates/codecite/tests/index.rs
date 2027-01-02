@@ -534,7 +534,7 @@ fn generated_vendored_lockfiles_and_minified_are_skipped_by_default() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path();
     let repo = tmp.path().join("app");
-    // One line of over 4 KiB: a bundler's output.
+    // One long line: a bundler's output.
     let bundle = format!(
         "var minified_marker=1;{}\n",
         "function a(b){return b+1};".repeat(200)

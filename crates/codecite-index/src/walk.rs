@@ -140,9 +140,6 @@ fn is_lockfile(name: &str) -> bool {
     LOCKFILES.contains(&name)
 }
 
-/// A line longer than this many bytes makes a file minified.
-const MINIFIED_LINE: usize = 4 * 1024;
-
 /// A file larger than this many bytes is minified when its mean line is
 /// longer than [`MINIFIED_MEAN`].
 const MINIFIED_MEAN_MIN_SIZE: usize = 1024;
@@ -166,11 +163,12 @@ fn reads_as_prose(text: &[u8]) -> bool {
     text.iter().filter(|&&b| b == b' ').count() * PROSE_SPACE_EVERY >= text.len()
 }
 
-/// Whether a file's contents look minified: any line over 4 KiB, or over
-/// 1 KiB in all with a mean line over 300 bytes, unless that text reads as
-/// prose. Prose formats are exempt whatever their lines, so an unwrapped
-/// paragraph in HTML, or JSON that holds sentences, is kept, while
-/// minified HTML, CSS or JSON is not.
+/// Whether a file's contents look minified: over 1 KiB in all with a mean
+/// line over 300 bytes, unless the text reads as prose. One long line alone
+/// doesn't count, since hand-written code embeds data that way. Prose
+/// formats are exempt whatever their lines, so an unwrapped paragraph in
+/// HTML, or JSON that holds sentences, is kept, while minified HTML, CSS or
+/// JSON is not.
 pub(crate) fn is_minified(path: &str, bytes: &[u8]) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
     let prose = name.rsplit_once('.').is_some_and(|(_, ext)| {
@@ -182,13 +180,7 @@ pub(crate) fn is_minified(path: &str, bytes: &[u8]) -> bool {
         return false;
     }
     let body = bytes.strip_suffix(b"\n").unwrap_or(bytes);
-    let mut lines = 0;
-    for line in body.split(|&b| b == b'\n') {
-        if line.len() > MINIFIED_LINE && !reads_as_prose(line) {
-            return true;
-        }
-        lines += 1;
-    }
+    let lines = body.split(|&b| b == b'\n').count();
     bytes.len() > MINIFIED_MEAN_MIN_SIZE
         && bytes.len() / lines > MINIFIED_MEAN
         && !reads_as_prose(bytes)
@@ -439,7 +431,7 @@ pub enum SkipReason {
     Vendored,
     /// A package manager's lockfile, such as `Cargo.lock` or `yarn.lock`.
     Lockfile,
-    /// Minified: a line over 4 KiB, or long lines throughout. Found when
+    /// Minified: long lines throughout, by their mean. Found when
     /// indexing reads the whole file, never by the walk.
     Minified,
 }
@@ -734,7 +726,7 @@ mod tests {
     #[test]
     fn minified_files() {
         let line = |n: usize| "x".repeat(n);
-        // One line over 4 KiB.
+        // A bundle on one line.
         assert!(is_minified("assets/app.min.js", line(5 * 1024).as_bytes()));
         // A bundle: 46 lines of 9 KiB.
         let bundle = vec![line(9 * 1024); 46].join("\n");
@@ -749,6 +741,19 @@ mod tests {
         assert!(!is_minified("src/main.rs", code.as_bytes()));
         let mixed = format!("{}{}\n", "let a = 1;\n".repeat(100), line(2000));
         assert!(!is_minified("mixed.js", mixed.as_bytes()));
+        // Hand-written code with one long line of embedded data, such as a
+        // texture as a data URL, is kept: 230 lines, one of them 44 KiB.
+        let code_line = format!("{}\n", "x".repeat(25));
+        let embedded = format!(
+            "{}{}\n{}",
+            code_line.repeat(200),
+            line(44 * 1024),
+            code_line.repeat(29)
+        );
+        assert!(!is_minified("SMAAPass.js", embedded.as_bytes()));
+        // A license comment above a bundle's one line doesn't hide it.
+        let banner = format!("/*\n{}*/\n{}\n", code_line.repeat(20), line(44 * 1024));
+        assert!(is_minified("lib.min.js", banner.as_bytes()));
         // Prose formats are exempt: an unwrapped paragraph is not minified
         // code, even one with no spaces in it.
         for path in [
@@ -767,7 +772,6 @@ mod tests {
         // more a space, is not minified: an unwrapped paragraph of HTML.
         let sentence = "The server answers a search with cited results. ";
         let paragraph = format!("<p>{}</p>\n", sentence.repeat(120));
-        assert!(paragraph.len() > MINIFIED_LINE);
         let page = format!("<html>\n<body>\n<h1>Search</h1>\n{paragraph}</body>\n</html>\n");
         assert!(!is_minified("docs/search.html", page.as_bytes()));
         assert!(!is_minified(
@@ -780,7 +784,6 @@ mod tests {
             "<!doctype html><html><body>{}</body></html>",
             tags.repeat(80)
         );
-        assert!(minified.len() > MINIFIED_LINE);
         assert!(is_minified("site/index.html", minified.as_bytes()));
         // And so is dense data on long lines, while data that reads as prose
         // is kept.
@@ -788,8 +791,8 @@ mod tests {
         assert!(is_minified("fixtures/codes.json", dense.as_bytes()));
         let described = format!("[{}]", format!("{{\"text\": \"{sentence}\"}},").repeat(100));
         assert!(!is_minified("fixtures/notes.json", described.as_bytes()));
-        // The mean-line rule reads the same way: short prose lines of HTML
-        // are kept, short minified ones are not.
+        // Several lines read the same way: prose lines of HTML are kept,
+        // minified ones are not.
         let prose_lines = format!("<p>{}</p>\n", sentence.repeat(8)).repeat(4);
         assert!(!is_minified("notes.html", prose_lines.as_bytes()));
         let tag_lines = format!("{}\n", tags.repeat(5)).repeat(4);
