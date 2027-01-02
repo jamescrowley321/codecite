@@ -25,7 +25,7 @@ pub(crate) use text::{Heading, Lines, markdown_headings, sections, sections_at};
 /// file differently but stores a role with those chunks; 16 gives RSpec's
 /// `_spec.rb` files and files under a directory named `...Tests` the role
 /// test, which also splits no file differently but is stored with the
-/// document. 13 to 15 are set aside for other changes.
+/// document.
 pub const CHUNKER_VERSION: u32 = 16;
 
 /// The longest window, in lines.

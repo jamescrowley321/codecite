@@ -289,6 +289,9 @@ mod tests {
             "src/Acme.Tests/Fixtures/Client.cs",
             "AppTests/Helpers.swift",
             "AppUITests/Support/Launch.swift",
+            // Product code for A/B tests counts too: the rule stays simple,
+            // and a source's role globs override it.
+            "src/ABTests/Experiment.cs",
             "conformance/app_fastapi.py",
         ] {
             assert_eq!(role(path), "test", "{path}");
