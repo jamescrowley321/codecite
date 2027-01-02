@@ -2734,8 +2734,12 @@ mod tests {
                 dense: None,
             })
             .unwrap();
+        // One is cut before the line limit, so the long line reached the
+        // byte cap.
         assert!(
-            hits.iter().any(|h| h.citation.contains("src/pass.js")),
+            hits.iter().any(|h| h.citation.contains("src/pass.js")
+                && h.snippet_truncated
+                && h.snippet.lines().count() < codecite_core::MAX_SNIPPET_LINES),
             "{hits:?}"
         );
         for hit in &hits {
