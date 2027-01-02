@@ -26,8 +26,8 @@ the index does not cover.
 ## Call order
 
 1. Find: `definition` for a symbol, or `search` in the project's own terms,
-   not the asker's words: `introspection cache duration`, not `how long does
-   access last`. If no hit fits, search again with other terms.
+   not the asker's words: `late fee grace period`, not `how long before we
+   charge people who pay late`. If no hit fits, search again with other terms.
 2. Open: `read` the citation of the best hit to see the exact text; line n
    of `text` is line `start_line + n - 1` of the file. To cite one line
    inside a range, pass `numbered: true`: each line of `text` then starts
@@ -44,10 +44,9 @@ matches), leave paths out with `exclude` (a list of globs, such as
 `["*tests/*"]` when tests fill the list), leave out test files and the tests
 written inside other files with `no_tests: true`, or run your own grep when
 you need every match. `search` takes the same `path`, `exclude` and
-`no_tests`. A `limit` over the corpus's `max_results` is lowered to it, and
-`limit_lowered_to` says so. `path_keeps_no_file: true` on an empty result,
-from `grep` or `search`, means `path` and `exclude` kept no indexed file: fix the globs before
-reading it as an absence.
+`no_tests`. A `limit` over the corpus's `max_results` is lowered to it, as
+`limit_lowered_to` says. `path_keeps_no_file: true` on an empty result means
+`path` and `exclude` kept no indexed file: fix them before calling it absent.
 
 ## Reading results
 
@@ -64,7 +63,6 @@ reading it as an absence.
 
 ## Which corpus
 
-The session note at the top of the conversation names the corpus indexing
-this repository. If there is no note, or you work outside that repository,
-call `corpora` to list what is indexed. Pass the name as `corpus`; it may be
-left out when only one corpus exists.
+The session note at the top of the conversation names this repository's
+corpus. With no note, or outside that repository, call `corpora` to list what
+is indexed. Pass the name as `corpus`, optional when only one corpus exists.
