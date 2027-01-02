@@ -11,33 +11,41 @@ use super::{Tool, ToolInput};
 /// The search in `command`, as the grep or glob call it amounts to: the
 /// first content search (`grep`, `rg`, `git grep`, …) in it, or else the
 /// first file-name search (`find … -name`, `fd`). `None` when it runs no
-/// search assist can read, or only an inverted one (`grep -v`).
+/// search assist can read, only an inverted one (`grep -v`), or only one
+/// that filters another command's output (`make | grep error`).
 pub fn search(command: &str) -> Option<(Tool, ToolInput)> {
     let found: Vec<(Tool, ToolInput)> = segments(command)
         .iter()
-        .filter_map(|words| one(words))
+        .filter_map(|(words, piped)| one(words, *piped))
         .collect();
     let grep = found.iter().position(|(tool, _)| *tool == Tool::Grep);
     let pick = grep.unwrap_or(0);
     found.into_iter().nth(pick)
 }
 
-/// The simple commands in `command`, each as its words: split at `|`,
-/// `||`, `&&`, `;`, `&`, newlines and parentheses outside quotes. Quotes
-/// are removed and backslash escapes resolved; `$(…)` and backticks are
-/// left as text, so a search inside one is not read.
-fn segments(command: &str) -> Vec<Vec<String>> {
+/// The simple commands in `command`, each as its words and whether its
+/// stdin is a pipe or a redirection: split at `|`, `||`, `&&`, `;`, `&`,
+/// newlines and parentheses outside quotes. Quotes are removed, backslash
+/// escapes resolved and redirections dropped; `$(…)` and backticks are left
+/// as text, so a search inside one is not read.
+fn segments(command: &str) -> Vec<(Vec<String>, bool)> {
     let mut segments = Vec::new();
     let mut words: Vec<String> = Vec::new();
+    let mut piped = false;
+    // Whether the next word is a redirection's target.
+    let mut target = false;
     let mut word = String::new();
     let mut in_word = false;
     let mut chars = command.chars().peekable();
-    let end_word = |word: &mut String, in_word: &mut bool, words: &mut Vec<String>| {
-        if *in_word {
-            words.push(std::mem::take(word));
-            *in_word = false;
-        }
-    };
+    let end_word =
+        |word: &mut String, in_word: &mut bool, target: &mut bool, words: &mut Vec<String>| {
+            if std::mem::take(in_word) {
+                let word = std::mem::take(word);
+                if !std::mem::take(target) {
+                    words.push(word);
+                }
+            }
+        };
     while let Some(c) = chars.next() {
         match c {
             '\'' => {
@@ -74,48 +82,71 @@ fn segments(command: &str) -> Vec<Vec<String>> {
                 }
             },
             '|' | '&' | ';' | '\n' | '(' | ')' => {
-                end_word(&mut word, &mut in_word, &mut words);
-                if !words.is_empty() {
-                    segments.push(std::mem::take(&mut words));
+                end_word(&mut word, &mut in_word, &mut target, &mut words);
+                target = false;
+                let after_operator = words.is_empty();
+                if !after_operator {
+                    segments.push((std::mem::take(&mut words), piped));
                 }
-            }
-            '#' if !in_word => {
-                // A comment runs to the end of the line.
-                for n in chars.by_ref() {
-                    if n == '\n' {
-                        break;
+                piped = match c {
+                    '|' if chars.next_if_eq(&'|').is_some() => false,
+                    '|' => {
+                        // `|&` pipes stderr too.
+                        chars.next_if_eq(&'&');
+                        true
                     }
-                }
-                end_word(&mut word, &mut in_word, &mut words);
-                if !words.is_empty() {
-                    segments.push(std::mem::take(&mut words));
-                }
+                    // A pipe reaches past a line break, and to the first
+                    // command of a group (the rest are read as unpiped).
+                    '\n' | '(' if after_operator => piped,
+                    _ => false,
+                };
             }
-            c if c.is_whitespace() => end_word(&mut word, &mut in_word, &mut words),
+            '<' | '>' => {
+                // `2>`: the number is part of the redirection.
+                if word.chars().all(|c| c.is_ascii_digit()) {
+                    word.clear();
+                    in_word = false;
+                }
+                end_word(&mut word, &mut in_word, &mut target, &mut words);
+                while chars.next_if(|n| "<>&|".contains(*n)).is_some() {}
+                target = true;
+                piped |= c == '<';
+            }
+            // A comment runs to the end of the line.
+            '#' if !in_word => while chars.next_if(|&n| n != '\n').is_some() {},
+            c if c.is_whitespace() => end_word(&mut word, &mut in_word, &mut target, &mut words),
             c => {
                 in_word = true;
                 word.push(c);
             }
         }
     }
-    end_word(&mut word, &mut in_word, &mut words);
+    end_word(&mut word, &mut in_word, &mut target, &mut words);
     if !words.is_empty() {
-        segments.push(words);
+        segments.push((words, piped));
     }
     segments
 }
 
-/// The search one simple command runs, if any.
-fn one(words: &[String]) -> Option<(Tool, ToolInput)> {
-    let words = program(words);
-    let (name, args) = words.split_first()?;
+/// The search one simple command runs, if any; `piped` when its stdin is a
+/// pipe or a redirection.
+fn one(words: &[String], piped: bool) -> Option<(Tool, ToolInput)> {
+    let program = program(words);
+    // `xargs` turns the pipe into the files to search.
+    let wrappers = &words[..words.len() - program.len()];
+    let piped = piped
+        && !wrappers
+            .iter()
+            .any(|w| w.rsplit('/').next() == Some("xargs"));
+    let (name, args) = program.split_first()?;
     let name = name.rsplit('/').next().unwrap_or(name);
     match name {
-        "grep" | "egrep" | "fgrep" => grep(args, GREP_VALUES, GREP_LONG_VALUES),
-        "rg" => grep(args, RG_VALUES, RG_LONG_VALUES),
-        "ag" | "ack" => grep(args, AG_VALUES, AG_LONG_VALUES),
+        "grep" | "egrep" | "fgrep" => grep(args, GREP_VALUES, GREP_LONG_VALUES, piped),
+        "rg" => grep(args, RG_VALUES, RG_LONG_VALUES, piped),
+        "ag" | "ack" => grep(args, AG_VALUES, AG_LONG_VALUES, piped),
         "git" if args.first().is_some_and(|a| a == "grep") => {
-            grep(&args[1..], GIT_GREP_VALUES, GREP_LONG_VALUES)
+            // It searches the repository whatever its stdin is.
+            grep(&args[1..], GIT_GREP_VALUES, GREP_LONG_VALUES, false)
         }
         "find" => find(args),
         "fd" | "fdfind" => fd(args),
@@ -201,6 +232,7 @@ const RG_LONG_VALUES: &[&str] = &[
     "--sort",
     "--sortr",
     "--type-add",
+    "--color",
 ];
 const AG_LONG_VALUES: &[&str] = &[
     "--file-search-regex",
@@ -215,12 +247,20 @@ const AG_LONG_VALUES: &[&str] = &[
 
 /// A content search: the pattern is the first `-e` value or else the first
 /// operand, and the path the first operand after the pattern. An inverted
-/// search (`-v`, `--invert-match`) looks for nothing.
-fn grep(args: &[String], values: &str, long_values: &[&str]) -> Option<(Tool, ToolInput)> {
+/// search (`-v`, `--invert-match`) looks for nothing, and nor does a
+/// `piped` one that names no path: it reads its stdin, unless it is
+/// `grep -r`, which searches the working directory.
+fn grep(
+    args: &[String],
+    values: &str,
+    long_values: &[&str],
+    piped: bool,
+) -> Option<(Tool, ToolInput)> {
     let mut pattern = None;
     let mut operands = Vec::new();
     let mut i = 0;
     let mut options_done = false;
+    let mut recursive = false;
     while i < args.len() {
         let arg = &args[i];
         i += 1;
@@ -240,6 +280,7 @@ fn grep(args: &[String], values: &str, long_values: &[&str]) -> Option<(Tool, To
             if name == "invert-match" {
                 return None;
             }
+            recursive |= matches!(name, "recursive" | "dereference-recursive");
             let takes = long_values.contains(&format!("--{name}").as_str());
             let value = match inline {
                 Some(value) => Some(value.to_owned()),
@@ -273,6 +314,8 @@ fn grep(args: &[String], values: &str, long_values: &[&str]) -> Option<(Tool, To
                 }
                 break;
             }
+            // `rg -r` takes a value, so it never gets here.
+            recursive |= matches!(c, 'r' | 'R');
         }
     }
     let mut operands = operands.into_iter();
@@ -280,7 +323,13 @@ fn grep(args: &[String], values: &str, long_values: &[&str]) -> Option<(Tool, To
         Some(pattern) => pattern,
         None => operands.next()?.to_owned(),
     };
-    let path = operands.next().map(str::to_owned);
+    let path = operands
+        .next()
+        .filter(|path| *path != "-")
+        .map(str::to_owned);
+    if piped && path.is_none() && !recursive {
+        return None;
+    }
     Some((Tool::Grep, ToolInput { pattern, path }))
 }
 
@@ -463,6 +512,94 @@ mod tests {
             glob_of("*.py", None)
         );
         assert_eq!(read("find . -type f | grep -v '/.git/' | head -100"), None);
+    }
+
+    #[test]
+    fn a_grep_that_only_filters_a_pipe_is_no_search() {
+        for command in [
+            "make | grep logout_token",
+            "cargo test 2>&1 | rg FAILED",
+            "make |& grep -i error",
+            "make |\n  grep error",
+            "make | # only the errors\n grep error",
+            "make | (grep error)",
+            "make | grep -A 3 -e error -e warning",
+            "make | grep error | grep logout",
+            "make | timeout 5 grep error",
+            "make | grep xargs",
+            "make | grep error 2>/dev/null",
+            "make | grep error 2>&1 | tail -5",
+            "make | grep error > errors.txt",
+            "grep error < notes.txt",
+            "grep error <notes.txt 2>&1",
+            "grep error <<< \"$x\"",
+            "grep error <(make)",
+            "make | rg --color never error",
+            "make | rg -r fixed error",
+            "make | rg error -",
+            "make | ag error",
+            "cat app/logout.py | grep sid",
+            "git ls-files | grep logout",
+        ] {
+            assert_eq!(read(command), None, "{command}");
+        }
+    }
+
+    #[test]
+    fn a_search_beside_a_pipe_is_still_read() {
+        let in_src = grep_of("sid", Some("src"));
+        for command in [
+            "grep sid src | grep -v test",
+            "grep sid src | grep logout",
+            "make | grep error; grep sid src",
+            "make; grep sid src",
+            "make || grep sid src",
+            "make && grep sid src",
+            "make & grep sid src",
+            "make\ngrep sid src",
+            "make | grep sid src",
+            "make | rg sid src",
+            "make | grep -r sid src 2>/dev/null",
+            "grep sid 2>/dev/null src",
+            "grep sid 2> /dev/null src",
+            "grep 2>&1 sid src",
+            "grep sid src>out.txt",
+            "make | grep sid 2>/dev/null src",
+            "make | grep sid > 'out file' src",
+            "grep sid src < notes.txt",
+            "diff <(grep sid src) old.txt",
+            "(make | grep error); grep sid src",
+        ] {
+            assert_eq!(read(command), in_src, "{command}");
+        }
+        // These search files without naming any, whatever stdin is.
+        for command in [
+            "git ls-files | xargs grep sid",
+            "git ls-files | xargs -0 rg sid",
+            "xargs grep sid < files.txt",
+            "grep -r sid < notes.txt",
+            "(make | grep error); rg sid",
+            "diff <(rg sid) old.txt",
+            "make | grep -rn sid",
+            "make | grep --recursive sid",
+            "make | git grep sid",
+            "cd app && rg sid",
+            "make || rg sid",
+        ] {
+            assert_eq!(read(command), grep_of("sid", None), "{command}");
+        }
+        // A quoted `<` or `>` is text.
+        assert_eq!(
+            read("grep -rn '<Button' src"),
+            grep_of("<Button", Some("src"))
+        );
+        assert_eq!(read(r"rg \> src"), grep_of(">", Some("src")));
+        // The file-name search feeding the filter is the search.
+        assert_eq!(
+            read("find app -name '*logout*' | grep test"),
+            glob_of("*logout*", Some("app"))
+        );
+        assert_eq!(read("make | fd logout"), glob_of("logout", None));
     }
 
     #[test]

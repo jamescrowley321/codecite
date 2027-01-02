@@ -303,6 +303,7 @@ fn a_bash_command_that_searches_nothing_prints_nothing() {
     for command in [
         "cat src/logout.py",
         "find . -type f | grep -v .git",
+        "make 2>&1 | grep logout",
         "uv run pytest",
     ] {
         let input = serde_json::json!({ "command": command }).to_string();
